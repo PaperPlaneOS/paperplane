@@ -7,25 +7,38 @@ the game from the state.
 What:
 - Quit (retroarch.c retroarch_main_quit): 0003's pp_resume_quit now says whether a resume request was there; without
   one, pp_switcher_quit runs. With PP_SWITCHER_FRAME=<path> set (the menu's launch; never without it), and a game
-  running: the game's last frame is grabbed (0003's pp_resume_grab), the Saving screen goes up, the in-game saves are
-  written (CMD_EVENT_SAVE_FILES), then the auto state, <savestate name>.auto, the file savestate_auto_save writes
-  (0003's pp_resume_write: compressed as savestate_file_compression says; .tmp, fsync'd, renamed, the folder
-  fsync'd), then the frame to the path (pp_screen_file, 0003's frame format, now shared with pp_resume_screen). A
-  state that fails leaves the old state and frame as they were. In hardcore ("fresh") or with a core that cannot
-  save states ("unsupported"): the frame alone. RetroArch's own savestate_auto_save is skipped for a quit whose
-  state is written here (the same file).
+  running: the game's sound goes off at once (its audio driver closed, as the exit would close it: nothing queued
+  plays on, a mixer does not loop its last part), the game's last frame is grabbed (0003's pp_resume_grab), the
+  Saving screen goes up, the in-game saves are written (CMD_EVENT_SAVE_FILES), then the auto state, <savestate
+  name>.auto, the file savestate_auto_save writes, then the frame to the path (pp_screen_file, 0003's frame format,
+  now shared with pp_resume_screen). A state that fails leaves the old state and frame as they were. In hardcore
+  ("fresh") or with a core that cannot save states ("unsupported"): the frame alone. RetroArch's own
+  savestate_auto_save is skipped for a quit whose state is written here (the same file).
+- The auto state (pp_switcher_write): compressed as savestate_file_compression says, in RetroArch's RZIP format
+  (rzip_stream.c's header and 128 KB chunks, each a zlib stream of its own) at deflate level 1, the chunks compressed
+  on up to four threads at once (the file is the same for any count), then written in order; plain without
+  compression. .tmp, fsync'd, renamed, the folder fsync'd. RetroArch loads it as any state of its own (rzip_stream
+  reads any level). Only this save changes: the setting and every other save are as they were.
 - The Saving screen: one frame of the game as shown, through RetroArch's menu texture, full screen: black at alpha
   77 over it (0.70 of its brightness) and the menu's "Saving..." label, PP_SWITCHER_LABEL=<x>,<y>,<file> (the label
   as a frame file, drawn by the menu in its own font; its header's screen size is the menu's: on another size the
   label keeps its distance from the bottom, centred). Without a video driver that has the menu texture: none.
 - The result: $PAPERPLANE_RUN/switcher-result (.tmp, renamed) and the log, one line: "PP_SWITCHER save=ok
-  bytes=<file> raw=<state> ms=<ms> screen=<bytes> screen_from=core|gpu|none|open|write saving=0|1 state=<path>",
-  "save=fresh|unsupported screen=... saving=...", "save=failed why=<step> saving=..." or "save=none".
+  bytes=<file> raw=<state> ms=<ms> serialize_ms=<ms> compress_ms=<ms> write_ms=<ms> sync_ms=<ms> threads=<n>
+  muted=0|1 screen=<bytes> screen_from=core|gpu|none|open|write saving=0|1 state=<path>" (the state's parts: the
+  core's serialize, the compression, the writes, the fsync), "save=fresh|unsupported screen=... saving=...",
+  "save=failed why=<step> saving=... muted=..." or "save=none".
+- The resume hold (0003, gfx/drivers_context/drm_ctx.c): after the load, the first new frame of a core that draws in
+  software (gfx/video_driver.c: a frame of pixels, not a GPU frame or a repeat) is the restored game and ends the
+  hold at once ("why=software"), whatever its colours; the flat-frame test stays for cores that draw on the GPU.
+  PP_RESUME_TESTLOG=1: "PP_RESUME frame software after_load_ms=<ms>" at that frame.
 - Without PP_SWITCHER_FRAME: one getenv() at quit, nothing else.
 
 Why: RetroArch 1.22.2 writes its auto state only with savestate_auto_save, which would also change every quit of a
 user who has turned the switcher off, and writes no frame. The menu sets the variable per launch, so the shared
-retroarch.cfg stays as it is.
+retroarch.cfg stays as it is. Level 1 on four threads: a Dreamcast state (28 MB) took 2.3-3.4 s at upstream's level 6
+on one thread. The hold: a restored frame of one colour (a white boot screen, a black fade) kept a software core's
+game off the screen to the hold's 1.5 s cap while its sound already played.
 
 Applied after 0007-pad-hotkey.patch by every chip's build (packages/retroarch/build.sh, in number order).
 Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-into-game.patch's code is changed).
@@ -47,6 +60,61 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
  /* At the entry-state point: reads PP_RESUME_LOAD's state into memory. Returns true when a resume load is
   * pending (no entry or auto state then); exits with PP_RESUME_EXIT_FAILED when the file cannot be read. */
  bool pp_resume_entry(bool hardcore);
+@@ -154,6 +158,9 @@ extern bool pp_resume_pending;
+  * (pp_resume_loaded_at: its CLOCK_MONOTONIC ms) or no load will happen (hardcore: 0). */
+ extern volatile bool pp_resume_show;
+ extern long long pp_resume_loaded_at;
++/* Set at the first new frame after the load from a core that draws in software (gfx/video_driver.c): the restored
++ * game, which ends the hold at once (0008-game-switcher.patch). */
++extern volatile bool pp_resume_soft_frame;
+ 
+ RETRO_END_DECLS
+ 
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -689,6 +689,8 @@ static bool pp_hold_ends(gfx_ctx_drm_data_t *drm)
+       pp_hold.after++;
+       if (now - pp_resume_loaded_at >= PP_HOLD_CAP_MS)
+          pp_hold.why = "cap";
++      else if (pp_resume_soft_frame) /* a software core's frame after the load: the restored game, flat or not */
++         pp_hold.why = "software";
+       else if (pp_frame_flat(drm) == 1)
+          return false;
+       else
+--- a/gfx/video_driver.c
++++ b/gfx/video_driver.c
+@@ -66,6 +66,7 @@
+ #include "../list_special.h"
+ #include "../retroarch.h"
+ #include "../verbosity.h"
++#include "../content.h"
+ 
+ #define TIME_TO_FPS(last_time, new_time, frames) ((1000000.0f * (frames)) / ((new_time) - (last_time)))
+ 
+@@ -3785,6 +3786,23 @@ void video_driver_frame(const void *data, unsigned width,
+    video_st->frame_cache_height  = height;
+    video_st->frame_cache_pitch   = pitch;
+ 
++   /* PaperPlane: after a resume load (0003), the first new frame of a core that draws in software is the restored
++    * game: the KMS context's hold puts it up as it is (0008-game-switcher.patch). */
++   if (     pp_resume_loaded_at && !pp_resume_soft_frame
++         && data && data != RETRO_HW_FRAME_BUFFER_VALID)
++   {
++      const char *pp_testlog = getenv("PP_RESUME_TESTLOG");
++      pp_resume_soft_frame   = true;
++      if (pp_testlog && *pp_testlog == '1')
++      {
++         struct timespec pp_ts;
++         clock_gettime(CLOCK_MONOTONIC, &pp_ts);
++         fprintf(stderr, "PP_RESUME frame software after_load_ms=%lld\n",
++               (long long)pp_ts.tv_sec * 1000LL + pp_ts.tv_nsec / 1000000LL - pp_resume_loaded_at);
++         fflush(stderr);
++      }
++   }
++
+    if (
+             video_st->scaler_ptr
+          && data
 --- a/retroarch.c
 +++ b/retroarch.c
 @@ -8630,10 +8630,12 @@ bool retroarch_main_quit(void)
@@ -66,7 +134,15 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
  
 --- a/tasks/task_save.c
 +++ b/tasks/task_save.c
-@@ -2092,24 +2092,70 @@ static void pp_le16(uint8_t *b, unsigned v)
+@@ -1850,6 +1850,7 @@ void set_save_state_in_background(bool state)
+ bool pp_resume_pending          = false;
+ volatile bool pp_resume_show    = false;
+ long long pp_resume_loaded_at   = 0;
++volatile bool pp_resume_soft_frame = false;
+ static void *pp_resume_buf      = NULL;
+ static int64_t pp_resume_len    = 0;
+ static int pp_resume_frames     = 0;
+@@ -2092,24 +2093,70 @@ static void pp_le16(uint8_t *b, unsigned v)
     b[1] = (uint8_t)((v >> 8) & 0xFF);
  }
  
@@ -147,7 +223,7 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
     strlcpy(path, target, sizeof(path));
     if (!(slash = strrchr(path, '/')) || (size_t)(slash - path) + 8 >= sizeof(path))
     {
-@@ -2122,53 +2168,16 @@ static void pp_resume_screen(const char *target, char *res, size_t len)
+@@ -2122,53 +2169,16 @@ static void pp_resume_screen(const char *target, char *res, size_t len)
     unlink(tmp);
     if ((px = pp_resume_grab(&w, &h, shown, &how)))
     {
@@ -205,7 +281,7 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
  {
     char req[PATH_MAX_LENGTH], target[PATH_MAX_LENGTH], tmp[PATH_MAX_LENGTH + 8], text[240], screen[80] = "";
     const char *slash;
-@@ -2185,21 +2194,21 @@ void pp_resume_quit(void)
+@@ -2185,21 +2195,21 @@ void pp_resume_quit(void)
        run = "/run/paperplane";
     snprintf(req, sizeof(req), "%s/resume-request", run);
     if ((fd = open(req, O_RDONLY | O_CLOEXEC)) < 0)
@@ -230,7 +306,7 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
     }
  
     /* The in-game saves first, so they are on the card before the long write. RetroArch
-@@ -2210,19 +2219,19 @@ void pp_resume_quit(void)
+@@ -2210,19 +2220,19 @@ void pp_resume_quit(void)
     if (runloop_st->current_core_type == CORE_TYPE_DUMMY)
     {
        pp_resume_result(run, "none");
@@ -253,7 +329,7 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
     }
     /* The screen first: the frame shown before the state is taken */
     pp_resume_screen(target, screen, sizeof(screen));
-@@ -2246,12 +2255,13 @@ void pp_resume_quit(void)
+@@ -2246,12 +2256,13 @@ void pp_resume_quit(void)
        }
        snprintf(text, sizeof(text), "failed why=%s", size < 0 ? why : "rename");
        pp_resume_result(run, text);
@@ -268,7 +344,7 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
  }
  
  static void pp_resume_fail(const char *why)
-@@ -2340,3 +2350,201 @@ done:
+@@ -2340,3 +2351,412 @@ done:
     pp_resume_buf     = NULL;
     pp_resume_pending = false;
  }
@@ -282,6 +358,9 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
 + * "PP_SWITCHER save=ok bytes=<file> raw=<state> ms=<ms> screen=<bytes> screen_from=<how> saving=0|1 state=<path>",
 + * "save=fresh|unsupported screen=... saving=...", "save=failed why=<step> ...", or "save=none" (no game). Without
 + * PP_SWITCHER_FRAME nothing here runs but one getenv(). */
++#include <streams/trans_stream.h>
++#include "../audio/audio_driver.h"
++
 +#define PP_LABEL_MAX 2048
 +
 +static void pp_switcher_result(const char *run, const char *text)
@@ -390,20 +469,226 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
 +   return true;
 +}
 +
++/* The game's sound off for the rest of the quit: its audio driver closed now, as RetroArch's exit would close it later
++ * (the PCM closed: nothing queued plays on, and a mixer's ring does not loop its last part while nothing is written).
++ * Returns 1 when a driver was closed. */
++static int pp_switcher_mute(void)
++{
++   audio_driver_state_t *audio_st = audio_state_get_ptr();
++   int closed                     = 0;
++   if (audio_st->current_audio && audio_st->current_audio->free && audio_st->context_audio_data)
++   {
++      audio_st->current_audio->free(audio_st->context_audio_data);
++      closed = 1;
++   }
++   audio_st->context_audio_data = NULL;
++   audio_st->flags             &= ~AUDIO_FLAG_ACTIVE;
++   return closed;
++}
++
++/* The switcher's state file. Compressed: RetroArch's RZIP format (rzip_stream.c: a 20-byte header, then each
++ * PP_SW_CHUNK of the state as a zlib stream of its own after its compressed size, u32 little-endian), at deflate level
++ * PP_SW_LEVEL, the chunks compressed on up to PP_SW_THREADS threads at once (the file is the same for any count), then
++ * written in order and fsync'd. Plain otherwise. RetroArch reads either as it reads its own states. ms[]: serialize,
++ * compress, write, sync. Its size, or -1 with why. */
++#define PP_SW_CHUNK   131072
++#define PP_SW_SLOT    (PP_SW_CHUNK + PP_SW_CHUNK / 8 + 1024) /* above zlib's deflateBound for a chunk, its size first */
++#define PP_SW_LEVEL   1
++#define PP_SW_THREADS 4
++
++struct pp_sw_zjob
++{
++   const uint8_t *in;
++   uint8_t *out;     /* chunk i at out + i * PP_SW_SLOT: its compressed size, then its zlib stream */
++   uint32_t *sizes;
++   size_t len, chunks, first, step;
++   bool ok;
++};
++
++static void pp_sw_zwork(void *data)
++{
++   struct pp_sw_zjob *j                 = (struct pp_sw_zjob*)data;
++   const struct trans_stream_backend *z = trans_stream_get_zlib_deflate_backend();
++   void *st                             = z ? z->stream_new() : NULL;
++   size_t i;
++   j->ok = st && z->define(st, "level", PP_SW_LEVEL);
++   for (i = j->first; j->ok && i < j->chunks; i += j->step)
++   {
++      size_t at     = i * PP_SW_CHUNK, n = MIN((size_t)PP_SW_CHUNK, j->len - at);
++      uint8_t *slot = j->out + i * PP_SW_SLOT;
++      uint32_t rd = 0, wn = 0;
++      z->set_in(st, j->in + at, (uint32_t)n);
++      z->set_out(st, slot + 4, PP_SW_SLOT - 4);
++      if (!z->trans(st, true, &rd, &wn, NULL) || rd != n || !wn || wn > PP_SW_SLOT - 4)
++         j->ok = false;
++      else
++      {
++         slot[0]     = (uint8_t)(wn & 0xFF);
++         slot[1]     = (uint8_t)((wn >> 8) & 0xFF);
++         slot[2]     = (uint8_t)((wn >> 16) & 0xFF);
++         slot[3]     = (uint8_t)(wn >> 24);
++         j->sizes[i] = wn;
++      }
++   }
++   if (st)
++      z->stream_free(st);
++}
++
++static bool pp_sw_write_all(int fd, const uint8_t *p, size_t n)
++{
++   while (n)
++   {
++      ssize_t r = write(fd, p, n);
++      if (r < 0 && errno == EINTR)
++         continue;
++      if (r <= 0)
++         return false;
++      p += r;
++      n -= (size_t)r;
++   }
++   return true;
++}
++
++static long long pp_switcher_write(const char *path, bool compress, size_t *raw, long long ms[4],
++      unsigned *threads, const char **why)
++{
++   struct pp_sw_zjob job[PP_SW_THREADS];
++   sthread_t *th[PP_SW_THREADS];
++   uint8_t head[20], *out = NULL;
++   uint32_t *sizes        = NULL;
++   size_t len = 0, chunks = 0, i;
++   long long t            = pp_resume_ms(), size = -1;
++   unsigned n             = 1;
++   long cpus;
++   struct stat st;
++   bool ok;
++   int fd;
++   void *data             = content_get_serialized_data(&len);
++   ms[0] = pp_resume_ms() - t;
++   ms[1] = ms[2] = ms[3] = 0;
++   *threads = 0;
++   if (!data)
++   {
++      *why = "serialize";
++      return -1;
++   }
++   *raw = len;
++   t    = pp_resume_ms();
++   if (compress)
++   {
++      chunks = (len + PP_SW_CHUNK - 1) / PP_SW_CHUNK;
++      out    = (uint8_t*)malloc(chunks * PP_SW_SLOT);
++      sizes  = (uint32_t*)calloc(chunks, sizeof(*sizes));
++      if (!out || !sizes)
++      {
++         free(out);
++         free(sizes);
++         free(data);
++         *why = "memory";
++         return -1;
++      }
++      cpus = sysconf(_SC_NPROCESSORS_ONLN);
++      n    = cpus > 1 ? (unsigned)MIN(cpus, PP_SW_THREADS) : 1;
++      if (n > chunks)
++         n = (unsigned)chunks;
++      for (i = 0; i < n; i++)
++      {
++         job[i].in     = (const uint8_t*)data;
++         job[i].out    = out;
++         job[i].sizes  = sizes;
++         job[i].len    = len;
++         job[i].chunks = chunks;
++         job[i].first  = i;
++         job[i].step   = n;
++         job[i].ok     = false;
++         th[i]         = NULL;
++      }
++      /* the first share on this thread; a thread that cannot start leaves its share to this one */
++      for (i = 1; i < n; i++)
++         th[i] = sthread_create(pp_sw_zwork, &job[i]);
++      pp_sw_zwork(&job[0]);
++      ok       = job[0].ok;
++      *threads = n;
++      for (i = 1; i < n; i++)
++      {
++         if (th[i])
++            sthread_join(th[i]);
++         else
++         {
++            pp_sw_zwork(&job[i]);
++            (*threads)--;
++         }
++         ok = ok && job[i].ok;
++      }
++      ms[1]    = pp_resume_ms() - t;
++      if (!ok)
++      {
++         free(out);
++         free(sizes);
++         free(data);
++         *why = "compress";
++         return -1;
++      }
++   }
++   t = pp_resume_ms();
++   errno = 0;
++   if ((fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)) < 0)
++      *why = errno == ENOSPC ? "nospace" : "open";
++   else
++   {
++      if (compress)
++      {
++         memcpy(head, "#RZIPv\x01#", 8);
++         for (i = 0; i < 4; i++)
++            head[8 + i] = (uint8_t)((PP_SW_CHUNK >> (8 * i)) & 0xFF);
++         for (i = 0; i < 8; i++)
++            head[12 + i] = (uint8_t)(((uint64_t)len >> (8 * i)) & 0xFF);
++         ok = pp_sw_write_all(fd, head, sizeof(head));
++         for (i = 0; ok && i < chunks; i++)
++            ok = pp_sw_write_all(fd, out + i * PP_SW_SLOT, 4 + (size_t)sizes[i]);
++      }
++      else
++         ok = pp_sw_write_all(fd, (const uint8_t*)data, len);
++      ms[2] = pp_resume_ms() - t;
++      if (!ok)
++         *why = errno == ENOSPC ? "nospace" : "write";
++      t = pp_resume_ms();
++      if (ok && (fsync(fd) != 0 || fstat(fd, &st) != 0 || st.st_size <= 0))
++      {
++         ok   = false;
++         *why = "sync";
++      }
++      ms[3] = pp_resume_ms() - t;
++      if (close(fd) != 0 && ok)
++      {
++         ok   = false;
++         *why = "write";
++      }
++      if (ok)
++         size = (long long)st.st_size;
++   }
++   free(out);
++   free(sizes);
++   free(data);
++   return size;
++}
++
 +bool pp_switcher_quit(void)
 +{
-+   char state[PATH_MAX_LENGTH * 2 + 8], tmp[PATH_MAX_LENGTH * 2 + 16], text[PATH_MAX_LENGTH * 2 + 256], screen[80];
++   char state[PATH_MAX_LENGTH * 2 + 8], tmp[PATH_MAX_LENGTH * 2 + 16], text[PATH_MAX_LENGTH * 2 + 384], screen[80];
 +   const char *frame           = getenv("PP_SWITCHER_FRAME");
 +   const char *run             = getenv("PAPERPLANE_RUN");
 +   const char *how             = "none", *why = "";
 +   runloop_state_t *runloop_st = runloop_state_get_ptr();
 +   settings_t *settings        = config_get_ptr();
 +   unsigned w = 0, h = 0, shown[4];
-+   long long t0, size = 0, sbytes = 0;
++   long long t0, size = 0, sbytes = 0, ms[4] = { 0, 0, 0, 0 };
 +   size_t raw                  = 0;
 +   const char *outcome         = NULL;
++   unsigned threads            = 0;
 +   uint16_t *px;
 +   bool saving;
++   int muted;
 +
 +   if (!frame || frame[0] != '/')
 +      return false;
@@ -415,7 +700,8 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
 +      pp_switcher_result(run, "none");
 +      return false;
 +   }
-+   t0 = pp_resume_ms();
++   t0    = pp_resume_ms();
++   muted = pp_switcher_mute();
 +   /* The frame before the Saving screen covers it, then that screen, then the in-game saves (on the card before
 +    * the long write; RetroArch writes them again at its exit, as always). */
 +   px     = pp_resume_grab(&w, &h, shown, &how);
@@ -432,18 +718,18 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
 +      snprintf(state, sizeof(state), "%s.auto", runloop_st->name.savestate);
 +      snprintf(tmp, sizeof(tmp), "%s.tmp", state);
 +      unlink(tmp);
-+      size = pp_resume_write(tmp,
++      size = pp_switcher_write(tmp,
 +#if defined(HAVE_ZLIB)
 +            settings->bools.savestate_file_compression,
 +#else
 +            false,
 +#endif
-+            &raw, &why);
++            &raw, ms, &threads, &why);
 +      if (size < 0 || rename(tmp, state) != 0)
 +      {
 +         unlink(tmp);
 +         free(px);
-+         snprintf(text, sizeof(text), "failed why=%s saving=%d", size < 0 ? why : "rename", saving);
++         snprintf(text, sizeof(text), "failed why=%s saving=%d muted=%d", size < 0 ? why : "rename", saving, muted);
 +         pp_switcher_result(run, text);
 +         return false;
 +      }
@@ -465,8 +751,9 @@ Against RetroArch v1.22.2 (69a4f0ea), after the patches before it (0003-resume-i
 +      pp_switcher_result(run, text);
 +      return false;
 +   }
-+   snprintf(text, sizeof(text), "ok bytes=%lld raw=%llu ms=%lld %s state=%s", size, (unsigned long long)raw,
-+         pp_resume_ms() - t0, screen, state);
++   snprintf(text, sizeof(text), "ok bytes=%lld raw=%llu ms=%lld serialize_ms=%lld compress_ms=%lld write_ms=%lld "
++         "sync_ms=%lld threads=%u muted=%d %s state=%s", size, (unsigned long long)raw, pp_resume_ms() - t0, ms[0],
++         ms[1], ms[2], ms[3], threads, muted, screen, state);
 +   pp_switcher_result(run, text);
 +   return true;
 +}
