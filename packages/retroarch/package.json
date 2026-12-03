@@ -35,7 +35,7 @@
      "what": "with $PP_RA_PORT_MAP, the hotkeys from whichever of player 1's devices holds its hotkey button",
      "test": "the menu's tests/run_smoke_retroarch_pads.sh"},
     {"file": "0008-game-switcher.patch", "fuzz": 0, "origin": {"by": "ours"},
-     "what": "the game switcher's exit save: with $PP_SWITCHER_FRAME (the menu's launch, \"Game switcher\" on) and no resume request, every quit closes the game's sound and writes the auto state (<game>.state.auto, RZIP at level 1 on up to four threads, its parts' ms in the line) and the last frame, under a Saving screen; without the variable nothing changes. The resume hold puts a software core's first frame after the load up at once",
+     "what": "the game switcher's exit save: with $PP_SWITCHER_FRAME (the menu's launch, \"Game switcher\" on) and no resume request, every quit closes the game's sound once no push from the core is under way (a core's own thread may push) and writes the auto state (<game>.state.auto, RZIP at level 1 on up to four threads, its parts' ms in the line) and the last frame on a worker thread, with a Saving screen fading in only for a save still running after 500 ms; without the variable nothing changes. The resume hold puts a software core's first frame after the load up at once",
      "test": "the menu's tests/run_smoke_retroarch_resume.sh"}
   ],
   "build": {
