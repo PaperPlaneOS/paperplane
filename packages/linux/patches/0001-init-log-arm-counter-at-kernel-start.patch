@@ -1,0 +1,263 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] init: log the ARM generic counter at kernel start, and where the hidden time goes
+
+PaperPlane's ports of the A10 Mini V4 patches 0002 and 0019 to Linux 7.2.
+Two lines in every boot's log:
+
+  pp_boot: cntfrq=N cnt_start_kernel=N cnt_time_init=N prekernel_ms=N hidden_kernel_ms=N
+  pp_boot: early_us pre_arch=N fdt=N memblock=N paging=N unflatten=N arch_rest=N
+           args=N swiotlb=N free_bootmem=N mm_rest=N sched=N irq=N timers=N
+
+prekernel_ms is the counter at the first line of start_kernel(), in ms: the
+time the boot ROM, SPL, BL31 and the loader took since the counter started.
+hidden_kernel_ms is from there to just after time_init(), about where dmesg's
+timestamp clock starts. The early_us values are the steps of that span, in
+microseconds, each since the one before; the names are the V4's, so the same
+log readers work. On 7.2 the points are: setup_arch() (after
+setup_machine_fdt(), arm64_memblock_init(), paging_init(), and after
+unflatten_device_tree(), bootmem_init() and the psci setup), arch_mm_preinit()
+(after swiotlb_init()), mm_core_init() (after memblock_free_all(); "free_bootmem"
+keeps the V4's name), and start_kernel() around setup_arch(), mm_core_init(),
+sched_init() and init_IRQ().
+
+Measurement only: each reading is one mrs instruction, and nothing else
+changes. On other architectures the readings are 0.
+
+Status: built, not booted.
+
+--- /dev/null
++++ b/include/linux/pp_boot.h
+@@ -0,0 +1,28 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * PaperPlane boot timing: points between the first line of start_kernel() and
++ * time_init(), read from the ARM generic counter. See the "pp_boot: early_us"
++ * line in dmesg and init/main.c.
++ */
++#ifndef _LINUX_PP_BOOT_H
++#define _LINUX_PP_BOOT_H
++
++enum pp_boot_point {
++	PP_BOOT_ARCH_IN,	/* before setup_arch() */
++	PP_BOOT_FDT,		/* setup_arch(): after setup_machine_fdt() */
++	PP_BOOT_MEMBLOCK,	/* after arm64_memblock_init() */
++	PP_BOOT_PAGING,		/* after paging_init() */
++	PP_BOOT_UNFLATTEN,	/* after unflatten_device_tree(), bootmem_init() and psci */
++	PP_BOOT_ARCH_OUT,	/* after setup_arch() */
++	PP_BOOT_MM_IN,		/* before mm_core_init() */
++	PP_BOOT_SWIOTLB,	/* arch_mm_preinit(): after swiotlb_init() */
++	PP_BOOT_FREE_BOOTMEM,	/* mm_core_init(): after memblock_free_all() */
++	PP_BOOT_MM_OUT,		/* after mm_core_init() */
++	PP_BOOT_SCHED,		/* after sched_init() */
++	PP_BOOT_IRQ,		/* after init_IRQ() */
++	PP_BOOT_POINTS
++};
++
++void pp_boot_stamp(enum pp_boot_point point);
++
++#endif
+--- a/init/main.c
++++ b/init/main.c
+@@ -26,6 +26,7 @@
+ #include <linux/delay.h>
+ #include <linux/ioport.h>
+ #include <linux/init.h>
++#include <linux/pp_boot.h>
+ #include <linux/initrd.h>
+ #include <linux/memblock.h>
+ #include <linux/acpi.h>
+@@ -966,13 +967,77 @@
+ 	}
+ 	if (len)
+ 		pr_notice("%s%s\n", KERNEL_CMDLINE_PREFIX, cmdline);
++}
++
++/* PaperPlane boot timing. See the "pp_boot:" lines in dmesg. */
++static __always_inline u64 pp_read_counter(void)
++{
++#ifdef CONFIG_ARM64
++	u64 cnt;
++
++	asm volatile("isb\n\tmrs %0, cntpct_el0" : "=r" (cnt));
++	return cnt;
++#else
++	return 0;
++#endif
++}
++
++static __always_inline u64 pp_read_cntfrq(void)
++{
++#ifdef CONFIG_ARM64
++	u64 frq;
++
++	asm volatile("mrs %0, cntfrq_el0" : "=r" (frq));
++	return frq;
++#else
++	return 0;
++#endif
++}
++
++static u64 pp_boot_cnt[PP_BOOT_POINTS] __initdata;
++
++void __init pp_boot_stamp(enum pp_boot_point point)
++{
++	pp_boot_cnt[point] = pp_read_counter();
++}
++
++/* One step of the "pp_boot: early_us" line: counter ticks from..to, in microseconds. */
++static u64 __init pp_boot_us(u64 from, u64 to, u64 cntfrq)
++{
++	return cntfrq ? (to - from) * 1000000ULL / cntfrq : 0;
+ }
+ 
++static void __init pp_boot_report(u64 cnt_start, u64 cnt_time)
++{
++	u64 cntfrq = pp_read_cntfrq();
++
++	pr_info("pp_boot: cntfrq=%llu cnt_start_kernel=%llu cnt_time_init=%llu prekernel_ms=%llu hidden_kernel_ms=%llu\n",
++		cntfrq, cnt_start, cnt_time,
++		cntfrq >= 1000 ? cnt_start / (cntfrq / 1000) : 0,
++		cntfrq >= 1000 ? (cnt_time - cnt_start) / (cntfrq / 1000) : 0);
++	/* Where hidden_kernel_ms goes: each value is the time since the one before it. */
++	pr_info("pp_boot: early_us pre_arch=%llu fdt=%llu memblock=%llu paging=%llu unflatten=%llu arch_rest=%llu args=%llu swiotlb=%llu free_bootmem=%llu mm_rest=%llu sched=%llu irq=%llu timers=%llu\n",
++		pp_boot_us(cnt_start, pp_boot_cnt[PP_BOOT_ARCH_IN], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_ARCH_IN], pp_boot_cnt[PP_BOOT_FDT], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_FDT], pp_boot_cnt[PP_BOOT_MEMBLOCK], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_MEMBLOCK], pp_boot_cnt[PP_BOOT_PAGING], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_PAGING], pp_boot_cnt[PP_BOOT_UNFLATTEN], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_UNFLATTEN], pp_boot_cnt[PP_BOOT_ARCH_OUT], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_ARCH_OUT], pp_boot_cnt[PP_BOOT_MM_IN], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_MM_IN], pp_boot_cnt[PP_BOOT_SWIOTLB], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_SWIOTLB], pp_boot_cnt[PP_BOOT_FREE_BOOTMEM], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_FREE_BOOTMEM], pp_boot_cnt[PP_BOOT_MM_OUT], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_MM_OUT], pp_boot_cnt[PP_BOOT_SCHED], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_SCHED], pp_boot_cnt[PP_BOOT_IRQ], cntfrq),
++		pp_boot_us(pp_boot_cnt[PP_BOOT_IRQ], cnt_time, cntfrq));
++}
++
+ asmlinkage __visible __init __no_sanitize_address __noreturn __no_stack_protector
+ void start_kernel(void)
+ {
+ 	char *command_line;
+ 	char *after_dashes;
++	u64 pp_cnt_start = pp_read_counter();
+ 
+ 	set_task_stack_end_magic(&init_task);
+ 	smp_setup_processor_id();
+@@ -991,7 +1056,9 @@
+ 	boot_cpu_init();
+ 	page_address_init();
+ 	pr_notice("%s", linux_banner);
++	pp_boot_stamp(PP_BOOT_ARCH_IN);
+ 	setup_arch(&command_line);
++	pp_boot_stamp(PP_BOOT_ARCH_OUT);
+ 	mm_core_init_early();
+ 	/* Static keys and static calls are needed by LSMs */
+ 	jump_label_init();
+@@ -1031,7 +1098,9 @@
+ 	vfs_caches_init_early();
+ 	sort_main_extable();
+ 	trap_init();
++	pp_boot_stamp(PP_BOOT_MM_IN);
+ 	mm_core_init();
++	pp_boot_stamp(PP_BOOT_MM_OUT);
+ 	maple_tree_init();
+ 	poking_init();
+ 	ftrace_init();
+@@ -1045,6 +1114,7 @@
+ 	 * time - but meanwhile we still have a functioning scheduler.
+ 	 */
+ 	sched_init();
++	pp_boot_stamp(PP_BOOT_SCHED);
+ 
+ 	if (WARN(!irqs_disabled(),
+ 		 "Interrupts were enabled *very* early, fixing it\n"))
+@@ -1077,6 +1147,7 @@
+ 	/* init some links before init_ISA_irqs() */
+ 	early_irq_init();
+ 	init_IRQ();
++	pp_boot_stamp(PP_BOOT_IRQ);
+ 	tick_init();
+ 	rcu_init_nohz();
+ 	timers_init();
+@@ -1086,6 +1157,7 @@
+ 	vdso_setup_data_pages();
+ 	timekeeping_init();
+ 	time_init();
++	pp_boot_report(pp_cnt_start, pp_read_counter());
+ 
+ 	/* This must be after timekeeping is initialized */
+ 	random_init();
+--- a/arch/arm64/kernel/setup.c
++++ b/arch/arm64/kernel/setup.c
+@@ -32,6 +32,7 @@
+ #include <linux/sched/task.h>
+ #include <linux/scs.h>
+ #include <linux/mm.h>
++#include <linux/pp_boot.h>
+ 
+ #include <asm/acpi.h>
+ #include <asm/fixmap.h>
+@@ -290,6 +291,7 @@
+ 	early_ioremap_init();
+ 
+ 	setup_machine_fdt(__fdt_pointer);
++	pp_boot_stamp(PP_BOOT_FDT);
+ 
+ 	/*
+ 	 * Initialise the static keys early as they may be enabled by the
+@@ -330,8 +332,10 @@
+ 	}
+ 
+ 	arm64_memblock_init();
++	pp_boot_stamp(PP_BOOT_MEMBLOCK);
+ 
+ 	paging_init();
++	pp_boot_stamp(PP_BOOT_PAGING);
+ 
+ 	acpi_table_upgrade();
+ 
+@@ -353,6 +357,7 @@
+ 		psci_dt_init();
+ 	else
+ 		psci_acpi_init();
++	pp_boot_stamp(PP_BOOT_UNFLATTEN);
+ 
+ 	arm64_rsi_init();
+ 
+--- a/arch/arm64/mm/init.c
++++ b/arch/arm64/mm/init.c
+@@ -33,6 +33,7 @@
+ #include <linux/acpi_iort.h>
+ #include <linux/kmemleak.h>
+ #include <linux/execmem.h>
++#include <linux/pp_boot.h>
+ 
+ #include <asm/boot.h>
+ #include <asm/fixmap.h>
+@@ -355,6 +356,7 @@
+ 	}
+ 
+ 	swiotlb_init(swiotlb, flags);
++	pp_boot_stamp(PP_BOOT_SWIOTLB);
+ 
+ 	/*
+ 	 * Check boundaries twice: Some fundamental inconsistencies can be
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -21,6 +21,7 @@
+ #include <linux/buffer_head.h>
+ #include <linux/kmemleak.h>
+ #include <linux/kfence.h>
++#include <linux/pp_boot.h>
+ #include <linux/page_ext.h>
+ #include <linux/pti.h>
+ #include <linux/pgtable.h>
+@@ -2731,6 +2732,7 @@
+ 	kho_memory_init();
+ 
+ 	memblock_free_all();
++	pp_boot_stamp(PP_BOOT_FREE_BOOTMEM);
+ 	mem_init();
+ 	kmem_cache_init();
+ 	/*

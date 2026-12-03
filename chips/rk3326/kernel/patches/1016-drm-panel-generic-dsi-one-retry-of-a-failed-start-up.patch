@@ -1,0 +1,435 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] drm/panel: generic-dsi: one retry of a failed start-up, as a sleep and a wake do
+
+PaperPlane, on top of patch 1009.
+On the A10 Mini V4 on Linux 7.2, some cold power-ons fail the panel's
+start-up writes from the first one ("failed to write command FIFO"):
+the panel stays unconfigured, the backlight comes on over it, the screen
+looks black; a sleep and a wake bring it back. The host's PHY reports lock
+and stop state as on good boots. Cause: unknown.
+
+  1. generic-dsi: with paperplane,unprepare-delay-ms on the panel node, the
+     sequence stops at its first failed write; the panel is powered off
+     (reset asserted, supplies off) for that many ms (each tree takes its
+     device's 4.4 unprepare-delay-ms), the DSI host is powered off and up
+     again (its new pp_restart op), and the same power-up, reset and sequence
+     run once more. One retry, logged:
+       pp_boot: panel retry ok=0|1 first_writes=N first_rc=N writes=N rc=N off_ms=N ms=N
+     If it fails too, prepare fails (the panel off and unprepared; the next
+     wake prepares it again), the backlight is switched off and enable keeps
+     it off:  pp_boot: panel dark backlight=off / pp_boot: panel enable dark=1
+     Without the property: as before (the whole sequence, no retry).
+  2. drm_mipi_dsi.h: mipi_dsi_host_ops.pp_restart; dw-mipi-dsi implements it
+     with the steps of its post_disable and pre_enable (the sleep's and the
+     wake's), unchanged, in that order (post_disable's body moved to
+     dw_mipi_dsi_pp_host_off).
+  3. Test boots only (the last pp_testlog= word is pp_testlog=1; the word stays
+     in init's environment): the host's registers at its first failed transfer
+     after each power-up, the ms from its power-up to the failure and to its
+     first transfer; the panel's write number, reset level and supplies:
+       pp_boot: dsi fail at=write|read up_ms=N first_tx_ms=N cmd_pkt_status=0x.. phy_status=0x..
+         int_st0=0x.. int_st1=0x.. lpclk=0x.. mode_cfg=0x.. cmd_mode_cfg=0x.. phy_rstz=0x.. pwr_up=0x.. clkmgr_cfg=0x..
+       pp_boot: panel fail write=N rc=N reset=L vdd=0|1 iovcc=0|1 seq_ms=N
+
+No command, data byte, wait, clock, lane rate or voltage changes.
+
+
+--- a/include/drm/drm_mipi_dsi.h
++++ b/include/drm/drm_mipi_dsi.h
+@@ -94,6 +94,11 @@
+ 		      struct mipi_dsi_device *dsi);
+ 	ssize_t (*transfer)(struct mipi_dsi_host *host,
+ 			    const struct mipi_dsi_msg *msg);
++	/*
++	 * PaperPlane (pp-0019): power the host off and up again in command
++	 * mode, as a sleep and a wake do, for a panel's start-up retry.
++	 */
++	int (*pp_restart)(struct mipi_dsi_host *host);
+ };
+ 
+ /**
+--- a/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
++++ b/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
+@@ -279,9 +279,27 @@
+ 	bool pp_mainline_order;
+ 	bool pp_video;
+ 	struct delayed_work pp_check;
++
++	/* PaperPlane (pp-0019): when the host came up, its first transfer since, one dump per power-up */
++	ktime_t pp_up, pp_first_tx;
++	bool pp_tx_seen, pp_dumped;
+ };
+ 
+ /*
++ * PaperPlane (pp-0019): a test boot (the last pp_testlog= word of the command
++ * line is pp_testlog=1) dumps the host's registers at its first failed
++ * transfer. Returning 0 leaves the word in init's environment, as before.
++ */
++static bool pp_testlog;
++
++static int __init __maybe_unused dw_mipi_dsi_pp_testlog(char *s)
++{
++	pp_testlog = !strcmp(s, "1");
++	return 0;
++}
++__setup("pp_testlog=", dw_mipi_dsi_pp_testlog);
++
++/*
+  * Check if either a link to a master or slave is present
+  */
+ static inline bool dw_mipi_is_dual_mode(struct dw_mipi_dsi *dsi)
+@@ -518,6 +536,26 @@
+ 	return ret;
+ }
+ 
++/*
++ * PaperPlane (pp-0019), test boots only: the host's state at its first failed
++ * transfer since it came up, the ms from its power-up to the failure and to
++ * its first transfer. INT_ST0/1 clear on read.
++ */
++static void dw_mipi_dsi_pp_dump(struct dw_mipi_dsi *dsi, const char *at)
++{
++	if (!pp_testlog || dsi->pp_dumped)
++		return;
++	dsi->pp_dumped = true;
++	pr_info("pp_boot: dsi fail at=%s up_ms=%lld first_tx_ms=%lld cmd_pkt_status=0x%x phy_status=0x%x int_st0=0x%x int_st1=0x%x lpclk=0x%x mode_cfg=0x%x cmd_mode_cfg=0x%x phy_rstz=0x%x pwr_up=0x%x clkmgr_cfg=0x%x\n",
++		at, ktime_ms_delta(ktime_get(), dsi->pp_up),
++		dsi->pp_tx_seen ? ktime_ms_delta(dsi->pp_first_tx, dsi->pp_up) : -1LL,
++		dsi_read(dsi, DSI_CMD_PKT_STATUS), dsi_read(dsi, DSI_PHY_STATUS),
++		dsi_read(dsi, DSI_INT_ST0), dsi_read(dsi, DSI_INT_ST1),
++		dsi_read(dsi, DSI_LPCLK_CTRL), dsi_read(dsi, DSI_MODE_CFG),
++		dsi_read(dsi, DSI_CMD_MODE_CFG), dsi_read(dsi, DSI_PHY_RSTZ),
++		dsi_read(dsi, DSI_PWR_UP), dsi_read(dsi, DSI_CLKMGR_CFG));
++}
++
+ static ssize_t dw_mipi_dsi_host_transfer(struct mipi_dsi_host *host,
+ 					 const struct mipi_dsi_msg *msg)
+ {
+@@ -531,13 +569,20 @@
+ 		return ret;
+ 	}
+ 
++	if (!dsi->pp_tx_seen) {
++		dsi->pp_first_tx = ktime_get();
++		dsi->pp_tx_seen = true;
++	}
++
+ 	dw_mipi_message_config(dsi, msg);
+ 	if (dsi->slave)
+ 		dw_mipi_message_config(dsi->slave, msg);
+ 
+ 	ret = dw_mipi_dsi_write(dsi, &packet);
+-	if (ret)
++	if (ret) {
++		dw_mipi_dsi_pp_dump(dsi, "write");
+ 		return ret;
++	}
+ 	if (dsi->slave) {
+ 		ret = dw_mipi_dsi_write(dsi->slave, &packet);
+ 		if (ret)
+@@ -546,8 +591,10 @@
+ 
+ 	if (msg->rx_buf && msg->rx_len) {
+ 		ret = dw_mipi_dsi_read(dsi, msg);
+-		if (ret)
++		if (ret) {
++			dw_mipi_dsi_pp_dump(dsi, "read");
+ 			return ret;
++		}
+ 		nb_bytes = msg->rx_len;
+ 	} else {
+ 		nb_bytes = packet.size;
+@@ -555,11 +602,14 @@
+ 
+ 	return nb_bytes;
+ }
++
++static int dw_mipi_dsi_pp_restart(struct mipi_dsi_host *host);
+ 
+ static const struct mipi_dsi_host_ops dw_mipi_dsi_host_ops = {
+ 	.attach = dw_mipi_dsi_host_attach,
+ 	.detach = dw_mipi_dsi_host_detach,
+ 	.transfer = dw_mipi_dsi_host_transfer,
++	.pp_restart = dw_mipi_dsi_pp_restart,
+ };
+ 
+ static u32 *
+@@ -1010,15 +1060,24 @@
+ 	dsi_write(dsi, DSI_INT_MSK1, 0);
+ }
+ 
++static void dw_mipi_dsi_pp_host_off(struct dw_mipi_dsi *dsi);
++
+ static void dw_mipi_dsi_bridge_post_atomic_disable(struct drm_bridge *bridge,
+ 						   struct drm_atomic_commit *state)
+ {
+ 	struct dw_mipi_dsi *dsi = bridge_to_dsi(bridge);
+-	const struct dw_mipi_dsi_phy_ops *phy_ops = dsi->plat_data->phy_ops;
+ 
+ 	/* PaperPlane: the check reads the host's registers; never with its clock off */
+ 	cancel_delayed_work_sync(&dsi->pp_check);
+ 
++	dw_mipi_dsi_pp_host_off(dsi);
++}
++
++/* PaperPlane (pp-0019): the host's power-down, post_disable's own steps (as 7.2 has them), for pp_restart too */
++static void dw_mipi_dsi_pp_host_off(struct dw_mipi_dsi *dsi)
++{
++	const struct dw_mipi_dsi_phy_ops *phy_ops = dsi->plat_data->phy_ops;
++
+ 	/*
+ 	 * Switch to command mode before panel-bridge post_disable &
+ 	 * panel unprepare.
+@@ -1116,6 +1175,26 @@
+ 		ktime_ms_delta(ktime_get(), pp_start),
+ 		dsi->pp_mainline_order ? "7.2" : "4.4", dsi->lane_mbps, lanes,
+ 		pp_lock, pp_stop, dsi_read(dsi, DSI_PHY_STATUS));
++	dsi->pp_up = ktime_get();
++	dsi->pp_tx_seen = false;
++	dsi->pp_dumped = false;
++}
++
++/*
++ * PaperPlane (pp-0019): the host off and up again in command mode, the steps a
++ * sleep's post_disable and a wake's pre_enable take, for a panel whose
++ * start-up writes failed (generic-dsi's one retry). No value changes: the same
++ * mode, lane rate and PHY settings as the first power-up.
++ */
++static int dw_mipi_dsi_pp_restart(struct mipi_dsi_host *host)
++{
++	struct dw_mipi_dsi *dsi = host_to_dsi(host);
++
++	dw_mipi_dsi_pp_host_off(dsi);
++	dw_mipi_dsi_mode_set(dsi, &dsi->mode);
++	if (dsi->slave)
++		dw_mipi_dsi_mode_set(dsi->slave, &dsi->mode);
++	return 0;
+ }
+ 
+ static void dw_mipi_dsi_bridge_atomic_pre_enable(struct drm_bridge *bridge,
+--- a/drivers/gpu/drm/panel/panel-generic-dsi.c
++++ b/drivers/gpu/drm/panel/panel-generic-dsi.c
+@@ -9,6 +9,7 @@
+  * Copyright (C) Purism SPC 2019
+  */
+ 
++#include <linux/backlight.h>
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/hex.h>
+@@ -87,9 +88,28 @@
+     bool pp_seq_on;         /* the sequence sends exit sleep (0x11) and display on (0x29) itself */
+     bool pp_read_mode;      /* paperplane,read-power-mode: read the power mode after prepare */
+     int pp_writes, pp_failed;
++
++    /* PaperPlane (pp-0019) */
++    int pp_off_ms;          /* paperplane,unprepare-delay-ms: the retry's power-off time; -1 (absent): no retry */
++    bool pp_stop;           /* stop the sequence at its first failed write (with a retry only) */
++    bool pp_dark;           /* the sequence failed twice: enable leaves the backlight off */
+ };
+ 
+ /*
++ * PaperPlane (pp-0019): a test boot (the last pp_testlog= word is pp_testlog=1)
++ * logs the panel's side of a failed start-up. Returning 0 leaves the word in
++ * init's environment, as before.
++ */
++static bool pp_testlog;
++
++static int __init __maybe_unused generic_panel_pp_testlog(char *s)
++{
++    pp_testlog = !strcmp(s, "1");
++    return 0;
++}
++__setup("pp_testlog=", generic_panel_pp_testlog);
++
++/*
+  * PaperPlane: waits as the RK3326's 4.4 panel driver sleeps them (panel-simple.c
+  * panel_simple_sleep): 20 ms or less exactly, longer ones with msleep. msleep
+  * rounds up to the next jiffy plus one (HZ 300: msleep(10) is 13.3 ms).
+@@ -407,11 +427,14 @@
+             dev_dbg(dev, "iseq 0x%px len=%d -> %d\n", (void*)iseq, iseq->len, ret);
+             ctx->pp_writes++;
+             if (ret < 0) ctx->pp_failed++;
++            /* PaperPlane (pp-0019): with a retry, the rest of the sequence is not sent into a host that failed */
++            if (ret < 0 && ctx->pp_stop) return ret;
+         } else {
+             ret = mipi_dsi_dcs_write(dsi, iseq->dcs, iseq->data, iseq->len);
+             dev_dbg(dev, "iseq %02x len=%d -> %d\n", iseq->dcs, iseq->len, ret);
+             ctx->pp_writes++;
+             if (ret < 0) ctx->pp_failed++;
++            if (ret < 0 && ctx->pp_stop) return ret;
+         }
+         if (iseq->wait) {
+             pp_sleep(iseq->wait);
+@@ -449,22 +472,102 @@
+     regulator_disable(ctx->vdd);
+ 
+     ctx->prepared = false;
++    ctx->pp_dark = false;
+ 
+     return 0;
+ }
+ 
++static int generic_panel_pp_start(struct generic_panel *ctx, ktime_t *pp_t);
++
++/*
++ * PaperPlane: prepare, with one retry when the start-up sequence's
++ * writes fail (the A10 Mini V4 at a cold power-on, on
++ * Linux 7.2: "failed to write command FIFO" from the first write on, the panel
++ * left unconfigured with its backlight on; a sleep and a wake brought it back).
++ * The retry is what a sleep and a wake
++ * do: the panel powered off (reset asserted, supplies off) for the tree's
++ * paperplane,unprepare-delay-ms (the device's 4.4 tree's unprepare-delay-ms),
++ * the DSI host off and up again (its pp_restart), then the same power-up, reset
++ * and sequence. If the retry fails too, prepare fails with the panel off (drm
++ * then skips its unprepare at the next sleep, and the wake prepares it again),
++ * and the backlight is switched off and stays off at enable rather than on over
++ * an unconfigured panel. No command, data byte, wait, clock or voltage changes.
++ */
+ static int generic_panel_prepare(struct drm_panel *panel)
+ {
+     struct generic_panel *ctx = panel_to_generic_panel(panel);
+     struct mipi_dsi_device *dsi = to_mipi_dsi_device(ctx->dev);
+     ktime_t pp_start = ktime_get(), pp_t;
+     s64 pp_cmds_ms;
+-    int ret;
++    int ret, pp_first_writes, pp_first_rc;
+ 
+     if (ctx->prepared) {
+         return 0;
+     }
+ 
++    ctx->pp_dark = false;
++    ctx->pp_stop = ctx->pp_off_ms >= 0 && dsi->host->ops->pp_restart;
++    ret = generic_panel_pp_start(ctx, &pp_t);
++    if (ret < 0 && ctx->pp_stop) {
++        /* pp_start has switched the supplies off; the reset is asserted for the power-off time */
++        pp_first_writes = ctx->pp_writes;
++        pp_first_rc = ret;
++        if (ctx->enable_gpio) { gpiod_set_value_cansleep(ctx->enable_gpio, 0); }
++        gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++        pp_sleep(ctx->pp_off_ms);
++        dsi->host->ops->pp_restart(dsi->host);
++        ret = generic_panel_pp_start(ctx, &pp_t);
++        pr_info("pp_boot: panel retry ok=%d first_writes=%d first_rc=%d writes=%d rc=%d off_ms=%d ms=%lld\n",
++                ret >= 0, pp_first_writes, pp_first_rc, ctx->pp_writes, ret < 0 ? ret : 0, ctx->pp_off_ms,
++                ktime_ms_delta(ktime_get(), pp_start));
++        if (ret < 0) {
++            /*
++             * Off and unprepared (drm_panel_prepare keeps it so on an error, and
++             * skips the unprepare at the next sleep); the wake prepares it
++             * again. Dark: enable leaves the backlight off.
++             */
++            if (ctx->enable_gpio) { gpiod_set_value_cansleep(ctx->enable_gpio, 0); }
++            gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++            ctx->pp_dark = true;
++            backlight_disable(ctx->panel.backlight);
++            pr_info("pp_boot: panel dark backlight=off\n");
++        }
++    }
++    if (ret < 0)
++        return ret;
++
++    pp_cmds_ms = ktime_ms_delta(ktime_get(), pp_t);
++
++    //msleep(ctx->delays.ready);
++
++    /* PaperPlane: the enable wait is slept in enable, after the video starts and before the backlight (4.4) */
++    pr_info("pp_boot: panel prepare ms=%lld cmds_ms=%lld delays=%d/%d/%d enable_wait=%d\n",
++            ktime_ms_delta(ktime_get(), pp_start), pp_cmds_ms,
++            ctx->delays.prepare, ctx->delays.reset, ctx->delays.init, ctx->delays.enable);
++    if (ctx->pp_read_mode) {
++        u8 mode = 0;
++        int r = mipi_dsi_dcs_get_power_mode(dsi, &mode);
++        pr_info("pp_boot: panel check writes=%d failed=%d own_on=%d power_mode=0x%02x rc=%d\n",
++                ctx->pp_writes, ctx->pp_failed, !ctx->pp_seq_on, mode, r);
++    } else {
++        pr_info("pp_boot: panel check writes=%d failed=%d own_on=%d power_mode=not_read\n",
++                ctx->pp_writes, ctx->pp_failed, !ctx->pp_seq_on);
++    }
++    ctx->prepared = true;
++
++    return 0;
++}
++
++/*
++ * The supplies on, the reset, the sequence and (when the sequence lacks them)
++ * display on and exit sleep: generic-dsi's prepare as pp-0009 left it. On a
++ * failure the supplies are off again. *pp_t: when the sequence started.
++ */
++static int generic_panel_pp_start(struct generic_panel *ctx, ktime_t *pp_t)
++{
++    struct mipi_dsi_device *dsi = to_mipi_dsi_device(ctx->dev);
++    int ret;
++
+     ret = regulator_enable(ctx->vdd);
+     if (ret < 0) {
+         dev_err(ctx->dev, "Failed to enable vdd supply: %d\n", ret);
+@@ -488,10 +591,16 @@
+     ctx->pp_writes = 0;
+     ctx->pp_failed = 0;
+ 
+-    pp_t = ktime_get();
++    *pp_t = ktime_get();
+     ret = generic_panel_init_sequence(ctx);
+     if (ret < 0) {
+         dev_err(ctx->dev, "Panel init sequence failed: %d\n", ret);
++        /* PaperPlane (pp-0019), test boots: the panel's side at the failed write */
++        if (pp_testlog)
++            pr_info("pp_boot: panel fail write=%d rc=%d reset=%d vdd=%d iovcc=%d seq_ms=%lld\n",
++                    ctx->pp_writes, ret, gpiod_get_value_cansleep(ctx->reset_gpio),
++                    regulator_is_enabled(ctx->vdd), regulator_is_enabled(ctx->iovcc),
++                    ktime_ms_delta(ktime_get(), *pp_t));
+         goto disable_iovcc;
+     }
+ 
+@@ -512,26 +621,7 @@
+             dev_err(ctx->dev, "Failed to exit sleep mode: %d\n", ret);
+             goto disable_iovcc;
+         }
+-    }
+-
+-    pp_cmds_ms = ktime_ms_delta(ktime_get(), pp_t);
+-
+-    //msleep(ctx->delays.ready);
+-
+-    /* PaperPlane: the enable wait is slept in enable, after the video starts and before the backlight (4.4) */
+-    pr_info("pp_boot: panel prepare ms=%lld cmds_ms=%lld delays=%d/%d/%d enable_wait=%d\n",
+-            ktime_ms_delta(ktime_get(), pp_start), pp_cmds_ms,
+-            ctx->delays.prepare, ctx->delays.reset, ctx->delays.init, ctx->delays.enable);
+-    if (ctx->pp_read_mode) {
+-        u8 mode = 0;
+-        int r = mipi_dsi_dcs_get_power_mode(dsi, &mode);
+-        pr_info("pp_boot: panel check writes=%d failed=%d own_on=%d power_mode=0x%02x rc=%d\n",
+-                ctx->pp_writes, ctx->pp_failed, !ctx->pp_seq_on, mode, r);
+-    } else {
+-        pr_info("pp_boot: panel check writes=%d failed=%d own_on=%d power_mode=not_read\n",
+-                ctx->pp_writes, ctx->pp_failed, !ctx->pp_seq_on);
+     }
+-    ctx->prepared = true;
+ 
+     return 0;
+ 
+@@ -621,6 +711,11 @@
+     struct generic_panel *ctx = panel_to_generic_panel(panel);
+     ktime_t t = ktime_get();
+ 
++    /* PaperPlane (pp-0019): an unconfigured panel gets no backlight (drm_panel_enable skips it on an error) */
++    if (ctx->pp_dark) {
++        pr_info("pp_boot: panel enable dark=1\n");
++        return -EIO;
++    }
+     pp_sleep(ctx->delays.enable);
+     pr_info("pp_boot: panel enable ms=%lld delay=%d\n", ktime_ms_delta(ktime_get(), t), ctx->delays.enable);
+     return 0;
+@@ -702,6 +797,10 @@
+      */
+     ctx->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
+     ctx->pp_read_mode = of_property_read_bool(dev->of_node, "paperplane,read-power-mode");
++    {
++        u32 off_ms;
++        ctx->pp_off_ms = of_property_read_u32(dev->of_node, "paperplane,unprepare-delay-ms", &off_ms) ? -1 : off_ms;
++    }
+     if (IS_ERR(ctx->reset_gpio)) {
+         dev_err(dev, "cannot get reset gpio\n");
+         return PTR_ERR(ctx->reset_gpio);

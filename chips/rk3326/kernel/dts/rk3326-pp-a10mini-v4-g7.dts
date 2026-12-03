@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline (A10 Mini V4): the g6 tree
+ * (rk3326-pp-a10mini-v4-g6.dts) with the charger's DC detect pin (rk3326-pp-g7.dtsi) and the panel's start-up retry
+ * (kernel patch 1016): paperplane,unprepare-delay-ms, the retry's power-off time, is this device's 4.4 tree's
+ * unprepare-delay-ms (rk3326-a10mini-v4-60hz-30m.dtb, panel@0: 60). For the g7 kernel.
+ */
+
+#include "rk3326-pp-a10mini-v4-g6.dts"
+#include "rk3326-pp-g7.dtsi"
+
+&internal_display {
+	paperplane,unprepare-delay-ms = <60>;
+};

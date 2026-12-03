@@ -1,0 +1,40 @@
+{
+  "comment": "PokeMini, a libretro core of the custom menu (pokemini_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-pokemini:rk3326, libretro-pokemini:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-pokemini",
+  "version": "78656d461569",
+  "licence": "GPL-3.0-or-later (LICENSE)",
+  "source": {
+    "name": "pokemini",
+    "repo": "https://github.com/libretro/PokeMini",
+    "commit": "78656d4615691c393e65e48672ce5fff5b1f97d3",
+    "file": "pokemini-78656d4615691c393e65e48672ce5fff5b1f97d3.tar.gz",
+    "url": "https://codeload.github.com/libretro/PokeMini/tar.gz/78656d4615691c393e65e48672ce5fff5b1f97d3",
+    "sha256": "ded9849c2bc8c3b9ca363202324760f4d967f1536eb557364ef94e757fa675d2",
+    "licence": "GPL-3.0-or-later (LICENSE)"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-pokemini/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "pokemini_libretro.so"
+    ]
+  }
+}

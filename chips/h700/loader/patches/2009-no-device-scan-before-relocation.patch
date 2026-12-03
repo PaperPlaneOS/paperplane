@@ -1,0 +1,41 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] board_f: no device-tree scan before relocation
+
+PaperPlane, RG SP, trim "no-prereloc-scan".
+
+initf_dm() scanned the whole control device tree (168 nodes) against
+every driver's compatible list, uncached, to bind the root, the soc
+simple-bus, a fixed clock and psci: no node has a bootph-* tag, and only
+those drivers carry DM_FLAG_PRE_RELOC. Nothing in board_f uses them. The
+console UART was and is bound on demand by serial_check_stdout() under
+the root. initr_dm() drops the tree and scans again after relocation, as
+before.
+
+---
+--- a/common/board_f.c
++++ b/common/board_f.c
+@@ -835,9 +835,22 @@
+ 		return 0;
+ 
+ 	bootstage_start(BOOTSTAGE_ID_ACCUM_DM_F, "dm_f");
+-	ret = dm_init_and_scan(true);
++	/*
++	 * PaperPlane: no device-tree scan before relocation. On the RG SP it
++	 * binds only the root, the soc simple-bus, the fixed clocks and psci
++	 * (no node has a bootph-* tag), and nothing in board_f uses them: the
++	 * console UART is bound on demand by serial_check_stdout()
++	 * (drivers/serial/serial-uclass.c) in both cases, under the root. The
++	 * whole tree is dropped and scanned again in initr_dm().
++	 */
++	ret = dm_init(CONFIG_IS_ENABLED(OF_LIVE));
+ 	if (ret)
+ 		return ret;
++	if (CONFIG_IS_ENABLED(DM_EVENT)) {
++		ret = event_notify_null(EVT_DM_POST_INIT_F);
++		if (ret)
++			return ret;
++	}
+ 
+ 	ret = dm_autoprobe();
+ 	if (ret)

@@ -1,0 +1,146 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] bootstage: initcall durations and a mark at the kernel jump
+
+PaperPlane, RG SP, diagnostics "diag" (marks only).
+
+- Each initcall of board_f and board_r that takes 3 ms or more leaves a record
+  pp_i_<initcall> with its duration ("accum" in the kernel's /bootstage, like
+  dm_f). None is added between reserve_bootstage() and relocation, and 16
+  records stay free for the later marks.
+- pp_jump: a placeholder record written into the kernel's tree with the other
+  records, then set in place to the counter just before U-Boot cleans and
+  turns off its caches and jumps to the kernel. It splits the hand-off into
+  U-Boot's last part and the kernel's start.
+
+---
+--- a/arch/arm/lib/bootm.c
++++ b/arch/arm/lib/bootm.c
+@@ -51,10 +51,37 @@
+  *
+  * @fake: non-zero to do everything except actually boot
+  */
++#ifdef CONFIG_BOOTSTAGE_FDT
++/*
++ * PaperPlane: the report is written before the console line and the clean-up,
++ * so its last record, pp_jump, is a placeholder: here, just before the caches
++ * are cleaned and turned off, its value in the kernel's tree is set to the
++ * counter now (same size, in place). If the node is not found it keeps the
++ * time it was made at.
++ */
++static void pp_jump_stamp(void)
++{
++	const char *name;
++	int node;
++
++	if (!working_fdt)
++		return;
++	node = fdt_path_offset(working_fdt, "/bootstage/0");
++	if (node < 0)
++		return;
++	name = fdt_getprop(working_fdt, node, "name", NULL);
++	if (!name || strcmp(name, "pp_jump"))
++		return;
++	fdt_setprop_inplace_u32(working_fdt, node, "mark",
++				(u32)timer_get_boot_us());
++}
++#endif
++
+ static void announce_and_cleanup(int fake)
+ {
+ 	bootstage_mark_name(BOOTSTAGE_ID_BOOTM_HANDOFF, "start_kernel");
+ #ifdef CONFIG_BOOTSTAGE_FDT
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_jump");
+ 	bootstage_fdt_add_report();
+ #endif
+ 	bootstage_stash_default();
+@@ -75,6 +102,9 @@
+ 	 */
+ 	dm_remove_devices_active();
+ 
++#ifdef CONFIG_BOOTSTAGE_FDT
++	pp_jump_stamp();
++#endif
+ 	cleanup_before_linux();
+ }
+ 
+--- a/common/bootstage.c
++++ b/common/bootstage.c
+@@ -10,6 +10,7 @@
+ 
+ #define LOG_CATEGORY	LOGC_BOOT
+ 
++#include <board_f.h>
+ #include <bootstage.h>
+ #include <hang.h>
+ #include <log.h>
+@@ -149,6 +150,36 @@
+ 	return mark;
+ }
+ 
++#if !defined(CONFIG_XPL_BUILD)
++/*
++ * PaperPlane: called after each initcall of board_f/board_r (include/initcall.h).
++ * One that took 3 ms or more becomes a record named after it whose value is its
++ * duration: start_us is set, so the device tree gets it as "accum", like dm_f.
++ * No static variables (BSS is not usable before relocation). Nothing is added
++ * between reserve_bootstage() and relocation: the copy made then has room only
++ * for the names it had (bootstage_relocate()). 16 records stay free for the marks
++ * that follow, so the report keeps its later marks and fits the 4 KiB left for it.
++ */
++void pp_initcall_span(ulong start, const char *name)
++{
++	struct bootstage_data *data = gd->bootstage;
++	ulong now = timer_get_boot_us();
++	struct bootstage_record *rec;
++
++	if (!data || now - start < 3000 || data->rec_count >= RECORD_COUNT - 16)
++		return;
++	if (!(gd->flags & GD_FLG_RELOC) && gd->boardf &&
++	    gd->boardf->new_bootstage)
++		return;
++	rec = &data->record[data->rec_count++];
++	rec->time_us = now - start;
++	rec->start_us = start;
++	rec->name = name;
++	rec->flags = 0;
++	rec->id = data->next_id++;
++}
++#endif
++
+ ulong bootstage_error_name(enum bootstage_id id, const char *name)
+ {
+ 	return bootstage_add_record(id, name, BOOTSTAGEF_ERROR,
+--- a/include/initcall.h
++++ b/include/initcall.h
+@@ -12,13 +12,30 @@
+ 
+ _Static_assert(EVT_COUNT < 256, "Can only support 256 event types with 8 bits");
+ 
++/*
++ * PaperPlane: in U-Boot proper with bootstage on, an initcall of board_f/board_r
++ * that takes 3 ms or more leaves a record pp_i_<initcall> holding its duration
++ * (common/bootstage.c, pp_initcall_span()). One counter read per initcall.
++ */
++#if CONFIG_IS_ENABLED(BOOTSTAGE) && !defined(CONFIG_XPL_BUILD)
++unsigned long timer_get_boot_us(void);
++void pp_initcall_span(unsigned long start, const char *name);
++#define PP_INITCALL_START	unsigned long _pp_start = timer_get_boot_us();
++#define PP_INITCALL_END(_call)	pp_initcall_span(_pp_start, "pp_i_" #_call);
++#else
++#define PP_INITCALL_START
++#define PP_INITCALL_END(_call)
++#endif
++
+ #define INITCALL(_call) \
+ 	do { \
++		PP_INITCALL_START \
+ 		if (_call()) { \
+ 			printf("%s(): initcall %s() failed\n", __func__, \
+ 			       #_call); \
+ 			hang(); \
+ 		} \
++		PP_INITCALL_END(_call) \
+ 	} while (0)
+ 
+ #define INITCALL_EVT(_evt) \

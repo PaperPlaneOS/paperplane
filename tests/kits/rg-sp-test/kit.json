@@ -1,0 +1,54 @@
+{
+ "format": 1,
+ "name": "rg-sp-test",
+ "comment": "The RG SP test image: the default pair with a setup boot, test boots 2 to 4 and the plain entry last.",
+ "devices": [
+  "rg-sp"
+ ],
+ "entries": [
+  {
+   "name": "setup",
+   "args": [
+    "pp_testlog=1"
+   ],
+   "boots": 1
+  },
+  {
+   "name": "test",
+   "args": [
+    "pp_testlog=1"
+   ],
+   "boots": 3
+  },
+  {
+   "name": "plain",
+   "args": [],
+   "boots": 1
+  }
+ ],
+ "readme": [
+  "PaperPlane test image for the RG SP",
+  "",
+  "@BOOTS@ boots. Use a spare card. The first boot sets up the card",
+  "and takes longer.",
+  "",
+  "Boot 1: power on, wait for the menu, copy a GBA game to",
+  "Roms/GBA and PortMaster with a port you know to Roms/PORTS from",
+  "a computer, power off.",
+  "Boot 2: Wi-Fi on, connect to a network. Bluetooth on, pair a",
+  "pad, then at once turn Bluetooth off and on again: the pad is",
+  "still paired and connects. Power off from the menu.",
+  "Boot 3: as the menu appears, press Home on the pad and start",
+  "the game with it. About 10 s after the menu appeared, tap",
+  "Power: it sleeps. Tap Power: it plays on (press Home if the",
+  "pad does not work at once). Sleep and wake twice more in the",
+  "game. Back to the menu. Start the port with the built-in",
+  "buttons: it plays as before. Quit it. With Bluetooth on and",
+  "Wi-Fi connected, power off from the menu.",
+  "Boot 4: Bluetooth on, the pad connects. Start the game with",
+  "the pad, sleep and wake once. Back to the menu. Hold Power to",
+  "power off.",
+  "Boot 5 and later: the plain image. Bring back BOOT/logs and",
+  "GAMES/PaperPlane/logs."
+ ]
+}

@@ -1,0 +1,163 @@
+{
+ "format": 1,
+ "of": "packages/mesa/pins.json",
+ "comment": "The expected outputs of packages/mesa/pins.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "install": {
+   "tree": "work/mesa-build/h700/install",
+   "tarball": {
+    "path": "work/mesa-build/h700/mesa-install.tar.gz",
+    "sha256": "395e7816dbb1ce06c79b4c9fc556f61674c58968cbeacc25caf322d216b2a645",
+    "size": 5137148
+   },
+   "files": [
+    {
+     "path": "usr/include/EGL/eglext_angle.h",
+     "size": 19926,
+     "sha256": "df92523469632129b6b0c37bcade9fa8cc449e23e487beda2cc130b4e4bd1df5"
+    },
+    {
+     "path": "usr/include/EGL/eglmesaext.h",
+     "size": 2129,
+     "sha256": "e9119482f23bfa6a4fd006278d16434328fa91abcb6c55033959c262644d85f4"
+    },
+    {
+     "path": "usr/include/GL/internal/dri_interface.h",
+     "size": 82567,
+     "sha256": "03a91da7f918a5a70643ec64b750f19a90832230235d6b66076daf3fbf489149"
+    },
+    {
+     "path": "usr/include/gbm.h",
+     "size": 19165,
+     "sha256": "95f3b4a6ee5175c7cc5d47368d4efb100063fe49e5a6f5b19030ac2ceed73b81"
+    },
+    {
+     "path": "usr/include/gbm_backend_abi.h",
+     "size": 11460,
+     "sha256": "4eacf82b37a754dc5e64c89ab9c8a32ad8b96bfac12e91f7e217e7fa5c5602c5"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/gbm/dri_gbm.so",
+     "size": 133680,
+     "sha256": "d75b04ca1af47c8ede16d5d674a95c20a68946e34185ce814ee335b89e92b525"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libEGL_mesa.so.0.0.0",
+     "size": 396768,
+     "sha256": "4790e6cb8c51fce4b6ca1937b7d6468299c2e17683a8ec0c6835b17e20149391"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libgallium-26.2.4.so",
+     "size": 20690832,
+     "sha256": "6d655c1073f065fef98986c4665a5fec98730e88507af8638c103de12d90d2d5"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libgbm.so.1.0.0",
+     "size": 67656,
+     "sha256": "449fa22b243294a42880c46b9ca5548097535ea3770c0b0fba32a8acc28508d1"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/pkgconfig/dri.pc",
+     "size": 219,
+     "sha256": "71c09b7d10d00be1072d281b3ebb0772e3f1db303a628eed7485acab3b6cff5e"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/pkgconfig/gbm.pc",
+     "size": 233,
+     "sha256": "8d55b31bb8cb55f9646600db07b18855b4bad275ba9fdd01c92cc9533af49653"
+    },
+    {
+     "path": "usr/share/glvnd/egl_vendor.d/50_mesa.json",
+     "size": 105,
+     "sha256": "cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369"
+    }
+   ],
+   "links": [
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libEGL_mesa.so",
+     "target": "libEGL_mesa.so.0"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libEGL_mesa.so.0",
+     "target": "libEGL_mesa.so.0.0.0"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libgbm.so",
+     "target": "libgbm.so.1"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libgbm.so.1",
+     "target": "libgbm.so.1.0.0"
+    }
+   ],
+   "total_bytes": 21424740,
+   "elf": {
+    "usr/lib/aarch64-linux-gnu/gbm/dri_gbm.so": {
+     "needed": [
+      "libgallium-26.2.4.so",
+      "libdrm.so.2",
+      "libm.so.6",
+      "libc.so.6"
+     ],
+     "newest": [
+      "GLIBC_2.38"
+     ],
+     "size": 133680,
+     "type": "ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV)",
+     "soname": "dri_gbm.so",
+     "build_id": "4652e33723d5d681715c9e7701b1fe629efe2372"
+    },
+    "usr/lib/aarch64-linux-gnu/libEGL_mesa.so.0.0.0": {
+     "needed": [
+      "libgallium-26.2.4.so",
+      "libgbm.so.1",
+      "libdrm.so.2",
+      "libm.so.6",
+      "libc.so.6"
+     ],
+     "newest": [
+      "GLIBC_2.38"
+     ],
+     "size": 396768,
+     "type": "ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV)",
+     "soname": "libEGL_mesa.so.0",
+     "build_id": "614c35949c264ffa20714f89237dc099128b5ef7"
+    },
+    "usr/lib/aarch64-linux-gnu/libgallium-26.2.4.so": {
+     "needed": [
+      "libdrm.so.2",
+      "libz.so.1",
+      "libstdc++.so.6",
+      "libm.so.6",
+      "libgcc_s.so.1",
+      "libc.so.6"
+     ],
+     "newest": [
+      "CXXABI_1.3.9",
+      "GCC_3.0",
+      "GLIBCXX_3.4.29",
+      "GLIBC_2.38"
+     ],
+     "size": 20690832,
+     "type": "ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV)",
+     "soname": "libgallium-26.2.4.so",
+     "build_id": "97108837feba01666e0ab084be548b27fb03ce4b"
+    },
+    "usr/lib/aarch64-linux-gnu/libgbm.so.1.0.0": {
+     "needed": [
+      "libdrm.so.2",
+      "libm.so.6",
+      "libc.so.6"
+     ],
+     "newest": [
+      "GLIBC_2.34"
+     ],
+     "size": 67656,
+     "type": "ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV)",
+     "soname": "libgbm.so.1",
+     "build_id": "b9ece67967a9b95a90b969e4eeb3f8fb2bb26d4e"
+    }
+   }
+  }
+ }
+}

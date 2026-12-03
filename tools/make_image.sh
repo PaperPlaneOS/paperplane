@@ -1,0 +1,202 @@
+#!/bin/sh
+# One image from start to finish: the custom menu's frontend folder if asked, the image, then the frontend's own
+# checks of the image. A thin wrapper around tools/build_image.py. Writes only under work/ (or --out) here and in the
+# menu's build folders, never to a card or a device.
+#
+#   tools/make_image.sh                        asks what to build (the A10 Mini V4)
+#   tools/make_image.sh [--device NAME] KIND [--rebuild quick|full|none] [--frontend DIR] [--test KIT] [--out DIR] [--verify]
+#
+# --device: a folder of devices/ (a10mini-v4, the default; r36s, rg-sp, rg34xx), first or among the options.
+#
+# KIND:
+#   paperplane  the custom menu, from PAPERPLANE_MENU (default ../paperplane-menu beside this one), built for the
+#               device by its scripts/frontend.sh. --frontend DIR takes a folder already built instead.
+#   diag        no frontend: the text menu only
+#
+# --rebuild (paperplane, without --frontend): quick (the default) the parts of the frontend that change; full
+# everything from source; none pack what is already built.
+# --test KIT: a test kit (tests/kits/<name>): the test image, with the kit's test words, boot sequence, README and test
+# files. On the RK3326 the text menu's image is always a test image.
+# --out: where the image, its .sha256 and its manifest go. Default work/images-NAME.
+# --verify: builds the image twice, the second into a scratch folder, and compares them byte for byte.
+#
+# Environment: PAPERPLANE_MENU; the download cache's PP_DL and PP_OFFLINE (tools/fetch.py) reach the frontend's build.
+set -eu
+
+BASE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+
+usage() {
+	sed -n '2,/^set -eu$/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'
+	exit 2
+}
+
+stop() {
+	printf 'Stopped: %s\n' "$1" >&2
+	exit 1
+}
+
+# choose TITLE DEFAULT OPTION...: prints the list, reads a number, sets CHOICE to it.
+choose() {
+	title=$1
+	default=$2
+	shift 2
+	printf '\n%s:\n' "$title"
+	n=0
+	for option in "$@"; do
+		n=$((n + 1))
+		printf '  %d) %s\n' "$n" "$option"
+	done
+	while :; do
+		printf 'Select [%s]: ' "$default"
+		IFS= read -r CHOICE || exit 1
+		[ -n "$CHOICE" ] || CHOICE=$default
+		case $CHOICE in
+		*[!0-9]*) ;;
+		*) [ "$CHOICE" -ge 1 ] && [ "$CHOICE" -le "$n" ] && return 0 ;;
+		esac
+	done
+}
+
+KIND=
+VERIFY=0
+REBUILD=
+OUT=
+DEVICE=
+FRONTEND=
+KIT=
+
+if [ $# -ge 2 ] && [ "$1" = --device ]; then
+	DEVICE=$2
+	shift 2
+fi
+if [ $# -eq 0 ]; then
+	[ -t 0 ] || usage
+	choose "Image" 1 "PaperPlane" "Diagnostic"
+	case $CHOICE in 1) KIND=paperplane ;; 2) KIND=diag ;; esac
+	if [ "$KIND" != diag ]; then
+		choose "Rebuild" 1 "Quick" "Full" "None"
+		case $CHOICE in 1) REBUILD=quick ;; 2) REBUILD=full ;; 3) REBUILD=none ;; esac
+	fi
+	printf '\n'
+else
+	KIND=$1
+	shift
+	while [ $# -gt 0 ]; do
+		if [ "$1" = --verify ]; then
+			VERIFY=1
+			shift
+			continue
+		fi
+		[ $# -ge 2 ] || usage
+		case $1 in
+		--rebuild) REBUILD=$2 ;;
+		--out) OUT=$2 ;;
+		--device) DEVICE=$2 ;;
+		--frontend) FRONTEND=$2 ;;
+		--test) KIT=$2 ;;
+		*) usage ;;
+		esac
+		shift 2
+	done
+fi
+
+[ -n "$DEVICE" ] || DEVICE=a10mini-v4
+case $DEVICE in *[!a-z0-9-]* | '') usage ;; esac
+[ -f "$BASE/devices/$DEVICE/device.json" ] || usage
+case $KIND in paperplane | diag) ;; *) usage ;; esac
+case $REBUILD in '' | quick | full | none) ;; *) usage ;; esac
+if [ "$KIND" = diag ]; then
+	[ -z "$REBUILD" ] || [ "$REBUILD" = none ] || stop "--rebuild: diag has no frontend to rebuild"
+	[ -z "$FRONTEND" ] || stop "--frontend: diag has no frontend"
+elif [ -n "$FRONTEND" ]; then
+	[ -z "$REBUILD" ] || stop "--rebuild: --frontend takes a folder already built"
+	[ -f "$FRONTEND/frontend.json" ] || stop "no frontend.json in $FRONTEND"
+	FRONTEND=$(CDPATH='' cd -- "$FRONTEND" && pwd)
+else
+	[ -n "$REBUILD" ] || REBUILD=quick
+fi
+if [ -n "$KIT" ]; then
+	[ -f "$KIT/kit.json" ] || stop "no kit.json in $KIT"
+	KIT=$(CDPATH='' cd -- "$KIT" && pwd)
+fi
+
+# The menu's checkout and its platform for the device's chip (its frontend.sh: PLATFORM, and DEVICE for an H700
+# device other than its default, the RG SP).
+REPO=
+ENTRY=scripts/frontend.sh
+if [ "$KIND" = paperplane ] && [ -z "$FRONTEND" ]; then
+	REPO=${PAPERPLANE_MENU:-$BASE/../paperplane-menu}
+	[ -f "$REPO/$ENTRY" ] || stop "no $ENTRY in $REPO"
+	REPO=$(CDPATH='' cd -- "$REPO" && pwd)
+fi
+CHIP=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["chip"])' "$BASE/devices/$DEVICE/device.json")
+MENU_DEVICE=
+[ "$CHIP" != h700 ] || [ "$DEVICE" = rg-sp ] || MENU_DEVICE=$DEVICE
+
+[ -n "$OUT" ] || OUT=$BASE/work/images-$DEVICE
+WORK=$BASE/work/make-image/$DEVICE-$KIND
+mkdir -p "$WORK" "$OUT"
+OUT=$(CDPATH='' cd -- "$OUT" && pwd)
+
+export PAPERPLANE_BASE="$BASE"
+export PYTHONDONTWRITEBYTECODE=1
+cd "$BASE"
+
+# The menu's RetroArch steps need PaperPlane's Mesa and glvnd builds (the menu's README.md, "Build").
+export MESA_TARBALL="${MESA_TARBALL:-$BASE/work/mesa-build/h700/mesa-install.tar.gz}"
+export GLVND_DIR="${GLVND_DIR:-$BASE/work/h700-glvnd}" GL_BUILD_DIR="${GL_BUILD_DIR:-$BASE/work/gl-build-debs}"
+
+# menu ARGS...: the menu's frontend.sh for the device's chip.
+menu() {
+	if [ -n "$MENU_DEVICE" ]; then
+		PLATFORM=$CHIP DEVICE=$MENU_DEVICE sh "$REPO/$ENTRY" "$@"
+	else
+		PLATFORM=$CHIP sh "$REPO/$ENTRY" "$@"
+	fi
+}
+
+if [ -n "$REPO" ]; then
+	# The build's own output is shown as it comes; its exit status travels on the last line.
+	{
+		(cd "$REPO" && menu build "$REBUILD") 2>&1 && printf 'EXIT=0\n' || printf 'EXIT=failed\n'
+	} | tee "$WORK/frontend.log" | sed '/^EXIT=/d'
+	[ "$(tail -n 1 "$WORK/frontend.log")" = "EXIT=0" ] || stop "the $KIND frontend did not build"
+	FRONTEND=$(sed -n 's/^FRONTEND_DIR=//p' "$WORK/frontend.log" | tail -n 1)
+	[ -f "$FRONTEND/frontend.json" ] || stop "the $KIND frontend named no frontend folder"
+fi
+
+# build WORK_DIR OUT_DIR: one run of the builder; sets IMAGE to the image it wrote.
+build() {
+	log=$1/build.log
+	mkdir -p "$1" "$2"
+	set -- --out "$2" --work-dir "$1"
+	[ -z "$FRONTEND" ] || set -- "$@" --frontend "$FRONTEND"
+	[ -z "$KIT" ] || set -- "$@" --test "$KIT"
+	if ! python3 -I tools/build_image.py --device "$DEVICE" "$@" >"$log" 2>&1; then
+		cat "$log" >&2
+		stop "the image builder refused"
+	fi
+	IMAGE=$(sed -n 's/^Image:    //p' "$log")
+	[ -f "$IMAGE" ] || stop "the builder named no image"
+}
+
+build "$WORK/a" "$OUT"
+FIRST=$IMAGE
+cat "$WORK/a/build.log"
+
+# --verify: the second build goes to a scratch folder of this script's own and is removed after the compare.
+if [ "$VERIFY" = 1 ]; then
+	rm -rf "$WORK/b-out"
+	build "$WORK/b" "$WORK/b-out"
+	cmp "$FIRST" "$IMAGE" || stop "two builds of the same inputs differ: $FIRST and $IMAGE"
+	rm -rf "$WORK/b-out"
+	printf 'Second build: identical\n'
+fi
+
+if [ -n "$REPO" ]; then
+	(cd "$REPO" && menu check "$FIRST" "$WORK/a/rootfs") >"$WORK/check.log" 2>&1 ||
+		{ cat "$WORK/check.log" >&2; stop "the $KIND frontend's checks found problems"; }
+	printf 'Checks: passed (%s)\n' "$WORK/check.log"
+fi
+
+printf '\nImage:   %s\nSHA-256: %s\n' "$FIRST" "$(cut -d' ' -f1 "$FIRST.sha256")"

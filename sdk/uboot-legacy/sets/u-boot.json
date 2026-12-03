@@ -1,0 +1,289 @@
+{
+ "note": "The host tools of the RK3326 vendor U-Boot's build (packages/u-boot-rockchip-bsp), installed offline on the uboot-legacy SDK by sdk/uboot-legacy/Dockerfile (stage set). The set is what `apt-get install --no-install-recommends make gcc libc6-dev libssl-dev bc perl cpio kmod patch xz-utils lzop python-is-python3` resolves to on the base image (amd64) at the snapshot, less the base set. Each file's SHA-256 and size are the ones in Debian's signed indexes of the snapshot (sdk/uboot-legacy/index.json). Build only.",
+ "request": "make gcc libc6-dev libssl-dev bc perl cpio kmod patch xz-utils lzop python-is-python3",
+ "snapshot": "20260824T000000Z",
+ "base_image": "mirror.gcr.io/library/debian@sha256:e5b6442dd2e9684cf5e87d8338b5968f3b348636fc0be6d7850a381e3731a2bd",
+ "platform": "linux/amd64",
+ "index_pinned_in": "sdk/uboot-legacy/index.json",
+ "debs": [
+  {
+   "package": "bc",
+   "version": "1.07.1-2+b2",
+   "archive": "debian",
+   "pool": "pool/main/b/bc/bc_1.07.1-2+b2_amd64.deb",
+   "file": "bc_1.07.1-2+b2_amd64.deb",
+   "size": 108984,
+   "sha256": "ab18fc8127b384ba094dd2b83716b2197cc773573728ffcebb594918a27ba994"
+  },
+  {
+   "package": "cpio",
+   "version": "2.13+dfsg-7.1~deb11u1",
+   "archive": "debian",
+   "pool": "pool/main/c/cpio/cpio_2.13+dfsg-7.1~deb11u1_amd64.deb",
+   "file": "cpio_2.13+dfsg-7.1~deb11u1_amd64.deb",
+   "size": 244864,
+   "sha256": "20e99248f16d78b52095f29f60e203cbff26871411788e22a5ff4c934e79ab40"
+  },
+  {
+   "package": "kmod",
+   "version": "28-1",
+   "archive": "debian",
+   "pool": "pool/main/k/kmod/kmod_28-1_amd64.deb",
+   "file": "kmod_28-1_amd64.deb",
+   "size": 92840,
+   "sha256": "177cc612b3c408d9b60d7b201d74c8dfe468e6e144a1694554dedeb8d2ec8e02"
+  },
+  {
+   "package": "libexpat1",
+   "version": "2.2.10-2+deb11u7",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/e/expat/libexpat1_2.2.10-2+deb11u7_amd64.deb",
+   "file": "libexpat1_2.2.10-2+deb11u7_amd64.deb",
+   "size": 99160,
+   "sha256": "2222da786f50af548dbd4080aaa72c91d79dd29911d76e077a0a2ceaf08a057d"
+  },
+  {
+   "package": "libgdbm-compat4",
+   "version": "1.19-2",
+   "archive": "debian",
+   "pool": "pool/main/g/gdbm/libgdbm-compat4_1.19-2_amd64.deb",
+   "file": "libgdbm-compat4_1.19-2_amd64.deb",
+   "size": 44744,
+   "sha256": "e62caed68b0ffaa03b5fa539d6fdc08c4151f66236d5878949bead0b71b7bb09"
+  },
+  {
+   "package": "libgdbm6",
+   "version": "1.19-2",
+   "archive": "debian",
+   "pool": "pool/main/g/gdbm/libgdbm6_1.19-2_amd64.deb",
+   "file": "libgdbm6_1.19-2_amd64.deb",
+   "size": 64852,
+   "sha256": "e54cfe4d8b8f209bb7df31a404ce040f7c2f9b1045114a927a7e1061cdf90727"
+  },
+  {
+   "package": "libkmod2",
+   "version": "28-1",
+   "archive": "debian",
+   "pool": "pool/main/k/kmod/libkmod2_28-1_amd64.deb",
+   "file": "libkmod2_28-1_amd64.deb",
+   "size": 55580,
+   "sha256": "7e3799002afb2573c603490db4fe0271026881be1d6df426d49dbe014c0c52ec"
+  },
+  {
+   "package": "liblzo2-2",
+   "version": "2.10-2",
+   "archive": "debian",
+   "pool": "pool/main/l/lzo2/liblzo2-2_2.10-2_amd64.deb",
+   "file": "liblzo2-2_2.10-2_amd64.deb",
+   "size": 56912,
+   "sha256": "4f08e092c76e425295a498cd547dc9b8f6a595473f3020ab8c96309b29872636"
+  },
+  {
+   "package": "libmpdec3",
+   "version": "2.5.1-1",
+   "archive": "debian",
+   "pool": "pool/main/m/mpdecimal/libmpdec3_2.5.1-1_amd64.deb",
+   "file": "libmpdec3_2.5.1-1_amd64.deb",
+   "size": 87652,
+   "sha256": "816404866f754d5662d69db50072018dccb78cf372fc38e0be961fab0f57d741"
+  },
+  {
+   "package": "libncurses6",
+   "version": "6.2+20201114-2+deb11u2",
+   "archive": "debian",
+   "pool": "pool/main/n/ncurses/libncurses6_6.2+20201114-2+deb11u2_amd64.deb",
+   "file": "libncurses6_6.2+20201114-2+deb11u2_amd64.deb",
+   "size": 102316,
+   "sha256": "5b75c540d26d0525f231d39e5cf27ea7919d57305ba7101ea430c975369095eb"
+  },
+  {
+   "package": "libncursesw6",
+   "version": "6.2+20201114-2+deb11u2",
+   "archive": "debian",
+   "pool": "pool/main/n/ncurses/libncursesw6_6.2+20201114-2+deb11u2_amd64.deb",
+   "file": "libncursesw6_6.2+20201114-2+deb11u2_amd64.deb",
+   "size": 132344,
+   "sha256": "70ed9c6f35a9de73a01b042d740d92c46bbc0392ca4e63ee984417bd8a4eca3a"
+  },
+  {
+   "package": "libperl5.32",
+   "version": "5.32.1-4+deb11u5",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/p/perl/libperl5.32_5.32.1-4+deb11u5_amd64.deb",
+   "file": "libperl5.32_5.32.1-4+deb11u5_amd64.deb",
+   "size": 4102112,
+   "sha256": "d5ee0eb7e80357207a435f3db98271d70a4bd160756dbaee93b9634d6a293a3c"
+  },
+  {
+   "package": "libpython3-stdlib",
+   "version": "3.9.2-3",
+   "archive": "debian",
+   "pool": "pool/main/p/python3-defaults/libpython3-stdlib_3.9.2-3_amd64.deb",
+   "file": "libpython3-stdlib_3.9.2-3_amd64.deb",
+   "size": 21400,
+   "sha256": "f903a5e24fd155cf09f25823a75c95a7de03a408ab699fe05c2c2930cbe018e3"
+  },
+  {
+   "package": "libpython3.9-minimal",
+   "version": "3.9.2-1+deb11u7",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/p/python3.9/libpython3.9-minimal_3.9.2-1+deb11u7_amd64.deb",
+   "file": "libpython3.9-minimal_3.9.2-1+deb11u7_amd64.deb",
+   "size": 806628,
+   "sha256": "9ea89d2bd9ca3dc91138fde6c964e5f0e5058520d2ac2b9ff21c909cfc495736"
+  },
+  {
+   "package": "libpython3.9-stdlib",
+   "version": "3.9.2-1+deb11u7",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/p/python3.9/libpython3.9-stdlib_3.9.2-1+deb11u7_amd64.deb",
+   "file": "libpython3.9-stdlib_3.9.2-1+deb11u7_amd64.deb",
+   "size": 1684888,
+   "sha256": "649d81cecc72eafea5c997a9fa2146c068e7fe8e046c6ab8ed411297e78c623f"
+  },
+  {
+   "package": "libreadline8",
+   "version": "8.1-1",
+   "archive": "debian",
+   "pool": "pool/main/r/readline/libreadline8_8.1-1_amd64.deb",
+   "file": "libreadline8_8.1-1_amd64.deb",
+   "size": 168612,
+   "sha256": "162ba9fdcde81b5502953ed4d84b24e8ad4e380bbd02990ab1a0e3edffca3c22"
+  },
+  {
+   "package": "libsqlite3-0",
+   "version": "3.34.1-3+deb11u1",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/s/sqlite3/libsqlite3-0_3.34.1-3+deb11u1_amd64.deb",
+   "file": "libsqlite3-0_3.34.1-3+deb11u1_amd64.deb",
+   "size": 796652,
+   "sha256": "a61ad6c12ec96c443d99b9b05a529025916bfe83bda6ded7f654907d6b501a46"
+  },
+  {
+   "package": "libssl-dev",
+   "version": "1.1.1w-0+deb11u8",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/o/openssl/libssl-dev_1.1.1w-0+deb11u8_amd64.deb",
+   "file": "libssl-dev_1.1.1w-0+deb11u8_amd64.deb",
+   "size": 1822428,
+   "sha256": "d26a8e09f0fec2e67a4fde0cb40ca0dceae0eec4a33a5bceb2f6211b63d7f71b"
+  },
+  {
+   "package": "lzop",
+   "version": "1.04-2",
+   "archive": "debian",
+   "pool": "pool/main/l/lzop/lzop_1.04-2_amd64.deb",
+   "file": "lzop_1.04-2_amd64.deb",
+   "size": 84236,
+   "sha256": "84c1650e9cbbe08da100606159d84babcb1da590d244cefb2f0aa66db1a24275"
+  },
+  {
+   "package": "make",
+   "version": "4.3-4.1",
+   "archive": "debian",
+   "pool": "pool/main/m/make-dfsg/make_4.3-4.1_amd64.deb",
+   "file": "make_4.3-4.1_amd64.deb",
+   "size": 395632,
+   "sha256": "a1a83af8cbd854af887b72ad196b1f4af58387815e21ced1000253a116a46e2a"
+  },
+  {
+   "package": "media-types",
+   "version": "4.0.0",
+   "archive": "debian",
+   "pool": "pool/main/m/media-types/media-types_4.0.0_all.deb",
+   "file": "media-types_4.0.0_all.deb",
+   "size": 30308,
+   "sha256": "f9835dcf3cdbaf163104d4e511c9c4e0f41a56822e147e57f28f749fcbf7d44c"
+  },
+  {
+   "package": "patch",
+   "version": "2.7.6-7",
+   "archive": "debian",
+   "pool": "pool/main/p/patch/patch_2.7.6-7_amd64.deb",
+   "file": "patch_2.7.6-7_amd64.deb",
+   "size": 127848,
+   "sha256": "8c6d49b771530dbe26d7bd060582dc7d2b4eeb603a20789debc1ef4bbbc4ef67"
+  },
+  {
+   "package": "perl-modules-5.32",
+   "version": "5.32.1-4+deb11u5",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/p/perl/perl-modules-5.32_5.32.1-4+deb11u5_all.deb",
+   "file": "perl-modules-5.32_5.32.1-4+deb11u5_all.deb",
+   "size": 2823424,
+   "sha256": "fb6770bd430cfa83601ab6e240d5f31d9bd91ab74c0b1f5f10d39a3e1604923f"
+  },
+  {
+   "package": "perl",
+   "version": "5.32.1-4+deb11u5",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/p/perl/perl_5.32.1-4+deb11u5_amd64.deb",
+   "file": "perl_5.32.1-4+deb11u5_amd64.deb",
+   "size": 293632,
+   "sha256": "70a3557dd306c3c5c6a2cda71dc4d3013aa8684bdc4b117f441a841eb76be5fc"
+  },
+  {
+   "package": "python-is-python3",
+   "version": "3.9.2-1",
+   "archive": "debian",
+   "pool": "pool/main/w/what-is-python/python-is-python3_3.9.2-1_all.deb",
+   "file": "python-is-python3_3.9.2-1_all.deb",
+   "size": 2800,
+   "sha256": "5f0b89923a254a629142c7d386444913cfb8703e3e613c9bb795dbb0891dd617"
+  },
+  {
+   "package": "python3-minimal",
+   "version": "3.9.2-3",
+   "archive": "debian",
+   "pool": "pool/main/p/python3-defaults/python3-minimal_3.9.2-3_amd64.deb",
+   "file": "python3-minimal_3.9.2-3_amd64.deb",
+   "size": 38248,
+   "sha256": "159320ef8a2d740dcc2245c7f0ac0e678b2796354044c90760fe2a4c6ef117b4"
+  },
+  {
+   "package": "python3.9-minimal",
+   "version": "3.9.2-1+deb11u7",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/p/python3.9/python3.9-minimal_3.9.2-1+deb11u7_amd64.deb",
+   "file": "python3.9-minimal_3.9.2-1+deb11u7_amd64.deb",
+   "size": 1943748,
+   "sha256": "923ab4e953514541a35700be63006d6fccc36747b409bae9f7c647f53c65023b"
+  },
+  {
+   "package": "python3.9",
+   "version": "3.9.2-1+deb11u7",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/p/python3.9/python3.9_3.9.2-1+deb11u7_amd64.deb",
+   "file": "python3.9_3.9.2-1+deb11u7_amd64.deb",
+   "size": 468468,
+   "sha256": "0f8d703dff3c7027376eff3c691f1811f4ca302bc07d052b4bada28ea8407fc5"
+  },
+  {
+   "package": "python3",
+   "version": "3.9.2-3",
+   "archive": "debian",
+   "pool": "pool/main/p/python3-defaults/python3_3.9.2-3_amd64.deb",
+   "file": "python3_3.9.2-3_amd64.deb",
+   "size": 37880,
+   "sha256": "6d9375916c5c0d670df708bed3e8c033ce4b197a580d536ce39d1170c67a4c95"
+  },
+  {
+   "package": "readline-common",
+   "version": "8.1-1",
+   "archive": "debian",
+   "pool": "pool/main/r/readline/readline-common_8.1-1_all.deb",
+   "file": "readline-common_8.1-1_all.deb",
+   "size": 73736,
+   "sha256": "3f947176ef949f93e4ad5d76c067d33fa97cf90b62ee0748acb4f5f64790edc8"
+  },
+  {
+   "package": "xz-utils",
+   "version": "5.2.5-2.1~deb11u2",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/x/xz-utils/xz-utils_5.2.5-2.1~deb11u2_amd64.deb",
+   "file": "xz-utils_5.2.5-2.1~deb11u2_amd64.deb",
+   "size": 220832,
+   "sha256": "7774845cfb3d26aa1a1130a4aabcc1792a95a07f39570ce9eabd876b750deae0"
+  }
+ ]
+}

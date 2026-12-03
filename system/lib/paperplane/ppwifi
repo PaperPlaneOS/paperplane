@@ -1,0 +1,2624 @@
+#!/bin/sh
+# ppwifi: PaperPlane's Wi-Fi, one command for every frontend.
+#
+#   ppwifi status              key=value lines, from files only; returns at once
+#   ppwifi activity            what is running now, for shutdown.sh's record; returns at once
+#   ppwifi on | off            remembered on GAMES; the work runs detached, poll status
+#   ppwifi scan                detached; then ppwifi scan_results
+#   ppwifi scan_results        bssid<TAB>freq<TAB>signal<TAB>flags<TAB>ssid lines
+#   ppwifi connect SSID [PSK]  detached; adds or updates the network, connects, saves it
+#   ppwifi connect_hex HEX [PSK]  the same with the name in hex; no PSK: as saved, or open
+#   ppwifi forget SSID         detached; removes the saved network (forget_hex HEX: by hex)
+#   ppwifi list                saved networks, one ssid=... line each (works while off)
+#   ppwifi suspend             before a frontend writes mem: Wi-Fi fully off, bounded
+#   ppwifi resume              after the frontend draws again: back on if it was; at once
+#   ppwifi shutdown            from shutdown.sh: fully off, bounded; the saved choice stays
+#   ppwifi boot                from boot.sh after the first frame: the test file, or on if saved
+#   ppwifi boot on             from reboottest: on for this boot only; the saved choice is kept
+#   ppwifi selftest            detached: the test in GAMES/PaperPlane/wifi-test.txt
+#
+# Rules: one lock serialises every change; every step has a time limit; a failed or timed-out "on" always ends
+# fully off. "Off" means no Wi-Fi process, the interface gone and every Wi-Fi module unloaded, in reverse load
+# order. A step that overruns is left behind, never waited for (a task stuck in the kernel can't be killed): only
+# "stuck" is reported, and nothing loads again until a reboot. Each change is one line in run/paperplane/wifi.log.
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+
+SELF=${PPWIFI_SELF:-$LIB/ppwifi}
+DEVICE_CONF=${PPWIFI_DEVICE_CONF:-$PAPERPLANE_ROOT/etc/ppwifi/device.conf}
+BIN=${PPWIFI_BIN:-$PAPERPLANE_ROOT/usr/sbin}
+# Process and clock reads: the real /proc, also under tests (pids are real there too).
+PIDPROC=${PPWIFI_PIDPROC:-/proc}
+R=${PPWIFI_RUN:-$PAPERPLANE_ROOT/run/ppwifi}
+LOG=$RUN_DIR/wifi.log
+ERR=$RUN_DIR/ppwifi.err
+LOCK=$R/lock
+CTRL=$R/wpa
+# The file transfer (ppxfer): stopped first whenever Wi-Fi goes off.
+XFER_RUN=${PPXFER_RUN:-$PAPERPLANE_ROOT/run/ppxfer}
+# The SSH server (ppssh): stopped with the file transfer, and started once Wi-Fi is on
+# when the person's switch, saved on GAMES, is on.
+SSH_RUN=${PPSSH_RUN:-$PAPERPLANE_ROOT/run/ppssh}
+SSH_ENABLED=$GAMES_MNT/PaperPlane/ssh/enabled
+GAMES_DIR=$GAMES_MNT/PaperPlane/wifi
+CONF=$GAMES_DIR/wpa_supplicant.conf
+ENABLED=$GAMES_DIR/enabled
+TEST_FILE=$GAMES_MNT/PaperPlane/wifi-test.txt
+TEST_DONE=$GAMES_MNT/PaperPlane/wifi-test-done.txt
+# The commands the host tests replace. BusyBox's ash runs its own applets before anything on
+# PATH, so a stand-in is only reached by a path.
+INSMOD=${PPWIFI_INSMOD:-insmod}
+RMMOD=${PPWIFI_RMMOD:-rmmod}
+IP=${PPWIFI_IP:-ip}
+UDHCPC=${PPWIFI_UDHCPC:-udhcpc}
+PING=${PPWIFI_PING:-ping}
+
+# Time limits, in tenths of a second. Suspend and shutdown also have a total budget; the
+# frontend's own wait is longer than SUSPEND_BUDGET.
+T_LOCK_USER=${PPWIFI_T_LOCK_USER:-600}
+T_LOCK_SLEEP=${PPWIFI_T_LOCK_SLEEP:-40}
+T_INSMOD=${PPWIFI_T_INSMOD:-80}
+T_IFACE=${PPWIFI_T_IFACE:-80}
+T_CMD=${PPWIFI_T_CMD:-30}
+# Bringing the interface up powers the chip on, loads its firmware and calibrates the radio.
+T_UP=${PPWIFI_T_UP:-100}
+T_WPA=${PPWIFI_T_WPA:-60}
+# Off stops wpa_cli and udhcpc first (T_STOP_HELPERS), then wpa_supplicant (T_STOP); see do_off.
+# On the device wpa_supplicant never ended on TERM: every connected off KILLed it at the end of
+# T_STOP (runs 2 to 4, killed=wpa_supplicant wpa_ms=1690-1720 with 1.5 s). Its deauthentication
+# has had 0.3 s by then, and the modules are unloaded right after, so it gets 0.3 s.
+T_STOP_HELPERS=${PPWIFI_T_STOP_HELPERS:-10}
+T_STOP=${PPWIFI_T_STOP:-3}
+# A process KILLed inside a driver call ends only when the call returns. Past the 0.5 s after
+# KILL, up to T_EXIT more for it before the interface and the modules, within the budget, less
+# T_RESERVE for the steps after.
+T_EXIT=${PPWIFI_T_EXIT:-15}
+T_RESERVE=${PPWIFI_T_RESERVE:-15}
+T_RMMOD=${PPWIFI_T_RMMOD:-50}
+T_SCAN=${PPWIFI_T_SCAN:-80}
+T_ASSOC=${PPWIFI_T_ASSOC:-300}
+# A connect that never gets past SCANNING in this long: the network is not in reach.
+T_NOTFOUND=${PPWIFI_T_NOTFOUND:-150}
+T_LEASE=${PPWIFI_T_LEASE:-300}
+SUSPEND_BUDGET=${PPWIFI_SUSPEND_BUDGET:-100}
+SHUTDOWN_BUDGET=${PPWIFI_SHUTDOWN_BUDGET:-50}
+# A sleep's off: once SUSPEND_BUDGET is spent, each step still gets one short
+# try of T_TRY (cap), so a slow step costs the steps after it nothing and only one that hangs through its try ends
+# stuck. A power-off has none (TRY 0: shutdown.sh's watchdog).
+T_TRY=${PPWIFI_T_TRY:-5}
+TRY=0
+NICE=10
+# udhcpc (BusyBox 1.37): rounds of DHCP_TRIES discovers DHCP_GAP s apart, then DHCP_PAUSE s
+# before the next round, until a lease. An offer counts only within its own round: udhcpc stops
+# listening at the end of a round (leasefail) and starts the next with a new xid. It starts at
+# association (dhcp_check), not at on.
+DHCP_TRIES=6
+DHCP_GAP=1
+DHCP_PAUSE=1
+
+# The device's three Wi-Fi switches (devices/<name>/device.json; the image builder writes them to
+# /etc/paperplane-device). Read by device_facts (common.sh) when one is first asked, once per process,
+# never on the way to a first frame. Off unless the value is exactly 1, and off with no facts file;
+# cleared here so that nothing from the environment can stand in for one.
+#   PP_WIFI_KEEP_LEASE     a sleep, a power-off and a person's off KILL udhcpc: no release (dhcp_keep)
+#   PP_WIFI_ASK_ADDRESS    udhcpc asks for the network's last address (dhcp_ask_*, addr_card_*)
+#   PP_WIFI_CHANNEL_FIRST  wpa_supplicant's first scan on the saved networks' channels (chan_*)
+# The SDIO host's steps (host_*, the probe retry) need no switch: device.conf's PPWIFI_SDIO_HOST,
+# PPWIFI_SDIO_MATCH and PPWIFI_SDIO_DRIVER (the data's wireless section) are empty on a device without one.
+PP_WIFI_KEEP_LEASE= PP_WIFI_ASK_ADDRESS= PP_WIFI_CHANNEL_FIRST=
+sw_keep_lease() { device_facts; [ "${PP_WIFI_KEEP_LEASE:-0}" = 1 ]; }
+sw_ask_address() { device_facts; [ "${PP_WIFI_ASK_ADDRESS:-0}" = 1 ]; }
+sw_channel_first() { device_facts; [ "${PP_WIFI_CHANNEL_FIRST:-0}" = 1 ]; }
+
+# ------------------------------------------------------------------ helpers
+
+# Sets NOW_MS from the real uptime. No fork.
+now_ms() {
+    local s i f
+    s=
+    read -r s _ <"$PIDPROC/uptime" 2>/dev/null || :
+    i=${s%%.*}
+    f=${s#*.}
+    f=${f#0}
+    is_uint "$i" || i=0
+    is_uint "$f" || f=0
+    NOW_MS=$(( i * 1000 + f * 10 ))
+}
+
+# One line per event: uptime in ms, the event, then key=value words. Never a password.
+wlog() {
+    now_ms
+    printf '%s %s\n' "$NOW_MS" "$*" >>"$LOG" 2>/dev/null
+}
+
+# Writes a small file whole: a reader sees the old or the new contents, never half.
+put() {
+    printf '%s\n' "$2" >"$1.tmp.$$" 2>/dev/null && mv -f "$1.tmp.$$" "$1"
+}
+
+flag() { [ -e "$R/$1" ]; }
+
+# No server outlives Wi-Fi: the file transfer stops before anything here does. Nothing is run
+# when it never started (no pid file), so a sleep without it costs one stat.
+stop_xfer() {
+    [ -e "$XFER_RUN/pid" ] || return 0
+    "$LIB/ppxfer" stop "$1" </dev/null >/dev/null 2>>"$ERR"
+}
+
+# The same for the SSH server, and its sessions. A sleep without it costs one stat.
+stop_ssh() {
+    [ -e "$SSH_RUN/pid" ] || return 0
+    "$LIB/ppssh" stop "$1" </dev/null >/dev/null 2>>"$ERR"
+}
+
+# Once Wi-Fi is on: the SSH server, only when its saved switch is on (one read, no fork otherwise).
+# ppssh returns once the server is up or has failed (about half a second at most).
+follow_ssh() {
+    read_first_line "$SSH_ENABLED"
+    [ "$LINE" = 1 ] || return 0
+    [ -x "$LIB/ppssh" ] || return 0
+    "$LIB/ppssh" follow wifi_on </dev/null >/dev/null 2>>"$ERR"
+}
+
+# True while pid $1 exists and has not exited. Reads /proc/PID/stat: "pid (comm) S ...".
+alive() {
+    local line st
+    line=
+    IFS= read -r line 2>/dev/null <"$PIDPROC/$1/stat" || [ -n "$line" ] || return 1
+    st=${line##*) }
+    st=${st%% *}
+    [ "$st" != Z ] && [ "$st" != X ]
+}
+
+# run_bounded TENTHS CMD...: CMD (a program, never a shell function) in the background, polled
+# every 0.02 s for its first 0.1 s (most steps end in a few ms), then every 0.1 s, never waited
+# for while it runs. Returns its status; 124 if it ran out of time
+# and KILL ended it; 125 if it is still there after KILL (stuck in the kernel), and then LEFT
+# holds its pid. TIMED_OUT is 1 in both cases, 0 otherwise, so a program's own status of 124
+# or more isn't taken for a timeout. Output goes to ERR, or to the file named in RB_OUT (reset
+# after each call).
+run_bounded() {
+    local limit n pid out keep
+    limit=$1
+    shift
+    LEFT=
+    TIMED_OUT=0
+    out=${RB_OUT:-$ERR}
+    RB_OUT=
+    if [ "$out" = "$ERR" ]; then
+        "$@" </dev/null >>"$ERR" 2>&1 &
+    else
+        "$@" </dev/null >"$out" 2>>"$ERR" &
+    fi
+    pid=$!
+    n=0
+    while [ "$n" -lt 5 ] && alive "$pid"; do sleep 0.02; n=$(( n + 1 )); done
+    n=1
+    while alive "$pid"; do
+        if [ "$n" -ge "$limit" ]; then
+            TIMED_OUT=1
+            kill -KILL "$pid" 2>/dev/null
+            # Up to 0.5 s for it to go, within the budget (none once it is spent).
+            keep=$CAP; cap 5; limit=$CAP; CAP=$keep
+            n=0
+            while alive "$pid" && [ "$n" -lt "$limit" ]; do sleep 0.1; n=$(( n + 1 )); done
+            if alive "$pid"; then
+                LEFT=$pid
+                return 125
+            fi
+            wait "$pid" 2>/dev/null
+            return 124
+        fi
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    wait "$pid"
+}
+
+# cap TENTHS: CAP, TENTHS or the time left of the current budget (DEADLINE, in ms; 0: none), whichever is less: at
+# least 1 while any is left, 0 once it is spent; at a sleep at least the step's try (TRY), whatever is left. A spent
+# budget at a power-off waits for nothing: what still runs is KILLed, and the steps that would wait (the disconnect,
+# the interface, the unloads) are skipped, which bounds the power-off's worst case.
+cap() {
+    local left
+    CAP=$1
+    [ "$DEADLINE" -gt 0 ] || return 0
+    now_ms
+    left=0
+    if [ "$NOW_MS" -lt "$DEADLINE" ]; then
+        left=$(( (DEADLINE - NOW_MS) / 100 ))
+        [ "$left" -lt 1 ] && left=1
+    fi
+    [ "$left" -lt "$TRY" ] && left=$TRY
+    [ "$left" -lt "$CAP" ] && CAP=$left
+    return 0
+}
+
+# spent: true once nothing may wait any more: the budget's deadline has passed and its steps get no try (a power-off).
+# Never without a budget, never at a sleep (each step's try, cap).
+spent() { [ "$DEADLINE" -gt 0 ] && [ "$TRY" = 0 ] || return 1; now_ms; [ "$NOW_MS" -ge "$DEADLINE" ]; }
+
+# nap TENTHS: a fixed pause, within the budget.
+nap() {
+    cap "$1"
+    [ "$CAP" -gt 0 ] && sleep "$(( CAP / 10 )).$(( CAP % 10 ))"
+    return 0
+}
+
+load_device() {
+    AVAILABLE=0
+    REASON='no Wi-Fi on this device or image'
+    [ -r "$DEVICE_CONF" ] || return 1
+    PPWIFI_MODULES=
+    PPWIFI_MODULE_FILES=
+    PPWIFI_IFACE=
+    PPWIFI_DRIVER=
+    PPWIFI_SLEEP_HOOK=0
+    PPWIFI_SDIO_HOST=
+    PPWIFI_SDIO_MATCH=
+    PPWIFI_SDIO_DRIVER=
+    . "$DEVICE_CONF"
+    IFACE=$PPWIFI_IFACE
+    if [ -z "$PPWIFI_MODULES" ] || [ -z "$IFACE" ] || [ ! -x "$BIN/wpa_supplicant" ] || [ ! -x "$BIN/wpa_cli" ]; then
+        REASON='Wi-Fi files missing from this image'
+        return 1
+    fi
+    AVAILABLE=1
+    REASON=
+    return 0
+}
+
+# Which of ppwifi's modules are loaded now, in load order. Sets LOADED.
+loaded_modules() {
+    local m name rest
+    LOADED=
+    for m in $PPWIFI_MODULES; do
+        while read -r name rest; do
+            if [ "$name" = "$m" ]; then LOADED="$LOADED $m"; break; fi
+        done <"$PROC/modules"
+    done
+    LOADED=${LOADED# }
+}
+
+is_loaded() {
+    local name rest
+    while read -r name rest; do
+        [ "$name" = "$1" ] && return 0
+    done <"$PROC/modules"
+    return 1
+}
+
+# ppwifi's daemons, found by name in /proc, so a lost or stale pid file can neither leave one
+# running nor point at someone else's process. pids_named NAMES... sets PIDS.
+DAEMONS='wpa_cli udhcpc wpa_supplicant'
+daemon_pids() {
+    pids_named $DAEMONS
+}
+
+pids_named() {
+    local d p f line comm
+    PIDS=
+    for f in "$PIDPROC"/[0-9]*/stat; do
+        line=
+        IFS= read -r line 2>/dev/null <"$f" || [ -n "$line" ] || continue
+        comm=${line#*(}
+        comm=${comm%)*}
+        for d in "$@"; do
+            if [ "$comm" = "$d" ]; then
+                p=${line%% *}
+                alive "$p" && PIDS="$PIDS $p"
+            fi
+        done
+    done
+    PIDS=${PIDS# }
+}
+
+# comm_of PID: sets COMM to the process's name, empty if it is gone.
+comm_of() {
+    local line
+    COMM=
+    line=
+    IFS= read -r line 2>/dev/null <"$PIDPROC/$1/stat" || [ -n "$line" ] || return 0
+    COMM=${line#*(}
+    COMM=${COMM%)*}
+}
+
+# alive_of PIDS...: sets LEFT_PIDS to those still alive.
+alive_of() {
+    local p
+    LEFT_PIDS=
+    for p in "$@"; do alive "$p" && LEFT_PIDS="$LEFT_PIDS $p"; done
+    LEFT_PIDS=${LEFT_PIDS# }
+}
+
+# stop_named TENTHS NAMES...: TERM to every live process with one of NAMES, then up to TENTHS
+# (and the budget) for them to end, looked at by pid every 0.05 s; KILL for any still there,
+# and up to 0.5 s more. One still there then is most likely inside a driver call, where a KILL
+# waits for the call to return (on the device: wpa_supplicant's deauthentication during a
+# scan): up to T_EXIT more for it (exit_wait), so the interface and the modules
+# are never taken from under it. Sets STOP_MS, STOP_SEEN and STOP_KILLED (names, comma
+# separated, empty for none), STOP_SLOW (name:ms from TERM, for each that ended only in that
+# extra wait) and STOP_LEFT (pid:name:TERM-uptime-ms for each still there: stuck in the kernel,
+# or slower still; do_off looks at them once more after the unloads).
+stop_named() {
+    local limit names n t p pending
+    limit=$1
+    shift
+    names=$*
+    STOP_MS=0; STOP_SEEN=; STOP_KILLED=; STOP_SLOW=; STOP_LEFT=
+    pids_named $names
+    [ -n "$PIDS" ] || return 0
+    now_ms; t=$NOW_MS
+    for p in $PIDS; do comm_of "$p"; STOP_SEEN="$STOP_SEEN,$COMM"; done
+    kill -TERM $PIDS 2>/dev/null
+    cap "$limit"
+    limit=$(( CAP * 2 ))
+    LEFT_PIDS=$PIDS
+    n=0
+    while [ -n "$LEFT_PIDS" ] && [ "$n" -lt "$limit" ]; do
+        sleep 0.05
+        n=$(( n + 1 ))
+        alive_of $LEFT_PIDS
+    done
+    # Anything still there, and any of these names that started meanwhile: KILL.
+    pids_named $names
+    if [ -n "$PIDS" ]; then
+        for p in $PIDS; do comm_of "$p"; STOP_KILLED="$STOP_KILLED,$COMM"; done
+        kill -KILL $PIDS 2>/dev/null
+        LEFT_PIDS=$PIDS
+        cap 5
+        limit=$(( CAP * 2 ))
+        n=0
+        while [ -n "$LEFT_PIDS" ] && [ "$n" -lt "$limit" ]; do
+            sleep 0.05
+            n=$(( n + 1 ))
+            alive_of $LEFT_PIDS
+        done
+        if [ -n "$LEFT_PIDS" ]; then
+            pending=
+            for p in $LEFT_PIDS; do comm_of "$p"; pending="$pending $p:${COMM:-?}"; done
+            exit_wait "$t" $pending
+        fi
+        # Those exit_wait gave up on, and any of these names that started meanwhile.
+        pids_named $names
+        for p in $PIDS; do comm_of "$p"; STOP_LEFT="$STOP_LEFT $p:${COMM:-?}:$t"; done
+        STOP_LEFT=${STOP_LEFT# }
+    fi
+    now_ms
+    STOP_MS=$(( NOW_MS - t ))
+    STOP_SEEN=${STOP_SEEN#,}
+    STOP_KILLED=${STOP_KILLED#,}
+}
+
+# exit_wait T0 PID:NAME...: polls the KILLed pids every 0.05 s for up to T_EXIT, within the
+# budget less T_RESERVE (suspend's and shutdown's later steps keep their time; a sleep's at least
+# its try, TRY). Adds name:ms
+# (from T0, the TERM) to STOP_SLOW for each that ends. Nothing is added when none is left.
+exit_wait() {
+    local t0 e n p rest left
+    t0=$1
+    shift
+    rest=$*
+    e=$T_EXIT
+    if [ "$DEADLINE" -gt 0 ]; then
+        now_ms
+        left=$(( (DEADLINE - NOW_MS) / 100 - T_RESERVE ))
+        [ "$left" -lt "$TRY" ] && left=$TRY
+        [ "$left" -lt "$e" ] && e=$left
+    fi
+    e=$(( e * 2 ))
+    n=0
+    while [ -n "$rest" ] && [ "$n" -lt "$e" ]; do
+        sleep 0.05
+        n=$(( n + 1 ))
+        left=
+        for p in $rest; do
+            if alive "${p%%:*}"; then
+                left="$left $p"
+            else
+                now_ms
+                STOP_SLOW="$STOP_SLOW,${p#*:}:$(( NOW_MS - t0 ))"
+            fi
+        done
+        rest=${left# }
+    done
+    STOP_SLOW=${STOP_SLOW#,}
+}
+
+# ----------------------------------------------------------------- state files
+
+# state: off starting on stopping stuck. "want" holds the latest request: on or off, a token
+# that changes with every request, and where it came from. A long job that sees the token
+# change stops at its next step.
+set_state() {
+    STATE=$1
+    put "$R/state" "$1"
+    write_summary
+}
+
+# The frontends' view: run/ppwifi/summary, a few key=value lines replaced whole after every
+# change, so a frontend reads one small file and runs nothing.
+# Three writers compose it from the same files: ppwifi's jobs, wpa_cli's script on a link
+# change and udhcpc's on a lease. A short mkdir lock makes the last writer one that saw the
+# others' files; a lock left by a writer that died is broken after about 0.2 s.
+write_summary() {
+    local n st wpa sh ip k v line scan scount conn creason chex
+    [ "${AVAILABLE:-0}" = 1 ] || return 0
+    mkdir -p "$R" 2>/dev/null
+    n=0
+    while ! mkdir "$R/summary.lock" 2>/dev/null; do
+        n=$(( n + 1 ))
+        if [ "$n" -ge 10 ]; then rm -rf "$R/summary.lock"; mkdir "$R/summary.lock" 2>/dev/null; break; fi
+        sleep 0.02
+    done
+    read_first_line "$R/state"; st=${LINE:-off}
+    wpa=; sh=
+    if [ -r "$R/link" ]; then
+        while IFS='=' read -r k v; do
+            case $k in
+                wpa_state) wpa=$v ;;
+                ssid_hex) sh=$v ;;
+            esac
+        done <"$R/link"
+    fi
+    ip=
+    if [ -r "$R/lease" ]; then
+        while IFS='=' read -r k v; do [ "$k" = ip ] && ip=$v; done <"$R/lease"
+    fi
+    [ "$st" = on ] || { wpa=DOWN; sh=; ip=; }
+    read_first_line "$R/scan_status"; line=$LINE
+    scan=idle; scount=0
+    case $line in
+        running*) scan=running ;;
+        done*) scan=done; scount=${line#*count=}; scount=${scount%% *}; is_uint "$scount" || scount=0 ;;
+        ?*) scan=failed ;;
+    esac
+    read_first_line "$R/connect_status"; line=$LINE
+    conn=idle; creason=; chex=
+    case $line in *ssid_hex=*) chex=${line#*ssid_hex=}; chex=${chex%% *} ;; esac
+    case $line in
+        queued*|running*) conn=running ;;
+        associated*) conn=associated ;;
+        ok*) conn=ok ;;
+        failed*) conn=failed; creason=${line#*reason=}; creason=${creason%% *} ;;
+        timeout*) conn=failed; creason=timeout ;;
+        error=*) conn=failed; creason=refused ;;
+    esac
+    now_ms
+    {
+        printf 'gen=%s\nwifi=%s\nlink=%s\nssid_hex=%s\nip=%s\n' "$NOW_MS" "$st" "${wpa:-DOWN}" "$sh" "$ip"
+        if [ "$st" = on ] && [ "$wpa" = COMPLETED ] && [ -n "$ip" ]; then printf 'connected=1\n'; else printf 'connected=0\n'; fi
+        printf 'scan=%s\nscan_count=%s\nconnect=%s\nconnect_ssid_hex=%s\nconnect_reason=%s\n' \
+            "$scan" "$scount" "$conn" "$chex" "$creason"
+    } >"$R/summary.tmp.$$" 2>/dev/null && mv -f "$R/summary.tmp.$$" "$R/summary"
+    rm -rf "$R/summary.lock"
+}
+
+read_state() {
+    read_first_line "$R/state"
+    STATE=${LINE:-off}
+}
+
+read_want() {
+    WANT=off
+    WANT_GEN=
+    WANT_SRC=
+    read_first_line "$R/want"
+    set -- $LINE
+    case ${1:-} in on|off) WANT=$1 ;; esac
+    WANT_GEN=${2:-}
+    WANT_SRC=${3:-}
+}
+
+write_want() {
+    now_ms
+    put "$R/want" "$1 $NOW_MS.$$ $2"
+}
+
+# True if a newer request came in since this job started (MY_GEN).
+superseded() {
+    read_want
+    [ "$WANT_GEN" != "$MY_GEN" ] && return 0
+    flag shutdown && [ "$MY_SRC" != shutdown ] && return 0
+    return 1
+}
+
+set_error() {
+    put "$R/error" "$1"
+}
+
+# The connect job's state, for status and the summary.
+set_connect() {
+    put "$R/connect_status" "$1"
+    write_summary
+}
+
+games_ready() {
+    is_mounted /mnt/games && return 0
+    [ "${1:-}" = mount ] || return 1
+    mount_games
+}
+
+save_enabled() {
+    put "$R/enabled" "$1"
+    games_ready mount || { wlog "save_enabled failed games=not-mounted value=$1"; return 1; }
+    mkdir -p "$GAMES_DIR" 2>/dev/null
+    if put "$ENABLED" "$1"; then
+        cap 30
+        run_bounded "$CAP" sync
+        return 0
+    fi
+    wlog "save_enabled failed value=$1"
+    return 1
+}
+
+saved_enabled() {
+    read_first_line "$ENABLED"
+    put "$R/enabled" "${LINE:-0}"
+    [ "$LINE" = 1 ]
+}
+
+# The network list on GAMES, in wpa_supplicant's own format.
+# Passwords are kept as wpa_supplicant keeps them: as typed, on FAT.
+ensure_conf() {
+    local tmp line found
+    games_ready mount || return 1
+    mkdir -p "$GAMES_DIR" || return 1
+    if [ ! -s "$CONF" ]; then
+        put "$CONF" "ctrl_interface=$CTRL
+update_config=1
+autoscan=exponential:3:300" || return 1
+        wlog "conf created path=PaperPlane/wifi/wpa_supplicant.conf"
+        return 0
+    fi
+    # ppwifi's control socket must be the one in the file, or wpa_cli can't reach it.
+    found=0
+    while IFS= read -r line; do
+        [ "$line" = "ctrl_interface=$CTRL" ] && found=1
+    done <"$CONF"
+    [ "$found" = 1 ] && return 0
+    tmp=$CONF.fix.$$
+    {
+        printf 'ctrl_interface=%s\n' "$CTRL"
+        while IFS= read -r line || [ -n "$line" ]; do
+            case $line in ctrl_interface=*) ;; *) printf '%s\n' "$line" ;; esac
+        done <"$CONF"
+    } >"$tmp" && mv -f "$tmp" "$CONF" || return 1
+    wlog "conf fixed ctrl_interface=$CTRL"
+}
+
+battery_sample() {
+    local cur volt cap st bl blp
+    read_first_of "$SYS/class/power_supply/battery" current_now current_avg; cur=$LINE
+    read_first_of "$SYS/class/power_supply/battery" voltage_avg voltage_now; volt=$LINE
+    read_first_line "$SYS/class/power_supply/battery/capacity"; cap=$LINE
+    read_first_line "$SYS/class/power_supply/battery/status"; st=$LINE
+    read_first_line "$SYS/class/backlight/backlight/bl_power"; blp=$LINE
+    read_first_line "$SYS/class/backlight/backlight/brightness"; bl=$LINE
+    SAMPLE="current_ua=${cur:-?} voltage_uv=${volt:-?} capacity=${cap:-?} status=${st:-?} bl_power=${blp:-?} brightness=${bl:-?}"
+}
+
+# ------------------------------------------------------------------- the lock
+
+# A directory, made atomically, with the holder's pid in it. A holder that is gone leaves a
+# stale lock, which the next taker breaks. take_lock TENTHS.
+take_lock() {
+    local n
+    n=0
+    while ! mkdir "$LOCK" 2>/dev/null; do
+        read_first_line "$LOCK/pid"
+        if is_uint "$LINE"; then
+            if ! alive "$LINE"; then
+                rm -rf "$LOCK"
+                wlog "lock stale holder=$LINE broken"
+                continue
+            fi
+        elif [ "$n" -ge 20 ] && [ $(( n % 20 )) -eq 0 ]; then
+            # Made but never filled in: its maker died between mkdir and the write.
+            rm -rf "$LOCK"
+            continue
+        fi
+        [ "$n" -ge "$1" ] && return 1
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    printf '%s\n' "$$" >"$LOCK/pid"
+    HAVE_LOCK=1
+    return 0
+}
+
+unlock() {
+    [ "${HAVE_LOCK:-0}" = 1 ] || return 0
+    rm -rf "$LOCK"
+    HAVE_LOCK=0
+}
+
+# The holder acts on a CONNECTED that came while it held the lock (dhcp_check), lets go, and
+# looks once more: a CONNECTED whose __connected found the lock still held is acted on by
+# whoever takes the lock next, and this is next if nobody else is. At most 3 rounds.
+drop_lock() {
+    local n
+    [ "${HAVE_LOCK:-0}" = 1 ] || return 0
+    dhcp_check
+    unlock
+    n=0
+    while [ "$n" -lt 3 ] && flag dhcp_due && take_lock 0; do
+        dhcp_check
+        unlock
+        n=$(( n + 1 ))
+    done
+    return 0
+}
+
+# For suspend and shutdown: the holder had its chance. KILL it and take the lock. Both waits within the budget.
+seize_lock() {
+    cap "$1"
+    take_lock "$CAP" && return 0
+    read_first_line "$LOCK/pid"
+    if is_uint "$LINE" && [ "$LINE" != "$$" ]; then
+        kill -KILL "$LINE" 2>/dev/null
+        wlog "lock seized from=$LINE"
+    fi
+    rm -rf "$LOCK"
+    cap 10
+    take_lock "$CAP"
+}
+
+# ------------------------------------------------------------------ on and off
+
+# unload_pass: the loaded Wi-Fi modules in reverse load order, each up to T_RMMOD and once more after 0.5 s if it
+# returned with the module still loaded, within the budget. UNLOAD_WHY: why it stopped (empty when every one went);
+# RMMOD_MS gets module:ms for each; LOADED: what is loaded after it.
+unload_pass() {
+    local m rev rc t
+    UNLOAD_WHY=
+    loaded_modules
+    rev=
+    for m in $LOADED; do rev="$m $rev"; done
+    for m in $rev; do
+        if spent; then
+            UNLOAD_WHY="no time left for rmmod $m"
+            break
+        fi
+        now_ms; t=$NOW_MS
+        cap "$T_RMMOD"
+        run_bounded "$CAP" "$RMMOD" "$m"
+        rc=$?
+        if [ "$TIMED_OUT" = 1 ]; then
+            UNLOAD_WHY="rmmod $m did not end (rc=$rc${LEFT:+, pid $LEFT left})"
+            now_ms; RMMOD_MS="$RMMOD_MS,$m:$(( NOW_MS - t ))"
+            break
+        fi
+        if is_loaded "$m"; then
+            if ! spent; then
+                nap 5
+                cap "$T_RMMOD"
+                run_bounded "$CAP" "$RMMOD" "$m"
+                rc=$?
+            fi
+            if is_loaded "$m"; then
+                UNLOAD_WHY="rmmod $m failed rc=$rc"
+                now_ms; RMMOD_MS="$RMMOD_MS,$m:$(( NOW_MS - t ))"
+                break
+            fi
+        fi
+        now_ms; RMMOD_MS="$RMMOD_MS,$m:$(( NOW_MS - t ))"
+    done
+    loaded_modules
+}
+
+# Fully off, in reverse. Sets OFF_RESULT: off or stuck. Each step bounded by its own limit
+# and by DEADLINE. The log line has each step's time: wait_ms (an insmod or rmmod left
+# running), helpers_ms (wpa_cli and udhcpc), wpa_ms (wpa_supplicant), ran= (the daemons found),
+# killed= (those that needed KILL), slow_exit= (name:ms from its TERM, for a
+# process that outlived KILL by more than 0.5 s and then ended), ip_ms, rmmod_ms= (module:ms,
+# in unload order). reloaded= (only when it ran): modules of the
+# set loaded again after their unload (by someone else), which got one more pass.
+do_off() {
+    local t0 t n m rev rc why wait_ms helpers_ms ran killed ip_ms rmmod_ms steps again
+    local slow left e p
+    stop_xfer wifi_off
+    stop_ssh wifi_off
+    now_ms; t0=$NOW_MS
+    read_state
+    set_state stopping
+    why=
+    wait_ms=0
+    # An insmod or rmmod left by a job that was cancelled or killed: a module that is still
+    # loading or unloading can't be removed again, so give it its time first.
+    pids_named insmod rmmod
+    if [ -n "$PIDS" ]; then
+        cap "$T_INSMOD"
+        n=0
+        # Each look reads every process's stat: the budget's clock ends the looks too.
+        while [ -n "$PIDS" ] && [ "$n" -lt "$CAP" ] && ! spent; do
+            sleep 0.1
+            n=$(( n + 1 ))
+            pids_named insmod rmmod
+        done
+        [ -n "$PIDS" ] && why="insmod or rmmod still running: $PIDS"
+        now_ms; wait_ms=$(( NOW_MS - t0 ))
+    fi
+    # wpa_cli and udhcpc first, while wpa_supplicant still runs. wpa_cli's exit sends DETACH and
+    # waits up to 10 s for the reply (wpa_ctrl_request in wpa_supplicant 2.12), which a
+    # wpa_supplicant that is itself stopping never sends; stopped together, wpa_cli outlived
+    # T_STOP and was KILLed (Proposed, from a 2.3 s gap on the device and the source). udhcpc's
+    # release (-R) goes out while the link is still up. Then wpa_supplicant's disconnect, then its
+    # TERM, then KILL after T_STOP (0.3 s), which it needed on every connected off with Realtek's
+    # rtl8188fu driver. With PP_WIFI_KEEP_LEASE a sleep, a power-off and a person's off keep the
+    # lease: udhcpc gets KILL here, so its -R release is not sent (dhcp_keep).
+    sw_keep_lease && dhcp_keep
+    stop_named "$T_STOP_HELPERS" wpa_cli udhcpc
+    helpers_ms=$STOP_MS; ran=$STOP_SEEN; killed=$STOP_KILLED; slow=$STOP_SLOW; left=$STOP_LEFT
+    # The disconnect, before the TERM. wpa_supplicant 2.12's
+    # "disconnect" stops a scan that is still running (NL80211_CMD_ABORT_SCAN), then
+    # deauthenticates; its exit on TERM deauthenticates without stopping the scan. With a
+    # software scan (mac80211, e.g. rtl8xxxu on Linux 7.2) every frame but probes and nullfunc is
+    # dropped while the scan is off the channel, the deauthentication too, and the access point
+    # keeps listing the device.
+    # Linux 7.2's abort brings the radio back to the channel before the reply.
+    DISC=none; DISC_MS=0
+    pids_named wpa_supplicant
+    if [ -n "$PIDS" ] && [ -e "$CTRL/$IFACE" ] && spent; then
+        DISC=skipped
+    elif [ -n "$PIDS" ] && [ -e "$CTRL/$IFACE" ]; then
+        now_ms; t=$NOW_MS
+        cap "$T_CMD"
+        RB_OUT=$R/disc.$$
+        run_bounded "$CAP" "$BIN/wpa_cli" -p "$CTRL" -i "$IFACE" disconnect
+        DISC=other
+        [ "$TIMED_OUT" = 1 ] && DISC=timeout
+        if [ "$TIMED_OUT" = 0 ] && [ -r "$R/disc.$$" ]; then
+            read_first_line "$R/disc.$$"
+            case $LINE in OK|FAIL) DISC=$LINE ;; esac
+        fi
+        rm -f "$R/disc.$$"
+        now_ms; DISC_MS=$(( NOW_MS - t ))
+    fi
+    stop_named "$T_STOP" wpa_supplicant
+    ran=$ran${ran:+${STOP_SEEN:+,}}$STOP_SEEN
+    killed=$killed${killed:+${STOP_KILLED:+,}}$STOP_KILLED
+    slow=$slow${slow:+${STOP_SLOW:+,}}$STOP_SLOW
+    left="$left $STOP_LEFT"
+    left=${left# }
+    left=${left% }
+    rm -f "$R"/wpa_supplicant.pid "$R"/wpa_cli.pid "$R"/udhcpc.pid "$R"/udhcpc_start "$R"/udhcpc_tx "$R"/dhcp_due "$CTRL/$IFACE"
+    ip_ms=0
+    if [ -e "$SYS/class/net/$IFACE" ] && ! spent; then
+        now_ms; t=$NOW_MS
+        cap "$T_CMD"; run_bounded "$CAP" "$IP" addr flush dev "$IFACE"
+        cap "$T_CMD"; run_bounded "$CAP" "$IP" link set "$IFACE" down
+        now_ms; ip_ms=$(( NOW_MS - t ))
+    fi
+    RMMOD_MS=
+    unload_pass
+    again=
+    if [ -z "$UNLOAD_WHY" ] && [ -n "$LOADED" ]; then
+        for m in $LOADED; do again="$again,$m"; done
+        again=${again#,}
+        unload_pass
+    fi
+    [ -n "$UNLOAD_WHY" ] && why=$UNLOAD_WHY
+    rmmod_ms=$RMMOD_MS
+    put "$R/link" "wpa_state=DOWN"
+    rm -f "$R/lease" "$R/scan_results"
+    : >"$R/resolv.conf" 2>/dev/null
+    # One last look at any process that outlived its wait: gone now, it was slow, not stuck.
+    # Only one really still there keeps Wi-Fi stuck until a restart, as loading the driver
+    # again under a process stuck in it could hang the device.
+    e=
+    for p in $left; do
+        if alive "${p%%:*}"; then
+            e="$e ${p%%:*}"
+        else
+            t=${p##*:}
+            p=${p#*:}
+            now_ms
+            slow=$slow${slow:+,}${p%%:*}:$(( NOW_MS - t ))
+        fi
+    done
+    e=${e# }
+    [ -n "$e" ] && why="processes left: $e${why:+; $why}"
+    loaded_modules
+    daemon_pids
+    now_ms
+    rmmod_ms=${rmmod_ms#,}
+    steps="ran=${ran:-none} killed=${killed:-none} helpers_ms=$helpers_ms disc=$DISC wpa_ms=$STOP_MS slow_exit=${slow:-none} ip_ms=$ip_ms rmmod_ms=${rmmod_ms:-none}"
+    [ "$wait_ms" -gt 0 ] && steps="wait_ms=$wait_ms $steps"
+    [ -n "$again" ] && steps="$steps reloaded=$again"
+    if [ -z "$LOADED" ] && [ -z "$PIDS" ] && [ ! -e "$SYS/class/net/$IFACE" ] && [ -z "$why" ]; then
+        OFF_RESULT=off
+        set_state off
+        wlog "off done ms=$(( NOW_MS - t0 )) src=${MY_SRC:-?} $steps"
+    else
+        OFF_RESULT=stuck
+        set_state stuck
+        set_error "off: ${why:-modules=$LOADED processes=$PIDS}"
+        wlog "off STUCK ms=$(( NOW_MS - t0 )) src=${MY_SRC:-?} $steps why=${why:-modules=$LOADED processes=$PIDS}"
+    fi
+    if [ "$OFF_RESULT" = off ]; then
+        read_want
+        [ "$WANT" = off ] && rm -f "$R/active"
+    fi
+    # After a person's off, with every module out: an SDIO Wi-Fi host unbound (host_off_after_off;
+    # nothing without PPWIFI_SDIO_HOST).
+    host_off_after_off
+}
+
+# Loads, starts and returns 0 when wpa_supplicant runs, or ends fully off and returns 1.
+do_on() {
+    local t0 t m f rc step usb_ms iface_ms n params
+    now_ms; t0=$NOW_MS
+    rm -f "$R/error"
+    if flag asleep || flag shutdown; then
+        wlog "on refused src=$MY_SRC why=$(flag shutdown && echo shutdown || echo asleep)"
+        return 1
+    fi
+    if [ "${PPWIFI_SLEEP_HOOK:-0}" != 1 ]; then
+        set_error 'the frontend in this image does not call ppwifi suspend before sleeping'
+        wlog "on refused src=$MY_SRC why=no-sleep-hook"
+        return 1
+    fi
+    step=conf
+    if ! ensure_conf; then
+        set_error 'GAMES is not mounted or the network list can not be written'
+        wlog "on failed step=conf src=$MY_SRC"
+        return 1
+    fi
+    # The saved names for frontends, unless that file is newer than the list already.
+    [ "$R/saved" -nt "$CONF" ] || write_saved
+    : >"$R/active"
+    # A CONNECTED from before the last off: this on's own comes after wpa_cli attaches.
+    rm -f "$R/dhcp_due"
+    set_state starting
+    wlog "on start src=$MY_SRC modules=$PPWIFI_MODULES"
+    # An unbound SDIO Wi-Fi host is bound first, and its SDIO function waited for (host_bind_on;
+    # nothing without PPWIFI_SDIO_HOST).
+    if ! host_bind_on; then
+        now_ms
+        set_error "on: host bind"
+        wlog "on FAILED step=\"host bind\" ms=$(( NOW_MS - t0 )) src=$MY_SRC"
+        do_off
+        return 1
+    fi
+    set -- $PPWIFI_MODULE_FILES
+    for m in $PPWIFI_MODULES; do
+        f=$1
+        shift
+        superseded && { step=cancelled; break; }
+        is_loaded "$m" && continue
+        step="insmod $m"
+        # The device's load parameters (the wireless section's module_parameters): device.conf sets
+        # PPWIFI_PARAMS_<module> to name=value words the builder checked (letters, digits and
+        # _ . , : - only), so the name is safe in eval and the words need no quoting.
+        eval "params=\${PPWIFI_PARAMS_$m:-}"
+        now_ms; t=$NOW_MS
+        run_bounded "$T_INSMOD" "$INSMOD" "$PAPERPLANE_ROOT$f" $params
+        rc=$?
+        now_ms
+        wlog "insmod $m rc=$rc ms=$(( NOW_MS - t ))${params:+ params=$params}${LEFT:+ left=$LEFT}"
+        if [ "$rc" -ne 0 ] && ! is_loaded "$m"; then
+            [ "$TIMED_OUT" = 1 ] && step="insmod $m timed out" || step="insmod $m failed rc=$rc"
+            break
+        fi
+        step=
+    done
+    if [ -z "$step" ]; then
+        # The USB device and then the interface appear by themselves once the host
+        # controller and the driver are in. No udev here: the driver binds when it registers.
+        step="no $IFACE"
+        usb_ms=
+        n=0
+        while [ "$n" -lt "$T_IFACE" ]; do
+            superseded && { step=cancelled; break; }
+            if [ -z "$usb_ms" ] && [ -n "${PPWIFI_USB_ID:-}" ] && usb_present; then
+                now_ms; usb_ms=$(( NOW_MS - t0 ))
+            fi
+            if [ -e "$SYS/class/net/$IFACE" ]; then step=; break; fi
+            sleep 0.1
+            n=$(( n + 1 ))
+        done
+        # The probe retry (an SDIO chip: PPWIFI_SDIO_MATCH and PPWIFI_SDIO_DRIVER). No interface in T_IFACE:
+        # if the SDIO function (its modalias holds PPWIFI_SDIO_MATCH, device.conf) has no driver,
+        # its name is written once to the driver's bind file and the wait runs again. ROCKNIX's
+        # quirk 040-wifi_probe_retry does this (Reported); Linux 7.2 drivers/base/bus.c bind_store
+        # finds the device by that name. One log line.
+        if [ "$step" = "no $IFACE" ] && [ -n "${PPWIFI_SDIO_MATCH:-}" ] && [ -n "${PPWIFI_SDIO_DRIVER:-}" ]; then
+            local d fn ifc
+            fn=
+            for d in "$SYS"/bus/sdio/devices/*; do
+                read_first_line "$d/modalias"
+                case $LINE in
+                    sdio:c*"$PPWIFI_SDIO_MATCH"*) fn=$d; break ;;
+                esac
+            done
+            if [ -z "$fn" ]; then
+                wlog "probe_retry skipped why=no_function"
+            elif [ -e "$fn/driver" ]; then
+                wlog "probe_retry skipped why=bound"
+            else
+                now_ms; t=$NOW_MS
+                printf '%s\n' "${fn##*/}" 2>>"$ERR" >"$SYS/bus/sdio/drivers/$PPWIFI_SDIO_DRIVER/bind"
+                rc=$?
+                n=0
+                while [ "$n" -lt "$T_IFACE" ]; do
+                    superseded && { step=cancelled; break; }
+                    if [ -e "$SYS/class/net/$IFACE" ]; then step=; break; fi
+                    sleep 0.1
+                    n=$(( n + 1 ))
+                done
+                ifc=no
+                [ -e "$SYS/class/net/$IFACE" ] && ifc=yes
+                now_ms
+                wlog "probe_retry dev=${fn##*/} driver=$PPWIFI_SDIO_DRIVER rc=$rc ms=$(( NOW_MS - t )) iface=$ifc"
+            fi
+        fi
+        now_ms; iface_ms=$(( NOW_MS - t0 ))
+        [ -z "$step" ] && wlog "iface $IFACE ms=$iface_ms usb_ms=${usb_ms:-?}"
+    fi
+    if [ -z "$step" ]; then
+        step="ip link up"
+        now_ms; t=$NOW_MS
+        run_bounded "$T_UP" "$IP" link set "$IFACE" up
+        rc=$?
+        [ "$rc" -eq 0 ] && step=
+        now_ms
+        wlog "link up rc=$rc ms=$(( NOW_MS - t ))"
+    fi
+    if [ -z "$step" ] && ! superseded; then
+        step=wpa_supplicant
+        mkdir -p "$CTRL"
+        rm -f "$CTRL/$IFACE"
+        put "$R/link" "wpa_state=SCANNING"
+        now_ms; t=$NOW_MS
+        # With PP_WIFI_CHANNEL_FIRST the saved networks' remembered channels (chan_hint) go to its
+        # first scan through a second config file on tmpfs (-I); without it, or with none, as always.
+        HINT=
+        sw_channel_first && chan_hint
+        if [ -n "$HINT" ]; then
+            run_bounded "$T_WPA" "$BIN/wpa_supplicant" -B -P "$R/wpa_supplicant.pid" -i "$IFACE" \
+                -D "${PPWIFI_DRIVER:-nl80211,wext}" -c "$CONF" -I "$CHAN_HINT"
+        else
+            run_bounded "$T_WPA" "$BIN/wpa_supplicant" -B -P "$R/wpa_supplicant.pid" -i "$IFACE" \
+                -D "${PPWIFI_DRIVER:-nl80211,wext}" -c "$CONF"
+        fi
+        rc=$?
+        n=0
+        while [ "$rc" -eq 0 ] && [ "$n" -lt "$T_WPA" ]; do
+            [ -e "$CTRL/$IFACE" ] && { step=; break; }
+            sleep 0.1
+            n=$(( n + 1 ))
+        done
+        now_ms
+        wlog "wpa_supplicant rc=$rc ms=$(( NOW_MS - t )) socket=$([ -e "$CTRL/$IFACE" ] && echo yes || echo no)"
+    elif [ -z "$step" ]; then
+        step=cancelled
+    fi
+    # wpa_cli attaches before it forks (wpa_cli.c main), so it hears the first CONNECTED, which
+    # starts udhcpc (dhcp_check). Association takes a scan first: 2.0-6.0 s on the device.
+    if [ -z "$step" ]; then
+        step=wpa_cli
+        run_bounded "$T_CMD" "$BIN/wpa_cli" -B -P "$R/wpa_cli.pid" -p "$CTRL" -i "$IFACE" \
+            -a "$LIB/ppwifi-event.sh" && step=
+    fi
+    now_ms
+    if [ -n "$step" ]; then
+        set_error "on: $step"
+        wlog "on FAILED step=\"$step\" ms=$(( NOW_MS - t0 )) src=$MY_SRC"
+        do_off
+        return 1
+    fi
+    set_state on
+    wlog "on done ms=$(( NOW_MS - t0 )) src=$MY_SRC"
+    follow_ssh
+    # With PP_WIFI_CHANNEL_FIRST and remembered channels: a hit, or a full scan after about a
+    # second (chan_after_on).
+    sw_channel_first && chan_after_on
+    return 0
+}
+
+usb_present() {
+    local d v p
+    for d in "$SYS"/bus/usb/devices/*; do
+        read_first_line "$d/idVendor"; v=$LINE
+        read_first_line "$d/idProduct"; p=$LINE
+        [ "$v:$p" = "$PPWIFI_USB_ID" ] && return 0
+    done
+    return 1
+}
+
+# Brings the actual state to the latest request, then exits. Started detached by on, off,
+# resume and boot; any number may be started, and they queue on the lock.
+reconcile() {
+    take_lock "$T_LOCK_USER" || { wlog "reconcile gave up waiting for the lock"; exit 1; }
+    while :; do
+        read_want
+        MY_GEN=$WANT_GEN
+        MY_SRC=$WANT_SRC
+        read_state
+        if [ "$STATE" = stuck ]; then
+            wlog "reconcile want=$WANT refused: stuck until reboot"
+            break
+        fi
+        if [ "$WANT" = on ]; then
+            if [ "$STATE" != on ] || ! wpa_alive; then
+                [ "$STATE" = on ] && { wlog "on wpa_supplicant gone, restarting"; do_off; }
+                if do_on && [ "$MY_SRC" = user ]; then save_enabled 1; fi
+            fi
+        else
+            loaded_modules
+            daemon_pids
+            if [ "$STATE" != off ] || [ -n "$LOADED" ] || [ -n "$PIDS" ]; then do_off; fi
+            if [ "$MY_SRC" = user ]; then
+                read_first_line "$ENABLED"
+                [ "$LINE" = 0 ] || save_enabled 0
+            fi
+        fi
+        read_want
+        [ "$WANT_GEN" = "$MY_GEN" ] && break
+    done
+    read_state
+    [ "$STATE" = off ] && rm -f "$R/active"
+    drop_lock
+    wake_logger wifi
+}
+
+wpa_alive() {
+    read_first_line "$R/wpa_supplicant.pid"
+    is_uint "$LINE" && alive "$LINE"
+}
+
+# Starts a detached job in its own session, so a frontend's exit can't kill it, at low CPU
+# and I/O priority. The parent returns at once.
+spawn() {
+    setsid "$SELF" __job "$@" </dev/null >/dev/null 2>>"$ERR" &
+}
+
+# ------------------------------------------------------------ wpa_cli jobs
+
+# wcli CMD...: one wpa_cli request, bounded. wcli_out: the same, with its output in OUT.
+wcli() {
+    RB_OUT=${RB_OUT:-/dev/null}
+    run_bounded "$T_CMD" "$BIN/wpa_cli" -p "$CTRL" -i "$IFACE" "$@"
+}
+
+wcli_out() {
+    local f rc
+    f=$R/cli.$$
+    RB_OUT=$f
+    wcli "$@"
+    rc=$?
+    OUT=
+    [ "$TIMED_OUT" = 0 ] && [ -r "$f" ] && OUT=$(cat "$f")
+    rm -f "$f"
+    return "$rc"
+}
+
+hex_of() {
+    printf '%s' "$1" | od -An -tx1 -v | tr -d ' \n'
+}
+
+# ssid_value_hex VALUE: sets VAL_HEX to a network's name as bytes in hex, from the way
+# wpa_supplicant 2.12 prints a saved network's ssid (get_network, and the config file):
+# "text" when every byte is 32-126, else plain hex (config.c wpa_config_write_string).
+ssid_value_hex() {
+    local v
+    VAL_HEX=
+    case $1 in
+        \"*\") v=${1#\"}; v=${v%\"}; VAL_HEX=$(hex_of "$v") ;;
+        *[!0-9a-f]*|'') ;;
+        *) VAL_HEX=$1 ;;
+    esac
+}
+
+# A name in hex, as frontends pass it: 1 to 32 bytes, lowercase.
+is_ssid_hex() {
+    case $1 in ''|*[!0-9a-f]*) return 1 ;; esac
+    [ $(( ${#1} % 2 )) -eq 0 ] && [ "${#1}" -le 64 ]
+}
+
+# Sets NET_ID to the saved network whose name is the hex $1, or empty.
+find_network() {
+    local id rest
+    NET_ID=
+    wcli_out list_networks
+    printf '%s\n' "$OUT" >"$R/networks.$$"
+    while IFS="$TAB" read -r id rest; do
+        is_uint "$id" || continue
+        wcli_out get_network "$id" ssid
+        ssid_value_hex "$OUT"
+        if [ "$VAL_HEX" = "$1" ]; then NET_ID=$id; break; fi
+    done <"$R/networks.$$"
+    rm -f "$R/networks.$$"
+}
+
+# run/ppwifi/saved: the saved networks' names, one hex per line, from the network list on
+# GAMES. Frontends mark saved networks with it. Written at on, and after a
+# connect or forget changes the list.
+write_saved() {
+    local line v
+    if [ ! -r "$CONF" ]; then : >"$R/saved"; return 0; fi
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line#"${line%%[! 	]*}"}
+        case $line in
+            ssid=*) ssid_value_hex "${line#ssid=}"; [ -n "$VAL_HEX" ] && printf '%s\n' "$VAL_HEX" ;;
+        esac
+    done <"$CONF" >"$R/saved.tmp.$$" && mv -f "$R/saved.tmp.$$" "$R/saved"
+}
+
+# The address the current network gives. Its own session, away from the frontend's; not
+# bounded: it is the DHCP daemon. Returns once the child runs as udhcpc (up to 0.2 s), so an
+# off that takes the lock next finds it by name. udhcpc_start: when, for dhcp_check.
+start_udhcpc() {
+    local pid n
+    # The interface's sent frames before the first discover: ppwifi-dhcp.sh logs how many went
+    # out by the lease (tx_dhcp=: the discovers and the request), so a run shows which discover
+    # got the offer.
+    read_first_line "$SYS/class/net/$IFACE/statistics/tx_packets"
+    put "$R/udhcpc_tx" "$LINE"
+    # With PP_WIFI_ASK_ADDRESS: -r and the network's last address, when it gave one
+    # (dhcp_ask_start); without it, or with none, no -r.
+    ASK=
+    sw_ask_address && dhcp_ask_start
+    setsid "$UDHCPC" -f -R -i "$IFACE" -s "$LIB/ppwifi-dhcp.sh" -p "$R/udhcpc.pid" \
+        -t "$DHCP_TRIES" -T "$DHCP_GAP" -A "$DHCP_PAUSE" ${ASK:+-r "$ASK"} </dev/null >/dev/null 2>>"$ERR" &
+    pid=$!
+    now_ms
+    put "$R/udhcpc_start" "$NOW_MS"
+    n=0
+    while [ "$n" -lt 10 ]; do
+        comm_of "$pid"
+        case $COMM in udhcpc|'') break ;; esac
+        sleep 0.02
+        n=$(( n + 1 ))
+    done
+}
+
+# DHCP starts at association. On the device, udhcpc started at on got no answer for
+# the rest of the round in which association came, and its lease came about 0.1 s after the
+# first discover of the next round. ppwifi-event.sh calls "ppwifi
+# __connected" on each CONNECTED, which writes dhcp_due (the uptime in ms) and acts on it if the
+# lock is free. Otherwise the holder does, in its waits and in drop_lock. Every off holds the
+# lock and clears dhcp_due, and dhcp_check does nothing unless Wi-Fi is on and wanted on, so a
+# CONNECTED during or after an off starts nothing.
+
+# Lock held. If dhcp_due: no udhcpc -> start one. One with a lease (a reconnect) -> SIGUSR1, a
+# renew. One without a lease that started before this CONNECTED -> stopped and started again:
+# BusyBox 1.37's udhcpc ignores SIGUSR1 until its first lease (dhcpc.c, "Initial negotiations
+# in progress"). One that started after it is left alone.
+dhcp_check() {
+    local st due started
+    flag dhcp_due || return 0
+    read_first_line "$R/state"; st=$LINE
+    # The on's own job, which holds the lock, acts on it once on.
+    [ "$st" = starting ] && return 0
+    read_first_line "$R/dhcp_due"; due=$LINE
+    rm -f "$R/dhcp_due"
+    [ "$st" = on ] || return 0
+    if flag asleep || flag shutdown; then return 0; fi
+    read_first_line "$R/want"
+    case $LINE in on\ *) ;; *) return 0 ;; esac
+    pids_named udhcpc
+    if [ -z "$PIDS" ]; then
+        start_udhcpc
+        wlog "dhcp start"
+    elif [ -s "$R/lease" ]; then
+        kill -USR1 $PIDS 2>/dev/null
+        wlog "dhcp renew"
+    else
+        read_first_line "$R/udhcpc_start"; started=$LINE
+        if is_uint "$started" && is_uint "$due" && [ "$started" -ge "$due" ]; then
+            return 0
+        fi
+        stop_named "$T_STOP_HELPERS" udhcpc
+        if [ -n "$STOP_LEFT" ]; then
+            wlog "dhcp restart failed left=$STOP_LEFT"
+            return 0
+        fi
+        start_udhcpc
+        wlog "dhcp restart stop_ms=$STOP_MS"
+    fi
+}
+
+# From ppwifi-event.sh on CONNECTED. wpa_cli waits for its script, so this never waits for the
+# lock: a holder acts on dhcp_due instead. Bounded: a restart in dhcp_check takes under 2 s.
+cmd_connected() {
+    now_ms
+    put "$R/dhcp_due" "$NOW_MS"
+    if take_lock 0; then
+        drop_lock
+    fi
+    write_summary
+    # With PP_WIFI_CHANNEL_FIRST, after DHCP's start: the path since the on, and the access
+    # point's channel (chan_saved).
+    sw_channel_first && chan_saved
+}
+
+job_scan() {
+    local n count last same t0 trigger
+    take_lock "$T_LOCK_USER" || exit 1
+    read_want; MY_GEN=$WANT_GEN; MY_SRC=scan
+    read_state
+    if [ "$STATE" != on ]; then
+        put "$R/scan_status" "error=wifi is off"
+        write_summary
+        drop_lock
+        exit 1
+    fi
+    now_ms; t0=$NOW_MS
+    put "$R/scan_status" "running"
+    write_summary
+    # What wpa_supplicant answered, for the log: FAIL-BUSY or FAIL means the driver started no
+    # scan and the results are the old ones (on the device, a scan after a wake that had no
+    # address came back without a survey).
+    wcli_out scan
+    trigger=${OUT%%"$NL"*}
+    case $trigger in OK|FAIL|FAIL-BUSY) ;; *) trigger=other ;; esac
+    [ "$TIMED_OUT" = 1 ] && trigger=timeout
+    n=0; last=-1; same=0; count=0
+    while [ "$n" -lt "$T_SCAN" ]; do
+        superseded && break
+        dhcp_check
+        sleep 0.5
+        n=$(( n + 5 ))
+        wcli_out scan_results
+        count=$(printf '%s\n' "$OUT" | grep -c "^..:..:..:..:..:..$TAB")
+        if [ "$count" -gt 0 ] && [ "$count" -eq "$last" ]; then
+            same=$(( same + 1 ))
+            [ "$same" -ge 2 ] && break
+        else
+            same=0
+        fi
+        last=$count
+    done
+    printf '%s\n' "$OUT" | grep "^..:..:..:..:..:..$TAB" >"$R/scan_results.tmp"
+    mv -f "$R/scan_results.tmp" "$R/scan_results"
+    now_ms
+    put "$R/scan_status" "done count=$count ms=$(( NOW_MS - t0 ))"
+    write_summary
+    wlog "scan done count=$count ms=$(( NOW_MS - t0 )) trigger=$trigger"
+    SCAN_COUNT=$count
+    drop_lock
+}
+
+# connect: each request is its own tmpfs file, connect.req.GEN (only root can read it): the
+# name in hex, the password, the mode. connect_gen names the latest; a job whose request is no
+# longer the latest stops at its next step and writes nothing, so the newer one reports.
+job_connect() {
+    local hex psk mode rc gen
+    gen=$1
+    take_lock "$T_LOCK_USER" || exit 1
+    MY_SRC=connect
+    read_want; MY_GEN=$WANT_GEN
+    MY_CGEN=$gen
+    hex=; psk=; mode=
+    { IFS= read -r hex; IFS= read -r psk; IFS= read -r mode; } <"$R/connect.req.$gen" 2>/dev/null
+    rm -f "$R/connect.req.$gen"
+    if connect_replaced; then drop_lock; exit 1; fi
+    connect_network "$hex" "$psk" "${mode:-auto}"
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+        # Associated: then the address, up to T_LEASE.
+        if wait_lease "$T_LEASE"; then
+            set_connect "ok ms=$(( CONNECT_MS + LEASE_MS )) lease_ms=$LEASE_MS ssid_hex=$hex"
+            wlog "connect ok lease_ms=$LEASE_MS ssid=set"
+        elif ! connect_replaced; then
+            superseded && CONNECT_REASON=cancelled || CONNECT_REASON=no_address
+            set_connect "failed reason=$CONNECT_REASON ssid_hex=$hex"
+            wlog "connect failed reason=$CONNECT_REASON ssid=set"
+            rc=1
+        fi
+    fi
+    drop_lock
+    wake_logger wifi
+    exit "$rc"
+}
+
+# A newer connect request came in (connect_gen), not this job's. The selftest has none.
+connect_replaced() {
+    [ -n "${MY_CGEN:-}" ] || return 1
+    read_first_line "$R/connect_gen"
+    [ "$LINE" != "$MY_CGEN" ]
+}
+
+# fail_connect REASON: the result and its log line. Reasons: wifi_off, bad_ssid,
+# bad_password, refused, wrong_password, not_found, timeout, cancelled (and no_address, from
+# job_connect). Never the password.
+fail_connect() {
+    now_ms
+    CONNECT_REASON=$1
+    CONNECT_RESULT="failed reason=$1 ssid_hex=${CONNECT_HEX:-} ms=$(( NOW_MS - ${CONNECT_T0:-$NOW_MS} ))"
+    set_connect "$CONNECT_RESULT"
+    set -- "$1" "${2:-}" none
+    [ -n "${CONNECT_HEX:-}" ] && set -- "$1" "$2" set
+    wlog "connect failed reason=$1 ssid=$3 ms=$(( NOW_MS - ${CONNECT_T0:-$NOW_MS} ))${2:+ $2}"
+}
+
+# The last line of wpa_cli's output that starts with $1 (NAME=), without the name, in VAL.
+# Anchored at a line start: a network's name, printed on its own line, can't match.
+out_value() {
+    local t
+    VAL=
+    case "$NL$OUT" in *"$NL$1"*) ;; *) return 1 ;; esac
+    t=$NL$OUT
+    t=${t#*"$NL$1"}
+    VAL=${t%%"$NL"*}
+}
+NL='
+'
+
+# True when list_networks says network $1 is temporarily disabled: wpa_supplicant 2.12 does
+# that after an authentication failure (wpas_auth_failed). The flags are the last field: a
+# name's own tabs are printed escaped.
+temp_disabled() {
+    local t
+    wcli_out list_networks
+    case "$NL$OUT" in *"$NL$1$TAB"*) ;; *) return 1 ;; esac
+    t=$NL$OUT
+    t=${t#*"$NL$1$TAB"}
+    t=${t%%"$NL"*}
+    case ${t##*"$TAB"} in *'[TEMP-DISABLED]'*) return 0 ;; esac
+    return 1
+}
+
+# connect_end [ID]: after a connect, every saved network enabled again, so each can still join
+# later. With ID (it connected): priority 1 for it, 0 for every other saved network, so at the
+# next on, and at a scan while connected, wpa_supplicant keeps to the network chosen last when
+# it is in reach (pick_network takes the highest priority group first). enable_network then
+# starts no new choice: the link is up on a current network (wpa_supplicant_enable_network).
+connect_end() {
+    local id rest
+    if [ -n "${1:-}" ]; then
+        wcli_out list_networks
+        printf '%s\n' "$OUT" >"$R/networks.$$"
+        while IFS="$TAB" read -r id rest; do
+            is_uint "$id" || continue
+            if [ "$id" = "$1" ]; then wcli set_network "$id" priority 1; else wcli set_network "$id" priority 0; fi
+        done <"$R/networks.$$"
+        rm -f "$R/networks.$$"
+    fi
+    wcli enable_network all
+}
+
+# connect_network HEX PSK MODE: under the lock. MODE: open (no password), psk (PSK set, 8-63
+# characters, or 64 hex digits), auto (a saved network as it was saved; a new one is open).
+# Returns 0 once associated, after the network list is saved; CONNECT_MS. Otherwise 1 with
+# CONNECT_REASON, and a network added by this connect is removed again, so a wrong password
+# is never kept. How each reason is found (wpa_supplicant 2.12):
+#   wrong_password  the network went TEMP-DISABLED after the link reached ASSOCIATED or a
+#                   handshake: wpa_supplicant's WRONG_KEY (events.c could_be_psk_mismatch)
+#                   is the only cause of that for a PSK network; CONN_FAILED comes from
+#                   association failures, before ASSOCIATED.
+#   not_found       nothing beyond SCANNING for T_NOTFOUND
+#   refused         TEMP-DISABLED without a handshake (association refused), or a bad add
+#   timeout         T_ASSOC without COMPLETED
+connect_network() {
+    local hex psk mode n state seen_hs seen_any secured new reason cur
+    hex=$1; psk=$2; mode=$3
+    now_ms; CONNECT_T0=$NOW_MS
+    CONNECT_HEX=$hex
+    CONNECT_REASON=
+    read_state
+    if [ "$STATE" != on ]; then fail_connect wifi_off; return 1; fi
+    if ! is_ssid_hex "$hex"; then fail_connect bad_ssid; return 1; fi
+    case $psk in *[![:print:]]*) fail_connect bad_password; return 1 ;; esac
+    if [ "$mode" = psk ] && { [ "${#psk}" -lt 8 ] || [ "${#psk}" -gt 64 ]; }; then
+        fail_connect bad_password "why=the password must be 8 to 63 characters"
+        return 1
+    fi
+    set_connect "running ssid_hex=$hex"
+    find_network "$hex"
+    new=0
+    if [ -z "$NET_ID" ]; then
+        wcli_out add_network
+        NET_ID=$(printf '%s\n' "$OUT" | tail -n 1)
+        is_uint "$NET_ID" || { fail_connect refused "why=add_network"; return 1; }
+        wcli set_network "$NET_ID" ssid "$hex"
+        new=1
+        [ "$mode" = auto ] && mode=open
+    fi
+    case $mode in
+        open) wcli set_network "$NET_ID" key_mgmt NONE; secured=0 ;;
+        psk)
+            wcli set_network "$NET_ID" key_mgmt WPA-PSK
+            if [ "${#psk}" -eq 64 ]; then wcli set_network "$NET_ID" psk "$psk"; else wcli set_network "$NET_ID" psk "\"$psk\""; fi
+            secured=1
+            ;;
+        *)
+            wcli_out get_network "$NET_ID" key_mgmt
+            case $OUT in *WPA-PSK*) secured=1 ;; *) secured=0 ;; esac
+            ;;
+    esac
+    # A lease from the network before: udhcpc stops now, while its release still reaches the
+    # old network, and the new network's CONNECTED starts a fresh one (dhcp_check).
+    cur=
+    if [ -r "$R/link" ]; then
+        while IFS='=' read -r k v; do [ "$k" = ssid_hex ] && cur=$v; done <"$R/link"
+    fi
+    if [ -s "$R/lease" ] && [ "$cur" != "$hex" ]; then
+        stop_named "$T_STOP_HELPERS" udhcpc
+        rm -f "$R/lease" "$R/udhcpc_start"
+        : >"$R/resolv.conf" 2>/dev/null
+    fi
+    # Only this network is enabled until it connects: select_network disables every other saved
+    # network and clears this one's TEMP-DISABLED (wpa_supplicant.c). With the others enabled,
+    # wpa_supplicant joins the one it ranks first (events.c wpa_supplicant_pick_network: the
+    # highest priority, then the strongest), not the one asked for. They are enabled again
+    # after (connect_end).
+    wcli select_network "$NET_ID"
+    wlog "connect start id=$NET_ID ssid=set psk=$([ -n "$psk" ] && echo set || echo none) mode=$mode new=$new"
+    n=0; state=; seen_hs=0; seen_any=0; reason=
+    while [ "$n" -lt "$T_ASSOC" ]; do
+        if superseded; then reason=cancelled; break; fi
+        if connect_replaced; then reason=replaced; break; fi
+        dhcp_check
+        wcli_out status
+        out_value wpa_state=; state=$VAL
+        case $state in
+            COMPLETED) out_value id=; [ "$VAL" = "$NET_ID" ] && break; state=other ;;
+            ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE) seen_hs=1; seen_any=1 ;;
+            AUTHENTICATING|ASSOCIATING) seen_any=1 ;;
+        esac
+        if [ "$seen_any" = 1 ] && temp_disabled "$NET_ID"; then
+            if [ "$seen_hs" = 1 ] && [ "$secured" = 1 ]; then reason=wrong_password; else reason=refused; fi
+            break
+        fi
+        if [ "$seen_any" = 0 ] && [ "$n" -ge "$T_NOTFOUND" ]; then reason=not_found; break; fi
+        sleep 0.5
+        n=$(( n + 5 ))
+    done
+    now_ms
+    if [ -z "$reason" ] && [ "$state" = COMPLETED ]; then
+        connect_end "$NET_ID"
+        wcli save_config
+        cap 30; run_bounded "$CAP" sync
+        write_saved
+        CONNECT_MS=$(( NOW_MS - CONNECT_T0 ))
+        CONNECT_RESULT="associated ms=$CONNECT_MS ssid_hex=$hex"
+        set_connect "$CONNECT_RESULT"
+        wlog "connect associated ms=$CONNECT_MS id=$NET_ID"
+        return 0
+    fi
+    [ -n "$reason" ] || reason=timeout
+    # Only a network that has connected stays saved.
+    [ "$new" = 1 ] && wcli remove_network "$NET_ID"
+    connect_end
+    if [ "$reason" = replaced ]; then
+        wlog "connect replaced ssid=set"
+        CONNECT_REASON=replaced
+        return 1
+    fi
+    fail_connect "$reason" "state=${state:-?} new=$new"
+    return 1
+}
+
+job_forget() {
+    local hex
+    take_lock "$T_LOCK_USER" || exit 1
+    read_first_line "$R/forget.req"; hex=$LINE
+    rm -f "$R/forget.req"
+    read_state
+    if [ "$STATE" != on ]; then
+        put "$R/forget_status" "error=wifi is off"
+        drop_lock
+        exit 1
+    fi
+    find_network "$hex"
+    if [ -z "$NET_ID" ]; then
+        put "$R/forget_status" "error=not saved"
+    else
+        wcli remove_network "$NET_ID"
+        wcli save_config
+        cap 30; run_bounded "$CAP" sync
+        write_saved
+        put "$R/forget_status" "done ssid_hex=$hex"
+        wlog "forget id=$NET_ID ssid=set"
+    fi
+    drop_lock
+}
+
+# Waits for a DHCP lease, up to $1 tenths. Sets LEASE_MS and GATEWAY.
+wait_lease() {
+    local n t0
+    now_ms; t0=$NOW_MS
+    n=0
+    GATEWAY=
+    while [ "$n" -lt "$1" ]; do
+        superseded && return 1
+        connect_replaced && return 1
+        dhcp_check
+        if [ -s "$R/lease" ]; then
+            while IFS='=' read -r k v; do
+                [ "$k" = router ] && GATEWAY=${v%% *}
+            done <"$R/lease"
+            now_ms; LEASE_MS=$(( NOW_MS - t0 ))
+            return 0
+        fi
+        sleep 0.2
+        n=$(( n + 2 ))
+    done
+    return 1
+}
+
+# ---------------------------------------------------------------- selftest
+
+# A request from anyone else (off, a sleep, a power-off) ends the test at its next step, with
+# nothing more done: no state written, no saved choice changed. The newer request's own job
+# then does its work.
+st_go() {
+    write_want "$1" selftest
+    read_want
+    MY_GEN=$WANT_GEN
+    ST_GEN=$WANT_GEN
+}
+
+st_cancelled() {
+    read_want
+    if [ "$WANT_GEN" != "$ST_GEN" ] || flag shutdown || flag asleep; then
+        ST_RESULT=cancelled
+        return 0
+    fi
+    return 1
+}
+
+# Sleeps up to $1 tenths, a little at a time, so a request is seen within half a second.
+st_sleep() {
+    local n
+    n=0
+    while [ "$n" -lt "$1" ]; do
+        st_cancelled && return 1
+        dhcp_check
+        sleep 0.5
+        n=$(( n + 5 ))
+    done
+    ! st_cancelled
+}
+
+# Battery current while the screen and everything else stay as they are: ST_SAMPLES readings,
+# one per 5 s, the refresh period of current_now in the RK3326 BSP's rk817 driver (monitor_sec 5
+# in its DTB). Linux 7.2's rk817 driver gives current_avg instead (battery_sample); how often it
+# refreshes is Unknown (not read). Each reading is its own line, with the backlight state beside it.
+sample_phase() {
+    local i sum got v
+    i=0; sum=0; got=0
+    while [ "$i" -lt "$ST_SAMPLES" ]; do
+        st_cancelled && return 1
+        battery_sample
+        wlog "selftest sample phase=$1 n=$i $SAMPLE"
+        v=${SAMPLE#current_ua=}
+        v=${v%% *}
+        v=${v#-}
+        if is_uint "$v"; then sum=$(( sum + v )); got=$(( got + 1 )); fi
+        i=$(( i + 1 ))
+        if [ "$i" -lt "$ST_SAMPLES" ]; then st_sleep 50 || return 1; fi
+    done
+    if [ "$got" -gt 0 ]; then
+        wlog "selftest phase=$1 mean_abs_current_ua=$(( sum / got )) readings=$got"
+    else
+        wlog "selftest phase=$1 no current_now readings"
+    fi
+    return 0
+}
+
+verify_off() {
+    loaded_modules
+    daemon_pids
+    if [ -z "$LOADED" ] && [ -z "$PIDS" ] && [ ! -e "$SYS/class/net/$IFACE" ]; then
+        wlog "selftest verify off=yes"
+        return 0
+    fi
+    wlog "selftest verify off=NO modules=$LOADED processes=$PIDS iface=$([ -e "$SYS/class/net/$IFACE" ] && echo present || echo gone)"
+    return 1
+}
+
+read_test_file() {
+    local k v cr
+    cr=$(printf '\r')
+    ST_SSID=; ST_PSK=; ST_CYCLES=10; ST_LEAVE=off; ST_SAMPLES=6
+    while IFS='=' read -r k v || [ -n "$k" ]; do
+        v=${v%"$cr"}
+        case $k in
+            ssid) ST_SSID=$v ;;
+            psk|password) ST_PSK=$v ;;
+            cycles) is_uint "$v" && [ "$v" -le 50 ] && ST_CYCLES=$v ;;
+            leave) case $v in on|off) ST_LEAVE=$v ;; esac ;;
+            samples) is_uint "$v" && [ "$v" -ge 1 ] && [ "$v" -le 24 ] && ST_SAMPLES=$v ;;
+        esac
+    done <"$TEST_FILE"
+}
+
+# The file holds a password, on FAT. It is read once, then replaced by wifi-test-done.txt
+# with the password line taken out, so the card shows the test ran and keeps no copy of the
+# password beyond the network list (which keeps it as wpa_supplicant does).
+retire_test_file() {
+    local k line
+    {
+        printf '# ppwifi selftest read this file at uptime %s ms. Results: BOOT/logs/boot-NNNNN.txt, "wifi log".\n' "$NOW_MS"
+        printf '# To run it again: put the password back, and rename this file to wifi-test.txt.\n'
+        while IFS= read -r line || [ -n "$line" ]; do
+            k=${line%%=*}
+            case $k in psk|password) printf '%s=(removed after reading)\n' "$k" ;; *) printf '%s\n' "$line" ;; esac
+        done <"$TEST_FILE"
+    } >"$TEST_DONE.tmp" && mv -f "$TEST_DONE.tmp" "$TEST_DONE"
+    rm -f "$TEST_FILE"
+    cap 30; run_bounded "$CAP" sync
+}
+
+st_scan() {
+    local n count
+    wcli scan
+    n=0; count=0
+    while [ "$n" -lt "$T_SCAN" ]; do
+        st_sleep 5 || return 1
+        n=$(( n + 5 ))
+        wcli_out scan_results
+        count=$(printf '%s\n' "$OUT" | grep -c "^..:..:..:..:..:..$TAB")
+        [ "$count" -gt 0 ] && [ "$n" -ge 30 ] && break
+    done
+    wlog "selftest scan ssids=$count ms=$(( n * 100 ))"
+}
+
+# After an on with the network saved: wpa_supplicant joins it by itself; then the lease.
+st_wait_lease() {
+    local n
+    n=0
+    while [ "$n" -lt $(( T_ASSOC + T_LEASE )) ]; do
+        st_cancelled && return 1
+        dhcp_check
+        if [ -s "$R/lease" ]; then
+            wait_lease 10
+            return 0
+        fi
+        sleep 0.5
+        n=$(( n + 5 ))
+    done
+    return 1
+}
+
+job_selftest() {
+    local t0 i pass fail rc
+    take_lock "$T_LOCK_USER" || exit 1
+    MY_SRC=selftest
+    now_ms; t0=$NOW_MS
+    if [ ! -r "$TEST_FILE" ]; then
+        wlog "selftest no file"
+        drop_lock
+        exit 1
+    fi
+    read_test_file
+    retire_test_file
+    ST_RESULT=pass
+    st_go off
+    put "$R/selftest" "running"
+    wlog "selftest start cycles=$ST_CYCLES leave=$ST_LEAVE samples=$ST_SAMPLES ssid=$([ -n "$ST_SSID" ] && echo set || echo none) psk=$([ -n "$ST_PSK" ] && echo set || echo none)"
+    do_off
+    [ "$OFF_RESULT" = off ] || ST_RESULT=fail
+
+    # One cycle with every timing and the current, then the repeats.
+    if [ "$ST_RESULT" = pass ] && sample_phase off_before; then
+        st_go on
+        if do_on; then
+            if st_scan && connect_network "$(hex_of "$ST_SSID")" "$ST_PSK" "$([ -n "$ST_PSK" ] && echo psk || echo open)" \
+                && wait_lease "$T_LEASE"; then
+                wlog "selftest lease ms=$LEASE_MS gateway=$([ -n "$GATEWAY" ] && echo set || echo none)"
+                if [ -n "$GATEWAY" ]; then
+                    run_bounded 100 "$PING" -c 3 -w 6 "$GATEWAY"
+                    rc=$?
+                    wlog "selftest ping gateway rc=$rc"
+                    [ "$rc" -eq 0 ] || ST_RESULT=fail
+                fi
+                sample_phase on_connected
+            else
+                st_cancelled || { wlog "selftest connect FAILED ${CONNECT_RESULT%% ssid_hex=*}"; ST_RESULT=fail; }
+            fi
+        else
+            st_cancelled || ST_RESULT=fail
+        fi
+        if [ "$ST_RESULT" != cancelled ]; then
+            st_go off
+            do_off
+            verify_off || ST_RESULT=fail
+            sample_phase off_after
+        fi
+    fi
+    pass=0; fail=0; i=1
+    while [ "$ST_RESULT" != cancelled ] && [ "$OFF_RESULT" = off ] && [ "$i" -le "$ST_CYCLES" ]; do
+        st_go on
+        rc=1
+        if do_on && st_wait_lease; then
+            run_bounded 60 "$PING" -c 1 -w 4 "${GATEWAY:-127.0.0.1}" && rc=0
+        fi
+        st_cancelled && break
+        st_go off
+        do_off
+        verify_off || rc=1
+        if [ "$rc" -eq 0 ]; then pass=$(( pass + 1 )); else fail=$(( fail + 1 )); fi
+        wlog "selftest cycle=$i ok=$([ "$rc" -eq 0 ] && echo yes || echo no)"
+        i=$(( i + 1 ))
+    done
+    [ "$fail" -gt 0 ] && [ "$ST_RESULT" = pass ] && ST_RESULT=fail
+    if [ "$ST_RESULT" != cancelled ]; then
+        if [ "$ST_LEAVE" = on ] && [ "$OFF_RESULT" = off ]; then
+            write_want on user
+            read_want; MY_GEN=$WANT_GEN; MY_SRC=user
+            do_on && save_enabled 1
+        else
+            save_enabled 0
+        fi
+    fi
+    now_ms
+    wlog "selftest result=$ST_RESULT cycles_ok=$pass cycles_failed=$fail of=$ST_CYCLES leave=$ST_LEAVE total_ms=$(( NOW_MS - t0 ))"
+    put "$R/selftest" "$ST_RESULT ok=$pass failed=$fail"
+    read_state
+    [ "$STATE" = off ] && rm -f "$R/active"
+    drop_lock
+    wake_logger wifi-selftest
+}
+
+# --------------------------------------------------------- sleep and power-off
+
+# suspend: synchronous, bounded by SUSPEND_BUDGET for steps that hang, then a short try (T_TRY) for each step left, so
+# only a step that hangs through its try leaves Wi-Fi stuck. Remembers whether Wi-Fi was wanted on.
+# Returns 0 when everything is off, 1 if something is left (stuck), so the frontend logs it.
+cmd_suspend() {
+    local was t0
+    mkdir -p "$R"
+    : >"$R/asleep"
+    stop_xfer suspend
+    stop_ssh suspend
+    now_ms; t0=$NOW_MS
+    read_want
+    was=$WANT
+    loaded_modules
+    daemon_pids
+    # Nothing on: done. A resume flag from an earlier suspend with no resume yet (two sleeps
+    # in a game, say) stays, so the next resume still brings Wi-Fi back.
+    if [ "$was" != on ] && [ -z "$LOADED" ] && [ -z "$PIDS" ] && [ ! -e "$LOCK" ]; then
+        return 0
+    fi
+    # Back on after the wake only for a person's or the boot's "on", never for a selftest the
+    # sleep cancelled: that leaves Wi-Fi as it was saved.
+    [ "$was" = on ] && [ "$WANT_SRC" != selftest ] && : >"$R/resume"
+    DEADLINE=$(( t0 + SUSPEND_BUDGET * 100 ))
+    TRY=$T_TRY
+    write_want off suspend
+    read_want; MY_GEN=$WANT_GEN; MY_SRC=suspend
+    seize_lock "$T_LOCK_SLEEP"
+    do_off
+    drop_lock
+    now_ms
+    wlog "suspend ms=$(( NOW_MS - t0 )) was=$was result=$OFF_RESULT"
+    [ "$OFF_RESULT" = off ]
+}
+
+cmd_resume() {
+    mkdir -p "$R"
+    rm -f "$R/asleep"
+    flag resume || return 0
+    rm -f "$R/resume"
+    flag shutdown && return 0
+    read_state
+    [ "$STATE" = stuck ] && return 0
+    : >"$R/active"
+    write_want on resume
+    wlog "resume requested"
+    spawn reconcile
+}
+
+# The budget counts from its first line: the file transfer's and SSH's stops are in it (shutdown.sh's ran first, so
+# these find nothing).
+cmd_shutdown() {
+    local t0 t
+    now_ms; t0=$NOW_MS
+    mkdir -p "$R"
+    : >"$R/shutdown"
+    stop_xfer shutdown
+    stop_ssh shutdown
+    loaded_modules
+    daemon_pids
+    if [ -z "$LOADED" ] && [ -z "$PIDS" ] && [ ! -e "$LOCK" ]; then
+        wlog "shutdown ms=0 result=nothing_running"
+        return 0
+    fi
+    # What an "on" in progress had got to: shutdown's own steps follow in the off line.
+    t=$PIDS
+    pids_named insmod rmmod
+    read_first_line "$LOCK/pid"
+    wlog "shutdown start state=$(cat "$R/state" 2>/dev/null) modules=${LOADED:-none} daemons=${t:-none} insmod_rmmod=${PIDS:-none} lock=$([ -e "$LOCK" ] && echo "held:${LINE:-?}" || echo free)"
+    DEADLINE=$(( t0 + SHUTDOWN_BUDGET * 100 ))
+    write_want off shutdown
+    read_want; MY_GEN=$WANT_GEN; MY_SRC=shutdown
+    seize_lock 10
+    do_off
+    drop_lock
+    now_ms
+    wlog "shutdown ms=$(( NOW_MS - t0 )) result=$OFF_RESULT"
+    [ "$OFF_RESULT" = off ]
+}
+
+# After the first frame (boot.sh's services timer: about 2 s after it, or at 10 s for the reboot
+# test's boots and their usual start). Does nothing unless GAMES is mounted and
+# holds the test file or the saved "on". It never mounts GAMES itself at boot.
+# "boot on" is the reboot test's Wi-Fi boot (reboottest): the same start as a saved "on", for
+# this boot only. Its source, reboottest, is not "user", so reconcile never saves it.
+cmd_boot() {
+    games_ready || return 0
+    # "boot host_off": boot.sh's Wi-Fi step when Wi-Fi is not saved on, on a device whose facts
+    # say PP_CAP_WIFI_HOST=1. A bound SDIO Wi-Fi host is unbound by a detached job (job_host_off);
+    # nothing at all when there is none to unbind (no PPWIFI_SDIO_HOST, or not bound).
+    if [ "${1:-}" = host_off ]; then
+        if host_off_wanted; then
+            mkdir -p "$R"
+            spawn host_off
+        fi
+        return 0
+    fi
+    if [ "${1:-}" = on ]; then
+        mkdir -p "$R"
+        : >"$R/active"
+        write_want on reboottest
+        wlog "boot reboottest=on"
+        spawn reconcile
+        return 0
+    fi
+    if [ -r "$TEST_FILE" ]; then
+        mkdir -p "$R"
+        : >"$R/active"
+        wlog "boot selftest file found"
+        spawn selftest
+        return 0
+    fi
+    saved_enabled || return 0
+    mkdir -p "$R"
+    : >"$R/active"
+    write_want on boot
+    wlog "boot saved=on"
+    spawn reconcile
+}
+
+# ------------------------------------------------------------------ status
+
+cmd_status() {
+    local k v
+    printf 'available=%s\n' "$AVAILABLE"
+    [ "$AVAILABLE" = 1 ] || { printf 'reason=%s\n' "$REASON"; printf 'state=off\n'; return 0; }
+    read_state
+    read_want
+    printf 'state=%s\nwant=%s\nrequested_by=%s\n' "$STATE" "$WANT" "${WANT_SRC:-none}"
+    # The saved choice, from the copy on tmpfs once anything has read or written it.
+    read_first_line "$R/enabled"
+    if [ -z "$LINE" ] && is_mounted /mnt/games; then
+        read_first_line "$ENABLED"
+        LINE=${LINE:-0}
+    fi
+    printf 'enabled=%s\n' "${LINE:-unknown}"
+    read_first_line "$LOCK/pid"
+    if [ -d "$LOCK" ] && is_uint "$LINE" && alive "$LINE"; then printf 'busy=1\n'; else printf 'busy=0\n'; fi
+    flag resume && printf 'resume_pending=1\n' || printf 'resume_pending=0\n'
+    flag asleep && printf 'asleep=1\n'
+    flag shutdown && printf 'shutting_down=1\n'
+    [ "${PPWIFI_SLEEP_HOOK:-0}" = 1 ] || printf 'sleep_hook=0\n'
+    printf 'interface=%s\n' "$IFACE"
+    if [ -r "$R/link" ]; then
+        while IFS='=' read -r k v; do
+            case $k in wpa_state|ssid|bssid) printf '%s=%s\n' "$k" "$v" ;; esac
+        done <"$R/link"
+    fi
+    if [ -r "$R/lease" ]; then
+        while IFS='=' read -r k v; do
+            case $k in ip|router|dns) printf '%s=%s\n' "$k" "$v" ;; esac
+        done <"$R/lease"
+    fi
+    read_first_line "$R/error"; [ -n "$LINE" ] && printf 'error=%s\n' "$LINE"
+    read_first_line "$R/scan_status"; [ -n "$LINE" ] && printf 'scan=%s\n' "$LINE"
+    read_first_line "$R/connect_status"; [ -n "$LINE" ] && printf 'connect=%s\n' "$LINE"
+    read_first_line "$R/selftest"; [ -n "$LINE" ] && printf 'selftest=%s\n' "$LINE"
+    return 0
+}
+
+# The moment's picture, for a power-off or reboot that may land in the middle of an "on":
+# the state files, the lock's holder, ppwifi's modules, the interface, and every Wi-Fi process with
+# its pid (insmod and rmmod with the module they load). Files and /proc only, no lock, no wait.
+cmd_activity() {
+    local p f n cmd
+    read_state
+    read_want
+    printf 'state=%s want=%s requested_by=%s\n' "$STATE" "$WANT" "${WANT_SRC:-none}"
+    read_first_line "$LOCK/pid"
+    if [ -d "$LOCK" ]; then
+        if is_uint "$LINE" && alive "$LINE"; then printf 'lock=held pid=%s\n' "$LINE"; else printf 'lock=stale\n'; fi
+    else
+        printf 'lock=free\n'
+    fi
+    for f in shutdown asleep active resume dhcp_due; do flag "$f" && printf 'flag=%s\n' "$f"; done
+    loaded_modules
+    printf 'modules=%s\n' "${LOADED:-none}"
+    if [ -n "$IFACE" ] && [ -e "$SYS/class/net/$IFACE" ]; then
+        read_first_line "$SYS/class/net/$IFACE/operstate"
+        printf 'interface=%s operstate=%s\n' "$IFACE" "${LINE:-?}"
+    else
+        printf 'interface=absent\n'
+    fi
+    read_first_line "$R/link"; printf 'link=%s\n' "${LINE:-none}"
+    if [ -s "$R/lease" ]; then printf 'lease=yes\n'; else printf 'lease=no\n'; fi
+    for n in ppwifi insmod rmmod wpa_supplicant wpa_cli udhcpc; do
+        pids_named "$n"
+        for p in $PIDS; do
+            cmd=
+            if [ "$n" = insmod ] || [ "$n" = rmmod ]; then
+                cmd=$(tr '\000' ' ' <"$PIDPROC/$p/cmdline" 2>/dev/null)
+                cmd=${cmd##*/}
+            fi
+            printf 'process=%s pid=%s%s\n' "$n" "$p" "${cmd:+ args=$cmd}"
+        done
+    done
+    if [ -r "$LOG" ]; then
+        printf 'wifi.log last lines:\n'
+        tail -n 6 "$LOG"
+    fi
+}
+
+cmd_list() {
+    local line
+    [ -r "$CONF" ] || return 0
+    while IFS= read -r line; do
+        line=${line#"${line%%[! 	]*}"}
+        case $line in ssid=*) printf '%s\n' "$line" ;; esac
+    done <"$CONF"
+}
+
+# The functions of the three switches and of the SDIO host (one file for every device;
+# tests/behaviour/test_h700_wifi.py runs them).
+
+# --- The saved network's channel first (PP_WIFI_CHANNEL_FIRST). GAMES/PaperPlane/wifi/channels: "<name hex> <MHz>" per
+# saved network that has connected, newest first, at most CHAN_KEEP lines; no password. Written only
+# when a value changes. At an on, the channels of the networks still saved (run/ppwifi/saved) go to
+# wpa_supplicant 2.12's initial_freq_list, which only the first scan of the process uses (scan.c,
+# INITIAL_SCAN_REQ), through a second, read-only config file on tmpfs (-I): the saved network list
+# is never rewritten for it, and the value is cleared in wpa_supplicant before the lock is let go,
+# so a later save_config (a connect, a forget) cannot write it there either.
+CHANNELS=$GAMES_DIR/channels
+CHAN_HINT=$R/wpa_hint.conf
+CHAN_KEEP=8
+CHAN_MAX=4
+# Tenths from wpa_supplicant's start for association to begin before the full scan.
+T_HINT=${PPWIFI_T_HINT:-15}
+# The Wi-Fi host: the bind and unbind writes, and the wait for the SDIO function after a bind.
+T_HOST=${PPWIFI_T_HOST:-30}
+T_HOST_FUNC=${PPWIFI_T_HOST_FUNC:-30}
+# The sysfs writes run in their own shell, so run_bounded can time them.
+SH=${PPWIFI_SH:-/bin/sh}
+ADDRS=$R/addrs
+
+chan_freq_ok() {
+    is_uint "$1" && [ "${#1}" -le 4 ] && [ "$1" -ge 2400 ] && [ "$1" -le 7200 ]
+}
+
+in_saved() {
+    local s
+    [ -r "$R/saved" ] || return 1
+    while IFS= read -r s; do [ "$s" = "$1" ] && return 0; done <"$R/saved"
+    return 1
+}
+
+# link_hex: LINK_HEX, the name (hex) of the network the event script last saw connect.
+link_hex() {
+    local k v
+    LINK_HEX=
+    [ -r "$R/link" ] || return 0
+    while IFS='=' read -r k v; do [ "$k" = ssid_hex ] && LINK_HEX=$v; done <"$R/link"
+}
+
+# chan_hint: HINT, the remembered channels of the saved networks, newest first, each once, at most
+# CHAN_MAX, written to CHAN_HINT; empty without one. run/ppwifi/chan_on: wpa_supplicant's start
+# (uptime ms) and the list, for chan_after_on and chan_saved.
+chan_hint() {
+    local hex f n
+    HINT=
+    n=0
+    rm -f "$CHAN_HINT" "$R/chan_miss"
+    if [ -r "$CHANNELS" ] && [ -r "$R/saved" ]; then
+        while read -r hex f _; do
+            is_ssid_hex "$hex" && chan_freq_ok "$f" && in_saved "$hex" || continue
+            case " $HINT " in *" $f "*) continue ;; esac
+            HINT="$HINT $f"
+            n=$(( n + 1 ))
+            [ "$n" -ge "$CHAN_MAX" ] && break
+        done <"$CHANNELS"
+    fi
+    HINT=${HINT# }
+    if [ -n "$HINT" ] && ! put "$CHAN_HINT" "initial_freq_list=$HINT"; then HINT=; fi
+    now_ms
+    CHAN_T0=$NOW_MS
+    put "$R/chan_on" "$NOW_MS ${HINT:--}"
+}
+
+commas() {
+    local f
+    COMMAS=
+    for f in $1; do COMMAS=$COMMAS,$f; done
+    COMMAS=${COMMAS#,}
+}
+
+# chan_after_on: lock held, after "on done", in the job that ran chan_hint (HINT, CHAN_T0). With a
+# list: up to T_HINT from wpa_supplicant's start (two looks at least) for association to begin
+# (wpa_state AUTHENTICATING or later: hit); otherwise (miss) a full scan now, not after
+# wpa_supplicant's own wait (autoscan), and the listed channels forgotten. A scan refused as busy is
+# asked again 0.3 s later (3 tries in all), unless association began meanwhile (late: counted as a
+# hit, nothing forgotten). Either way initial_freq_list is set back to none in wpa_supplicant. A
+# CONNECTED meanwhile starts DHCP (dhcp_check), as in the other waits. One line: channel_first.
+chan_after_on() {
+    local st res trig tries ms looks
+    [ -n "${HINT:-}" ] && is_uint "${CHAN_T0:-}" || return 0
+    res=miss looks=0
+    while :; do
+        if superseded; then res=cancelled; break; fi
+        dhcp_check
+        wcli_out status
+        out_value wpa_state=; st=$VAL
+        looks=$(( looks + 1 ))
+        case $st in
+            AUTHENTICATING|ASSOCIATING|ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE|COMPLETED) res=hit; break ;;
+        esac
+        now_ms
+        [ $(( NOW_MS - CHAN_T0 )) -ge $(( T_HINT * 100 )) ] && [ "$looks" -ge 2 ] && break
+        sleep 0.2
+    done
+    now_ms; ms=$(( NOW_MS - CHAN_T0 ))
+    wcli set initial_freq_list 0
+    trig=- tries=0 FORGOT=0
+    if [ "$res" = miss ]; then
+        : >"$R/chan_miss"
+        while [ "$tries" -lt 3 ]; do
+            tries=$(( tries + 1 ))
+            wcli_out scan
+            trig=${OUT%%"$NL"*}
+            case $trig in OK|FAIL|FAIL-BUSY) ;; *) trig=other ;; esac
+            [ "$TIMED_OUT" = 1 ] && trig=timeout
+            [ "$trig" = FAIL-BUSY ] || break
+            superseded && break
+            sleep 0.3
+            dhcp_check
+            wcli_out status
+            out_value wpa_state=
+            case $VAL in
+                AUTHENTICATING|ASSOCIATING|ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE|COMPLETED)
+                    res=late; rm -f "$R/chan_miss"; break ;;
+            esac
+        done
+        [ "$res" = miss ] && chan_forget "$HINT"
+    fi
+    commas "$HINT"
+    wlog "channel_first freqs=$COMMAS result=$res ms=$ms full_scan=$trig tries=$tries forgot=$FORGOT"
+}
+
+# chan_forget LIST: the lines of saved networks whose channel is in LIST go (FORGOT: how many). The
+# file is rewritten only when one goes.
+chan_forget() {
+    local hex f tmp
+    FORGOT=0
+    [ -r "$CHANNELS" ] && games_ready || return 0
+    tmp=$CHANNELS.tmp.$$
+    {
+        while read -r hex f _; do
+            case " $1 " in
+                *" $f "*) if in_saved "$hex"; then FORGOT=$(( FORGOT + 1 )); continue; fi ;;
+            esac
+            printf '%s %s\n' "$hex" "$f"
+        done <"$CHANNELS"
+    } >"$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+    if [ "$FORGOT" -gt 0 ]; then mv -f "$tmp" "$CHANNELS" 2>/dev/null || rm -f "$tmp"; else rm -f "$tmp"; fi
+}
+
+# chan_saved: at each CONNECTED (cmd_connected, after DHCP's start). path: hit (association began on
+# a listed channel), miss (the full scan after a miss), full (no list), connect (a connect from a
+# frontend), - (any later CONNECTED); ms from wpa_supplicant's start (or -). freq: the access point's
+# channel from wpa_cli status. saved: same (no write), new, changed, failed, no_games, - (no channel
+# or no name). One line: channel_saved.
+chan_saved() {
+    local t0 hint path ms f saved old h v n tmp
+    path=- ms=-
+    if [ -r "$R/chan_on" ]; then
+        t0=; hint=
+        read -r t0 hint <"$R/chan_on" 2>/dev/null || :
+        rm -f "$R/chan_on"
+        if [ -z "$hint" ] || [ "$hint" = - ]; then path=full; elif flag chan_miss; then path=miss; else path=hit; fi
+        now_ms
+        is_uint "$t0" && ms=$(( NOW_MS - t0 ))
+    fi
+    rm -f "$R/chan_miss"
+    read_first_line "$R/connect_status"
+    case $LINE in queued*|running*) path=connect ;; esac
+    link_hex
+    wcli_out status
+    out_value freq=; f=$VAL
+    chan_freq_ok "$f" || f='?'
+    saved=-
+    if [ "$f" != '?' ] && is_ssid_hex "$LINK_HEX"; then
+        old=
+        if ! games_ready; then
+            saved=no_games
+        else
+            if [ -r "$CHANNELS" ]; then
+                while read -r h v _; do [ "$h" = "$LINK_HEX" ] && { old=$v; break; }; done <"$CHANNELS"
+            fi
+            if [ "$old" = "$f" ]; then
+                saved=same
+            else
+                mkdir -p "$GAMES_DIR" 2>/dev/null
+                tmp=$CHANNELS.tmp.$$
+                n=1
+                {
+                    printf '%s %s\n' "$LINK_HEX" "$f"
+                    if [ -r "$CHANNELS" ]; then
+                        while read -r h v _; do
+                            [ "$h" = "$LINK_HEX" ] && continue
+                            is_ssid_hex "$h" && chan_freq_ok "$v" || continue
+                            # A network not in the saved list goes (when that list is known).
+                            [ -r "$R/saved" ] && ! in_saved "$h" && continue
+                            [ "$n" -ge "$CHAN_KEEP" ] && break
+                            printf '%s %s\n' "$h" "$v"
+                            n=$(( n + 1 ))
+                        done <"$CHANNELS"
+                    fi
+                } >"$tmp" 2>/dev/null && mv -f "$tmp" "$CHANNELS" 2>/dev/null
+                if [ "$?" -eq 0 ]; then
+                    if [ -n "$old" ]; then saved=changed; else saved=new; fi
+                else
+                    rm -f "$tmp"
+                    saved=failed
+                fi
+            fi
+        fi
+    fi
+    wlog "channel_saved path=$path ms=$ms freq=$f saved=$saved"
+}
+
+# --- The same address asked for again. BusyBox 1.37 udhcpc -r ADDR (networking/udhcp/dhcpc.c
+# send_discover): the address goes in each DISCOVER as option 50, the requested address; the
+# server may offer it or another, and only its ACK configures one (dhcpc.c, "bound"). The client
+# has no INIT-REBOOT: it never sends a REQUEST without an offer first. run/ppwifi/addrs: "<name hex>
+# <address>" per network that gave a lease this boot, on tmpfs. Also on the card
+# (GAMES/PaperPlane/wifi/addrs, PP_WIFI_ASK_ADDRESS below), which a boot's first connect asks with.
+
+ipv4_ok() {
+    local IFS x
+    case $1 in ''|*[!0-9.]*) return 1 ;; esac
+    IFS=.
+    set -- $1
+    [ "$#" -eq 4 ] || return 1
+    for x; do
+        [ -n "$x" ] && [ "${#x}" -le 3 ] && [ "$x" -le 255 ] || return 1
+    done
+    return 0
+}
+
+# dhcp_ask_start: ASK, the address the connected network gave last (or empty): this boot's (tmpfs),
+# else the card's (addr_card_read); ASK_FROM: tmpfs, card or -. run/ppwifi/dhcp_ask: ASK or
+# -, udhcpc's start (uptime ms), the size of ppwifi.err (udhcpc writes a "broadcasting discover"
+# line there for each DISCOVER; only with pp_testlog=1, else -), the network's name hex, ASK_FROM.
+dhcp_ask_start() {
+    local h a off
+    ASK= ASK_FROM=-
+    link_hex
+    if is_ssid_hex "$LINK_HEX" && [ -r "$ADDRS" ]; then
+        while read -r h a _; do [ "$h" = "$LINK_HEX" ] && { ASK=$a; break; }; done <"$ADDRS"
+    fi
+    if ipv4_ok "$ASK"; then ASK_FROM=tmpfs; else ASK=; fi
+    if [ -z "$ASK" ] && is_ssid_hex "$LINK_HEX" && addr_card_read "$LINK_HEX"; then
+        ASK=$CARD_ADDR ASK_FROM=card
+    fi
+    off=-
+    if testlog_on; then
+        set -- $(ls -ln "$ERR" 2>/dev/null)
+        off=${5:-0}
+    fi
+    now_ms
+    put "$R/dhcp_ask" "${ASK:--} $NOW_MS $off ${LINK_HEX:--} $ASK_FROM"
+}
+
+# dhcp_ask_note: at the first lease after dhcp_ask_start (__summary from udhcpc's script), one
+# line: dhcp_ask asked=yes|no got=same|other|- discovers=N|-|? ms=M (from udhcpc's start)
+# from=tmpfs|card|- card=same|new|changed|failed|no_games|- (where the asked address came
+# from; the card file's write). discovers= is counted only with pp_testlog=1 (else -). The network's
+# address goes to run/ppwifi/addrs and, when it changed, to the card (addr_card_save).
+dhcp_ask_note() {
+    local f ask t off hex ip got n k v asked tmp h a from card
+    [ -s "$R/lease" ] || return 0
+    f=$R/dhcp_ask.$$
+    mv "$R/dhcp_ask" "$f" 2>/dev/null || return 0
+    ask=- t= off= hex=- from=-
+    read -r ask t off hex from <"$f" 2>/dev/null || :
+    rm -f "$f"
+    ip=
+    while IFS='=' read -r k v; do [ "$k" = ip ] && ip=${v%%/*}; done <"$R/lease"
+    asked=yes
+    if [ "$ask" = - ]; then asked=no; got=-; elif [ "$ask" = "$ip" ]; then got=same; else got=other; fi
+    n=-
+    if is_uint "$off"; then
+        n='?'
+        set -- $(ls -ln "$ERR" 2>/dev/null)
+        if is_uint "${5:-}" && [ "$5" -ge "$off" ]; then
+            n=$(tail -c +$(( off + 1 )) "$ERR" 2>/dev/null | grep -c 'broadcasting discover')
+            is_uint "$n" || n='?'
+        fi
+    fi
+    now_ms
+    if is_uint "$t"; then t=$(( NOW_MS - t )); else t='?'; fi
+    card=-
+    if is_ssid_hex "$hex" && ipv4_ok "$ip"; then
+        addr_card_save "$hex" "$ip"
+        card=$CARD_SAVED
+    fi
+    case $from in tmpfs|card) ;; *) from=- ;; esac
+    wlog "dhcp_ask asked=$asked got=$got discovers=$n ms=$t from=$from card=$card"
+    is_ssid_hex "$hex" && ipv4_ok "$ip" || return 0
+    tmp=$ADDRS.tmp.$$
+    {
+        printf '%s %s\n' "$hex" "$ip"
+        if [ -r "$ADDRS" ]; then
+            while read -r h a _; do [ "$h" = "$hex" ] || printf '%s %s\n' "$h" "$a"; done <"$ADDRS"
+        fi
+    } >"$tmp" 2>/dev/null && mv -f "$tmp" "$ADDRS" 2>/dev/null || rm -f "$tmp"
+}
+
+# dhcp_keep: at a suspend (do_off, MY_SRC=suspend), at a power-off (cmd_shutdown, MY_SRC=shutdown)
+# and at a person's off (reconcile, MY_SRC=user, want off), udhcpc gets KILL before the usual stop:
+# started with -R, it would release the lease on TERM (dhcpc.c ret0: perform_release). A connect after
+# a kept lease is fast; after a release it takes seconds. Still released (TERM): a change to another network
+# (connect_network) and the restart of a Wi-Fi wanted on whose wpa_supplicant ended (reconcile);
+# the on's own failure stops no udhcpc (it starts only once on). The address is still only asked
+# for at the next start (udhcpc -r): nothing is set up without the server's answer. One line:
+# dhcp_keep lease=yes|no at=sleep|power_off|off.
+dhcp_keep() {
+    local lease at n limit
+    case ${MY_SRC:-} in
+        suspend) at=sleep ;;
+        shutdown) at=power_off ;;
+        user)
+            read_want
+            [ "$WANT" = on ] && [ "$WANT_GEN" = "${MY_GEN:-}" ] && return 0
+            at=off
+            ;;
+        *) return 0 ;;
+    esac
+    pids_named udhcpc
+    [ -n "$PIDS" ] || return 0
+    lease=no
+    [ -s "$R/lease" ] && lease=yes
+    kill -KILL $PIDS 2>/dev/null
+    # Gone before the helpers' stop (up to 0.5 s within the budget, as stop_named's wait after a KILL, in 0.01 s looks: a
+    # KILLed process is gone in about one), which would otherwise find it still exiting and name it in the off line's
+    # ran=.
+    alive_of $PIDS
+    cap 5
+    limit=$(( CAP * 10 ))
+    n=0
+    while [ -n "$LEFT_PIDS" ] && [ "$n" -lt "$limit" ]; do
+        sleep 0.01
+        n=$(( n + 1 ))
+        alive_of $LEFT_PIDS
+    done
+    wlog "dhcp_keep lease=$lease at=$at"
+}
+
+# --- The Wi-Fi host off while Wi-Fi is off. PPWIFI_SDIO_HOST (device.conf, from the wireless
+# section's "host"): the host's platform device, /sys/bus/platform/devices/<host>. Unbound with the driver
+# core's unbind file (Linux 7.2 drivers/base/bus.c unbind_store: device_driver_detach), which runs
+# sunxi-mmc's remove: mmc_remove_host -> mmc_stop_host -> the SDIO card removed, mmc_power_off ->
+# the pwrseq's power_off and set_ios(POWER_OFF), which disables vmmc (vcc-wifi) and vqmmc
+# (drivers/mmc/host/sunxi-mmc.c, core/core.c, core/regulator.c). Bound again with its bind file
+# (bind_store -> device_driver_attach: the probe, mmc_add_host, and the card scan from a work
+# queue). The driver's folder comes from the device's own driver link at the unbind, kept in
+# run/ppwifi/host_driver; no name or path is assumed.
+
+host_dev() {
+    HOST_DEV=
+    [ -n "${PPWIFI_SDIO_HOST:-}" ] || return 1
+    HOST_DEV=$SYS/bus/platform/devices/$PPWIFI_SDIO_HOST
+    [ -d "$HOST_DEV" ]
+}
+
+# sysfs_write TENTHS VALUE FILE: one bounded write in its own shell. Sets RC (124/125: timed out).
+sysfs_write() {
+    cap "$1"
+    run_bounded "$CAP" "$SH" -c 'printf "%s\n" "$1" >"$2"' sh "$2" "$3"
+    RC=$?
+}
+
+# host_unbind SRC: the bound host unbound, only with no Wi-Fi module loaded. One line: host_unbind.
+# A write that does not end leaves Wi-Fi stuck until a restart, as a hung rmmod does.
+host_unbind() {
+    local t old drv ub
+    host_dev || return 0
+    if [ ! -e "$HOST_DEV/driver" ]; then
+        wlog "host_unbind skipped why=unbound src=$1"
+        return 0
+    fi
+    loaded_modules
+    if [ -n "$LOADED" ]; then
+        wlog "host_unbind skipped why=modules src=$1"
+        return 0
+    fi
+    # The chip's Bluetooth side runs on this host's power too: ppbt marks run/ppbt/needs_host
+    # while Bluetooth is on, and unbinds the host itself at its off when Wi-Fi is off.
+    if [ -e "$PAPERPLANE_ROOT/run/ppbt/needs_host" ]; then
+        wlog "host_unbind skipped why=bluetooth src=$1"
+        return 0
+    fi
+    old=$PWD
+    drv=
+    cd -P "$HOST_DEV/driver" 2>/dev/null && drv=$PWD
+    cd "$old" 2>/dev/null || cd /
+    if [ -z "$drv" ] || [ ! -e "$drv/unbind" ]; then
+        wlog "host_unbind skipped why=no_driver src=$1"
+        return 0
+    fi
+    put "$R/host_driver" "$drv"
+    now_ms; t=$NOW_MS
+    sysfs_write "$T_HOST" "$PPWIFI_SDIO_HOST" "$drv/unbind"
+    now_ms
+    ub=no
+    [ -e "$HOST_DEV/driver" ] || ub=yes
+    wlog "host_unbind dev=$PPWIFI_SDIO_HOST driver=${drv##*/} rc=$RC ms=$(( NOW_MS - t )) unbound=$ub src=$1"
+    if [ "$TIMED_OUT" = 1 ]; then
+        set_state stuck
+        set_error "host unbind did not end (rc=$RC${LEFT:+, pid $LEFT left})"
+    fi
+}
+
+# The SDIO function of the chip (its modalias holds PPWIFI_SDIO_MATCH), as the probe retry finds it.
+sdio_function() {
+    local d
+    for d in "$SYS"/bus/sdio/devices/*; do
+        read_first_line "$d/modalias"
+        case $LINE in sdio:c*"$PPWIFI_SDIO_MATCH"*) return 0 ;; esac
+    done
+    return 1
+}
+
+# host_bind_on: do_on, before the modules. A bound host (or none in this device tree): nothing, no
+# line. An unbound one: bound (a write that fails without timing out is made once more, 0.5 s
+# later: a probe can fail), then up to T_HOST_FUNC for its SDIO function. Returns 1 (the on fails
+# and ends off) when it could not be bound. One line: host_bind.
+host_bind_on() {
+    local t drv fn fms fn_ms n tries
+    host_dev || return 0
+    [ -e "$HOST_DEV/driver" ] && return 0
+    read_first_line "$R/host_driver"; drv=$LINE
+    if [ -z "$drv" ] || [ ! -e "$drv/bind" ]; then
+        wlog "host_bind skipped why=no_driver"
+        return 1
+    fi
+    now_ms; t=$NOW_MS
+    tries=1
+    sysfs_write "$T_HOST" "$PPWIFI_SDIO_HOST" "$drv/bind"
+    if [ ! -e "$HOST_DEV/driver" ] && [ "$TIMED_OUT" = 0 ] && ! superseded; then
+        sleep 0.5
+        tries=2
+        sysfs_write "$T_HOST" "$PPWIFI_SDIO_HOST" "$drv/bind"
+    fi
+    now_ms
+    if [ ! -e "$HOST_DEV/driver" ]; then
+        wlog "host_bind dev=$PPWIFI_SDIO_HOST driver=${drv##*/} rc=$RC ms=$(( NOW_MS - t )) tries=$tries bound=no function=no function_ms=-"
+        [ "$TIMED_OUT" = 1 ] && set_error "host bind did not end (rc=$RC${LEFT:+, pid $LEFT left})"
+        return 1
+    fi
+    fms=$(( NOW_MS - t ))
+    fn=no
+    n=0
+    while [ -n "${PPWIFI_SDIO_MATCH:-}" ] && [ "$n" -lt "$T_HOST_FUNC" ]; do
+        if sdio_function; then fn=yes; break; fi
+        superseded && break
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    now_ms
+    if [ "$fn" = yes ]; then fn_ms=$(( NOW_MS - t )); else fn_ms=-; fi
+    wlog "host_bind dev=$PPWIFI_SDIO_HOST driver=${drv##*/} rc=$RC ms=$fms tries=$tries bound=yes function=$fn function_ms=$fn_ms"
+    return 0
+}
+
+# host_off_after_off: end of do_off. A person's off (want off, source user) that ended off unbinds.
+# Nothing at all, not even a read, without an SDIO Wi-Fi host (PPWIFI_SDIO_HOST empty).
+host_off_after_off() {
+    [ -n "${PPWIFI_SDIO_HOST:-}" ] || return 0
+    [ "${OFF_RESULT:-}" = off ] && [ "${MY_SRC:-}" = user ] || return 0
+    read_want
+    [ "$WANT" = off ] || return 0
+    host_unbind user
+}
+
+# host_off_wanted: for "boot host_off". A bound host, Wi-Fi not saved on, no selftest file.
+host_off_wanted() {
+    host_dev || return 1
+    [ -e "$HOST_DEV/driver" ] || return 1
+    [ -r "$TEST_FILE" ] && return 1
+    read_first_line "$ENABLED"
+    [ "$LINE" != 1 ]
+}
+
+# The boot's host-off job: under the lock, only while Wi-Fi is off and not wanted on, not asleep
+# and not powering off.
+job_host_off() {
+    take_lock "$T_LOCK_USER" || exit 1
+    read_want; MY_GEN=$WANT_GEN; MY_SRC=boot
+    read_state
+    if [ "$STATE" = off ] && [ "$WANT" != on ] && ! flag asleep && ! flag shutdown && host_off_wanted; then
+        host_unbind boot
+    fi
+    drop_lock
+}
+
+# --- The last address on the card (PP_WIFI_ASK_ADDRESS). GAMES/PaperPlane/wifi/addrs, beside the channels: "<name hex>
+# <address>" per saved network that gave a lease, newest first, at most CHAN_KEEP lines; written only
+# when a network's address changes (no sync: the power-off unmount syncs; a lost write costs one
+# connect that asks for an older address or none). The address is only ever asked for through DHCP
+# (udhcpc -r, a DISCOVER with option 50): nothing configures it without the server's ACK. A missing or
+# unreadable file, a malformed line, or no line for the network: the connect does not ask, as before.
+ADDRS_CARD=$GAMES_DIR/addrs
+
+# addr_card_read HEX: CARD_ADDR, the card's address for the network (true), or empty (false).
+addr_card_read() {
+    local h a
+    CARD_ADDR=
+    [ -r "$ADDRS_CARD" ] || return 1
+    while read -r h a _; do
+        [ "$h" = "$1" ] || continue
+        ipv4_ok "$a" && CARD_ADDR=$a
+        break
+    done <"$ADDRS_CARD" 2>/dev/null
+    [ -n "$CARD_ADDR" ]
+}
+
+# addr_card_save HEX ADDRESS: CARD_SAVED: same (no write), new, changed, failed, no_games (GAMES not
+# mounted). Networks not in the saved list go (when that list is known), as in the channels file.
+addr_card_save() {
+    local h a old n tmp
+    CARD_SAVED=no_games
+    games_ready || return 0
+    old=
+    if [ -r "$ADDRS_CARD" ]; then
+        while read -r h a _; do [ "$h" = "$1" ] && { old=$a; break; }; done <"$ADDRS_CARD" 2>/dev/null
+    fi
+    if [ "$old" = "$2" ]; then
+        CARD_SAVED=same
+        return 0
+    fi
+    mkdir -p "$GAMES_DIR" 2>/dev/null
+    tmp=$ADDRS_CARD.tmp.$$
+    n=1
+    {
+        printf '%s %s\n' "$1" "$2"
+        if [ -r "$ADDRS_CARD" ]; then
+            while read -r h a _; do
+                [ "$h" = "$1" ] && continue
+                is_ssid_hex "$h" && ipv4_ok "$a" || continue
+                [ -r "$R/saved" ] && ! in_saved "$h" && continue
+                [ "$n" -ge "$CHAN_KEEP" ] && break
+                printf '%s %s\n' "$h" "$a"
+                n=$(( n + 1 ))
+            done <"$ADDRS_CARD"
+        fi
+    } >"$tmp" 2>/dev/null && mv -f "$tmp" "$ADDRS_CARD" 2>/dev/null
+    if [ "$?" -eq 0 ]; then
+        if [ -n "$old" ]; then CARD_SAVED=changed; else CARD_SAVED=new; fi
+    else
+        rm -f "$tmp"
+        CARD_SAVED=failed
+    fi
+}
+
+# ------------------------------------------------------------------- main
+
+# tests/behaviour/test_wifi.py sources the functions alone.
+[ "${PPWIFI_SOURCE_ONLY:-}" = 1 ] && return 0
+
+umask 077
+cmd=${1:-status}
+[ "$#" -gt 0 ] && shift
+load_device
+DEADLINE=0
+HAVE_LOCK=0
+
+# Both files live on tmpfs for the whole uptime: each is cut to its last 128 KiB once it
+# passes 256 KiB, at the start of a job. The card log copies the last 64 KiB.
+trim_logs() {
+    local f
+    for f in "$LOG" "$ERR"; do
+        [ -f "$f" ] || continue
+        set -- $(ls -ln "$f" 2>/dev/null)
+        is_uint "${5:-}" && [ "$5" -gt 262144 ] || continue
+        tail -c 131072 "$f" >"$f.trim" 2>/dev/null && mv -f "$f.trim" "$f"
+    done
+}
+
+if [ "$cmd" = __job ]; then
+    trim_logs
+    renice -n "$NICE" -p "$$" >/dev/null 2>&1
+    ionice -c 2 -n 7 -p "$$" >/dev/null 2>&1
+    [ "$AVAILABLE" = 1 ] || exit 2
+    # A job ended by TERM leaves dhcp_due to the next holder.
+    trap 'drop_lock' EXIT
+    trap 'unlock; exit 143' TERM
+    # "boot host_off"'s job (cmd_boot): the SDIO Wi-Fi host unbound.
+    [ "${1:-}" = host_off ] && { job_host_off; exit 0; }
+    case ${1:-} in
+        reconcile) reconcile ;;
+        scan) job_scan; wake_logger wifi ;;
+        connect) job_connect "${2:-}" ;;
+        forget) job_forget ;;
+        selftest) job_selftest ;;
+    esac
+    exit 0
+fi
+
+# With PP_WIFI_ASK_ADDRESS: udhcpc's script calls __summary after each lease, and the first one of
+# each udhcpc is logged once (dhcp_ask_note).
+[ "$cmd" = __summary ] && [ "$AVAILABLE" = 1 ] && sw_ask_address && dhcp_ask_note
+case $cmd in
+    status) cmd_status; exit 0 ;;
+    activity) [ "$AVAILABLE" = 1 ] && cmd_activity; exit 0 ;;
+    # From ppwifi-event.sh and ppwifi-dhcp.sh, after they change the link or the lease.
+    __summary) write_summary; exit 0 ;;
+    list) cmd_list; exit 0 ;;
+    scan_results) [ -r "$R/scan_results" ] && cat "$R/scan_results"; exit 0 ;;
+esac
+
+if [ "$AVAILABLE" != 1 ]; then
+    case $cmd in
+        suspend|resume|shutdown|boot|off) exit 0 ;;
+    esac
+    printf 'error=%s\n' "$REASON" >&2
+    exit 2
+fi
+case $cmd in
+    on|off|scan|connect|connect_hex|forget|forget_hex|selftest) mkdir -p "$R" || exit 1 ;;
+esac
+
+case $cmd in
+    on|off)
+        # A request from a person: it wins over a sleep that never came back.
+        rm -f "$R/asleep" "$R/resume"
+        if flag shutdown; then exit 1; fi
+        [ "$cmd" = on ] && : >"$R/active"
+        write_want "$cmd" user
+        wlog "request $cmd"
+        spawn reconcile
+        ;;
+    scan) spawn scan ;;
+    connect|connect_hex)
+        # connect SSID [PSK]: open without a PSK. connect_hex HEX: a saved network as saved, a
+        # new one open; connect_hex HEX PSK: with that PSK. HEX is the name's bytes, lowercase.
+        [ -n "${1:-}" ] || { printf 'usage: ppwifi connect SSID [PSK] | connect_hex HEX [PSK]\n' >&2; exit 2; }
+        if [ "$cmd" = connect ]; then
+            hex=$(hex_of "$1")
+            if [ -n "${2:-}" ]; then mode=psk; else mode=open; fi
+        else
+            hex=$1
+            if [ "$#" -ge 2 ]; then mode=psk; else mode=auto; fi
+        fi
+        now_ms
+        gen=$NOW_MS.$$
+        printf '%s\n%s\n%s\n' "$hex" "${2:-}" "$mode" >"$R/connect.req.$gen"
+        put "$R/connect_gen" "$gen"
+        set_connect "queued ssid_hex=$hex"
+        spawn connect "$gen"
+        ;;
+    forget|forget_hex)
+        [ -n "${1:-}" ] || { printf 'usage: ppwifi forget SSID | forget_hex HEX\n' >&2; exit 2; }
+        if [ "$cmd" = forget ]; then hex=$(hex_of "$1"); else hex=$1; fi
+        printf '%s\n' "$hex" >"$R/forget.req"
+        spawn forget
+        ;;
+    suspend) cmd_suspend; exit $? ;;
+    resume) cmd_resume ;;
+    shutdown) cmd_shutdown; exit $? ;;
+    boot) cmd_boot "${1:-}" ;;
+    # From ppwifi-event.sh on CONNECTED: DHCP (dhcp_check) and the summary.
+    __connected) cmd_connected ;;
+    selftest) [ -r "$TEST_FILE" ] || { printf 'no %s\n' "$TEST_FILE" >&2; exit 2; }; : >"$R/active"; spawn selftest ;;
+    *) printf 'unknown command %s\n' "$cmd" >&2; exit 2 ;;
+esac
+exit 0

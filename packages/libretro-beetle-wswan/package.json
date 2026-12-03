@@ -1,0 +1,40 @@
+{
+  "comment": "Beetle WonderSwan (Mednafen WonderSwan), a libretro core of the custom menu (mednafen_wswan_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-beetle-wswan:rk3326, libretro-beetle-wswan:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-beetle-wswan",
+  "version": "4b01295838ea",
+  "licence": "GPL-2.0-or-later (COPYING; file headers)",
+  "source": {
+    "name": "wswan",
+    "repo": "https://github.com/libretro/beetle-wswan-libretro",
+    "commit": "4b01295838ea89e3f1355bbe4cb5cf98aa6108cd",
+    "file": "wswan-4b01295838ea89e3f1355bbe4cb5cf98aa6108cd.tar.gz",
+    "url": "https://codeload.github.com/libretro/beetle-wswan-libretro/tar.gz/4b01295838ea89e3f1355bbe4cb5cf98aa6108cd",
+    "sha256": "bce15c0e2505e15b7b55fa1d51b4a12219d07a67be62bbca5c26678d0d89c659",
+    "licence": "GPL-2.0-or-later (COPYING; file headers)"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-beetle-wswan/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "mednafen_wswan_libretro.so"
+    ]
+  }
+}

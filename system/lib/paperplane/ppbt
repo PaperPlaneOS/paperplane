@@ -1,0 +1,1230 @@
+#!/bin/sh
+# ppbt: PaperPlane's Bluetooth for game controllers, one command for every frontend, on the H700 images that have
+# Bluetooth (/etc/ppbt/device.conf). Built like ppwifi.
+#
+#   ppbt status               key=value lines, from files only; returns at once
+#   ppbt on | off             detached; poll status or run/ppbt/summary
+#   ppbt scan [SECONDS]       detached: discovery for the whole window (default 30 s); results in run/ppbt/devices
+#   ppbt scan_stop            ends a scan early
+#   ppbt pair ID              detached: trust, pair, connect the device with that id (run/ppbt/devices)
+#   ppbt connect ID | disconnect ID | forget ID
+#   ppbt list                 the paired controllers, one line each (works while off: from the card)
+#   ppbt suspend              before a frontend writes mem: Bluetooth fully off, bounded (about 1 s; 5 s for steps
+#                             that hang, then a short try for each step left)
+#   ppbt resume               after the wake: on again if the suspend turned it off (detached); returns at once
+#   ppbt shutdown             fully off, bounded; for a power-off
+#   ppbt boot                 Bluetooth left on at the last power-off (GAMES/PaperPlane/bluetooth/enabled): on again,
+#                             detached; nothing when that is not 1. A frontend asks once, after its start
+#
+# Rules (ppwifi's): one lock serialises on and off; every step has a time limit; a failed or timed-out "on" ends
+# fully off. "Off" means no Bluetooth process and every Bluetooth module unloaded, in reverse load order; unloading
+# hci_uart drops the chip's enable pin. Bluetooth is off at every start until a person, or the frontend's "boot",
+# turns it on. Each change is one line in run/paperplane/bt.log. No address is ever logged; a name only for the
+# user's own paired devices.
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+
+SELF=${PPBT_SELF:-$LIB/ppbt}
+DEVICE_CONF=${PPBT_DEVICE_CONF:-$PAPERPLANE_ROOT/etc/ppbt/device.conf}
+PIDPROC=${PPBT_PIDPROC:-/proc}
+R=${PPBT_RUN:-$PAPERPLANE_ROOT/run/ppbt}
+LOG=$RUN_DIR/bt.log
+ERR=$RUN_DIR/ppbt.err
+LOCK=$R/lock
+# ppwifi's lock and files: the Wi-Fi SDIO host powers the whole chip, Bluetooth too.
+WIFI_R=${PPWIFI_RUN:-$PAPERPLANE_ROOT/run/ppwifi}
+WIFI_LOCK=$WIFI_R/lock
+GAMES_DIR=$GAMES_MNT/PaperPlane/bluetooth
+PAIRINGS=$GAMES_DIR/pairings.tar
+# A person's last on or off, 1 or 0: what "boot" reads to turn Bluetooth on again.
+CHOICE=$GAMES_DIR/enabled
+# BlueZ's storage: /var/lib/bluetooth is a link to this (the root is read-only; GAMES, FAT, can't hold its names).
+STORE=$R/lib
+BLUETOOTHD=${PPBT_BLUETOOTHD:-$PAPERPLANE_ROOT/usr/libexec/bluetooth/bluetoothd}
+DBUS_DAEMON=${PPBT_DBUS_DAEMON:-$PAPERPLANE_ROOT/usr/bin/dbus-daemon}
+AGENT=${PPBT_AGENT:-$PAPERPLANE_ROOT/usr/sbin/ppbt-agent}
+DBUS_CONF=${PPBT_DBUS_CONF:-$PAPERPLANE_ROOT/etc/ppbt/dbus.conf}
+BT_CONF=${PPBT_MAIN_CONF:-$PAPERPLANE_ROOT/etc/bluetooth/main.conf}
+DBUS_SOCKET=${PPBT_DBUS_SOCKET:-$PAPERPLANE_ROOT/run/dbus/system_bus_socket}
+INSMOD=${PPBT_INSMOD:-insmod}
+RMMOD=${PPBT_RMMOD:-rmmod}
+TAR=${PPBT_TAR:-$BUSYBOX tar}
+OD=${PPBT_OD:-od}
+SH=${PPBT_SH:-/bin/sh}
+# bluetoothd's plugins for sound, networking and SIM access stay off: controllers only.
+NOPLUGIN=a2dp,avrcp,bap,bass,vcp,mcp,micp,ccp,csip,tmap,gmap,asha,network,sap,midi
+
+# Time limits, in tenths of a second.
+T_LOCK=${PPBT_T_LOCK:-300}
+T_WIFI_LOCK=${PPBT_T_WIFI_LOCK:-300}
+T_INSMOD=${PPBT_T_INSMOD:-80}
+T_RMMOD=${PPBT_T_RMMOD:-50}
+T_HOST=${PPBT_T_HOST:-50}
+T_HOST_FUNC=${PPBT_T_HOST_FUNC:-30}
+# hci0 appears only once the chip answers H5's link set-up: a silent chip never makes one.
+T_HCI=${PPBT_T_HCI:-40}
+T_SOCKET=${PPBT_T_SOCKET:-30}
+T_POWERED=${PPBT_T_POWERED:-100}
+T_STOP=${PPBT_T_STOP:-10}
+T_FIFO=${PPBT_T_FIFO:-10}
+T_SYNC=${PPBT_T_SYNC:-30}
+# A pairing's save: 0.5 s, the tar and two syncs (T_SYNC each).
+T_SAVE=${PPBT_T_SAVE:-80}
+SHUTDOWN_BUDGET=${PPBT_SHUTDOWN_BUDGET:-60}
+SUSPEND_BUDGET=${PPBT_SUSPEND_BUDGET:-50}
+# A sleep's off: once SUSPEND_BUDGET is spent, each step still gets one short
+# try of T_TRY (cap), so a slow step costs the steps after it nothing and only one that hangs through its try ends
+# stuck. A power-off has none (TRY 0: shutdown.sh's watchdog).
+T_TRY=${PPBT_T_TRY:-5}
+NICE=10
+DEADLINE=0
+TRY=0
+
+# ------------------------------------------------------------------ helpers (as ppwifi's)
+
+now_ms() {
+    local s i f
+    s=
+    read -r s _ <"$PIDPROC/uptime" 2>/dev/null || :
+    i=${s%%.*}
+    f=${s#*.}
+    f=${f#0}
+    is_uint "$i" || i=0
+    is_uint "$f" || f=0
+    NOW_MS=$(( i * 1000 + f * 10 ))
+}
+
+blog() {
+    now_ms
+    printf '%s %s\n' "$NOW_MS" "$*" >>"$LOG" 2>/dev/null
+}
+
+put() {
+    printf '%s\n' "$2" >"$1.tmp.$$" 2>/dev/null && mv -f "$1.tmp.$$" "$1"
+}
+
+flag() { [ -e "$R/$1" ]; }
+
+alive() {
+    local line st
+    line=
+    IFS= read -r line 2>/dev/null <"$PIDPROC/$1/stat" || [ -n "$line" ] || return 1
+    st=${line##*) }
+    st=${st%% *}
+    [ "$st" != Z ] && [ "$st" != X ]
+}
+
+# run_bounded TENTHS CMD...: ppwifi's: CMD in the background, polled, KILLed at its limit, never waited for once
+# KILLed and still there (stuck in the kernel; LEFT holds its pid). Returns its status, 124 or 125 on a timeout.
+run_bounded() {
+    local limit n pid keep
+    limit=$1
+    shift
+    LEFT=
+    TIMED_OUT=0
+    "$@" </dev/null >>"$ERR" 2>&1 &
+    pid=$!
+    n=0
+    while [ "$n" -lt 5 ] && alive "$pid"; do sleep 0.02; n=$(( n + 1 )); done
+    n=1
+    while alive "$pid"; do
+        if [ "$n" -ge "$limit" ]; then
+            TIMED_OUT=1
+            kill -KILL "$pid" 2>/dev/null
+            # Up to 0.5 s for it to go, within the budget (none once it is spent).
+            keep=$CAP; cap 5; limit=$CAP; CAP=$keep
+            n=0
+            while alive "$pid" && [ "$n" -lt "$limit" ]; do sleep 0.1; n=$(( n + 1 )); done
+            if alive "$pid"; then
+                LEFT=$pid
+                return 125
+            fi
+            wait "$pid" 2>/dev/null
+            return 124
+        fi
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    wait "$pid"
+}
+
+# cap TENTHS: CAP, TENTHS or the time left of the budget (DEADLINE, in ms; 0: none), whichever is less: at least 1
+# while any is left, 0 once it is spent; at a sleep at least the step's try (TRY), whatever is left. A spent budget at
+# a power-off waits for nothing: what still runs is KILLed, and the steps that would wait (the unloads, the host's
+# release) are skipped, which bounds the power-off's worst case.
+cap() {
+    local left
+    CAP=$1
+    [ "$DEADLINE" -gt 0 ] || return 0
+    now_ms
+    left=0
+    if [ "$NOW_MS" -lt "$DEADLINE" ]; then
+        left=$(( (DEADLINE - NOW_MS) / 100 ))
+        [ "$left" -lt 1 ] && left=1
+    fi
+    [ "$left" -lt "$TRY" ] && left=$TRY
+    [ "$left" -lt "$CAP" ] && CAP=$left
+    return 0
+}
+
+# spent: true once nothing may wait any more: the budget's deadline has passed and its steps get no try (a power-off).
+# Never without a budget, never at a sleep (each step's try, cap).
+spent() { [ "$DEADLINE" -gt 0 ] && [ "$TRY" = 0 ] || return 1; now_ms; [ "$NOW_MS" -ge "$DEADLINE" ]; }
+
+# nap TENTHS: a fixed pause, within the budget.
+nap() {
+    cap "$1"
+    [ "$CAP" -gt 0 ] && sleep "$(( CAP / 10 )).$(( CAP % 10 ))"
+    return 0
+}
+
+load_device() {
+    AVAILABLE=0
+    REASON='no Bluetooth on this device or image'
+    [ -r "$DEVICE_CONF" ] || return 1
+    PPBT_MODULES=
+    PPBT_MODULE_FILES=
+    PPBT_RADIO_MODULE=
+    PPBT_HOST=
+    PPBT_HOST_MATCH=
+    PPBT_ENABLE_CHIP=
+    PPBT_ENABLE_OFFSET=
+    PPBT_ENABLE_LOW_MS=1000
+    . "$DEVICE_CONF"
+    if [ -z "$PPBT_MODULES" ] || [ -z "$PPBT_RADIO_MODULE" ] || [ ! -x "$BLUETOOTHD" ] || [ ! -x "$DBUS_DAEMON" ] ||
+            [ ! -x "$AGENT" ]; then
+        REASON='Bluetooth files missing for this kernel or image'
+        return 1
+    fi
+    AVAILABLE=1
+    REASON=
+    return 0
+}
+
+is_loaded() {
+    local name rest
+    while read -r name rest; do
+        [ "$name" = "$1" ] && return 0
+    done <"$PROC/modules"
+    return 1
+}
+
+loaded_modules() {
+    local m
+    LOADED=
+    for m in $PPBT_MODULES; do is_loaded "$m" && LOADED="$LOADED $m"; done
+    LOADED=${LOADED# }
+}
+
+pids_named() {
+    local d p f line comm
+    PIDS=
+    for f in "$PIDPROC"/[0-9]*/stat; do
+        line=
+        IFS= read -r line 2>/dev/null <"$f" || [ -n "$line" ] || continue
+        comm=${line#*(}
+        comm=${comm%)*}
+        for d in "$@"; do
+            if [ "$comm" = "$d" ]; then
+                p=${line%% *}
+                alive "$p" && PIDS="$PIDS $p"
+            fi
+        done
+    done
+    PIDS=${PIDS# }
+}
+
+DAEMONS='ppbt-agent bluetoothd dbus-daemon'
+
+# stop_named TENTHS NAMES...: TERM, up to TENTHS, KILL, up to 0.5 s more, both within the budget. Sets STOP_KILLED,
+# STOP_LEFT.
+stop_named() {
+    local limit n
+    limit=$1
+    shift
+    STOP_KILLED=; STOP_LEFT=
+    pids_named "$@"
+    [ -n "$PIDS" ] || return 0
+    kill -TERM $PIDS 2>/dev/null
+    cap "$limit"
+    limit=$(( CAP * 2 ))
+    n=0
+    # Each look reads every process's stat: the budget's clock ends the looks too.
+    while [ "$n" -lt "$limit" ]; do
+        pids_named "$@"
+        [ -n "$PIDS" ] || return 0
+        spent && break
+        sleep 0.05
+        n=$(( n + 1 ))
+    done
+    pids_named "$@"
+    [ -n "$PIDS" ] || return 0
+    STOP_KILLED=$*
+    kill -KILL $PIDS 2>/dev/null
+    cap 5
+    limit=$(( CAP * 2 ))
+    n=0
+    while [ "$n" -lt "$limit" ]; do
+        pids_named "$@"
+        [ -n "$PIDS" ] || return 0
+        spent && break
+        sleep 0.05
+        n=$(( n + 1 ))
+    done
+    STOP_LEFT=$PIDS
+}
+
+# ------------------------------------------------------------------ state and the frontends' files
+
+read_state() {
+    read_first_line "$R/state"
+    STATE=${LINE:-off}
+}
+
+set_state() {
+    STATE=$1
+    put "$R/state" "$1"
+    write_summary
+}
+
+read_want() {
+    WANT=off
+    WANT_GEN=
+    read_first_line "$R/want"
+    set -- $LINE
+    case ${1:-} in on|off) WANT=$1 ;; esac
+    WANT_GEN=${2:-}
+    WANT_SRC=${3:-}
+}
+
+write_want() {
+    now_ms
+    put "$R/want" "$1 $NOW_MS.$$ $2"
+}
+
+superseded() {
+    read_want
+    [ "$WANT_GEN" != "$MY_GEN" ] && return 0
+    flag shutdown && [ "$MY_SRC" != shutdown ] && return 0
+    return 1
+}
+
+# kv FILE KEY: KV, the value of "KEY=..." among the space-separated words of FILE's first line.
+kv() {
+    local w
+    KV=
+    read_first_line "$1"
+    for w in $LINE; do
+        case $w in "$2="*) KV=${w#*=}; return 0 ;; esac
+    done
+}
+
+# run/ppbt/summary: replaced whole after every change, by ppbt and by ppbt-agent, from the same
+# files under the same short mkdir lock (broken after about 0.2 s): state (ppbt), scan_status, op_status and
+# devices (the agent's). The agent's own copy of this rule: packages/ppbt-agent/ppbt-agent.c write_summary.
+write_summary() {
+    local n st scan found op opid opst oprs paired conn inp first firstpad line w id kind pd cn in nh
+    [ "${AVAILABLE:-0}" = 1 ] || return 0
+    mkdir -p "$R" 2>/dev/null
+    n=0
+    while ! mkdir "$R/summary.lock" 2>/dev/null; do
+        n=$(( n + 1 ))
+        if [ "$n" -ge 10 ]; then rm -rf "$R/summary.lock"; mkdir "$R/summary.lock" 2>/dev/null; break; fi
+        sleep 0.02
+    done
+    read_first_line "$R/state"; st=${LINE:-off}
+    kv "$R/scan_status" scan; scan=${KV:-idle}
+    kv "$R/op_status" op; op=${KV:-none}
+    kv "$R/op_status" id; opid=$KV
+    kv "$R/op_status" state; opst=${KV:-idle}
+    kv "$R/op_status" reason; oprs=$KV
+    found=0; paired=0; conn=0; inp=0; first=; firstpad=
+    if [ "$st" = on ] && [ -r "$R/devices" ]; then
+        while IFS= read -r line; do
+            kind=; pd=0; cn=0; in=0; nh=
+            for w in $line; do
+                case $w in
+                    kind=*) kind=${w#kind=} ;;
+                    paired=*) pd=${w#paired=} ;;
+                    connected=*) cn=${w#connected=} ;;
+                    input=*) in=${w#input=} ;;
+                    name_hex=*) nh=${w#name_hex=} ;;
+                esac
+            done
+            if [ "$pd" = 1 ]; then
+                paired=$(( paired + 1 ))
+                [ "$cn" = 1 ] && conn=$(( conn + 1 ))
+                # The name shown as connected: a controller whose input is there (the agent's rule).
+                if [ "$cn" = 1 ] && [ "$in" = 1 ]; then
+                    inp=$(( inp + 1 ))
+                    [ -z "$first" ] && first=" $nh"
+                    [ "$kind" = pad ] && [ -z "$firstpad" ] && firstpad=" $nh"
+                fi
+            else
+                found=$(( found + 1 ))
+            fi
+        done <"$R/devices"
+    fi
+    [ -n "$firstpad" ] && first=$firstpad
+    first=${first# }
+    [ "$st" = on ] || { scan=idle; [ "$opst" = running ] && opst=idle; }
+    now_ms
+    {
+        printf 'gen=%s\nbt=%s\nscan=%s\nfound=%s\n' "$NOW_MS" "$st" "$scan" "$found"
+        printf 'op=%s\nop_id=%s\nop_state=%s\nop_reason=%s\n' "$op" "$opid" "$opst" "$oprs"
+        printf 'paired=%s\nconnected=%s\ninput=%s\nconnected_name_hex=%s\n' "$paired" "$conn" "$inp" "$first"
+    } >"$R/summary.tmp.$$" 2>/dev/null && mv -f "$R/summary.tmp.$$" "$R/summary"
+    rm -rf "$R/summary.lock"
+}
+
+# ------------------------------------------------------------------ the locks
+
+# ppbt's lock: ppwifi's form (a directory made with mkdir, the holder's pid inside; a lock whose holder is gone is
+# broken by the next taker). take_lock DIR TENTHS.
+take_lock() {
+    local n
+    n=0
+    while ! mkdir "$1" 2>/dev/null; do
+        read_first_line "$1/pid"
+        if is_uint "$LINE"; then
+            if ! alive "$LINE"; then
+                rm -rf "$1"
+                blog "lock stale holder=$LINE broken dir=${1##*/run/}"
+                continue
+            fi
+        elif [ "$n" -ge 20 ] && [ $(( n % 20 )) -eq 0 ]; then
+            rm -rf "$1"
+            continue
+        fi
+        [ "$n" -ge "$2" ] && return 1
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    printf '%s\n' "$$" >"$1/pid"
+    return 0
+}
+
+drop_lock() { rm -rf "$1"; }
+
+# ------------------------------------------------------------------ the Wi-Fi host (shared with ppwifi)
+#
+# The RTL8821CS's Wi-Fi and Bluetooth share one chip, and the Wi-Fi SDIO host (PPBT_HOST, device.conf) powers it:
+# with the host unbound, vcc-wifi is off and the Bluetooth side never answers.
+# ppwifi unbinds the host after a person's Wi-Fi off and at boot while Wi-Fi is off. So: ppbt on binds it when
+# unbound, under ppwifi's own lock (run/ppwifi/lock, taken as ppwifi takes
+# it; ppbt holds its own lock first and ppwifi never takes ppbt's, so there is no cycle), and marks
+# run/ppbt/host_by_ppbt; run/ppbt/needs_host says Bluetooth needs the host while it is on. ppwifi's host_unbind skips
+# while needs_host exists, so a person's Wi-Fi off under Bluetooth leaves the host bound; ppbt off unbinds it when
+# Wi-Fi is off, whoever bound it, with the driver folder ppwifi recorded.
+
+host_dev() {
+    HOST_DEV=
+    [ -n "${PPBT_HOST:-}" ] || return 1
+    HOST_DEV=$SYS/bus/platform/devices/$PPBT_HOST
+    [ -d "$HOST_DEV" ]
+}
+
+host_bound() { host_dev && [ -e "$HOST_DEV/driver" ]; }
+
+sysfs_write() {
+    cap "$1"
+    run_bounded "$CAP" "$SH" -c 'printf "%s\n" "$1" >"$2"' sh "$2" "$3"
+    RC=$?
+}
+
+# host_settle yes|no: up to 1 s (within the budget) for the host's driver link to be there (yes) or gone (no). The
+# driver core's bind and unbind are done when the write returns (Linux 7.2 drivers/base/bus.c); this only covers a
+# slower writer.
+host_settle() {
+    local n limit
+    cap 10
+    limit=$(( CAP * 2 ))
+    n=0
+    while [ "$n" -lt "$limit" ]; do
+        if [ -e "$HOST_DEV/driver" ]; then [ "$1" = yes ] && return 0; else [ "$1" = no ] && return 0; fi
+        sleep 0.05
+        n=$(( n + 1 ))
+    done
+    return 1
+}
+
+# The SDIO function of the chip (its modalias holds PPBT_HOST_MATCH): its power is up.
+sdio_function() {
+    local d
+    for d in "$SYS"/bus/sdio/devices/*; do
+        read_first_line "$d/modalias"
+        case $LINE in sdio:c*"$PPBT_HOST_MATCH"*) return 0 ;; esac
+    done
+    return 1
+}
+
+# host_need: before the modules. Bound already: nothing to bind. Unbound: bound with the driver folder ppwifi kept at
+# its unbind (run/ppwifi/host_driver), then up to T_HOST_FUNC for the SDIO function. Returns 1 when it can't.
+host_need() {
+    local t drv n fn
+    : >"$R/needs_host"
+    host_dev || { HOST_STEP=none; return 0; }
+    if [ -e "$HOST_DEV/driver" ]; then HOST_STEP=bound; return 0; fi
+    if ! take_lock "$WIFI_LOCK" "$T_WIFI_LOCK"; then
+        blog "host_bind failed why=wifi_busy"
+        HOST_STEP=wifi_busy
+        return 1
+    fi
+    read_first_line "$WIFI_R/host_driver"; drv=$LINE
+    if [ -e "$HOST_DEV/driver" ]; then
+        drop_lock "$WIFI_LOCK"
+        HOST_STEP=bound
+        return 0
+    fi
+    if [ -z "$drv" ] || [ ! -e "$drv/bind" ]; then
+        drop_lock "$WIFI_LOCK"
+        blog "host_bind failed why=no_driver"
+        HOST_STEP=no_driver
+        return 1
+    fi
+    now_ms; t=$NOW_MS
+    sysfs_write "$T_HOST" "$PPBT_HOST" "$drv/bind"
+    host_settle yes
+    if [ ! -e "$HOST_DEV/driver" ] && [ "$TIMED_OUT" = 0 ]; then
+        sleep 0.5
+        sysfs_write "$T_HOST" "$PPBT_HOST" "$drv/bind"
+        host_settle yes
+    fi
+    if [ -e "$HOST_DEV/driver" ]; then : >"$R/host_by_ppbt"; fi
+    drop_lock "$WIFI_LOCK"
+    if [ ! -e "$HOST_DEV/driver" ]; then
+        now_ms
+        blog "host_bind failed rc=$RC ms=$(( NOW_MS - t ))"
+        HOST_STEP=failed
+        return 1
+    fi
+    fn=no
+    n=0
+    while [ -n "${PPBT_HOST_MATCH:-}" ] && [ "$n" -lt "$T_HOST_FUNC" ]; do
+        if sdio_function; then fn=yes; break; fi
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    now_ms
+    blog "host_bind ms=$(( NOW_MS - t )) function=$fn"
+    HOST_STEP=bound_now
+    return 0
+}
+
+# host_release: end of an off. Unbound when Wi-Fi is off and not starting and ppwifi knows the host's driver folder
+# (run/ppwifi/host_driver, written at its own unbinds; without it ppwifi could not bind the host again, so it stays).
+host_release() {
+    local drv st w
+    rm -f "$R/needs_host" "$R/host_by_ppbt"
+    host_bound || return 0
+    # A spent budget (a power-off or sleep whose steps hung) leaves the host bound: nothing waits then.
+    if spent; then blog "host_unbind skipped why=time"; return 0; fi
+    cap "$T_WIFI_LOCK"
+    take_lock "$WIFI_LOCK" "$CAP" || { blog "host_unbind skipped why=wifi_busy"; return 0; }
+    read_first_line "$WIFI_R/state"; st=${LINE:-off}
+    read_first_line "$WIFI_R/want"; w=${LINE%% *}
+    if [ "$st" != off ] || [ "$w" = on ]; then
+        drop_lock "$WIFI_LOCK"
+        blog "host_unbind skipped why=wifi_on"
+        return 0
+    fi
+    read_first_line "$WIFI_R/host_driver"; drv=$LINE
+    if [ -n "$drv" ] && [ -e "$drv/unbind" ]; then
+        sysfs_write "$T_HOST" "$PPBT_HOST" "$drv/unbind"
+        host_settle no
+        blog "host_unbind rc=$RC unbound=$([ -e "$HOST_DEV/driver" ] && echo no || echo yes)"
+    else
+        blog "host_unbind skipped why=no_driver"
+    fi
+    drop_lock "$WIFI_LOCK"
+}
+
+# ------------------------------------------------------------------ the radio
+
+# enable_low: the chip's Bluetooth enable (BT_EN, PG19: device.conf's PPBT_ENABLE_CHIP and PPBT_ENABLE_OFFSET) held
+# low for PPBT_ENABLE_LOW_MS through the kernel's sysfs GPIO, then released, before hci_uart takes it. Without it the
+# first hci_uart load after a power-up gets no answer. A line already held (by hci_uart): nothing.
+enable_low() {
+    local c base num label ms
+    ENABLE=skipped
+    [ -n "${PPBT_ENABLE_CHIP:-}" ] && is_uint "${PPBT_ENABLE_OFFSET:-}" || return 0
+    base=
+    for c in "$SYS"/class/gpio/gpiochip*; do
+        read_first_line "$c/label"; label=$LINE
+        if [ "$label" = "$PPBT_ENABLE_CHIP" ]; then read_first_line "$c/base"; base=$LINE; break; fi
+    done
+    is_uint "$base" || { ENABLE=no_chip; return 0; }
+    num=$(( base + PPBT_ENABLE_OFFSET ))
+    [ -e "$SYS/class/gpio/gpio$num" ] || printf '%s\n' "$num" >"$SYS/class/gpio/export" 2>>"$ERR"
+    if ! printf 'low\n' >"$SYS/class/gpio/gpio$num/direction" 2>>"$ERR"; then
+        ENABLE=busy
+        return 0
+    fi
+    ms=${PPBT_ENABLE_LOW_MS:-1000}
+    is_uint "$ms" || ms=1000
+    sleep "$(( ms / 1000 )).$(( ms % 1000 / 100 ))"
+    printf '%s\n' "$num" >"$SYS/class/gpio/unexport" 2>>"$ERR"
+    ENABLE=low_${ms}ms
+}
+
+hci_up() { [ -e "$SYS/class/bluetooth/hci0" ]; }
+
+# wait_hci TENTHS: true once hci0 is there.
+wait_hci() {
+    local n
+    n=0
+    while [ "$n" -lt "$1" ]; do
+        hci_up && return 0
+        superseded && return 1
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    hci_up
+}
+
+insmod_one() {
+    local f params t
+    f=$1
+    eval "params=\${PPBT_PARAMS_$2:-}"
+    now_ms; t=$NOW_MS
+    run_bounded "$T_INSMOD" "$INSMOD" "$PAPERPLANE_ROOT$f" $params
+    RC=$?
+    now_ms
+    INSMOD_MS="$INSMOD_MS,$2:$(( NOW_MS - t ))"
+    [ "$RC" -eq 0 ] || is_loaded "$2"
+}
+
+# rmmod_one MODULE: up to T_RMMOD, and once more after 0.5 s if it returned with the module still loaded; all within
+# the budget (none left: no second try).
+rmmod_one() {
+    cap "$T_RMMOD"
+    run_bounded "$CAP" "$RMMOD" "$1"
+    RC=$?
+    [ "$TIMED_OUT" = 1 ] && return 1
+    if is_loaded "$1"; then
+        spent && return 1
+        nap 5
+        cap "$T_RMMOD"
+        run_bounded "$CAP" "$RMMOD" "$1"
+        RC=$?
+        is_loaded "$1" && return 1
+    fi
+    return 0
+}
+
+# radio_start: BT_EN low, then the radio module; no hci0 in T_HCI: unloaded and loaded once more (a reload
+# brings hci0). Sets RADIO (first, reload, failed) and HCI_MS.
+radio_start() {
+    local t f m
+    set -- $PPBT_MODULE_FILES
+    f=
+    for m in $PPBT_MODULES; do
+        [ "$m" = "$PPBT_RADIO_MODULE" ] && { f=$1; break; }
+        shift
+    done
+    enable_low
+    now_ms; t=$NOW_MS
+    insmod_one "$f" "$PPBT_RADIO_MODULE" || { RADIO=failed; return 1; }
+    if wait_hci "$T_HCI"; then
+        RADIO=first
+    else
+        superseded && { RADIO=cancelled; return 1; }
+        blog "radio no_hci0 try=1 ms=$(( T_HCI * 100 ))"
+        rmmod_one "$PPBT_RADIO_MODULE" || { RADIO=failed; return 1; }
+        sleep 0.3
+        insmod_one "$f" "$PPBT_RADIO_MODULE" || { RADIO=failed; return 1; }
+        if wait_hci "$T_HCI"; then RADIO=reload; else RADIO=failed; return 1; fi
+    fi
+    now_ms; HCI_MS=$(( NOW_MS - t ))
+    return 0
+}
+
+# ------------------------------------------------------------------ pairings on GAMES
+
+games_ready() { is_mounted /mnt/games; }
+
+# restore: the pairings tar unpacked into BlueZ's (empty) storage, after a look at its names.
+restore_pairings() {
+    local list e n
+    rm -rf "$STORE"
+    mkdir -p "$STORE" && chmod 700 "$STORE"
+    RESTORED=0
+    games_ready || { RESTORED=no_games; return 0; }
+    [ -s "$PAIRINGS" ] || return 0
+    list=$($TAR -tf "$PAIRINGS" 2>>"$ERR") || { blog "restore failed why=unreadable"; RESTORED=bad; return 0; }
+    for e in $list; do
+        case $e in /*|*../*|..) blog "restore failed why=unsafe_name"; RESTORED=bad; return 0 ;; esac
+    done
+    $TAR -xf "$PAIRINGS" -C "$STORE" 2>>"$ERR" || { blog "restore failed why=unpack"; RESTORED=bad; return 0; }
+    n=0
+    for e in "$STORE"/*/*/info; do [ -e "$e" ] && n=$(( n + 1 )); done
+    RESTORED=$n
+}
+
+# A device folder of BlueZ's that holds a key: a pairing (BlueZ's storage: [LinkKey] classic, [LongTermKey] LE).
+has_key() {
+    local line
+    [ -r "$1/info" ] || return 1
+    while IFS= read -r line; do
+        case $line in '[LinkKey]'|'[LongTermKey]'|'[PeripheralLongTermKey]'|'[SlaveLongTermKey]') return 0 ;; esac
+    done <"$1/info"
+    return 1
+}
+
+# __save: the paired devices only (their folder and their cache file), never another device BlueZ has seen, into
+# GAMES/PaperPlane/bluetooth/pairings.tar through a .tmp file, a sync and a rename. No pairing left: no file.
+# Only for the run whose agent asked (PPBT_RUN_ID, from the agent's environment, still run/ppbt/run's): a save that ran
+# after a later on would read that run's store (the on's restore replaces it) and could remove the saved pairings.
+# The off waits for the saves its agent started (wait_save), so the store and GAMES stay for them.
+do_save() {
+    local a d names n t
+    take_lock "$R/save.lock" 100 || { blog "save skipped why=busy"; return 0; }
+    read_first_line "$R/run"
+    if [ -z "${PPBT_RUN_ID:-}" ] || [ "${LINE%% *}" != "$PPBT_RUN_ID" ]; then
+        blog "save skipped why=stale"
+        drop_lock "$R/save.lock"
+        return 0
+    fi
+    sleep 0.5
+    now_ms; t=$NOW_MS
+    if ! games_ready; then
+        blog "save failed why=no_games"
+        drop_lock "$R/save.lock"
+        return 0
+    fi
+    names=
+    n=0
+    for a in "$STORE"/*; do
+        [ -d "$a" ] || continue
+        [ -e "$a/settings" ] && names="$names ${a##*/}/settings"
+        for d in "$a"/*; do
+            [ -d "$d" ] || continue
+            case ${d##*/} in cache) continue ;; esac
+            has_key "$d" || continue
+            names="$names ${a##*/}/${d##*/}"
+            [ -e "$a/cache/${d##*/}" ] && names="$names ${a##*/}/cache/${d##*/}"
+            n=$(( n + 1 ))
+        done
+    done
+    mkdir -p "$GAMES_DIR" 2>/dev/null
+    if [ "$n" -eq 0 ]; then
+        rm -f "$PAIRINGS" "$PAIRINGS.tmp"
+    else
+        # shellcheck disable=SC2086
+        if ! (cd "$STORE" && $TAR -cf "$PAIRINGS.tmp" $names) 2>>"$ERR"; then
+            rm -f "$PAIRINGS.tmp"
+            blog "save failed why=write"
+            drop_lock "$R/save.lock"
+            return 0
+        fi
+        cap "$T_SYNC"; run_bounded "$CAP" sync
+        mv -f "$PAIRINGS.tmp" "$PAIRINGS"
+    fi
+    cap "$T_SYNC"; run_bounded "$CAP" sync
+    now_ms
+    blog "save paired=$n ms=$(( NOW_MS - t ))"
+    drop_lock "$R/save.lock"
+}
+
+# save_id PID: SAVE_ID, "<pid>:<start time>", when PID is one of ppbt's __save processes (its command line names
+# __save), else empty and false. The start time (its stat's field 22) tells it from a later process given the same pid,
+# so a reused pid is never waited for or KILLed. One tr when the pid is alive.
+save_id() {
+    local line c
+    SAVE_ID=
+    line=
+    IFS= read -r line 2>/dev/null <"$PIDPROC/$1/stat" || [ -n "$line" ] || return 1
+    set -- "$1" ${line##*) }
+    [ "$2" != Z ] && [ "$2" != X ] || return 1
+    c=$(tr '\0' ' ' <"$PIDPROC/$1/cmdline" 2>/dev/null)
+    case " $c " in *" __save "*) ;; *) return 1 ;; esac
+    SAVE_ID=$1:${21}
+}
+
+# same_save ID: true while the save save_id named is still running (the same pid and start time). No fork.
+same_save() {
+    local line
+    line=
+    IFS= read -r line 2>/dev/null <"$PIDPROC/${1%%:*}/stat" || [ -n "$line" ] || return 1
+    set -- "$1" ${line##*) }
+    [ "$2" != Z ] && [ "$2" != X ] && [ "${1#*:}" = "${21}" ]
+}
+
+# wait_save: the saves this run's agent started (its "run __save pid=" lines in the log, after its start line), ended
+# before the off goes on, up to T_SAVE (and the deadline); any still running then is KILLed (the old pairings.tar
+# stays: a save renames only a finished .tmp file). Then the run ends for saves (run/ppbt/run removed: a later one is
+# skipped as stale, do_save), and the save holding save.lock, if any, is waited for too: one that checked the run
+# before that but whose start the agent never logged (killed between its fork and its log line). Each pid is checked
+# to be that save (save_id, same_save) before it is waited for or KILLed. Logged only when a save is running: "off
+# save_wait saves=N" once the wait has found the N saves it waits for, then "off waited_save" or "off save_stopped".
+wait_save() {
+    local t0 ag pids ids hold p n left w prev ended c
+    read_first_line "$R/run"; ag=${LINE#* }
+    pids=
+    if is_uint "$ag" && [ -r "$LOG" ]; then
+        # One grep for the few lines that matter; the agent's start line begins the run's list.
+        prev=
+        for w in $(grep -e " agent start pid=$ag\$" -e " agent run __save pid=" "$LOG" 2>/dev/null); do
+            case $w in pid=*) if [ "$prev" = start ]; then pids=; else pids="$pids ${w#pid=}"; fi ;; esac
+            prev=$w
+        done
+    fi
+    ids=
+    for p in $pids; do is_uint "$p" && save_id "$p" && ids="$ids $SAVE_ID"; done
+    now_ms; t0=$NOW_MS
+    cap "$T_SAVE"
+    n=0; ended=0; hold=
+    while :; do
+        left=
+        for w in $ids; do same_save "$w" && left="$left $w"; done
+        if [ -z "$left" ] && [ "$ended" = 0 ]; then
+            rm -f "$R/run"
+            ended=1
+        fi
+        if [ "$ended" = 1 ]; then
+            read_first_line "$R/save.lock/pid"
+            if is_uint "$LINE"; then
+                if [ "${hold%%:*}" = "$LINE" ] && same_save "$hold"; then left=$hold
+                elif save_id "$LINE"; then hold=$SAVE_ID; left=$hold; fi
+            fi
+        fi
+        [ -n "$left" ] || break
+        if [ "$n" = 0 ]; then
+            c=0
+            for w in $left; do c=$(( c + 1 )); done
+            blog "off save_wait saves=$c"
+        fi
+        if [ "$n" -ge $(( CAP * 2 )) ]; then
+            for w in $left; do same_save "$w" && kill -KILL "${w%%:*}" 2>/dev/null; done
+            rm -f "$R/run"
+            rm -rf "$R/save.lock"
+            rm -f "$PAIRINGS.tmp"
+            blog "off save_stopped why=time"
+            return 0
+        fi
+        sleep 0.05
+        n=$(( n + 1 ))
+    done
+    [ "$n" -gt 0 ] || return 0
+    now_ms
+    blog "off waited_save ms=$(( NOW_MS - t0 ))"
+}
+
+# hexname TEXT: HEX, the bytes in lowercase hex (as the devices file and ppwifi's ssid_hex).
+hexname() {
+    HEX=$(printf '%s' "$1" | $OD -An -tx1 -v 2>/dev/null | tr -d ' \n')
+}
+
+# list: the paired devices. While on, from run/ppbt/devices (with their ids); while off, from the card.
+do_list() {
+    local line w id nh d a tmp name
+    read_state
+    if [ "$STATE" = on ] && [ -r "$R/devices" ]; then
+        while IFS= read -r line; do
+            case " $line " in *" paired=1 "*) ;; *) continue ;; esac
+            id=; nh=
+            for w in $line; do
+                case $w in id=*) id=${w#id=} ;; name_hex=*) nh=${w#name_hex=} ;; esac
+            done
+            printf 'id=%s name_hex=%s\n' "$id" "$nh"
+        done <"$R/devices"
+        return 0
+    fi
+    games_ready && [ -s "$PAIRINGS" ] || return 0
+    tmp=$R/list.$$
+    rm -rf "$tmp"; mkdir -p "$tmp"
+    if $TAR -xf "$PAIRINGS" -C "$tmp" 2>>"$ERR"; then
+        for a in "$tmp"/*; do
+            for d in "$a"/*; do
+                [ -d "$d" ] && has_key "$d" || continue
+                name=
+                while IFS= read -r line; do
+                    case $line in Name=*) name=${line#Name=}; break ;; esac
+                done <"$d/info"
+                hexname "$name"
+                printf 'id= name_hex=%s\n' "$HEX"
+            done
+        done
+    fi
+    rm -rf "$tmp"
+}
+
+# ------------------------------------------------------------------ on and off
+
+# unload_pass: the set's loaded modules in reverse load order (rmmod_one each), within the budget. UNLOAD_WHY: why it
+# stopped (empty when every one went); LOADED: what is loaded after it.
+unload_pass() {
+    local m rev
+    UNLOAD_WHY=
+    loaded_modules
+    rev=
+    for m in $LOADED; do rev="$m $rev"; done
+    for m in $rev; do
+        if spent; then UNLOAD_WHY="no time left for rmmod $m"; break; fi
+        if ! rmmod_one "$m"; then UNLOAD_WHY="rmmod $m ${TIMED_OUT:+timed_out=$TIMED_OUT }rc=$RC"; break; fi
+    done
+    loaded_modules
+}
+
+# do_off: daemons, then modules in reverse, then the host. Sets OFF_RESULT: off or stuck. A module of the set loaded
+# again after its unload (by someone else, such as the test record's module timing loading bluetooth again during the
+# off) gets one more pass, logged reloaded=.
+do_off() {
+    local t0 why killed again m
+    now_ms; t0=$NOW_MS
+    set_state stopping
+    why=; killed=
+    # The agent first, asked to quit (it unregisters and stops a scan), then TERM.
+    if [ -p "$R/agent.fifo" ] && ! spent; then
+        cap "$T_FIFO"; run_bounded "$CAP" "$SH" -c 'printf "quit\n" >"$1"' sh "$R/agent.fifo"
+        nap 2
+    fi
+    stop_named "$T_STOP" ppbt-agent
+    killed=$STOP_KILLED
+    stop_named "$T_STOP" bluetoothd
+    killed="$killed $STOP_KILLED"
+    stop_named 5 dbus-daemon
+    killed="$killed $STOP_KILLED"
+    killed=$(echo $killed)
+    rm -f "$R/agent.fifo" "$R/agent.pid" "$R/adapter" "$DBUS_SOCKET"
+    wait_save
+    unload_pass
+    why=$UNLOAD_WHY
+    again=
+    if [ -z "$why" ] && [ -n "$LOADED" ]; then
+        for m in $LOADED; do again="$again,$m"; done
+        again=${again#,}
+        unload_pass
+        why=$UNLOAD_WHY
+    fi
+    pids_named $DAEMONS
+    put "$R/scan_status" "scan=idle found=0"
+    : >"$R/devices"
+    now_ms
+    if [ -z "$LOADED" ] && [ -z "$PIDS" ] && [ -z "$why" ]; then
+        OFF_RESULT=off
+        set_state off
+        host_release
+        blog "off done ms=$(( NOW_MS - t0 )) src=${MY_SRC:-?} killed=${killed:-none}${again:+ reloaded=$again}"
+    else
+        OFF_RESULT=stuck
+        set_state stuck
+        blog "off STUCK ms=$(( NOW_MS - t0 )) src=${MY_SRC:-?} why=${why:-modules=$LOADED processes=$PIDS}${again:+ reloaded=$again}"
+    fi
+}
+
+# do_on: host, modules (the radio module after BT_EN low), D-Bus, pairings, bluetoothd, the agent; on once the
+# adapter is powered. Any failure: the whole off.
+do_on() {
+    local t0 t m f step n hci_ms
+    now_ms; t0=$NOW_MS
+    rm -f "$R/error"
+    if flag shutdown; then blog "on refused why=shutdown"; return 1; fi
+    set_state starting
+    blog "on start src=$MY_SRC"
+    INSMOD_MS=
+    step=
+    host_need || step="host $HOST_STEP"
+    if [ -z "$step" ]; then
+        set -- $PPBT_MODULE_FILES
+        for m in $PPBT_MODULES; do
+            f=$1
+            shift
+            superseded && { step=cancelled; break; }
+            if [ "$m" = "$PPBT_RADIO_MODULE" ]; then
+                is_loaded "$m" && continue
+                radio_start || { step="radio $RADIO"; break; }
+                continue
+            fi
+            is_loaded "$m" && continue
+            insmod_one "$f" "$m" || { step="insmod $m rc=$RC"; break; }
+        done
+    fi
+    if [ -z "$step" ]; then
+        superseded && step=cancelled
+    fi
+    if [ -z "$step" ]; then
+        step=dbus
+        mkdir -p "${DBUS_SOCKET%/*}"
+        rm -f "$DBUS_SOCKET"
+        "$DBUS_DAEMON" --config-file="$DBUS_CONF" --nofork --nopidfile --nosyslog </dev/null >>"$R/dbus.log" 2>&1 &
+        n=0
+        while [ "$n" -lt "$T_SOCKET" ] && [ ! -S "$DBUS_SOCKET" ]; do sleep 0.1; n=$(( n + 1 )); done
+        [ -S "$DBUS_SOCKET" ] && step=
+    fi
+    if [ -z "$step" ]; then
+        restore_pairings
+        export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$DBUS_SOCKET"
+        # bluetoothd's own lines stay on tmpfs (run/ppbt/bluetoothd.log): some name devices.
+        "$BLUETOOTHD" -n -f "$BT_CONF" --noplugin="$NOPLUGIN" </dev/null >>"$R/bluetoothd.log" 2>&1 &
+        # The job runs at nice 10; bluetoothd carries an LE controller's input (HID over GATT through uhid), so it
+        # and the agent run at the normal priority.
+        renice 0 -p $! >/dev/null 2>&1
+        # The run: the on's start and its agent's pid (do_save, wait_save); the agent's saves carry PPBT_RUN_ID.
+        PPBT_RUN_ID=$t0 PPBT_SELF=$SELF PPBT_SYSFS=$SYS "$AGENT" "$R" "$LOG" </dev/null >>"$ERR" 2>&1 &
+        renice 0 -p $! >/dev/null 2>&1
+        put "$R/run" "$t0 $!"
+        step=powered
+        n=0
+        while [ "$n" -lt "$T_POWERED" ]; do
+            kv "$R/adapter" powered
+            [ "$KV" = 1 ] && { step=; break; }
+            superseded && { step=cancelled; break; }
+            sleep 0.1
+            n=$(( n + 1 ))
+        done
+    fi
+    now_ms
+    if [ -n "$step" ]; then
+        set_error "on: $step"
+        blog "on FAILED step=\"$step\" ms=$(( NOW_MS - t0 )) src=$MY_SRC"
+        do_off
+        return 1
+    fi
+    set_state on
+    blog "on done ms=$(( NOW_MS - t0 )) src=$MY_SRC host=$HOST_STEP radio=${RADIO:-loaded} enable=${ENABLE:-skipped} hci0_ms=${HCI_MS:--} restored=$RESTORED insmod_ms=${INSMOD_MS#,}"
+    return 0
+}
+
+set_error() { put "$R/error" "$1"; }
+
+# save_choice 1|0: a person's on or off, kept on GAMES for "boot" (a .tmp file, a rename, a sync); not written again
+# when it says that already.
+save_choice() {
+    games_ready || { blog "choice not_saved why=no_games"; return 0; }
+    read_first_line "$CHOICE"
+    [ "$LINE" = "$1" ] && return 0
+    mkdir -p "$GAMES_DIR" 2>/dev/null
+    if printf '%s\n' "$1" >"$CHOICE.tmp" 2>>"$ERR" && mv -f "$CHOICE.tmp" "$CHOICE"; then
+        cap "$T_SYNC"; run_bounded "$CAP" sync
+        blog "choice saved=$1"
+    else
+        rm -f "$CHOICE.tmp"
+        blog "choice not_saved why=write"
+    fi
+}
+
+# The job: until the state is what was asked last.
+job() {
+    local asked
+    MY_SRC=${1:-user}
+    asked=
+    take_lock "$LOCK" "$T_LOCK" || { blog "job gave up why=lock"; exit 1; }
+    while :; do
+        read_want; MY_GEN=$WANT_GEN
+        [ "$WANT_SRC" = user ] && asked=$WANT
+        read_state
+        if [ "$STATE" = stuck ]; then break; fi
+        if [ "$WANT" = on ] && [ "$STATE" != on ]; then
+            do_on || :
+            read_want
+            [ "$WANT_GEN" = "$MY_GEN" ] && break
+        elif [ "$WANT" = off ] && [ "$STATE" != off ]; then
+            do_off
+            read_want
+            [ "$WANT_GEN" = "$MY_GEN" ] && break
+        else
+            break
+        fi
+    done
+    drop_lock "$LOCK"
+    # A person's choice (not a boot's, a suspend's, a resume's or a shutdown's): the last one a person asked for, kept
+    # for the next start. A sleep's off (or the wake's on) that came in during the job is not a choice.
+    if [ "$MY_SRC" = user ]; then
+        read_want
+        [ "$WANT_SRC" = user ] && asked=$WANT
+        case $asked in on) save_choice 1 ;; off) save_choice 0 ;; esac
+    fi
+}
+
+spawn() {
+    setsid "$SELF" "$@" </dev/null >/dev/null 2>>"$ERR" &
+}
+
+# send WORDS...: one command line to the running agent. False (and the reason in the agent's status file) when
+# Bluetooth is not on or the agent does not take it.
+send_agent() {
+    read_state
+    if [ "$STATE" != on ] || [ ! -p "$R/agent.fifo" ]; then
+        return 1
+    fi
+    run_bounded "$T_FIFO" "$SH" -c 'printf "%s\n" "$1" >"$2"' sh "$*" "$R/agent.fifo"
+}
+
+# ------------------------------------------------------------------ sleep
+# A sleep with a controller connected is not safe in the kernel: Linux 7.2's hid-nintendo registers its five LEDs
+# with LED_CORE_SUSPENDRESUME, so each is turned off at suspend by a subcommand that first waits for the
+# controller's input reports (25 tries of 250 ms, twice), and the reports have stopped by then
+# (drivers/hid/hid-nintendo.c, drivers/leds/led-class.c). Such a suspend can spend over a minute in those waits
+# before the device sleeps, and a Power tap with the pad connected can seem to hang the device.
+# So suspend turns Bluetooth fully off first, as an off does (the controllers' HID devices
+# go with their links, and a removed hid-nintendo refuses its subcommands at once), and returns when it is off or at
+# its time limit. Resume turns it on again in the background (src=resume: not a person's choice); a paired controller
+# then reconnects on its Home button. Only what the suspend turned off comes back on.
+# Its budget, SUSPEND_BUDGET, is for steps that hang. Once it is spent each step left still gets one short try (T_TRY,
+# cap), so a slow step does not leave Bluetooth stuck ("Off until restart") when the steps after it work; only a step
+# that hangs through its try does. The frontend sleeps either way.
+
+do_suspend() {
+    local t0 n wanted
+    read_want
+    wanted=0
+    [ "$WANT" = on ] && wanted=1
+    read_state
+    [ "$wanted" = 0 ] && [ "$STATE" = off ] && [ ! -d "$LOCK" ] && return 0
+    now_ms; t0=$NOW_MS
+    DEADLINE=$(( NOW_MS + SUSPEND_BUDGET * 100 ))
+    TRY=$T_TRY
+    n=0
+    if [ -r "$R/summary" ]; then
+        while IFS='=' read -r k v; do [ "$k" = connected ] && n=$v; done <"$R/summary"
+    fi
+    [ "$wanted" = 1 ] && : >"$R/asleep"
+    write_want off suspend
+    MY_SRC=suspend
+    # A running job (an on, an off) sees the new request and ends off itself; the lock is this job's after it.
+    cap "$T_LOCK"
+    if ! take_lock "$LOCK" "$CAP"; then
+        now_ms
+        blog "suspend gave_up why=lock ms=$(( NOW_MS - t0 )) connected=${n:-0}"
+        return 1
+    fi
+    # ppwifi's lock, for the host's release at the end of the off: ppwifi's own suspend has finished by now.
+    cap 20; T_WIFI_LOCK=$CAP
+    OFF_RESULT=off
+    read_state
+    case $STATE in
+        off) ;;
+        stuck) OFF_RESULT=stuck ;;
+        *) do_off ;;
+    esac
+    drop_lock "$LOCK"
+    now_ms
+    blog "suspend off ms=$(( NOW_MS - t0 )) connected=${n:-0} was_on=$wanted result=$OFF_RESULT"
+    [ "$OFF_RESULT" = off ]
+}
+
+# ------------------------------------------------------------------ status
+
+do_status() {
+    local k v
+    printf 'available=%s\n' "$AVAILABLE"
+    [ "$AVAILABLE" = 1 ] || { printf 'reason=%s\n' "$REASON"; return 0; }
+    read_state
+    printf 'state=%s\n' "$STATE"
+    read_want; printf 'want=%s\n' "$WANT"
+    if [ -d "$LOCK" ]; then printf 'busy=1\n'; else printf 'busy=0\n'; fi
+    flag asleep && printf 'asleep=1\n'
+    flag needs_host && printf 'needs_host=1\n'
+    read_first_line "$R/error"; [ -n "$LINE" ] && printf 'error=%s\n' "$LINE"
+    if [ -r "$R/summary" ]; then
+        while IFS='=' read -r k v; do
+            case $k in scan|found|op|op_id|op_state|op_reason|paired|connected|input) printf '%s=%s\n' "$k" "$v" ;; esac
+        done <"$R/summary"
+    fi
+}
+
+# ------------------------------------------------------------------ main
+
+mkdir -p "$R" "$RUN_DIR" 2>/dev/null
+load_device
+cmd=${1:-status}
+[ $# -gt 0 ] && shift
+
+case $cmd in
+    status) do_status; exit 0 ;;
+    list) do_list; exit 0 ;;
+esac
+
+if [ "$AVAILABLE" != 1 ]; then
+    case $cmd in suspend|resume|shutdown|boot) exit 0 ;; esac
+    echo "ppbt: $REASON" >&2
+    exit 1
+fi
+
+case $cmd in
+    on|off)
+        write_want "$cmd" user
+        rm -f "$R/error"
+        spawn __job user
+        ;;
+    __job)
+        renice -n "$NICE" -p $$ >/dev/null 2>&1
+        job "$@"
+        ;;
+    boot)
+        read_state
+        [ "$STATE" = off ] || exit 0
+        read_first_line "$CHOICE"
+        [ "$LINE" = 1 ] || exit 0
+        write_want on boot
+        rm -f "$R/error"
+        spawn __job boot
+        ;;
+    scan)
+        n=${1:-30}
+        is_uint "$n" || n=30
+        if ! send_agent scan on "$n"; then
+            put "$R/scan_status" "scan=failed found=0"
+            write_summary
+            exit 1
+        fi
+        ;;
+    scan_stop)
+        send_agent scan off || exit 1
+        ;;
+    pair|connect|disconnect|forget)
+        id=${1:-}
+        case $id in d[0-9]*) ;; *) echo "ppbt: $cmd needs an id from run/ppbt/devices" >&2; exit 2 ;; esac
+        case $id in *[!d0-9]*) exit 2 ;; esac
+        if ! send_agent "$cmd" "$id"; then
+            put "$R/op_status" "op=$cmd id=$id state=failed reason=bt_off"
+            write_summary
+            exit 1
+        fi
+        ;;
+    suspend)
+        do_suspend
+        exit $?
+        ;;
+    resume)
+        if flag asleep; then
+            rm -f "$R/asleep"
+            # Only the suspend's off is undone: a person's on or off since then (or a power-off) stands.
+            read_want
+            if [ "$WANT" = off ] && [ "$WANT_SRC" = suspend ] && ! flag shutdown; then
+                write_want on resume
+                rm -f "$R/error"
+                spawn __job resume
+                blog "resume on"
+            else
+                blog "resume skipped why=changed"
+            fi
+        fi
+        ;;
+    __save) do_save ;;
+    shutdown)
+        : >"$R/shutdown"
+        read_state
+        [ "$STATE" = off ] && exit 0
+        now_ms; DEADLINE=$(( NOW_MS + SHUTDOWN_BUDGET * 100 ))
+        write_want off shutdown
+        MY_SRC=shutdown
+        # ppwifi's lock, for the host's release at the end of the off, as the suspend's: shutdown.sh stops Wi-Fi only
+        # after this, so a Wi-Fi job (a connect: up to a minute) may still hold it; the power goes anyway.
+        cap 20; T_WIFI_LOCK=$CAP
+        # The lock's waits inside the budget too (shutdown.sh gives what is left before GAMES's unmount).
+        cap 30
+        take_lock "$LOCK" "$CAP" || { read_first_line "$LOCK/pid"; is_uint "$LINE" && kill -KILL "$LINE" 2>/dev/null; rm -rf "$LOCK"; cap 10; take_lock "$LOCK" "$CAP"; }
+        do_off
+        drop_lock "$LOCK"
+        [ "$OFF_RESULT" = off ]
+        exit $?
+        ;;
+    *)
+        echo "usage: ppbt status|on|off|scan [SECONDS]|scan_stop|pair ID|connect ID|disconnect ID|forget ID|list|suspend|resume|shutdown|boot" >&2
+        exit 2
+        ;;
+esac
+exit 0

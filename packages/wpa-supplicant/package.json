@@ -1,0 +1,40 @@
+{
+  "comment": "wpa_supplicant and wpa_cli, the Wi-Fi tools of every image with Wi-Fi: the upstream release tarballs of wpa_supplicant and libnl, static musl, built by tools/pkg.py into the build cache (build.sh in the musl SDK, set wifi); the image builder takes them from there. PaperPlane's configuration: wpa_supplicant.config (nl80211 and wext drivers, UNIX control socket, internal crypto; no EAP, WPS, SAE or D-Bus). Expected hashes: chips/rk3326/chip.json wireless.tools.binaries (and the copies in chips/h700/chip.json).",
+  "format": 1,
+  "name": "wpa-supplicant",
+  "version": "2.12",
+  "licence": "BSD-3-Clause (wpa_supplicant's COPYING); libnl LGPL-2.1 (linked in statically); wpa_supplicant.config GPL-2.0-only (PaperPlane's)",
+  "sources": [
+    {
+      "name": "wpa_supplicant",
+      "version": "2.12",
+      "file": "wpa_supplicant-2.12.tar.gz",
+      "url": "https://w1.fi/releases/wpa_supplicant-2.12.tar.gz",
+      "sha256": "08e23937e16d0155e55cab2b51f51fbe10d80a1aa91c4e15442645059b737ef6",
+      "released": "2026-08-07",
+      "provenance": "SHA-256 computed on download from w1.fi over HTTPS. The upstream .asc signature was not checked: no gpg here."
+    },
+    {
+      "name": "libnl",
+      "version": "3.12.0",
+      "file": "libnl-3.12.0.tar.gz",
+      "url": "https://github.com/thom311/libnl/releases/download/libnl3_12_0/libnl-3.12.0.tar.gz",
+      "sha256": "fc51ca7196f1a3f5fdf6ffd3864b50f4f9c02333be28be4eeca057e103c0dd18",
+      "released": "2025-12-04",
+      "provenance": "SHA-256 computed on download; equal to the release's own libnl-3.12.0.tar.gz.sha256sum from the same page. The .sig was not checked."
+    }
+  ],
+  "build": {
+    "sdk": "musl",
+    "set": "wifi",
+    "script": "packages/wpa-supplicant/build.sh",
+    "inputs": [
+      "packages/wpa-supplicant/wpa_supplicant.config"
+    ],
+    "outputs": [
+      "wpa_supplicant",
+      "wpa_cli"
+    ],
+    "toolchain": "Alpine 3.20 gcc 13.2.1_git20240309-r1, musl-dev 1.2.5-r4, binutils 2.42-r1, make 4.4.1-r2, linux-headers 6.6-r0 (sdk/musl, set wifi)"
+  }
+}

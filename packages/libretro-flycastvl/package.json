@@ -1,0 +1,68 @@
+{
+  "comment": "Flycast VL, a libretro core of the custom menu (flycastvl_libretro.so): the pinned upstream source, PaperPlane's patches (packages/libretro-flycastvl/patches, in number order, exactly), built per chip by tools/pkg.py (libretro-flycastvl:rk3326, libretro-flycastvl:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__); Flycast VL's make line sets its own. Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-flycastvl",
+  "version": "4a913e063c95",
+  "licence": "GPL-2.0 (LICENSE)",
+  "source": {
+    "name": "flycastvl",
+    "repo": "https://github.com/libretro/flycast",
+    "commit": "4a913e063c95d1fae98afc64645831de0bcad57e",
+    "file": "flycastvl-4a913e063c95d1fae98afc64645831de0bcad57e.tar.gz",
+    "url": "https://codeload.github.com/libretro/flycast/tar.gz/4a913e063c95d1fae98afc64645831de0bcad57e",
+    "sha256": "37c56185e2cb7d88042161c5f5ae2fd38f7648ccc76e999659bcf333d2f28f4c",
+    "licence": "GPL-2.0 (LICENSE)"
+  },
+  "patches": [
+    {
+      "file": "0001-idxrange.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "core/rend/gles: glDrawRangeElements with each draw's exact index range (GLES 3), so Mesa's Panfrost does not read the index buffer back to find it; the same draws"
+    }
+  ],
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-flycastvl/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh",
+      "packages/libretro-flycastvl/patches"
+    ],
+    "deps": [
+      {
+        "from": "packages/mesa/pins.json",
+        "key": "install.tarball",
+        "as": "mesa-install.tar.gz"
+      },
+      {
+        "from": "packages/debian-sets/games-glvnd.json",
+        "key": "tree",
+        "as": "glvnd"
+      },
+      {
+        "from": "packages/debian-sets/gl-build-debs.json",
+        "key": "tree",
+        "as": "gl-build"
+      }
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "flycastvl_libretro.so"
+    ]
+  }
+}

@@ -1,0 +1,117 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] wifi: rtl8xxxu: 8188f: power by rate, as Realtek's driver for the chip sends it
+
+rtl8188f_set_tx_power writes one TX power index per rate section for every rate of the section: the
+efuse's index for the section's reference rate (CCK 11M, OFDM 54M, HT MCS7). Realtek's driver for the
+RTL8188F (rtl8188fu v5.15.3, the RK3326 BSP's driver) adds to that index each rate's
+difference from the reference rate in the chip's PHY_REG_PG table (hal/phydm/rtl8188f/halhwimg8188f_bb.c
+array_mp_8188f_phy_reg_pg; hal/hal_com_phycfg.c hal_com_get_txpwr_idx: efuse base + by-rate target -
+section target, capped at 63; limits off, CONFIG_TXPWR_LIMIT_EN=n; 0.5 dB a step, rtl8188f_hal_init.c
+txgi_pdbm=2). So upstream sends 1M, 6M and MCS0 8 steps (4 dB) below that driver, 2M, 18M and MCS3 6 or 4
+steps: the rates of management frames and of a weak link.
+
+Use the same differences for the RTL8188FU, in a set_tx_power of its own (the 8188E and the 8710B share
+rtl8188f_set_tx_power and keep it). The index of every rate is the vendor driver's: the same efuse
+base, the same table, the same cap of 63. The reference rates (11M, 54M, MCS6-7) are unchanged.
+--- a/drivers/net/wireless/realtek/rtl8xxxu/8188f.c
++++ b/drivers/net/wireless/realtek/rtl8xxxu/8188f.c
+@@ -700,7 +700,90 @@
+ #define TX_POWER_INDEX_MAX 0x3F
+ #define TX_POWER_INDEX_DEFAULT_CCK 0x22
+ #define TX_POWER_INDEX_DEFAULT_HT40 0x27
++
++/*
++ * Power by rate. The efuse holds one TX power index per rate section and
++ * channel group, for the section's reference rate (CCK 11M, OFDM 54M, HT
++ * MCS7). Realtek's driver for this chip (rtl8188fu v5.15.3, PHY_REG_PG table
++ * array_mp_8188f_phy_reg_pg) sends every other rate at that index plus its
++ * difference from the reference rate, in index steps of 0.5 dB (below).
++ * Without them the low rates (management frames, a weak link's data) go out
++ * up to 4 dB below that driver. No rate's index goes above that driver's.
++ */
++struct rtl8188f_power_by_rate {
++	u8 cck[4];	/* 1M, 2M, 5.5M, 11M */
++	u8 ofdm[8];	/* 6M, 9M, 12M, 18M, 24M, 36M, 48M, 54M */
++	u8 mcs[8];	/* MCS0-7 */
++};
++
++static const struct rtl8188f_power_by_rate rtl8188fu_power_by_rate = {
++	.cck = { 8, 6, 4, 0 },
++	.ofdm = { 8, 8, 8, 6, 6, 4, 2, 0 },
++	.mcs = { 8, 8, 8, 4, 4, 2, 0, 0 },
++};
++
++static u32 rtl8188fu_tx_power_index(int base, u8 diff)
++{
++	return clamp_t(int, base + diff, 0, TX_POWER_INDEX_MAX);
++}
++
++/* The TX AGC word for four rates: one index per byte, the lowest rate first. */
++static u32 rtl8188fu_tx_agc(int base, const u8 *diff)
++{
++	return rtl8188fu_tx_power_index(base, diff[0]) |
++	       rtl8188fu_tx_power_index(base, diff[1]) << 8 |
++	       rtl8188fu_tx_power_index(base, diff[2]) << 16 |
++	       rtl8188fu_tx_power_index(base, diff[3]) << 24;
++}
++
++static void rtl8188fu_set_tx_power(struct rtl8xxxu_priv *priv, int channel,
++				   bool ht40)
++{
++	const struct rtl8188f_power_by_rate *pbr = &rtl8188fu_power_by_rate;
++	static const u8 no_diff[4];
++	int group, cck_group, cck, ofdm, mcs;
++	u32 val32;
+ 
++	rtl8188f_channel_to_group(channel, &group, &cck_group);
++
++	cck = priv->cck_tx_power_index_A[cck_group];
++	ofdm = priv->ht40_1s_tx_power_index_A[group] +
++	       priv->ofdm_tx_power_diff[0].a;
++	mcs = priv->ht40_1s_tx_power_index_A[group];
++	if (ht40)
++		/* This diff is always 0 - not used in 8188FU. */
++		mcs += priv->ht40_tx_power_diff[0].a;
++	else
++		mcs += priv->ht20_tx_power_diff[0].a;
++
++	val32 = rtl8xxxu_read32(priv, REG_TX_AGC_A_CCK1_MCS32);
++	val32 &= 0xffff00ff;
++	val32 |= rtl8188fu_tx_power_index(cck, pbr->cck[0]) << 8;
++	rtl8xxxu_write32(priv, REG_TX_AGC_A_CCK1_MCS32, val32);
++
++	val32 = rtl8xxxu_read32(priv, REG_TX_AGC_B_CCK11_A_CCK2_11);
++	val32 &= 0xff;
++	val32 |= rtl8188fu_tx_power_index(cck, pbr->cck[1]) << 8 |
++		 rtl8188fu_tx_power_index(cck, pbr->cck[2]) << 16 |
++		 rtl8188fu_tx_power_index(cck, pbr->cck[3]) << 24;
++	rtl8xxxu_write32(priv, REG_TX_AGC_B_CCK11_A_CCK2_11, val32);
++
++	rtl8xxxu_write32(priv, REG_TX_AGC_A_RATE18_06,
++			 rtl8188fu_tx_agc(ofdm, &pbr->ofdm[0]));
++	rtl8xxxu_write32(priv, REG_TX_AGC_A_RATE54_24,
++			 rtl8188fu_tx_agc(ofdm, &pbr->ofdm[4]));
++
++	rtl8xxxu_write32(priv, REG_TX_AGC_A_MCS03_MCS00,
++			 rtl8188fu_tx_agc(mcs, &pbr->mcs[0]));
++	rtl8xxxu_write32(priv, REG_TX_AGC_A_MCS07_MCS04,
++			 rtl8188fu_tx_agc(mcs, &pbr->mcs[4]));
++	/* One spatial stream: MCS8-15 are not sent. As before. */
++	rtl8xxxu_write32(priv, REG_TX_AGC_A_MCS11_MCS08,
++			 rtl8188fu_tx_agc(mcs, no_diff));
++	rtl8xxxu_write32(priv, REG_TX_AGC_A_MCS15_MCS12,
++			 rtl8188fu_tx_agc(mcs, no_diff));
++}
++
+ static int rtl8188fu_parse_efuse(struct rtl8xxxu_priv *priv)
+ {
+ 	struct rtl8188fu_efuse *efuse = &priv->efuse_wifi.efuse8188fu;
+@@ -1728,7 +1811,7 @@
+ 	.enable_rf = rtl8188f_enable_rf,
+ 	.disable_rf = rtl8188f_disable_rf,
+ 	.usb_quirks = rtl8188f_usb_quirks,
+-	.set_tx_power = rtl8188f_set_tx_power,
++	.set_tx_power = rtl8188fu_set_tx_power,
+ 	.update_rate_mask = rtl8xxxu_gen2_update_rate_mask,
+ 	.report_connect = rtl8xxxu_gen2_report_connect,
+ 	.report_rssi = rtl8xxxu_gen2_report_rssi,

@@ -1,0 +1,76 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] clk: rockchip: px30: NPLL 1040 MHz and a GPU source for 520 MHz
+
+PaperPlane, RK3326 mainline (R36S and A10 Mini V4): the GPU's 520 MHz step
+that 4.4 runs in games.
+
+On 4.4 (PaperPlane's BSP kernel) 520 MHz is NPLL / 2:
+rk3326.dtsi sets NPLL to 1040 MHz, and its clk-px30.c (rk3326_gpu_src_clk)
+makes clk_gpu_src a mux of gpll, cpll, usb480m and npll with a whole
+divider. 1040 MHz is not in its PLL table either: the BSP's
+rockchip_pll_clk_set_by_auto made the settings, refdiv 3, fbdiv 130,
+postdiv1 1, postdiv2 1, integer mode (read back exactly 1040 MHz).
+
+7.2's GPU clock (clk-px30.c) is a mux of clk_gpu_div (whole divider) and
+clk_gpu_np5 (half divider), both after the same source mux, which never
+changes its parent: every step comes from GPLL (1200 MHz: 200, 300, 400
+by clk_gpu_div, 480 by clk_gpu_np5), and 520 MHz is out of reach. Here:
+- 1040 MHz in the PLL table, with the 4.4 BSP's settings;
+- both dividers pass a rate request up to the source mux
+  (CLK_SET_RATE_PARENT), which picks the parent whose rate divides best,
+  never above the request; NPLL itself never changes rate here (the mux
+  does not pass the request on). With GPLL at 1200 and NPLL at 1040:
+  520 = NPLL / 2, and every other step keeps today's source (200, 300,
+  400 = GPLL / 6, 4, 3; 480 = GPLL / 2.5). With NPLL not at 1040, 520
+  lands on 480 (GPLL / 2.5), never above 520;
+- usb480m (the USB PHY's clock) is not offered to the GPU: it would win
+  480 MHz from the half divider, and its rate depends on the PHY.
+
+Expected side effect, from the clock framework's order: from
+520 MHz down to another step, the source mux moves to GPLL before the
+final mux leaves clk_gpu_div (still dividing by 2), so for the few
+microseconds between the two register writes the GPU clock is 600 MHz,
+at 520's voltage (the OPP code lowers the voltage after the clock). With
+the governor at performance (the menu's setting in games and in the
+menu) the step changes only when the GPU's thermal trip (85 C) asks for
+less. The record logs the GPU's transitions.
+
+Written for PaperPlane; values from the 4.4 BSP as above.
+
+--- a/drivers/clk/rockchip/clk-px30.c
++++ b/drivers/clk/rockchip/clk-px30.c
+@@ -44,6 +44,8 @@
+ 	RK3036_PLL_RATE(1188000000, 2, 99, 1, 1, 1, 0),
+ 	RK3036_PLL_RATE(1104000000, 1, 46, 1, 1, 1, 0),
+ 	RK3036_PLL_RATE(1100000000, 12, 550, 1, 1, 1, 0),
++	/* PaperPlane: NPLL for the GPU's 520 MHz, as the 4.4 BSP made it (see the patch) */
++	RK3036_PLL_RATE(1040000000, 3, 130, 1, 1, 1, 0),
+ 	RK3036_PLL_RATE(1008000000, 1, 84, 2, 1, 1, 0),
+ 	RK3036_PLL_RATE(1000000000, 6, 500, 2, 1, 1, 0),
+ 	RK3036_PLL_RATE(984000000, 1, 82, 2, 1, 1, 0),
+@@ -180,6 +182,8 @@
+ PNAME(mux_usbphy_ref_p)		= { "xin24m", "clk_ref24m_pmu" };
+ PNAME(mux_mipidsiphy_ref_p)	= { "xin24m", "clk_ref24m_pmu" };
+ PNAME(mux_gpu_p)		= { "clk_gpu_div", "clk_gpu_np5" };
++/* PaperPlane: the GPU source without usb480m (the PHY's clock), see the patch */
++PNAME(mux_gpu_src_p)		= { "gpll", "dummy_cpll", "dummy_usb480m", "npll" };
+ 
+ static struct rockchip_pll_clock px30_pll_clks[] __initdata = {
+ 	[apll] = PLL(pll_rk3328, PLL_APLL, "apll", mux_pll_p,
+@@ -302,13 +306,13 @@
+ 			PX30_CLKGATE_CON(17), 4, GFLAGS),
+ 
+ 	/* PD_GPU */
+-	COMPOSITE_NODIV(0, "clk_gpu_src", mux_4plls_p, 0,
++	COMPOSITE_NODIV(0, "clk_gpu_src", mux_gpu_src_p, 0,
+ 			PX30_CLKSEL_CON(1), 6, 2, MFLAGS,
+ 			PX30_CLKGATE_CON(0), 8, GFLAGS),
+-	COMPOSITE_NOMUX(0, "clk_gpu_div", "clk_gpu_src", 0,
++	COMPOSITE_NOMUX(0, "clk_gpu_div", "clk_gpu_src", CLK_SET_RATE_PARENT,
+ 			PX30_CLKSEL_CON(1), 0, 4, DFLAGS,
+ 			PX30_CLKGATE_CON(0), 12, GFLAGS),
+-	COMPOSITE_NOMUX_HALFDIV(0, "clk_gpu_np5", "clk_gpu_src", 0,
++	COMPOSITE_NOMUX_HALFDIV(0, "clk_gpu_np5", "clk_gpu_src", CLK_SET_RATE_PARENT,
+ 			PX30_CLKSEL_CON(1), 8, 4, DFLAGS,
+ 			PX30_CLKGATE_CON(0), 9, GFLAGS),
+ 	COMPOSITE_NODIV(SCLK_GPU, "clk_gpu", mux_gpu_p, CLK_SET_RATE_PARENT,

@@ -1,0 +1,24 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] wifi: rtl8xxxu: 8188f: write the firmware in 64-byte blocks
+
+On the A10 Mini V4 (RK3326, the RTL8188FU behind the SoC's dwc2 host) a firmware download in 128-byte
+control writes often fails with -EPROTO, and when all of upstream's six tries fail the probe ends with
+-EAGAIN and Wi-Fi does not come on (after some wakes, and at a cold boot).
+
+What fails: never the data. Each 128-byte write's data stage is delivered in full; the chip then NAKs the
+zero-length status-stage IN while it is still writing the block, and its answer to the next IN is no valid
+handshake (a host transaction error). Three in a row end the transfer with -EPROTO. 64-byte writes, one
+data packet per block, never give the chip that window. 8710b already uses small blocks (4 bytes).
+
+Cost: the download takes about 21 ms instead of 14 (the 20988-byte image in 328 writes instead of 164).
+--- a/drivers/net/wireless/realtek/rtl8xxxu/8188f.c
++++ b/drivers/net/wireless/realtek/rtl8xxxu/8188f.c
+@@ -1735,7 +1735,7 @@
+ 	.fill_txdesc = rtl8xxxu_fill_txdesc_v2,
+ 	.set_crystal_cap = rtl8188f_set_crystal_cap,
+ 	.cck_rssi = rtl8188f_cck_rssi,
+-	.writeN_block_size = 128,
++	.writeN_block_size = 64,
+ 	.rx_desc_size = sizeof(struct rtl8xxxu_rxdesc24),
+ 	.tx_desc_size = sizeof(struct rtl8xxxu_txdesc40),
+ 	.has_s0s1 = 1,

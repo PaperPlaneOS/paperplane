@@ -1,0 +1,40 @@
+{
+  "comment": "Gambatte, a libretro core of the custom menu (gambatte_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-gambatte:rk3326, libretro-gambatte:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-gambatte",
+  "version": "77f2567d718b",
+  "licence": "GPL-2.0-only",
+  "source": {
+    "name": "gambatte",
+    "repo": "https://github.com/libretro/gambatte-libretro",
+    "commit": "77f2567d718b8973d02caa2daa8dce4953faf811",
+    "file": "gambatte-77f2567d718b8973d02caa2daa8dce4953faf811.tar.gz",
+    "url": "https://codeload.github.com/libretro/gambatte-libretro/tar.gz/77f2567d718b8973d02caa2daa8dce4953faf811",
+    "sha256": "45e63bc79390093b78de025172ea289ded139f4ecf1e8072242f34d7dd540338",
+    "licence": "GPL-2.0-only"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-gambatte/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "gambatte_libretro.so"
+    ]
+  }
+}

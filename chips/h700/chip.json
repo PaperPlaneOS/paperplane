@@ -1,0 +1,522 @@
+{
+ "comment": "Chip-wide pins of the H700 image builder; load_pins merges them with each device's manifest/<device>-image-inputs.json, a key in both refused.",
+ "format": 1,
+ "family": "h700-extlinux",
+ "device_defaults": {
+  "input": {
+   "joypad": "gpio-keys-gamepad",
+   "power_key": "axp20x-pek",
+   "select_code": 314,
+   "start_code": 315,
+   "x_code": 308,
+   "y_code": 307,
+   "gamepad": {
+    "comment": "The gamepad as SDL sees it (Linux's gpio-keys defaults: bus 0x19, vendor 0x0001, product 0x0001, version 0x0100) and each button by its printed label with the code it sends; image/ports.py gamepad_line makes gamecontrollerdb.txt from it.",
+    "bus": "0x0019",
+    "vendor": "0x0001",
+    "product": "0x0001",
+    "version": "0x0100",
+    "buttons": {
+     "a": 305,
+     "b": 304,
+     "x": 308,
+     "y": 307,
+     "leftshoulder": 310,
+     "rightshoulder": 311,
+     "lefttrigger": 312,
+     "righttrigger": 313,
+     "back": 314,
+     "start": 315,
+     "guide": 316,
+     "dpup": 544,
+     "dpdown": 545,
+     "dpleft": 546,
+     "dpright": 547
+    }
+   }
+  },
+  "display": {
+   "text_size": 1
+  },
+  "restart_word": "Restarting",
+  "loader": {
+   "kind": "sha256",
+   "read": "test_first_record_or_failure_poweroff"
+  },
+  "capabilities": {
+   "jack_speaker": true,
+   "sleep_on_charger": true,
+   "readahead": true,
+   "speaker_warmup": true,
+   "text_menu": false,
+   "sd_tuning_cache": false,
+   "reboot_test": false,
+   "hdmi": true,
+   "lid": false
+  },
+  "sequence": {
+   "dir": "extlinux",
+   "conf": "extlinux.conf",
+   "entry_max_bytes": 512,
+   "label": "LABEL"
+  },
+  "wifi": {
+   "keep_lease": true,
+   "ask_address": true,
+   "channel_first": true,
+   "sdio_host_node": "soc/mmc@4021000"
+  },
+  "gpu_modules": [
+   "panfrost",
+   "gpu_sched",
+   "drm_shmem_helper"
+  ],
+  "sleep_stub_regs": [
+   "0x0700010c",
+   "0x07000110",
+   "0x07000114",
+   "0x07000118",
+   "0x0700011c",
+   "0x07000120",
+   "0x07000124",
+   "0x07000128",
+   "0x0700012c",
+   "0x07000130",
+   "0x07000134",
+   "0x07000138",
+   "0x0700013c"
+  ],
+  "record": {
+   "devfreq": [
+    "1800000.gpu"
+   ],
+   "mixer_libpath": [],
+   "nodes": [],
+   "regulators": [
+    "vdd-dram",
+    "vdd-gpu-sys",
+    "vdd-cpu"
+   ],
+   "supplies": [],
+   "always": [
+    "stages",
+    "entry",
+    "backlight"
+   ]
+  },
+  "boot": {
+   "kernel_formats": [
+    "raw",
+    "gzip",
+    "lz4"
+   ],
+   "kernel_args": [
+    "root=/dev/mmcblk0p2",
+    "rootfstype=ext4",
+    "rootwait",
+    "ro",
+    "init=/init",
+    "fbcon=logo-pos:center,logo-count:1",
+    "console=tty0",
+    "quiet",
+    "loglevel=3",
+    "print-fatal-signals=1",
+    "consoleblank=0",
+    "vt.global_cursor_default=0",
+    "video=HDMI-A-1:d"
+   ],
+   "entry_args": [
+    "initcall_debug",
+    "log_buf_len=4M"
+   ],
+   "bl31_reserved": [
+    "0x40000000",
+    "0x40040000"
+   ],
+   "u_boot_memory": {
+    "kernel_addr_r": "0x40080000",
+    "fdt_addr_r": "0x4fa00000",
+    "kernel_comp_addr_r": "0x44000000",
+    "kernel_comp_size": "0xb000000",
+    "bootm_top": "0x4a000000",
+    "by_loader": {
+     "m3d": {
+      "kernel_addr_r": "0x40200000",
+      "compressed_runs_unpacked": true
+     },
+     "m3d-l4": {
+      "kernel_addr_r": "0x40200000",
+      "compressed_runs_unpacked": true
+     }
+    }
+   }
+  },
+  "wireless": {
+   "chip": "RTL8821CS",
+   "bus": "sdio",
+   "sdio_id": "024c:c821",
+   "host": "4021000.mmc",
+   "host_alias": "mmc2",
+   "bluetooth": {
+    "chip": "RTL8821CS",
+    "uart": "5000400.serial",
+    "host_shared": true,
+    "enable": {
+     "chip": "300b000.pinctrl",
+     "offset": 211,
+     "pin": "PG19",
+     "low_ms": 1000
+    },
+    "radio_module": "hci_uart",
+    "modules": [
+     {
+      "name": "serial_base",
+      "path": "kernel/drivers/tty/serial/serial_base.ko"
+     },
+     {
+      "name": "serial_mctrl_gpio",
+      "path": "kernel/drivers/tty/serial/serial_mctrl_gpio.ko"
+     },
+     {
+      "name": "8250_base",
+      "path": "kernel/drivers/tty/serial/8250/8250_base.ko"
+     },
+     {
+      "name": "8250",
+      "path": "kernel/drivers/tty/serial/8250/8250.ko"
+     },
+     {
+      "name": "8250_dw",
+      "path": "kernel/drivers/tty/serial/8250/8250_dw.ko"
+     },
+     {
+      "name": "crc_ccitt",
+      "path": "kernel/lib/crc/crc-ccitt.ko"
+     },
+     {
+      "name": "bluetooth",
+      "path": "kernel/net/bluetooth/bluetooth.ko"
+     },
+     {
+      "name": "btrtl",
+      "path": "kernel/drivers/bluetooth/btrtl.ko"
+     },
+     {
+      "name": "hci_uart",
+      "path": "kernel/drivers/bluetooth/hci_uart.ko"
+     },
+     {
+      "name": "hid",
+      "path": "kernel/drivers/hid/hid.ko"
+     },
+     {
+      "name": "hidp",
+      "path": "kernel/net/bluetooth/hidp/hidp.ko"
+     },
+     {
+      "name": "uhid",
+      "path": "kernel/drivers/hid/uhid.ko"
+     },
+     {
+      "name": "hid_generic",
+      "path": "kernel/drivers/hid/hid-generic.ko"
+     },
+     {
+      "name": "led_class_multicolor",
+      "path": "kernel/drivers/leds/led-class-multicolor.ko"
+     },
+     {
+      "name": "hid_playstation",
+      "path": "kernel/drivers/hid/hid-playstation.ko"
+     },
+     {
+      "name": "hid_nintendo",
+      "path": "kernel/drivers/hid/hid-nintendo.ko"
+     },
+     {
+      "name": "hid_microsoft",
+      "path": "kernel/drivers/hid/hid-microsoft.ko"
+     }
+    ],
+    "firmware_files": [
+     "rtl_bt/rtl8821cs_fw.bin",
+     "rtl_bt/rtl8821cs_config.bin"
+    ]
+   },
+   "interface": "wlan0",
+   "wpa_driver": "nl80211",
+   "modules": [
+    {
+     "name": "cfg80211",
+     "path": "kernel/net/wireless/cfg80211.ko"
+    },
+    {
+     "name": "libarc4",
+     "path": "kernel/lib/crypto/libarc4.ko"
+    },
+    {
+     "name": "mac80211",
+     "path": "kernel/net/mac80211/mac80211.ko"
+    },
+    {
+     "name": "rtw88_core",
+     "path": "kernel/drivers/net/wireless/realtek/rtw88/rtw88_core.ko"
+    },
+    {
+     "name": "rtw88_sdio",
+     "path": "kernel/drivers/net/wireless/realtek/rtw88/rtw88_sdio.ko"
+    },
+    {
+     "name": "rtw88_8821c",
+     "path": "kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821c.ko"
+    },
+    {
+     "name": "rtw88_8821cs",
+     "path": "kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821cs.ko"
+    }
+   ],
+   "module_parameters": {},
+   "firmware_files": [
+    "rtw88/rtw8821c_fw.bin"
+   ]
+  }
+ },
+ "system": "system",
+ "busybox": {
+  "package": "busybox-static",
+  "version": "1:1.37.0-6+b9",
+  "suite": "Debian 13.7 (trixie) main, arm64",
+  "url": "https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6+b9_arm64.deb",
+  "deb_sha256": "c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c",
+  "deb_member": "./usr/bin/busybox",
+  "binary_sha256": "7d93682be37cf6ed46699f6fff546b80bf133cf8ec342c2d04bc23387f78bc34",
+  "version_string": "BusyBox v1.37.0 (Debian 1:1.37.0-6+b9)",
+  "provenance": "SHA-256 matches the busybox-static stanza in the cached Packages.xz, whose hash matches the cached InRelease (its signature not checked)."
+ },
+ "busybox_boot": {
+  "comment": "The small musl start-up BusyBox (packages/busybox), installed as /bin/busybox-boot for the start-up scripts' #! lines; /bin/busybox and /bin/sh stay the full BusyBox.",
+  "package": "busybox",
+  "output": "busybox-boot",
+  "variant": "musl",
+  "pins_file": "packages/busybox/pins.json"
+ },
+ "games_setup": {
+  "comment": "Copied from chips/rk3326/chip.json games_setup: the static AArch64 ppgrow, used unchanged.",
+  "binaries": {
+   "ppgrow": {
+    "package": "ppgrow",
+    "output": "ppgrow"
+   }
+  }
+ },
+ "fat_repair": {
+  "comment": "Copied from chips/rk3326/chip.json fat_repair: the static AArch64 fsck.fat, used unchanged.",
+  "binaries": {
+   "fsck_fat": {
+    "package": "dosfstools",
+    "output": "fsck.fat"
+   }
+  }
+ },
+ "frontend_args": [
+  {
+   "arg": "pp_hwtest=1",
+   "why": "The menu's test mode: one log line per raw key and switch event, a tone after the first frame and each volume change, and brightness writes logged with their raw value.",
+   "evidence": "The menu's h700 platform (src/chip/h700/kernel_h700_mainline.c, pp_hwtest_parse and pp_hwtest_init) and Linux 7.2 init/main.c unknown_bootoption."
+  },
+  {
+   "arg": "pp_sleeploop",
+   "values": {
+    "min": 1,
+    "max": 200
+   },
+   "needs": [
+    "pp_testlog=1"
+   ],
+   "why": "Test boots only: during a game the menu sleeps and wakes the device <n> times, woken by the RTC alarm, and logs the sound hardware's state around each wake; needs pp_testlog=1.",
+   "evidence": "The menu's sleep loop (paperplane-menu, platform h700) and Linux 7.2 init/main.c unknown_bootoption."
+  },
+  {
+   "arg": "pp_sleeploop_gap",
+   "values": {
+    "min": 500,
+    "max": 60000
+   },
+   "needs": [
+    "pp_testlog=1",
+    "pp_sleeploop"
+   ],
+   "why": "With pp_sleeploop, the play time after each wake in ms instead of the loop's 2, 3, 5 and 10 s cycle, to reproduce a sound stall at a wake; needs pp_testlog=1.",
+   "evidence": "The menu's sleep loop (paperplane-menu)."
+  }
+ ],
+ "entry_args": [
+  {
+   "arg": "pm_async=off",
+   "why": "Suspends and resumes devices one at a time instead of in parallel, for a resume that misbehaves (ROCKNIX's patch 9901 does the same); on no entry by default.",
+   "evidence": "Linux 7.2 kernel/power/main.c (pm_async= kernel word, /sys/power/pm_async)."
+  },
+  {
+   "arg": "sunxi_mmc.log_recovery=1",
+   "why": "Test entries only: logs each SD controller recovery (patch 2012) and the boot slot's 50 MHz timing (patch 2013); without it both still run, silently.",
+   "evidence": "chips/h700/kernel/patches/2012 (log_recovery, default off) and 2013 (its timing line behind the same switch)."
+  }
+ ],
+ "overlay_args": [
+  {
+   "arg": "pp_testlog=1",
+   "why": "Makes a boot a test boot: the logger writes the boot record to BOOT with its test-only sections and the menu adds its own test-only lines; without it a record is written only after a failure.",
+   "evidence": "lib/paperplane/common.sh testlog_on and start_logger_once, shutdown.sh, logger.sh write_record, boot-record.sh compose_txt, ppwifi dhcp_ask; Linux 7.2 init/main.c unknown_bootoption."
+  }
+ ],
+ "frontend_static": [
+  {
+   "path": "/frontend/paperplane/pp-media",
+   "why": "The menu's box art and clip helper, kept static so that it starts with no library lookups; checked as the Wi-Fi tools are (check_static_program).",
+   "evidence": "The menu starts /frontend/paperplane/pp-media unless PP_MEDIA_HELPER says otherwise (src/core/worker.c); scripts/make_frontend.py --platform h700 packs it after checking it static (check_elf)."
+  }
+ ],
+ "loader": {
+  "first_sector": 16,
+  "end_sector": 32768,
+  "first_sector_evidence": "The boot ROM looks for a boot image at sector 16 (8 KiB) of the card (U-Boot v2026.01 doc/board/allwinner/sunxi.rst); ROCKNIX writes u-boot-sunxi-with-spl.bin there."
+ },
+ "kernel": {
+  "default_dir": "work/kernel-build/h700",
+  "required_strings": [
+   "pp_boot: cntfrq=",
+   "pp_boot: early_us",
+   "pp_boot: panel prepare",
+   "pp_boot: panel enable",
+   "panels/anbernic,rg34xx-sp-v2-panel.panel"
+  ],
+  "required_strings_why": "The stamp patches (packages/linux/patches/0001, chips/h700/kernel/patches/2009) and the built-in panel table: without the stamps a test boot measures nothing, without the table the panel stays dark.",
+  "built_by": "tools/build_kernel.sh h700 h1 (recipes: packages/linux/package.json, chips/h700/kernel/kernels.json)",
+  "uname_r": {
+   "h1/Image": "7.2.0-pp1-h1"
+  }
+ },
+ "games": {
+  "comment": "Games: what image/games.py stages with --libs: the pinned Debian trixie libraries, Mesa's run-time files and each kernel build's GPU modules, every file checked against its manifest.",
+  "libs": {
+   "manifest": "packages/debian-sets/games-libs.json",
+   "default_dir": "work/h700-libs/root"
+  },
+  "glvnd": {
+   "manifest": "packages/debian-sets/games-glvnd.json",
+   "default_dir": "work/h700-glvnd/root",
+   "why": "glvnd's run-time libraries, a set of their own so that packages/debian-sets/games-libs.json, which the RK3326 pins name by hash, stays as it is."
+  },
+  "mesa": {
+   "manifest": "packages/mesa/pins.json",
+   "default_dir": "work/mesa-build/h700/install",
+   "device_files": [
+    "usr/lib/aarch64-linux-gnu/libgallium-26.2.4.so",
+    "usr/lib/aarch64-linux-gnu/libEGL_mesa.so.0.0.0",
+    "usr/lib/aarch64-linux-gnu/libgbm.so.1.0.0",
+    "usr/lib/aarch64-linux-gnu/gbm/dri_gbm.so",
+    "usr/share/glvnd/egl_vendor.d/50_mesa.json"
+   ],
+   "why": "Run-time files only; Mesa is built with glvnd, whose libEGL.so.1 finds libEGL_mesa.so.0 by usr/share/glvnd/egl_vendor.d/50_mesa.json."
+  },
+  "modules": {
+   "h1": {
+    "archive": "h1/modules.tgz",
+    "kernel_raw": "h1/Image",
+    "uname_r": "7.2.0-pp1-h1",
+    "vermagic": "7.2.0-pp1-h1 SMP preempt pp1 mod_unload modversions aarch64",
+    "load": "panfrost",
+    "hdmi_audio": {
+     "order": [
+      "kernel/sound/soc/sunxi_v2/snd_soc_sunxi_ahub_dam.ko",
+      "kernel/sound/soc/sunxi_v2/snd_soc_sunxi_ahub.ko",
+      "kernel/sound/soc/sunxi_v2/snd_soc_sunxi_machine.ko"
+     ],
+     "files": {
+      "kernel/sound/soc/sunxi_v2/snd_soc_sunxi_ahub_dam.ko": "f4031334f6c7f517c5b7d12ebe096babd65d24c7b0b67df265a31231cc325dc3",
+      "kernel/sound/soc/sunxi_v2/snd_soc_sunxi_ahub.ko": "5dbb762ae99ff93f76ce5ee175ba831fcde5049d781127e775be01ecd01e3f13",
+      "kernel/sound/soc/sunxi_v2/snd_soc_sunxi_machine.ko": "3e61b1df4a5d3243fac8a2b4f4fd046484588cddb19c68cfc6b867445c939e02"
+     },
+     "evidence": "The TV's sound: the three audio hub modules in h1's modules.dep order, loaded by the menu the first time an HDMI cable is in, never at boot."
+    },
+    "evidence": "Read from h1's build (work/kernel-build/h700/h1/modules.tgz): module paths, modules.dep, hashes and vermagic from the archive."
+   }
+  }
+ },
+ "wireless": {
+  "bus": "sdio",
+  "bus_evidence": "Every device of this chip has its Wi-Fi chip on this bus (mmc2, rtw88_8821cs); image/wireless.py load_record refuses a wireless section on another.",
+  "comment": "Wi-Fi: what image/wireless.py stages for an entries file with \"wireless\": true: each kernel build's Wi-Fi modules, and the static tools and CA bundle copied from chips/rk3326/chip.json; ppwifi loads the modules when asked.",
+  "tools": {
+   "comment": "Copies of the RK3326 chip's pins (wpa_supplicant 2.12 and wpa_cli: packages/wpa-supplicant, musl static, nl80211 and wext; ppsntp, ppxferd, dropbear and sftp-server: packages/ppsntp, ppxferd, dropbear and openssh-sftp, musl static; all from the build cache).",
+   "binaries": {
+    "wpa_supplicant": {
+     "package": "wpa-supplicant",
+     "output": "wpa_supplicant"
+    },
+    "wpa_cli": {
+     "package": "wpa-supplicant",
+     "output": "wpa_cli"
+    },
+    "ppsntp": {
+     "package": "ppsntp",
+     "output": "ppsntp"
+    },
+    "ppxferd": {
+     "package": "ppxferd",
+     "output": "ppxferd"
+    },
+    "dropbear": {
+     "package": "dropbear",
+     "output": "dropbear"
+    },
+    "sftp-server": {
+     "package": "openssh-sftp",
+     "output": "sftp-server"
+    }
+   }
+  },
+  "ca_bundle": {
+   "installed_as": "/etc/ssl/certs/ca-certificates.crt",
+   "in_images": "With Wi-Fi (the device data's wireless section)",
+   "sha256": "427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285",
+   "bytes": 200116,
+   "certificates": 118,
+   "mozilla_as_of": "2026-11-05",
+   "url": "https://curl.se/ca/cacert-2026-11-05.pem",
+   "published_sha256": "https://curl.se/ca/cacert-2026-11-05.pem.sha256",
+   "downloaded": "2026-11-10",
+   "refresh": "With the RK3326's two ca_bundle pins (chips/rk3326/chip.json tls and wireless): curl's newest dated bundle and its .sha256, its roots counted by image/common.py parse_ca_bundle (80 to 400)."
+  },
+  "modules_evidence": "Each set read from its kernel build's modules.tgz, in the order of the archive's modules.dep."
+ },
+ "bluetooth": {
+  "comment": "Bluetooth: what image/bluetooth.py stages for an entries file with \"bluetooth\": true: BlueZ, dbus and their libraries, ppbt-agent and each kernel build's Bluetooth, serial and HID modules; nothing loads at boot.",
+  "libs": {
+   "manifest": "packages/debian-sets/bt-libs.json",
+   "default_dir": "work/h700-bt-libs/root"
+  },
+  "agent": {
+   "path": "work/ppbt-agent/out/ppbt-agent",
+   "source": "packages/ppbt-agent/ppbt-agent.c",
+   "build": "tools/build_ppbt_agent.sh",
+   "toolchain": "binutils 2.44-3; gcc-14 14.2.0-19; libc6-dev 2.41-12+deb13u4"
+  },
+  "modules_evidence": "h1: read from work/kernel-build/h700/h1/modules.tgz; hid-nintendo.ko built with chips/h700/kernel/patches/2015."
+ },
+ "ports": {
+  "comment": "PortMaster: what image/ports.py stages when the frontend asks for Ports: Debian's bash, Python and tools, the SDL2 build, the extra port libraries and the loop and squashfs modules, which the menu loads before the first port.",
+  "libs": {
+   "manifest": "packages/debian-sets/ports-libs.json",
+   "default_dir": "work/h700-ports-libs/root"
+  },
+  "build": {
+   "manifest": "manifest/ports-build.json",
+   "default_dir": "work/ports-build/aarch64/install"
+  },
+  "extra": {
+   "manifest": "manifest/portlibs-build.json",
+   "default_dir": "work/portlibs-build/h700/install"
+  }
+ }
+}

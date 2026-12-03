@@ -1,0 +1,13 @@
+{
+ "note": "The musl SDK: Alpine 3.20 (end of life, its repository does not change), arm64. Stage sdk: the base image (by digest) and base.json (gcc, musl-dev, binutils: ppsntp, ppgrow and ppxferd build here); stage set: one of sets/<name>.json on it, exactly that build's packages. tools/sdk.py builds an image offline (--network none) from the download cache. Builds run natively on arm64.",
+ "name": "musl",
+ "kind": "alpine",
+ "platform": "linux/arm64",
+ "base_image": "alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+ "sets": [
+  "media",
+  "menu",
+  "ssh",
+  "wifi"
+ ]
+}

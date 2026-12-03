@@ -1,0 +1,24 @@
+Origin: ROCKNIX/distribution commit 1d806accd02e9bbfeca03cb5497179e77c7c18d8, projects/ROCKNIX/devices/RK3326/patches/linux/004-input-drivers.patch, its last hunk only, GPL-2.0; regenerated against Linux 7.2's file.
+Subject: [PATCH] power: supply: rk817_charger: name the battery "battery"
+
+The RK817 gauge's power supply is "rk817-battery" in Linux 7.2. PaperPlane's
+RK3326 userspace and boot record read /sys/class/power_supply/battery/, the
+name the 4.4 BSP driver gives it. One line: the hunk ROCKNIX carries in its
+RK3326 patch 004-input-drivers.patch (ROCKNIX/distribution commit
+1d806accd02e9bbfeca03cb5497179e77c7c18d8, GPL-2.0), taken alone, as the H700
+port does with ROCKNIX's 0124-battery-name. No other change: the charger
+stays "rk817-charger", the properties are mainline's (voltage_avg, no
+voltage_now).
+
+
+--- a/drivers/power/supply/rk817_charger.c
++++ b/drivers/power/supply/rk817_charger.c
+@@ -681,7 +681,7 @@
+ }
+ 
+ static const struct power_supply_desc rk817_bat_desc = {
+-	.name = "rk817-battery",
++	.name = "battery",
+ 	.type = POWER_SUPPLY_TYPE_BATTERY,
+ 	.properties = rk817_bat_props,
+ 	.property_is_writeable	= rk817_bat_prop_writeable,

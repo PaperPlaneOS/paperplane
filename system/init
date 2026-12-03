@@ -1,0 +1,53 @@
+#!/bin/busybox-boot sh
+# Start-up stamps in the kernel log, on a test boot only: the kernel puts its command line's
+# pp_testlog=1 in init's environment. A builtin test: no fork, no read.
+if [ "${pp_testlog:-}" = 1 ]; then
+    stamp() { printf '<6>pp_start: %s\n' "$1" 2>/dev/null >>/dev/kmsg; }
+else
+    stamp() { :; }
+fi
+stamp init
+stamp init_again
+# PaperPlane: PID 1.
+#
+# Booted with init=/init on a read-only ext4 root and no initramfs. If PID 1
+# exits, the kernel panics and the panel goes silent, so this file does almost
+# nothing itself. Everything that can fail runs in the boot.sh child.
+#
+# Rules for this file: no `set -e`, no arithmetic, no `exec`, no `.`, and no
+# redirections on `:`. In ash those raise an error that ends the shell.
+
+PATH=/sbin:/bin
+export PATH
+
+# The static BusyBox runs applets through /proc/self/exe, which needs /proc.
+# A path containing "/" makes ash do a plain execve, so it works before /proc.
+/bin/busybox-boot mount -t proc proc /proc
+stamp init_proc
+
+# T2. `read` is a regular builtin: a failed redirection returns non-zero here,
+# it does not end the shell. An empty T2 stays empty and is never estimated.
+T2=
+read -r T2 _ </proc/uptime
+PAPERPLANE_T2=$T2
+export PAPERPLANE_T2
+
+/lib/paperplane/boot.sh
+PAPERPLANE_RC=$?
+
+# boot.sh idles forever on its own failures, so reaching this line means that
+# it died or could not start. Show that, keep reaping, and never exit. After
+# the first screen, once, the boot record in the background (a failure writes
+# it on any boot: lib/paperplane/common.sh FAILURE_FILE, whose path is spelled
+# out here, as this file sources nothing).
+PAPERPLANE_RECORD=1
+while :; do
+    printf '\033[0m\033[r\033[2J\033[H\n PaperPlane stopped (rc=%s).\n It is safe to turn the device off.\n' \
+        "$PAPERPLANE_RC" >>/dev/tty1 2>/dev/null
+    if [ -n "$PAPERPLANE_RECORD" ]; then
+        PAPERPLANE_RECORD=
+        printf 'boot-script-ended\n' >>/run/paperplane/failure 2>/dev/null
+        /lib/paperplane/logger.sh once boot-script-ended </dev/null >/dev/null 2>&1 &
+    fi
+    /bin/busybox sleep 3600 || read -r -t 10 _ </dev/tty1
+done

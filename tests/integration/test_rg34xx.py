@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""The Anbernic RG34XX's port: its panel tables, device records, memory type, its default and the builder's handling
+of a default of null (a candidate only). Host only; reads files, builds nothing.
+
+Run with: python3 -I tests/integration/test_rg34xx.py
+"""
+
+import hashlib
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+import unittest.mock
+
+sys.dont_write_bytecode = True
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
+sys.path.insert(0, ROOT)  # image/
+sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
+import needs  # noqa: E402  (a missing build output: a skip, or a failure in CI)
+import build_image  # noqa: E402
+import make_panel_h700 as panel  # noqa: E402
+from image.boot import extlinux as h700  # noqa: E402
+common = sys.modules["image.common"]
+
+DEV = os.path.join(ROOT, "devices", "rg34xx")
+KDIR = os.path.join(ROOT, "work", "kernel-build", "h700")
+ROCKNIX_RG34XX_PANEL = "1400dd6c9b9d64bc618da7b544a029c5718af4a8d712894b343280796dc2bcea"
+
+
+def sha(blob):
+    return hashlib.sha256(blob).hexdigest()
+
+
+def read(path, mode="rb"):
+    with open(path, mode) as fh:
+        return fh.read()
+
+
+class Panels(unittest.TestCase):
+    def test_each_table_is_its_description(self):
+        names = sorted(n[:-5] for n in os.listdir(os.path.join(DEV, "panels")) if n.endswith(".json"))
+        self.assertEqual(names, ["anbernic,rg34xx-boe-panel", "anbernic,rg34xx-panel"])
+        self.assertEqual(sorted(os.listdir(os.path.join(DEV, "firmware", "panels"))), [n + ".panel" for n in names])
+        for n in names:
+            desc = json.loads(read(os.path.join(DEV, "panels", n + ".json"), "r"))
+            self.assertEqual(desc["file"], n + ".panel")
+            self.assertEqual(panel.panel_bytes(desc), read(os.path.join(DEV, "firmware", "panels", n + ".panel")), n)
+
+    def test_the_old_revision_is_rocknixs_table_and_boe_differs_in_its_sequence_only(self):
+        old = read(os.path.join(DEV, "firmware", "panels", "anbernic,rg34xx-panel.panel"))
+        boe = read(os.path.join(DEV, "firmware", "panels", "anbernic,rg34xx-boe-panel.panel"))
+        self.assertEqual(sha(old), ROCKNIX_RG34XX_PANEL)
+        a, b = panel.show(old), panel.show(boe)
+        self.assertEqual({k: v for k, v in a.items() if k != "init"}, {k: v for k, v in b.items() if k != "init"})
+        self.assertEqual((len(a["init"]), len(b["init"])), (143, 144))
+        self.assertEqual(b["init"][-2:], ["36 09", "3a 55"])
+        self.assertEqual(b["init"][:4], ["ff 30", "ff 52", "ff 01", "e3 01"])
+        self.assertEqual(a["timings"][0], {"hactive": 720, "hfp": 47, "hslen": 4, "hbp": 42, "vactive": 480, "vfp": 33,
+                                           "vslen": 4, "vbp": 16, "dclk_khz": 26000, "flags": 10})
+
+    def test_the_generator_reproduces_the_rg_sps_table(self):
+        blob = read(os.path.join(ROOT, "devices", "rg-sp", "firmware", "panels", "anbernic,rg34xx-sp-v2-panel.panel"))
+        self.assertEqual(panel.panel_bytes(dict(panel.show(blob), file="x.panel")), blob)
+
+    def test_refusals(self):
+        desc = json.loads(read(os.path.join(DEV, "panels", "anbernic,rg34xx-panel.json"), "r"))
+        for change in ({"init": ["ff 3"]}, {"init": ["zz"]}, {"init": []}, {"preferred_timing": 2},
+                       {"waits_ms": {"reset": 1}}, {"rotation": -1}, {"extra": 1}):
+            with self.assertRaises(panel.PanelError, msg=change):
+                panel.panel_bytes(dict(desc, **change))
+        self.assertEqual(panel.init_bytes(["wait 10", "wait 100", "29 01"]), b"\x00\x80\x02\x29\x01")
+
+
+class Records(unittest.TestCase):
+    def test_device_facts_and_boot_record(self):
+        data = h700.common.device_data(ROOT, "rg34xx")
+        facts = data["facts"]
+        self.assertEqual((facts["PP_DEVICE"], facts["PP_CAP_LID"], facts["PP_CAP_SLEEP_ON_CHARGER"]), ("rg34xx", "0", "1"))
+        self.assertEqual(data["data"]["memory"], {"type": "lpddr4", "vdd_dram_mv": 1100})
+        self.assertIn("m3d-l4", data["data"]["boot"]["u_boot_memory"]["by_loader"])
+        self.assertNotIn("m3d-l4st", data["data"]["boot"]["u_boot_memory"]["by_loader"], "no longer built")
+        # The boot words and the memory maps are chip-wide (chips/h700/chip.json device_defaults); the devices give
+        # only their memory (type and rail).
+        sp = h700.common.device_data(ROOT, "rg-sp")
+        self.assertEqual(data["data"]["boot"], sp["data"]["boot"])
+        self.assertEqual(sp["data"]["memory"], {"type": "lpddr3", "vdd_dram_mv": 1200})
+        for rec in (data["record"], sp["record"]):
+            self.assertNotIn("boot", rec)
+
+    def test_every_h700_root_tree_has_the_stock_sd_timing(self):
+        """The boot SD slot keeps mainline's 30 mA pins (not 40 mA) and gets the stock 180 degree phases at 50 MHz, for
+        every H700 device, from one include in each device's root tree (the trees after it include the root)."""
+        dts = os.path.join(ROOT, "chips", "h700", "kernel", "dts")
+        self.assertEqual(sorted(os.listdir(dts)), ["sun50i-h700-pp-gpu-opp.dtsi", "sun50i-h700-pp-hdmi-audio.dtsi",
+                                                   "sun50i-h700-pp-sd-timing.dtsi"])
+        inc = read(os.path.join(dts, "sun50i-h700-pp-sd-timing.dtsi"), "r")
+        body = re.sub(r"(?s)/\*.*?\*/|//[^\n]*", "", inc).split()
+        self.assertEqual(body, ["&mmc0", "{", "paperplane,hs-phase-180;", "};"])
+        patch = read(os.path.join(ROOT, "chips", "h700", "kernel", "patches",
+                                  "2013-mmc-sunxi-mmc-stock-phases-at-50-mhz-high-speed.patch"), "r")
+        self.assertIn('+	if (of_property_read_bool(pdev->dev.of_node, "paperplane,hs-phase-180")) {', patch)
+        self.assertFalse([l for l in patch.splitlines() if l.startswith("+") and "module_param" in l])
+        # Each H700 device's root tree (the one of its trees that includes no other of them; one file per device) has
+        # the include; its other trees include the root.
+        roots = {}
+        for name in sorted(os.listdir(os.path.join(ROOT, "devices"))):
+            folder = os.path.join(ROOT, "devices", name, "dts")
+            if not os.path.isdir(folder):
+                continue
+            for n in sorted(os.listdir(folder)):
+                if n.startswith("sun50i-h700-pp-"):
+                    text = read(os.path.join(folder, n), "r")
+                    if re.search(r'#include "sun50i-h700-pp-' + re.escape(name), text):
+                        continue
+                    roots.setdefault(name, []).append(n)
+                    self.assertIn('#include "sun50i-h700-pp-sd-timing.dtsi"', text, n)
+                    self.assertNotIn("sd-pins", text, n)
+                    self.assertNotIn("drive-strength", text, n)
+        self.assertEqual(roots, {"rg-sp": ["sun50i-h700-pp-rg-sp-hdmi-wifi-gpu.dts"],
+                                 "rg34xx": ["sun50i-h700-pp-rg34xx-hdmi-wifi-gpu.dts"]})
+
+    def test_every_h700_hdmi_tree_has_the_hdmi_sound_include(self):
+        """The audio hub nodes are a chip-level include in each device's -hdmi tree (the trees after it include that
+        one). h1, the only kernel, has the audio hub driver and builds the include as it is (no empty build)."""
+        dts = os.path.join(ROOT, "chips", "h700", "kernel", "dts")
+        inc = read(os.path.join(dts, "sun50i-h700-pp-hdmi-audio.dtsi"), "r")
+        body = re.sub(r"(?s)/\*.*?\*/|//[^\n]*", "", inc)
+        self.assertEqual(re.findall(r"(?m)^\t(\w+): (\S+) \{", body),
+                         [("ahub_dam_plat", "ahub_dam_plat@5097000"), ("ahub1_plat", "ahub1_plat"),
+                          ("ahub1_mach_hdmi", "ahub1_mach_hdmi")])
+        self.assertEqual(body.count('status = "okay";'), 3)
+        self.assertIn("sound-dai = <&hdmi>;", body)
+        # Nothing that sets a voltage, a pin or a rate: no regulator, pinctrl or assigned clock.
+        self.assertNotRegex(body, r"regulator|pinctrl|assigned-clock|microvolt|drive-strength")
+        for name in ("rg-sp", "rg34xx"):
+            text = read(os.path.join(ROOT, "devices", name, "dts", f"sun50i-h700-pp-{name}-hdmi-wifi-gpu.dts"), "r")
+            self.assertIn('#include "sun50i-h700-pp-hdmi-audio.dtsi"', text, name)
+            others = [n for n in os.listdir(os.path.join(ROOT, "devices", name, "dts"))
+                      if n != f"sun50i-h700-pp-{name}-hdmi-wifi-gpu.dts"]
+            for n in others:
+                self.assertNotIn("hdmi-audio.dtsi", read(os.path.join(ROOT, "devices", name, "dts", n), "r"), n)
+        # Built as it is (chips/h700/kernel/kernels.json has no empty_includes).
+        recipes = json.loads(read(os.path.join(ROOT, "chips", "h700", "kernel", "kernels.json"), "r"))["kernels"]
+        self.assertEqual(sorted(recipes), ["h1"])
+        self.assertNotIn("empty_includes", recipes["h1"])
+
+    def test_the_first_default(self):
+        """The default: loader m3d-l4 with the shared H700 kernel h1 and its tree (on BOOT as rg34xx-hdmi-wifi-gpu.dtb);
+        no candidate. The boe tree is no candidate: it gives a pink picture on the old panel revision."""
+        spec = json.loads(read(os.path.join(DEV, "default.json"), "r"))
+        slot = spec["default"]
+        self.assertEqual((slot["loader"]["variant"], slot["kernel"]["name"], slot["kernel"]["file"],
+                          slot["device_tree"]["file"]),
+                         ("m3d-l4", "h1", "h1/Image.lz4", "h1/rg34xx-hdmi-wifi-gpu.dtb"))
+        for part in ("loader", "kernel", "device_tree"):
+            self.assertEqual(slot[part]["evidence"], "Hardware verified", part)
+        self.assertIsNone(spec["candidate"])
+
+    def test_pins_name_the_device_and_its_own_builds(self):
+        module = build_image.select("rg34xx")
+        try:
+            pins = module.load_pins()
+            self.assertEqual(pins["device"]["path"], "devices/rg34xx")
+            self.assertEqual(pins["device"]["files"], ["default.json", "device.json"])
+            self.assertEqual(pins["loader"]["built"]["pins_file"], "chips/h700/loader/rg34xx-pins.json")
+            built = module.load_built_loader_pins(pins)
+            self.assertEqual({v: b["memory_type"] for v, b in built.items()}, {"m3d-l4": "lpddr4"})
+            # h1: the shared H700 kernel, the same build as the RG SP's, pinned in the chip part.
+            self.assertEqual(list(pins["games"]["modules"]), ["h1"])
+            self.assertEqual(list(pins["wireless"]["modules"]), ["h1"])
+            self.assertEqual(list(pins["bluetooth"]["modules"]), ["h1"])
+            self.assertTrue(all(k.startswith("h1/") for k in pins["kernel"]["pins"] if k != "comment"))
+            data = h700.common.device_data(ROOT, "rg34xx")["data"]
+            self.assertEqual(data["memory"]["type"], "lpddr4")
+            self.assertEqual([(p["name"], p["tree"]) for p in data["display"]["panels"]],
+                             [("old", "rg34xx-hdmi-wifi-gpu.dtb"), ("boe", "rg34xx-boe-hdmi-wifi-gpu.dtb")])
+            self.assertFalse([k for k in pins["kernel"]["pins"] if k.startswith("h1/rg-sp")])
+            self.assertFalse([k for k in pins["kernel"]["uname_r"] if k.startswith("r34b/")])
+            self.assertFalse([t for t, rules in pins["kernel"]["pairings"]["device_trees"].items()
+                              if t.startswith("r34b/") or "r34b/Image" in rules["kernels"]])
+        finally:
+            module.MANIFEST = os.path.join("manifest", "rg-sp-image-inputs.json")
+
+    def test_the_kernel_recipe_builds_its_trees(self):
+        """tools/build_kernel.sh h700 h1 (chips/h700/kernel/kernels.json): h1 builds every H700 device's trees; the
+        RG34XX's trees are its dts/ files, each pinned under h1/ in its pins file, where the build checks them."""
+        recipes = json.loads(read(os.path.join(ROOT, "chips", "h700", "kernel", "kernels.json"), "r"))["kernels"]
+        self.assertEqual(recipes["h1"]["devices"], "all")
+        trees = sorted(n[len("sun50i-h700-pp-"):-4] for n in os.listdir(os.path.join(DEV, "dts")))
+        self.assertEqual(trees, ["rg34xx-boe-hdmi-wifi-gpu", "rg34xx-hdmi-wifi-gpu"])
+        pins = locks.read(ROOT, "manifest/rg34xx-image-inputs.json")["kernel"]["pins"]
+        for k in ("h1",):
+            for t in trees:
+                self.assertRegex(pins[f"{k}/{t}.dtb"], r"^[0-9a-f]{64}$")
+        import kernel_recipe
+        plan = [l.split() for l in kernel_recipe.plan("h700", "h1")]
+        self.assertEqual([x[2] for x in plan if x[:2] == ["tree", "rg34xx"]], trees)
+        self.assertIn(["firmware", "rg34xx"], plan)
+        script = read(os.path.join(ROOT, "tools", "build_kernel.sh"), "r")
+        self.assertNotRegex(script, r"rg34xx|RG34XX|h700-devices\.json")
+
+class Builder(unittest.TestCase):
+    def setUp(self):
+        self.module = build_image.select("rg34xx")
+        self.pins = self.module.load_pins()
+        self.device = self.module.load_device_record(self.pins)
+
+    def tearDown(self):
+        self.module.MANIFEST = os.path.join("manifest", "rg-sp-image-inputs.json")
+
+    def null_default(self, tmp, candidate=True):
+        """The RG34XX's file as it was before its first default: default null, the chosen build as the candidate."""
+        spec = json.loads(read(os.path.join(DEV, "default.json"), "r"))
+        built = {"evidence": "Proposed: built, never booted."}
+        spec["candidate"] = {"loader": dict(built, variant="m3d-l4"),
+                             "kernel": dict(built, name="r34a", file="r34a/Image.lz4", format="lz4", unpacks_to="r34a/Image"),
+                             "device_tree": dict(built, file="rg34xx-boe-hdmi-wifi-gpu.dtb"),
+                             "picked": "the test"} if candidate else None
+        spec["default"] = None
+        path = os.path.join(tmp, "default.json")
+        with open(path, "w") as fh:
+            json.dump(spec, fh)
+        return path
+
+    def test_a_default_of_null_is_a_candidate_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = h700.load_default(self.null_default(tmp), self.device)
+            self.assertIsNone(d["default"])
+            self.assertTrue(h700.default_summary(d).startswith("none yet (no boot record); candidate: loader m3d-l4"))
+            self.assertEqual(h700.default_notices(d, {}, {}, self.pins),
+                             [f"the device has no default yet ({d['where']}: a candidate only)"])
+            self.assertEqual(h700.fallback_extlinux(d, {}, {}, self.pins, "", self.device, "x"),
+                             (None, "the device has no default yet"))
+            with self.assertRaisesRegex(h700.BuildError, "default is null: then the pick is the candidate"):
+                h700.load_default(self.null_default(tmp, candidate=False), self.device)
+
+    def test_the_plain_image_is_refused_while_there_is_no_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(h700.BuildError, "names no default yet"):
+                h700.build(tmp, tmp, KDIR, from_default=True, default_path=self.null_default(tmp))
+
+    def test_the_default_tree_from_its_kernels_folder(self):
+        """A default tree may be one a kernel's build makes in its own folder (h1/...): the plain image takes it from
+        there and puts it on BOOT under its file name, as the test images did."""
+        d = h700.load_default(os.path.join(DEV, "default.json"), self.device)
+        entries = h700.default_entries(d)
+        self.assertEqual(entries["device_trees"], {"rg34xx-hdmi-wifi-gpu.dtb": {"source": "h1/rg34xx-hdmi-wifi-gpu.dtb"}})
+        self.assertEqual(entries["entries"], [{"name": "h1-lz4", "kernel": "Image-h1.lz4",
+                                               "dtb": "rg34xx-hdmi-wifi-gpu.dtb", "args": []}])
+        self.assertIn("h1/rg34xx-hdmi-wifi-gpu.dtb", self.pins["kernel"]["pins"])
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = json.loads(read(os.path.join(DEV, "default.json"), "r"))
+            for bad in ("r34d/x/rg34xx.dtb", "R34D/rg34xx.dtb", "/rg34xx.dtb", "r34d/rg34xx.dts"):
+                spec["default"]["device_tree"]["file"] = bad
+                path = os.path.join(tmp, "default.json")
+                with open(path, "w") as fh:
+                    json.dump(spec, fh)
+                with self.assertRaisesRegex(h700.BuildError, "must be a .dtb file name in the kernel folder", msg=bad):
+                    h700.load_default(path, self.device)
+
+    def test_only_an_lpddr4_build_reaches_the_card(self):
+        l4 = {"kind": "bare", "variant": "m3d-l4", "file_sha256": "0" * 64, "range_sha256": "1" * 64}
+        h700.check_loader_memory(l4, self.device, self.pins)
+        for loader, why in (({"kind": "bare", "variant": None, "file_sha256": "a" * 64, "range_sha256": "b" * 64},
+                             "only a loader build pinned with memory_type lpddr4"),
+                            ({"kind": "range", "range_sha256": "c" * 64}, "only a loader build pinned"),
+                            ({"kind": "bare", "variant": "m3d", "file_sha256": "d" * 64, "range_sha256": "e" * 64},
+                             "m3d is pinned for no memory type")):
+            with unittest.mock.patch.object(h700, "load_built_loader_pins",
+                                            return_value={"m3d": {"sha256": "d" * 64, "size": 1, "set": "outputs"},
+                                                          "m3d-l4": {"memory_type": "lpddr4"}}), \
+                    self.assertRaisesRegex(h700.BuildError, why):
+                h700.check_loader_memory(loader, self.device, self.pins)
+        # The RG SP's loader pins file labels no build: its own builds are its memory type's.
+        sp = h700.common.device_data(ROOT, "rg-sp")["data"]["memory"]["type"]
+        with unittest.mock.patch.object(h700, "load_built_loader_pins",
+                                        return_value={"m3d": {"sha256": "d" * 64, "size": 1, "set": "outputs"}}):
+            h700.check_loader_memory({"kind": "range", "range_sha256": "c" * 64},
+                                     {"memory_type": sp, "data_where": "devices/rg-sp/device.json"}, self.pins)
+
+    def test_the_trees_when_built(self):
+        if not os.path.isdir(os.path.join(KDIR, "h1")):
+            needs.missing("no work/kernel-build/h700/h1 here (work/, not committed)")
+        kp = self.pins["kernel"]["pins"]
+        for rel, want in kp.items():
+            if rel == "comment":
+                continue
+            self.assertEqual(sha(read(os.path.join(KDIR, rel))), want, rel)
+            if rel.endswith(".dtb"):
+                blob = read(os.path.join(KDIR, rel))
+                report = h700.check_dtb(blob, self.device)
+                self.assertEqual((report["model"], report["vdd_dram"]["microvolt"]), ("Anbernic RG34XX", 1100000), rel)
+                nodes = dict(h700.common.fdt_nodes(blob))
+                compat = h700.fdt_string(blob, nodes["/spi/panel@0"], "compatible")
+                self.assertEqual(compat.split("\0")[0] if "\0" in compat else compat.split(",panel-mipi")[0],
+                                 "anbernic,rg34xx-boe-panel" if "-boe" in rel else "anbernic,rg34xx-panel", rel)
+                self.assertNotIn("/gpio-keys-lid", nodes, rel)
+
+
+class Loader(unittest.TestCase):
+    def test_the_loader_script_builds_and_checks_per_memory_type(self):
+        """The loader recipe (chips/h700/loader/loader.json): m3d-l4 is m3d's series on ROCKNIX's LPDDR4 defconfig, and
+        the build checks it as LPDDR4. The stock-TPR fallback m3d-l4st is gone with its layer."""
+        recipe = json.loads(read(os.path.join(ROOT, "chips", "h700", "loader", "loader.json"), "r"))
+        self.assertEqual(recipe["loaders"]["m3d-l4"], {"memory": "lpddr4", "defconfig": "anbernic_rg35xx_h700_lpddr4_defconfig",
+                                                      "pins": "chips/h700/loader/rg34xx-pins.json"})
+        self.assertEqual({k: v for k, v in recipe["loaders"]["m3d"].items() if k != "pins"},
+                         {"memory": "lpddr3", "defconfig": "anbernic_rg35xx_h700_lpddr3_defconfig"})
+        script = read(os.path.join(ROOT, "tools", "build_loader_h700.sh"), "r")
+        self.assertIn('-e DEFCONFIG="$(recipe loader "$variant" defconfig)"', script)
+        self.assertIn('check_loader "$out/u-boot-sunxi-with-spl.bin" "$out/.config" "$(recipe loader "$variant" memory)"', script)
+        code = "\n".join(l for l in script.splitlines() if not l.lstrip().startswith("#"))
+        self.assertNotRegex(code, r"l4st|lpddr4-stock|TPR6=0x3e808080")
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "chips", "h700", "loader", "variants")))
+        defconfig = read(os.path.join(ROOT, "packages", "u-boot-sunxi", "configs",
+                                      "anbernic_rg35xx_h700_lpddr4_defconfig"), "r")
+        for line in ("CONFIG_SUNXI_DRAM_H616_LPDDR4=y", "CONFIG_DRAM_CLK=672", "CONFIG_AXP_DCDC2_VOLT=940",
+                     "CONFIG_AXP_DCDC3_VOLT=1100", "CONFIG_DRAM_SUNXI_TPR6=0x40808080",
+                     "CONFIG_DRAM_SUNXI_TPR11=0x1b1f1e1c", "CONFIG_DRAM_SUNXI_TPR12=0x06060606"):
+            self.assertIn(line + "\n", defconfig)
+
+
+if __name__ == "__main__":
+    unittest.main()

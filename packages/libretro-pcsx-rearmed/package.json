@@ -1,0 +1,40 @@
+{
+  "comment": "PCSX ReARMed, a libretro core of the custom menu (pcsx_rearmed_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-pcsx-rearmed:rk3326, libretro-pcsx-rearmed:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-pcsx-rearmed",
+  "version": "7b0e8f8fadfb",
+  "licence": "GPL-2.0 (COPYING)",
+  "source": {
+    "name": "pcsx_rearmed",
+    "repo": "https://github.com/libretro/pcsx_rearmed",
+    "commit": "7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e",
+    "file": "pcsx_rearmed-7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e.tar.gz",
+    "url": "https://codeload.github.com/libretro/pcsx_rearmed/tar.gz/7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e",
+    "sha256": "4f47bd98bac6cdf62dd4f7a56069b0b0d9999aa6800e636334d1788c5cf38ccf",
+    "licence": "GPL-2.0 (COPYING)"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-pcsx-rearmed/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "pcsx_rearmed_libretro.so"
+    ]
+  }
+}

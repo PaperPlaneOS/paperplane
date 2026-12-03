@@ -1,0 +1,65 @@
+{
+  "comment": "U-Boot for the Allwinner H700 (sunxi): the source, and ROCKNIX's patches and defconfigs, which every H700 loader carries (packages/u-boot-sunxi/patches, applied first, in number order; then the chip's series chips/h700/loader/patches; the numbering as packages/linux/package.json says). Built by tools/build_loader_h700.sh (recipe chips/h700/loader/loader.json). Each file's origin is in its entry (a patch's also in its first line, Origin:); sha256_as_published: the file as ROCKNIX publishes it.",
+  "format": 1,
+  "name": "u-boot-sunxi",
+  "version": "v2026.01",
+  "licence": "GPL-2.0-or-later (Licenses/README)",
+  "source": {
+    "name": "U-Boot v2026.01",
+    "version": "v2026.01",
+    "url": "https://github.com/u-boot/u-boot/archive/v2026.01.tar.gz",
+    "sha256": "03bb43c58d2343ee48dd191e0f181f0108425b179d84519add3a977071c3f654",
+    "saved_as": "u-boot-v2026.01.tar.gz",
+    "unpacks_to": "u-boot-2026.01",
+    "pinned_by": "ROCKNIX projects/ROCKNIX/devices/H700/packages/u-boot-DDR3/package.mk",
+    "licence": "GPL-2.0+ (Licenses/README)"
+  },
+  "configs": [
+    {
+      "file": "anbernic_rg35xx_h700_lpddr3_defconfig",
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/packages/u-boot-DDR3/sources/configs/anbernic_rg35xx_h700_lpddr3_defconfig",
+        "sha256_as_published": "4fdd2c590da281677f2b829be536aebaa4b9f5f15d212513a49914c4f57b3d9b"
+      },
+      "note": "the loader's config"
+    },
+    {
+      "file": "anbernic_rg35xx_h700_lpddr4_defconfig",
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/packages/u-boot-DDR4/sources/configs/anbernic_rg35xx_h700_lpddr4_defconfig",
+        "sha256_as_published": "925cd351932e7efad515fdc95e91f19324a924279e628fe5fb6900bba33ea9a9"
+      },
+      "note": "used only to build the LPDDR4 suspend stub that ROCKNIX's BL31 also embeds"
+    }
+  ],
+  "patches": [
+    {
+      "file": "0001-Update-dram_sun50i_h616.c.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/packages/u-boot-DDR3/patches/0001-Update-dram_sun50i_h616.c.patch",
+        "sha256_as_published": "596674be315fbb74f670cf04639f10ea2b5629fd9eb72d944084a04cd0e5fab5"
+      }
+    },
+    {
+      "file": "0002-sunxi-axp717-charge-only-boot.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/packages/u-boot-DDR3/patches/0002-sunxi-axp717-charge-only-boot.patch",
+        "sha256_as_published": "34846545c9777039d8d5d9635f7646f5130972a1a190ebd41c46e7eb2810a58e"
+      }
+    }
+  ]
+}

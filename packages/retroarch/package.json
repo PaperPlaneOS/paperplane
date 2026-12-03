@@ -1,0 +1,56 @@
+{
+  "comment": "RetroArch, the games' player of the custom menu (and of the Ports' libretro ports): the pinned upstream source, PaperPlane's patches (packages/retroarch/patches, applied in number order, exactly: any offset or fuzz stops the build) and the configure options of packages/retroarch/variants.sh (variant ship). tools/pkg.py builds it per chip into the build cache (retroarch:rk3326 for the A10 Mini V4 and the R36S, retroarch:h700 for every H700 handheld): build.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. The menu packs it into its frontend folder from the cache (its scripts/stage_packages.py). The build's record and the expected outputs: packages/retroarch/pins.json and its lock.",
+  "format": 1,
+  "name": "retroarch",
+  "version": "1.22.2",
+  "licence": "GPL-3.0-or-later (COPYING); PaperPlane's patches GPL-3.0-or-later, as RetroArch",
+  "source": {
+    "name": "RetroArch v1.22.2",
+    "repo": "https://github.com/libretro/RetroArch",
+    "tag": "v1.22.2",
+    "commit": "69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576",
+    "file": "retroarch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576.tar.gz",
+    "url": "https://codeload.github.com/libretro/RetroArch/tar.gz/69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576",
+    "sha256": "b4bfa46ea5ce09008494099b967816de8da7a146ede2f7d1a52d5842a6aae215",
+    "licence": "GPL-3.0-or-later"
+  },
+  "patches": [
+    {"file": "0001-paperplane-settings-display-and-logs.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "saved settings trimmed to what differs from the image's (pp_trim_saved_config, $PP_RA_CONFIG_DEFAULTS: the menu's retroarch-defaults.cfg) and never written to the read-only root; the picture turned with the panel (pp_screen_mvp, video_rotation 2); a second GBM format; the menu's PP_TIMING lines; HTTP and TLS failures in the log, no crash without a CA bundle; a keyboard dialog closed with RetroArch's menu"},
+    {"file": "0002-alsa-recover.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "audio/drivers/alsa.c: recovery from a suspended or broken PCM, a limit on each wait (without it a game froze after a sleep in the game on the H700)",
+     "test": "the menu's tests/run_h700_ra_alsa_sleep.sh (QEMU, snd-aloop)"},
+    {"file": "0003-resume-into-game.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "resume into game: the resume state saved at the quit the menu asks for, loaded at the next start, nothing on screen until the restored game",
+     "test": "the menu's tests/run_smoke_retroarch_resume.sh"},
+    {"file": "0004-alsathread-recover.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "audio/drivers/alsathread.c (Dreamcast games): never waits without a limit",
+     "test": "the menu's tests/run_h700_ra_alsa_sleep.sh, thread-* cases"},
+    {"file": "0005-rotate-widgets.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "gfx/drivers/gl2.c: the on-screen widgets placed right on a panel turned half a turn (video_rotation 2, the A10 Mini V4); with 0 the calls are upstream's"},
+    {"file": "0006-pad-port-map.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "each user's default Mapped Port from $PP_RA_PORT_MAP (the menu sets 0,0,1,2 on a device with Bluetooth: the device's gamepad and the first controller both player 1); a remap file still wins; without the variable nothing changes",
+     "test": "the menu's tests/run_smoke_retroarch_pads.sh"},
+    {"file": "0007-pad-hotkey.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "with $PP_RA_PORT_MAP, the hotkeys from whichever of player 1's devices holds its hotkey button",
+     "test": "the menu's tests/run_smoke_retroarch_pads.sh"}
+  ],
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/retroarch/build.sh",
+    "inputs": ["packages/retroarch/patches", "packages/retroarch/variants.sh"],
+    "deps": [
+      {"from": "packages/mesa/pins.json", "key": "install.tarball", "as": "mesa-install.tar.gz"},
+      {"from": "packages/debian-sets/games-glvnd.json", "key": "tree", "as": "glvnd"},
+      {"from": "packages/debian-sets/gl-build-debs.json", "key": "tree", "as": "gl-build"}
+    ],
+    "env": {"SOURCE_DATE_EPOCH": "1763597828", "TZ": "UTC", "LC_ALL": "C"},
+    "chips": {
+      "rk3326": {"CPU": "-mcpu=cortex-a35"},
+      "h700": {"CPU": "-mcpu=cortex-a53"}
+    },
+    "outputs": ["retroarch"],
+    "toolchain": "Debian trixie GCC 14.2.0-19, binutils 2.44-3, glibc 2.41-12+deb13u4, make 4.4.1-2, pkgconf 1.8.1-4, patch 2.8-2; libasound2-dev 1.2.14-1+deb13u1, libdrm-dev 2.4.124-2 (sdk/glibc, set retroarch)"
+  }
+}

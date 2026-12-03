@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>PaperPlane</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/?pp=css">
+<script src="/?pp=js" defer></script>
+</head>
+<body>
+<header>
+<h1>PaperPlane</h1>
+<nav id="crumbs" aria-label="Folder"></nav>
+</header>
+<div id="bar">
+<button id="b-upload" type="button">Upload</button>
+<button id="b-folder" type="button">Upload folder</button>
+<button id="b-mkdir" type="button">New folder</button>
+<span id="sel"></span>
+<button id="b-rename" type="button">Rename</button>
+<button id="b-delete" type="button">Delete</button>
+</div>
+<input type="file" id="pick" multiple hidden>
+<input type="file" id="pickdir" webkitdirectory multiple hidden>
+<main id="drop">
+<table id="list">
+<thead><tr><th class="c"><input type="checkbox" id="all" aria-label="Select all"></th><th>Name</th><th class="n">Size</th><th class="n m">Modified</th></tr></thead>
+<tbody></tbody>
+</table>
+<p id="empty" hidden>Empty folder</p>
+<p id="hint">Drop files here</p>
+</main>
+<div id="prog" hidden>
+<div id="ptext"></div>
+<div class="track"><div id="pfill"></div></div>
+<div id="prow"><span id="pbytes"></span><button id="b-cancel" type="button">Cancel</button></div>
+</div>
+<footer><span id="msg" role="status"></span><span id="free"></span></footer>
+</body>
+</html>

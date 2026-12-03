@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline: the R36S V30 (panel 4) panel for ROCKNIX's generic-dsi driver.
+ * Written by tools/rk3326ml_panel.py from the device's 4.4 device tree,
+ * rk3326-r36s-v30.dtb (SHA-256 b5c080edd9d540e251cffc3378617a6b9ad45363ade275dd00f35ddf4f65959a), node /dsi@ff450000/panel@0:
+ * 153 init commands as 4.4 sends them, waits after command(s) 151 (200 ms), 152 (10 ms);
+ * timing 'adjust' (native-mode), 29000000 Hz, 59.94 Hz refresh; 4 lanes; flags 0xa03;
+ * waits prepare/reset/init/enable 2/1/20/17 ms. Waits in I lines are hex (the driver's parse).
+ * What the driver does that 4.4's panel-simple did not (panel-generic-dsi.c): after the
+ * sequence it sends display on (0x29) and exit sleep (0x11) itself, then sleeps the enable wait inside
+ * prepare; at unprepare it sends display off and enter sleep with no waits (4.4: the exit sequence with
+ * 20 and 10 ms). display-timings: 4.4's native timing, value for value, as data only: generic-dsi reads
+ * panel_description alone.
+ * Do not edit: rerun the tool; the kernel build checks this file against the DTB.
+ */
+
+&internal_display {
+	compatible = "rocknix,generic-dsi";
+	panel_description =
+		"G size=52,70 delays=2,1,20,17,0 format=rgb888 lanes=4 flags=0xa03",
+		"M clock=29000 horizontal=640,46,2,44 vertical=480,165,2,14 default=1",
+		"I seq=ff30",
+		"I seq=ff52",
+		"I seq=ff01",
+		"I seq=e300",
+		"I seq=2510",
+		"I seq=286f",
+		"I seq=2901",
+		"I seq=2adf",
+		"I seq=2c22",
+		"I seq=c30f",
+		"I seq=379c",
+		"I seq=38a7",
+		"I seq=3941",
+		"I seq=8020",
+		"I seq=9167",
+		"I seq=9267",
+		"I seq=a055",
+		"I seq=a150",
+		"I seq=a358",
+		"I seq=a49c",
+		"I seq=a702",
+		"I seq=a801",
+		"I seq=a921",
+		"I seq=aafc",
+		"I seq=ab28",
+		"I seq=ac06",
+		"I seq=ad06",
+		"I seq=ae06",
+		"I seq=af03",
+		"I seq=b008",
+		"I seq=b126",
+		"I seq=b228",
+		"I seq=b328",
+		"I seq=b403",
+		"I seq=b508",
+		"I seq=b626",
+		"I seq=b708",
+		"I seq=b826",
+		"I seq=2c22",
+		"I seq=5c40",
+		"I seq=c000",
+		"I seq=c100",
+		"I seq=c200",
+		"I seq=ff30",
+		"I seq=ff52",
+		"I seq=ff02",
+		"I seq=b002",
+		"I seq=d002",
+		"I seq=b10f",
+		"I seq=d110",
+		"I seq=b211",
+		"I seq=d212",
+		"I seq=b332",
+		"I seq=d333",
+		"I seq=b436",
+		"I seq=d436",
+		"I seq=b53c",
+		"I seq=d53c",
+		"I seq=b620",
+		"I seq=d620",
+		"I seq=b73e",
+		"I seq=d73e",
+		"I seq=b80e",
+		"I seq=d80d",
+		"I seq=b905",
+		"I seq=d905",
+		"I seq=ba11",
+		"I seq=da12",
+		"I seq=bb11",
+		"I seq=db11",
+		"I seq=bc13",
+		"I seq=dc14",
+		"I seq=bd14",
+		"I seq=dd14",
+		"I seq=be16",
+		"I seq=de18",
+		"I seq=bf0e",
+		"I seq=df0f",
+		"I seq=c017",
+		"I seq=e017",
+		"I seq=c107",
+		"I seq=e108",
+		"I seq=ff30",
+		"I seq=ff52",
+		"I seq=ff03",
+		"I seq=088a",
+		"I seq=098b",
+		"I seq=3000",
+		"I seq=3100",
+		"I seq=3200",
+		"I seq=3300",
+		"I seq=3461",
+		"I seq=35d4",
+		"I seq=3624",
+		"I seq=3703",
+		"I seq=4086",
+		"I seq=4187",
+		"I seq=4284",
+		"I seq=4385",
+		"I seq=4411",
+		"I seq=45de",
+		"I seq=46dd",
+		"I seq=4711",
+		"I seq=48e0",
+		"I seq=49df",
+		"I seq=5082",
+		"I seq=5183",
+		"I seq=5280",
+		"I seq=5381",
+		"I seq=5411",
+		"I seq=55e2",
+		"I seq=56e1",
+		"I seq=5711",
+		"I seq=58e4",
+		"I seq=59e3",
+		"I seq=820f",
+		"I seq=830f",
+		"I seq=8400",
+		"I seq=850f",
+		"I seq=860f",
+		"I seq=870e",
+		"I seq=880e",
+		"I seq=8906",
+		"I seq=8a06",
+		"I seq=8b07",
+		"I seq=8c07",
+		"I seq=8d04",
+		"I seq=8e04",
+		"I seq=8f05",
+		"I seq=9005",
+		"I seq=980f",
+		"I seq=990f",
+		"I seq=9a00",
+		"I seq=9b0f",
+		"I seq=9c0f",
+		"I seq=9d0e",
+		"I seq=9e0e",
+		"I seq=9f06",
+		"I seq=a006",
+		"I seq=a107",
+		"I seq=a207",
+		"I seq=a304",
+		"I seq=a404",
+		"I seq=a505",
+		"I seq=a605",
+		"I seq=e002",
+		"I seq=e152",
+		"I seq=ff30",
+		"I seq=ff52",
+		"I seq=ff00",
+		"I seq=3602",
+		"I seq=11 wait=c8",
+		"I seq=29 wait=a";
+
+	display-timings {
+		native-mode = <&pp_native_timing>;
+
+		pp_native_timing: adjust {
+			clock-frequency = <29000000>;
+			hactive = <640>;
+			vactive = <480>;
+			hfront-porch = <46>;
+			hback-porch = <44>;
+			hsync-len = <2>;
+			vfront-porch = <165>;
+			vback-porch = <14>;
+			vsync-len = <2>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			de-active = <0>;
+			pixelclk-active = <1>;
+		};
+	};
+};

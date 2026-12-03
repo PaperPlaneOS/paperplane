@@ -1,0 +1,403 @@
+{
+  "note": "Build-only Debian trixie packages for the programs built against PaperPlane's H700 Mesa (Mesa with glvnd, packages/mesa/pins.json): the menu repository's RetroArch and GPU cores (scripts/trixie_env.sh). Mesa built with glvnd installs no EGL or OpenGL ES headers, egl.pc, glesv2.pc or link names (libEGL.so, libGLESv2.so); glvnd's -dev packages hold them, as on Debian. The link names point at glvnd's run-time libraries, packages/debian-sets/games-glvnd.json (work/h700-glvnd/root), which the builds add too. Fetched and checked against the signed index by tools/fetch_debian_set.sh (LIBS_MANIFEST=packages/debian-sets/gl-build-debs.json, OUT_ROOT=work/gl-build-debs); copied into throwaway build containers only, nothing of it goes on a device. Hand-written: snapshot, packages (name, version, why, take, leave_out). Written by the script: the rest.",
+  "snapshot": {
+    "base": "https://snapshot.debian.org/archive",
+    "date": "20261101T000000Z",
+    "container": "the glibc SDK, set games (sdk/glibc: base debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2, the same snapshot); keyrings from its debian-archive-keyring",
+    "suites": [
+      {
+        "archive": "debian",
+        "suite": "trixie",
+        "component": "main",
+        "keyrings": [
+          "debian-archive-trixie-automatic.pgp",
+          "debian-archive-trixie-stable.pgp"
+        ],
+        "signing_fingerprints": [
+          "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+          "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+        ]
+      }
+    ]
+  },
+  "packages": [
+    {
+      "name": "libegl-dev",
+      "version": "1.7.0-1+b2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "EGL headers (EGL/egl.h, eglext.h, eglplatform.h), egl.pc and the link name libEGL.so (to glvnd's libEGL.so.1): RetroArch's configure and link.",
+      "take": [
+        "usr/include/EGL/*",
+        "usr/lib/aarch64-linux-gnu/libEGL.so",
+        "usr/lib/aarch64-linux-gnu/pkgconfig/egl.pc"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation"
+        },
+        {
+          "glob": "usr/share/bug/*",
+          "reason": "Debian bug-report data"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libg/libglvnd/libegl-dev_1.7.0-1+b2_arm64.deb",
+      "sha256": "888639a18354093c289ed1de95e75f927fb6979a3433b733eb2e9d9a8347b02e",
+      "size": 19516,
+      "source": "libglvnd",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/include/EGL/egl.h",
+          "size": 19286,
+          "sha256": "b7fc152de7981da4e36957a8c8d085075c7366c81bbd27e920880464b87b7f7c",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/include/EGL/eglext.h",
+          "size": 71951,
+          "sha256": "fbc70471a706d5c36427f032fa528de72bb0cfa2efb278d82b6bf2f675543295",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/include/EGL/eglplatform.h",
+          "size": 5011,
+          "sha256": "1081d0dd1099f5f0367d21c2949e3be344d3fe37c41e7cab907b12ef71f95703",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libEGL.so",
+          "link": "libEGL.so.1"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/pkgconfig/egl.pc",
+          "size": 189,
+          "sha256": "65108e5d6376d012e89ce8709460e9386ca92eb67c96b40dc6155e528e3cb20b",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/bug/libegl-dev/control",
+          "reason": "Debian bug-report data",
+          "size": 38
+        },
+        {
+          "path": "usr/share/doc/libegl-dev/changelog.Debian.arm64.gz",
+          "reason": "documentation",
+          "size": 223
+        },
+        {
+          "path": "usr/share/doc/libegl-dev/changelog.Debian.gz",
+          "reason": "documentation",
+          "size": 1480
+        },
+        {
+          "path": "usr/share/doc/libegl-dev/copyright",
+          "reason": "documentation",
+          "size": 4422
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libegl-dev/copyright",
+        "size": 4422,
+        "sha256": "37920f219f60efa2fde5d003c51be0608b2159cc74c5eb6d70d630907db2d9a3"
+      },
+      "taken_bytes": 96437
+    },
+    {
+      "name": "libgles-dev",
+      "version": "1.7.0-1+b2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "OpenGL ES 2 and 3 headers (GLES2/*, GLES3/*), glesv2.pc and the link name libGLESv2.so (to glvnd's libGLESv2.so.2): RetroArch, ParaLLEl N64 and Flycast VL.",
+      "take": [
+        "usr/include/GLES2/*",
+        "usr/include/GLES3/*",
+        "usr/lib/aarch64-linux-gnu/libGLESv2.so",
+        "usr/lib/aarch64-linux-gnu/pkgconfig/glesv2.pc"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/include/GLES/*",
+          "reason": "OpenGL ES 1: nothing built against this tree uses it"
+        },
+        {
+          "glob": "usr/lib/aarch64-linux-gnu/libGLESv1_CM.so",
+          "reason": "OpenGL ES 1's link name: as above; its library, libgles1, is not in this set"
+        },
+        {
+          "glob": "usr/lib/aarch64-linux-gnu/pkgconfig/glesv1_cm.pc",
+          "reason": "OpenGL ES 1: as above"
+        },
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation"
+        },
+        {
+          "glob": "usr/share/bug/*",
+          "reason": "Debian bug-report data"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libg/libglvnd/libgles-dev_1.7.0-1+b2_arm64.deb",
+      "sha256": "0f9d85f3fd85264aaef686b6e95f1c2674c1bf1433e569192c973794063de462",
+      "size": 50788,
+      "source": "libglvnd",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/include/GLES2/gl2.h",
+          "size": 42930,
+          "sha256": "12b68cd454156211ce9a8f835e21fd72005324ab05b372ce6d22d58d48bb5932",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/include/GLES2/gl2ext.h",
+          "size": 241221,
+          "sha256": "4fc5b0034dcde9c125922e3e70d01489a6b335076856ee660294e1a6305a3719",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/include/GLES2/gl2platform.h",
+          "size": 642,
+          "sha256": "f5da0747540a50be5f44aad264aae45bdf157a192c40f17487dd9a2f99c71b6c",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/include/GLES3/gl3.h",
+          "size": 81600,
+          "sha256": "cb0c9d09a19ced327f457a6c2a1e5d5d418703978cae9efe9664c60640edae04",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/include/GLES3/gl31.h",
+          "size": 106404,
+          "sha256": "612fc3a3c483baa3b04dfa6be3cb44217ad5ebb92c3af05531dcac2c159b177a",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/include/GLES3/gl32.h",
+          "size": 127284,
+          "sha256": "e580e7db6bfc6b86860ae6b02fa27eb9acfe6726bab71f9c268568cdbf80baea",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/include/GLES3/gl3ext.h",
+          "size": 166,
+          "sha256": "24370f679191caf7b2c7f8a5e1d63463a5a35e476757ad018f022ae3ad54b1ff",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/include/GLES3/gl3platform.h",
+          "size": 642,
+          "sha256": "a9e060dae5a2b11c5a889b679692b7089a10a7e03ebfbb6cf28217f6e322fb08",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libGLESv2.so",
+          "link": "libGLESv2.so.2"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/pkgconfig/glesv2.pc",
+          "size": 208,
+          "sha256": "07f6a52b13efd8cf683f529c212bdffca53f85f4daafd021d9b79da46bdac22c",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/include/GLES/egl.h",
+          "reason": "OpenGL ES 1: nothing built against this tree uses it",
+          "size": 399
+        },
+        {
+          "path": "usr/include/GLES/gl.h",
+          "reason": "OpenGL ES 1: nothing built against this tree uses it",
+          "size": 30603
+        },
+        {
+          "path": "usr/include/GLES/glext.h",
+          "reason": "OpenGL ES 1: nothing built against this tree uses it",
+          "size": 52710
+        },
+        {
+          "path": "usr/include/GLES/glplatform.h",
+          "reason": "OpenGL ES 1: nothing built against this tree uses it",
+          "size": 634
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libGLESv1_CM.so",
+          "reason": "OpenGL ES 1's link name: as above; its library, libgles1, is not in this set",
+          "link": "libGLESv1_CM.so.1"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/pkgconfig/glesv1_cm.pc",
+          "reason": "OpenGL ES 1: as above",
+          "size": 214
+        },
+        {
+          "path": "usr/share/bug/libgles-dev/control",
+          "reason": "Debian bug-report data",
+          "size": 38
+        },
+        {
+          "path": "usr/share/doc/libgles-dev/changelog.Debian.arm64.gz",
+          "reason": "documentation",
+          "size": 223
+        },
+        {
+          "path": "usr/share/doc/libgles-dev/changelog.Debian.gz",
+          "reason": "documentation",
+          "size": 1480
+        },
+        {
+          "path": "usr/share/doc/libgles-dev/copyright",
+          "reason": "documentation",
+          "size": 4422
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libgles-dev/copyright",
+        "size": 4422,
+        "sha256": "37920f219f60efa2fde5d003c51be0608b2159cc74c5eb6d70d630907db2d9a3"
+      },
+      "taken_bytes": 601097
+    },
+    {
+      "name": "libgl-dev",
+      "version": "1.7.0-1+b2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "KHR/khrplatform.h only, which the EGL and OpenGL ES headers include (byte for byte the one Mesa installs when built without glvnd).",
+      "take": [
+        "usr/include/KHR/*"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/include/GL/*",
+          "reason": "desktop OpenGL headers: nothing built against this tree uses them"
+        },
+        {
+          "glob": "usr/lib/aarch64-linux-gnu/libGL.so",
+          "reason": "desktop OpenGL's link name: as above; its library, libgl1, is not in this set"
+        },
+        {
+          "glob": "usr/lib/aarch64-linux-gnu/pkgconfig/gl.pc",
+          "reason": "desktop OpenGL: as above"
+        },
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation"
+        },
+        {
+          "glob": "usr/share/bug/*",
+          "reason": "Debian bug-report data"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libg/libglvnd/libgl-dev_1.7.0-1+b2_arm64.deb",
+      "sha256": "0597b9a8eb74e0f7b63772f659e3b539cb95d1483f00d9c97682ef81db42345a",
+      "size": 100552,
+      "source": "libglvnd",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/include/KHR/khrplatform.h",
+          "size": 11131,
+          "sha256": "7b1e01aaa7ad8f6fc34b5c7bdf79ebf5189bb09e2c4d2e79fc5d350623d11e83",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/include/GL/gl.h",
+          "reason": "desktop OpenGL headers: nothing built against this tree uses them",
+          "size": 80393
+        },
+        {
+          "path": "usr/include/GL/glcorearb.h",
+          "reason": "desktop OpenGL headers: nothing built against this tree uses them",
+          "size": 425985
+        },
+        {
+          "path": "usr/include/GL/glext.h",
+          "reason": "desktop OpenGL headers: nothing built against this tree uses them",
+          "size": 852735
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libGL.so",
+          "reason": "desktop OpenGL's link name: as above; its library, libgl1, is not in this set",
+          "link": "libGL.so.1"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/pkgconfig/gl.pc",
+          "reason": "desktop OpenGL: as above",
+          "size": 206
+        },
+        {
+          "path": "usr/share/bug/libgl-dev/control",
+          "reason": "Debian bug-report data",
+          "size": 38
+        },
+        {
+          "path": "usr/share/doc/libgl-dev/changelog.Debian.arm64.gz",
+          "reason": "documentation",
+          "size": 223
+        },
+        {
+          "path": "usr/share/doc/libgl-dev/changelog.Debian.gz",
+          "reason": "documentation",
+          "size": 1478
+        },
+        {
+          "path": "usr/share/doc/libgl-dev/copyright",
+          "reason": "documentation",
+          "size": 4422
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libgl-dev/copyright",
+        "size": 4422,
+        "sha256": "37920f219f60efa2fde5d003c51be0608b2159cc74c5eb6d70d630907db2d9a3"
+      },
+      "taken_bytes": 11131
+    }
+  ],
+  "index": {
+    "trixie": {
+      "inrelease_url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/dists/trixie/InRelease",
+      "inrelease_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "release_date": "Sat, 12 Sep 2026 07:55:41 UTC",
+      "release_version": "13.7",
+      "signers": [
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "packages_xz": {
+        "sha256": "be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd",
+        "size": 9614192
+      }
+    }
+  },
+  "tree": {
+    "path": "work/gl-build-debs/root",
+    "files": 14,
+    "links": 2,
+    "bytes": 708665,
+    "listing_sha256": "43bb79df60dfef912a60532a2a7027e06fe5bf6c4a04e134932ea0092ff341e4"
+  },
+  "second_run": {
+    "path": "work/gl-build-debs/rebuild",
+    "identical": true,
+    "differences": []
+  }
+}

@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline: the A10 Mini V4's buttons, sticks, volume keys, backlight and LED.
+ * Written by tools/rk3326ml_board.py from the device's 4.4 device tree,
+ * rk3326-a10mini-v4-60hz-30m.dtb (SHA-256 c1350824f700ca7dbcee33b377cb94e0fb4042bd3938a67e0b39fe6f99818ff6), value for value: /odroidgo3-joypad
+ * and its pin group, /odroidgo3-keys, /backlight, /arkos4clone-leds. Do not edit: rerun the tool; the
+ * kernel build checks this file against the DTB.
+ */
+
+/ {
+	pp_joypad: odroidgo3-joypad {
+		pinctrl-names = "default";
+		pinctrl-0 = <&pp_btn_pins>;
+		compatible = "odroidgo3-joypad";
+		pwms = <&pwm0 0 200000000 0>;
+		pwm-names = "enable";
+		rumble-boost-weak = <0x0>;
+		rumble-boost-strong = <0x0>;
+		joypad-name = "GO-Super Gamepad";
+		joypad-product = <0x1100>;
+		joypad-revision = <0x100>;
+		status = "okay";
+		amux-count = <0x0>;
+		poll-interval = <0xa>;
+
+		sw1 {
+			gpios = <&gpio1 12 GPIO_ACTIVE_LOW>;
+			label = "GPIO DPAD-UP";
+			linux,code = <0x220>;
+		};
+
+		sw2 {
+			gpios = <&gpio1 13 GPIO_ACTIVE_LOW>;
+			label = "GPIO DPAD-DOWN";
+			linux,code = <0x221>;
+		};
+
+		sw3 {
+			gpios = <&gpio1 14 GPIO_ACTIVE_LOW>;
+			label = "GPIO DPAD-LEFT";
+			linux,code = <0x222>;
+		};
+
+		sw4 {
+			gpios = <&gpio1 15 GPIO_ACTIVE_LOW>;
+			label = "GPIO DPAD-RIGHT";
+			linux,code = <0x223>;
+		};
+
+		sw5 {
+			gpios = <&gpio1 2 GPIO_ACTIVE_LOW>;
+			label = "GPIO BTN-A";
+			linux,code = <0x131>;
+		};
+
+		sw6 {
+			gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
+			label = "GPIO BTN-B";
+			linux,code = <0x130>;
+		};
+
+		sw7 {
+			gpios = <&gpio1 6 GPIO_ACTIVE_LOW>;
+			label = "GPIO BTN-Y";
+			linux,code = <0x134>;
+		};
+
+		sw8 {
+			gpios = <&gpio1 7 GPIO_ACTIVE_LOW>;
+			label = "GPIO BTN-X";
+			linux,code = <0x133>;
+		};
+
+		sw11 {
+			gpios = <&gpio2 3 GPIO_ACTIVE_LOW>;
+			label = "BTN_THUMBR";
+			linux,code = <0x2c3>;
+		};
+
+		sw12 {
+			gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
+			label = "BTN_THUMBL";
+			linux,code = <0x2c2>;
+		};
+
+		sw13 {
+			gpios = <&gpio2 4 GPIO_ACTIVE_LOW>;
+			label = "GPIO BTN_F";
+			linux,code = <0x2c4>;
+		};
+
+		sw15 {
+			gpios = <&gpio2 6 GPIO_ACTIVE_LOW>;
+			label = "GPIO BTN_TL";
+			linux,code = <0x136>;
+		};
+
+		sw16 {
+			gpios = <&gpio2 7 GPIO_ACTIVE_LOW>;
+			label = "GPIO BTN_TR";
+			linux,code = <0x137>;
+		};
+
+		sw19 {
+			gpios = <&gpio3 9 GPIO_ACTIVE_LOW>;
+			label = "BTN_SELECT";
+			linux,code = <0x2c0>;
+		};
+
+		sw20 {
+			gpios = <&gpio3 15 GPIO_ACTIVE_LOW>;
+			label = "GPIO BTN_TR2";
+			linux,code = <0x139>;
+		};
+
+		sw21 {
+			gpios = <&gpio3 10 GPIO_ACTIVE_LOW>;
+			label = "GPIO BTN_TL2";
+			linux,code = <0x138>;
+		};
+
+		sw22 {
+			gpios = <&gpio3 12 GPIO_ACTIVE_LOW>;
+			label = "BTN_START";
+			linux,code = <0x2c1>;
+		};
+	};
+
+	odroidgo3-keys {
+		compatible = "gpio-keys";
+		autorepeat;
+
+		button-vol-up {
+			gpios = <&gpio2 0 GPIO_ACTIVE_LOW>;
+			label = "GPIO BTN-VOLUP";
+			linux,code = <0x73>;
+		};
+
+		button-vol-down {
+			gpios = <&gpio2 1 GPIO_ACTIVE_LOW>;
+			label = "GPIO BTN-VOLDN";
+			linux,code = <0x72>;
+		};
+	};
+
+	arkos4clone-leds {
+		compatible = "gpio-leds";
+
+		/* 4.4: led-gpio flagged GPIO_ACTIVE_LOW; the pin is driven low at probe either way. */
+		led-0 {
+			label = "arkos4clone-led";
+			gpios = <&gpio2 13 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+	};
+};
+
+&backlight {
+	power-supply = <&vcc_bl>;
+	pwms = <&pwm1 0 40000 0>;
+	brightness-levels = <
+		0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+		16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31
+		32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47
+		48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63
+		64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79
+		80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95
+		96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111
+		112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127
+		128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143
+		144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159
+		160>;
+	default-brightness-level = <80>;
+};
+
+&pinctrl {
+	pp-btns {
+		pp_btn_pins: pp-btn-pins {
+			rockchip,pins = <1 RK_PB4 RK_FUNC_GPIO &pcfg_pull_up>,
+					<1 RK_PB5 RK_FUNC_GPIO &pcfg_pull_up>,
+					<1 RK_PB6 RK_FUNC_GPIO &pcfg_pull_up>,
+					<1 RK_PB7 RK_FUNC_GPIO &pcfg_pull_up>,
+					<1 RK_PA2 RK_FUNC_GPIO &pcfg_pull_up>,
+					<1 RK_PA5 RK_FUNC_GPIO &pcfg_pull_up>,
+					<1 RK_PA6 RK_FUNC_GPIO &pcfg_pull_up>,
+					<1 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>,
+					<2 RK_PA3 RK_FUNC_GPIO &pcfg_pull_up>,
+					<2 RK_PA2 RK_FUNC_GPIO &pcfg_pull_up>,
+					<2 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>,
+					<2 RK_PA6 RK_FUNC_GPIO &pcfg_pull_up>,
+					<2 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>,
+					<3 RK_PB1 RK_FUNC_GPIO &pcfg_pull_up>,
+					<3 RK_PB7 RK_FUNC_GPIO &pcfg_pull_up>,
+					<3 RK_PB2 RK_FUNC_GPIO &pcfg_pull_up>,
+					<3 RK_PB4 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+};

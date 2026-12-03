@@ -1,0 +1,26 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] module: add "pp1" to vermagic so modules from other builds are refused
+
+PaperPlane's port of the A10 Mini V4 patch 0006 to Linux 7.2.
+ROCKNIX's config has CONFIG_MODVERSIONS on, so a module is checked by
+vermagic and by symbol CRCs. The CRCs do not cover every struct a config
+change can alter, and a module built by ROCKNIX for its 7.2.0 kernel would
+carry the same "7.2.0 SMP preempt mod_unload modversions aarch64". With
+"pp1" in the string, check_modinfo() refuses any module not built with
+this patch, with -ENOEXEC, before anything in it runs. uname -r does not
+change. The string becomes
+"7.2.0 SMP preempt pp1 mod_unload modversions aarch64".
+
+Status: built, not booted.
+
+--- a/include/linux/vermagic.h
++++ b/include/linux/vermagic.h
+@@ -41,7 +41,7 @@
+ #define VERMAGIC_STRING 						\
+ 	UTS_RELEASE " "							\
+ 	MODULE_VERMAGIC_SMP MODULE_VERMAGIC_PREEMPT 			\
+-	MODULE_VERMAGIC_MODULE_UNLOAD MODULE_VERMAGIC_MODVERSIONS	\
++	"pp1 " MODULE_VERMAGIC_MODULE_UNLOAD MODULE_VERMAGIC_MODVERSIONS	\
+ 	MODULE_ARCH_VERMAGIC						\
+ 	MODULE_RANDSTRUCT
+ 

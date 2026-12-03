@@ -1,0 +1,128 @@
+{
+ "format": 1,
+ "of": "chips/h700/chip.json",
+ "comment": "The expected outputs of chips/h700/chip.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "kernel": {
+   "pins": {
+    "comment": "SHA-256 of tools/build_kernel.sh's outputs, by path under the kernel folder (<kernel>/<file>); each device's trees under h1/ are pinned in that device's part. --default refuses a file that does not match its pin; another hash, or none, builds with a warning.",
+    "h1/Image": "ab2634b7bad5d2aebaccf05f98127d7a0db268796eeb080f0e558ecc5b02fc58",
+    "h1/Image.lz4": "22c6810b7748202eba5668bd8da20815a2183d3aff48dc7bebbbd5d5056281dd",
+    "h1/Image.gz": "08dd9b917a5d278bfee2a3fe52ea108ad300e3a4ac9cc8de74cd3563a7dbaed5"
+   }
+  },
+  "busybox_boot": {
+   "sha256": "b16c83fb72202dd0f7223d97cc5bf61954355732b16027ac481de07e1c714e6f",
+   "bytes": 394976
+  },
+  "games": {
+   "modules": {
+    "h1": {
+     "archive_sha256": "12f32bb7a9f21c6b61bcf7b6f4c3d62560ed2c37b398075bb10e2ba77c3b54d7",
+     "files": {
+      "kernel/drivers/gpu/drm/drm_shmem_helper.ko": "bfa32e51baed313e791359e27b2e17fd4b33b050c05b9380eebe96e11b1d8052",
+      "kernel/drivers/gpu/drm/scheduler/gpu-sched.ko": "1243f86b474ae2d911fb5e11f7bd961b108ab8a7b8668ba85c6606a8608d79ad",
+      "kernel/drivers/gpu/drm/panfrost/panfrost.ko": "94ea27e492d0a66361ea905e039bc39723aea2a8148c99f606cf8fee249bf2cb"
+     }
+    }
+   }
+  },
+  "wireless": {
+   "modules": {
+    "h1": {
+     "kernel/net/wireless/cfg80211.ko": "160b8190a0c09bd5c895c93488bb5d8b9747b806d234d1800fb44809474b9f3a",
+     "kernel/lib/crypto/libarc4.ko": "6935e153a91eea2af1b95a58f14663ccffdd13672e9e410a059e7fc8e529a5fc",
+     "kernel/net/mac80211/mac80211.ko": "56d9ba24ab22038e71e30594efa979c275b5bdb7fc7605635cca250147d3d89a",
+     "kernel/drivers/net/wireless/realtek/rtw88/rtw88_core.ko": "52a6ac087231710b856be0d5cbc7367d766270d850e693a907cfb3e121935acc",
+     "kernel/drivers/net/wireless/realtek/rtw88/rtw88_sdio.ko": "6345440271a70564476521b5f5abf77ace4f79c644159a83b122524d0a5f25b4",
+     "kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821c.ko": "baefccde81bad7cd74690dbc17c40aadef82704f98fabc1af0681bb08d78e7e9",
+     "kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821cs.ko": "afd3c288c0575112339d0ee88e2e43dd7dc82ae62e00142174a25d9f5e228d4b"
+    }
+   },
+   "tools": {
+    "binaries": {
+     "wpa_supplicant": {
+      "sha256": "367e015459b20e90344324215a372d2ece693893a1adc712b2e2f507fe969930",
+      "bytes": 859056
+     },
+     "wpa_cli": {
+      "sha256": "ae15696da65828593ec1c0b7dba96af8b7ba0932e6bb6bbf839ecfffe7aa73a5",
+      "bytes": 132912
+     },
+     "ppsntp": {
+      "sha256": "daa0dfbef8e272c0660876129c2efc59f66293e77fa97650355d3d220b6c894b",
+      "bytes": 132632
+     },
+     "ppxferd": {
+      "sha256": "c37e67a137b99efe3918f639482dc84cc23a53e773d2c5bd31ca3e36ec3a1e5e",
+      "bytes": 198000
+     },
+     "dropbear": {
+      "sha256": "d8d93dca7ac835282704e488647fd72684a062c63484554a0dd1d02fd7046042",
+      "bytes": 461680
+     },
+     "sftp-server": {
+      "sha256": "a03fe56602224884195ff49ea827f5f9f4277986f4165fec5f1414270bd85206",
+      "bytes": 132688
+     }
+    }
+   }
+  },
+  "ports": {
+   "modules": {
+    "h1": {
+     "kernel/drivers/block/loop.ko": "05fc7257994f7b3ba1032aa0dca887592c4181d5a60d0051481ce9ded7f63f5f",
+     "kernel/fs/squashfs/squashfs.ko": "263dfd89f365346275aa3b134e1903ccf42db7180e55f34a2d9580e441a43398",
+     "kernel/lib/lz4/lz4_decompress.ko": "ba5033186c41e7405f80337a53fd3a99524cad5f73a03a0192387948824a8db2",
+     "kernel/lib/lzo/lzo_decompress.ko": "1a53abfc63ee7b297b5d25e8303fb8b792cdf3730e3f6cf30f86e89213f414e5",
+     "kernel/lib/xxhash.ko": "6add1c8d64391fdb41a9f0286cd0a5859dcfd38de9f22da6c6f7e174578f523e",
+     "kernel/lib/zstd/zstd_common.ko": "64d7fa86ab426d02db935cbc863e18b66ca22c5bf32848722a145aee18be822a",
+     "kernel/lib/zstd/zstd_decompress.ko": "10dec1a3ade8cd07b67821dd23271eae8d73df84ce9e8b0e44911875d67414a7"
+    }
+   }
+  },
+  "bluetooth": {
+   "modules": {
+    "h1": {
+     "kernel/drivers/tty/serial/serial_base.ko": "bce6a6e4ff89da49230a623102e8f921b58de23f8f46ca1862d3fa6ed2e44a30",
+     "kernel/drivers/tty/serial/serial_mctrl_gpio.ko": "17ed413b3a9ebbf30ab1e7ba39623e40ea0840b5d18302e0c5cd698d9d539f86",
+     "kernel/drivers/tty/serial/8250/8250_base.ko": "b33569aae69cd967ba859a2dbfac590f60c97c7b5393c434fe0e8e4be8d7a2eb",
+     "kernel/drivers/tty/serial/8250/8250.ko": "3a408f7662b2150ab635d49028ae9fd51845f9c9502a3b6c5a8726b204f73f88",
+     "kernel/drivers/tty/serial/8250/8250_dw.ko": "91b3cff3cac1b0c8e7efa97edddd7fa3259ff21ecd38074573ff02a8edf9a6cb",
+     "kernel/lib/crc/crc-ccitt.ko": "1a1a4058dea53fd31ff9fc4fdf73ded6ad8f04aa07a33ec7dfb2dfd6acbafeb6",
+     "kernel/net/bluetooth/bluetooth.ko": "65443a5fa2e86fc540588845762695c565502c9ab94ee0d016394b427f8894f5",
+     "kernel/drivers/bluetooth/btrtl.ko": "674a25ef1e8eb772b299651776094e664a2505169ba79357bfc3494aae721a02",
+     "kernel/drivers/bluetooth/hci_uart.ko": "93ea45921afa7c372f78e9aa449323b8fc1f26b809d5131c1ac3931953f2863b",
+     "kernel/drivers/hid/hid.ko": "7475eee9d323c381900a693155b2314f81cd445d134c3907e7df4e836e232216",
+     "kernel/net/bluetooth/hidp/hidp.ko": "f48ec2c53b183719135268779ce9109ec77d5ad70175c509e94756fafd9dbc33",
+     "kernel/drivers/hid/uhid.ko": "400e7f02231e100844d60bb9d260bd139d63989eb0c4e0a38f4661ce22c3bb46",
+     "kernel/drivers/hid/hid-generic.ko": "a7260d551a806276b6f63cb500a072100f12e2f4ebcf43eff1cad7f2daa53208",
+     "kernel/drivers/leds/led-class-multicolor.ko": "311e389b0c379f453b4e2c98d5d7a418480e6349334b1c6fe64b8d8b23bc4b7c",
+     "kernel/drivers/hid/hid-playstation.ko": "e4b1b4912cad10bb03dee9cb43b3f7c2994a0d56ed4e7a741a5eb5bedbbf7075",
+     "kernel/drivers/hid/hid-nintendo.ko": "00f38dc341d6248d01fa8ed89284ada17c33d4a99852f90820a851312f5f5f59",
+     "kernel/drivers/hid/hid-microsoft.ko": "ddd453a0438a55717b3a98603172475a9f95c5221d4fd1875f617a4bc6e73033"
+    }
+   },
+   "agent": {
+    "sha256": "73fa282c610ad582d063d6284ff71fb4d889d20809ccdf69bf2a3836da6baec0",
+    "bytes": 67552
+   }
+  },
+  "games_setup": {
+   "binaries": {
+    "ppgrow": {
+     "sha256": "094dd17928cb47b8ada598c93611960aab836d7ee930ee90b98f1969a5cab832",
+     "bytes": 67088
+    }
+   }
+  },
+  "fat_repair": {
+   "binaries": {
+    "fsck_fat": {
+     "sha256": "6fe67c4b3996d8f17ed242b1ada454ee543294ffeacfaa407c987fee4478b0f8",
+     "bytes": 132896
+    }
+   }
+  }
+ }
+}

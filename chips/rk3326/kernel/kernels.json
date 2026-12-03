@@ -1,0 +1,345 @@
+{
+  "comment": "The RK3326 kernel recipe for tools/build_kernel.sh rk3326 <kernel>, read as chips/h700/kernel/kernels.json is (its comment). trees: the chip's own trees, chips/rk3326/kernel/dts/rk3326-pp-<tree>.dts, built as <tree>.dtb with every file of that folder beside them. g7 is the default on the A10 Mini V4 and the R36S. Its config is the resolved config: ROCKNIX's RK3326 config with PaperPlane's changes. U-Boot's trees (devices/<device>/u-boot-tree, the BSP's) and the generated panel and board includes are checked against each other by tests/unit/test_kernels.py.",
+  "format": 2,
+  "chip": {
+    "family": "rk3326-bootini",
+    "dts_arch": "rockchip",
+    "dts_prefix": "rk3326-pp-",
+    "out_dir": "work/kernel-build/rk3326ml",
+    "build_timestamp": "Mon Nov 23 00:00:00 UTC 2026",
+    "source_date_epoch": 1795392000,
+    "image_strings": {
+      "pp_boot: cntfrq=": 1,
+      "pp_boot: early_us": 1,
+      "pp_boot: panel prepare": 1,
+      "pp_boot: mmc tuning": 1,
+      "pp_boot: joypad centre": 1,
+      "pp_stick_samples=": 1,
+      "pp_boot: dsi host": 1,
+      "pp_boot: dsi check": 1,
+      "pp_boot: panel check": 2,
+      "pp_boot: panel enable": 1,
+      "pp_sdtune: scan": 1,
+      "pp_sdtune=": 1,
+      "pp_boot: panel retry": 1,
+      "pp_boot: dsi fail": 1,
+      "pp_boot: charger at=": 1
+    },
+    "dtb_report": [
+      {
+        "label": "model",
+        "node": "/",
+        "prop": "model",
+        "as": "string"
+      },
+      {
+        "label": "compatible",
+        "node": "/",
+        "prop": "compatible",
+        "as": "string"
+      },
+      {
+        "label": "alias mmc0",
+        "node": "/aliases",
+        "prop": "mmc0",
+        "as": "string"
+      },
+      {
+        "label": "alias mmc1",
+        "node": "/aliases",
+        "prop": "mmc1",
+        "as": "string"
+      },
+      {
+        "label": "config bootdelay",
+        "node": "/config",
+        "prop": "bootdelay",
+        "as": "u32"
+      },
+      {
+        "label": "panel compatible",
+        "node": "/dsi@ff450000/panel@0",
+        "prop": "compatible",
+        "as": "string"
+      },
+      {
+        "label": "panel init commands",
+        "node": "/dsi@ff450000/panel@0",
+        "prop": "panel_description",
+        "as": "string",
+        "count": "I seq="
+      },
+      {
+        "label": "panel G and M",
+        "node": "/dsi@ff450000/panel@0",
+        "prop": "panel_description",
+        "as": "string",
+        "findall": "G size=[^ ]* delays=[^ ]* format=[^ ]* lanes=[^ ]* flags=[^ ]*|M clock=[0-9]* horizontal=[^ ]* vertical=[^ ]*"
+      },
+      {
+        "label": "/dwmmc@ff370000",
+        "node": "/dwmmc@ff370000",
+        "props": "sd-uhs|vqmmc|vmmc|no-sdio|no-mmc|max-frequency|cap-"
+      },
+      {
+        "label": "/dwmmc@ff370000 status",
+        "node": "/dwmmc@ff370000",
+        "prop": "status",
+        "as": "string"
+      },
+      {
+        "label": "/mmc@ff380000",
+        "node": "/mmc@ff380000",
+        "props": "sd-uhs|vqmmc|vmmc|no-sdio|no-mmc|max-frequency|cap-"
+      },
+      {
+        "label": "/mmc@ff380000 status",
+        "node": "/mmc@ff380000",
+        "prop": "status",
+        "as": "string"
+      },
+      {
+        "label": "cru assigned-clocks properties",
+        "node": "/clock-controller@ff2b0000",
+        "props": "assigned",
+        "count_props": true
+      },
+      {
+        "label": "regulators",
+        "each": "/i2c@ff180000/pmic@20/regulators",
+        "get": [
+          [
+            "name",
+            "regulator-name",
+            "string"
+          ],
+          [
+            "min",
+            "regulator-min-microvolt",
+            "u32"
+          ],
+          [
+            "max",
+            "regulator-max-microvolt",
+            "u32"
+          ]
+        ],
+        "props": "always-on|boot-on"
+      },
+      {
+        "label": "joypad name",
+        "node": "/odroidgo3-joypad",
+        "prop": "joypad-name",
+        "as": "string"
+      },
+      {
+        "label": "joypad amux-count",
+        "node": "/odroidgo3-joypad",
+        "prop": "amux-count",
+        "as": "u32"
+      },
+      {
+        "label": "joypad buttons",
+        "node": "/odroidgo3-joypad",
+        "count_children": true
+      },
+      {
+        "label": "backlight pwms",
+        "node": "/backlight",
+        "prop": "pwms",
+        "as": "u32"
+      },
+      {
+        "label": "backlight default",
+        "node": "/backlight",
+        "prop": "default-brightness-level",
+        "as": "u32"
+      },
+      {
+        "label": "reserved-memory",
+        "node": "/reserved-memory",
+        "children": true
+      }
+    ]
+  },
+  "patches": [
+    {
+      "file": "1001-drm-panel-add-the-generic-dsi-driver.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "1d806accd02e9bbfeca03cb5497179e77c7c18d8",
+        "path": "projects/ROCKNIX/packages/linux-drivers/generic-dsi/sources/panel-generic-dsi.c",
+        "changes": "none: the file, as a new-file patch"
+      }
+    },
+    {
+      "file": "1002-gpiolib-of-legacy-api.patch",
+      "fuzz": 2,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "1d806accd02e9bbfeca03cb5497179e77c7c18d8",
+        "path": "projects/ROCKNIX/devices/RK3326/patches/linux/002-gpiolib-of-legacy-api.patch",
+        "sha256_as_published": "8a5f2aba22021c72c98441c8c49e1d471d1819b21f8ea3b2787fa57d2603b6c8"
+      }
+    },
+    {
+      "file": "1003-input-add-input-polldev-driver.patch",
+      "fuzz": 2,
+      "fuzzed_hunks": [
+        "drivers/input/Makefile: Hunk #1 succeeded at 10 with fuzz 1."
+      ],
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "1d806accd02e9bbfeca03cb5497179e77c7c18d8",
+        "path": "projects/ROCKNIX/devices/RK3326/patches/linux/003-input-add-input-polldev-driver.patch",
+        "sha256_as_published": "aa49ec749c71cd97f02a9236ef0d42780229fcb6ee59d6b07ff8acd3abb72303"
+      }
+    },
+    {
+      "file": "1004-input-odroidgo3-joypad-paperplane-4.4-driver-on-7.2.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours",
+        "based_on": "drivers/input/joystick/odroidgo3-joypad.c of lcdyk0517/arkos.bsp.4.4 99784a9f (Hardkernel, lcdyk; GPL-2.0-or-later) with PaperPlane's 4.4 patches, ported to Linux 7.2"
+      }
+    },
+    {
+      "file": "1005-power-rk817-charger-name-the-battery-battery.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "1d806accd02e9bbfeca03cb5497179e77c7c18d8",
+        "path": "projects/ROCKNIX/devices/RK3326/patches/linux/004-input-drivers.patch",
+        "changes": "its last hunk only, regenerated against Linux 7.2's file"
+      }
+    },
+    {
+      "file": "1006-drm-panel-generic-dsi-kconfig-and-the-prepare-time-line.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1007-mmc-dw_mmc-rockchip-log-how-long-sd-tuning-takes.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1008-drm-bridge-dw-mipi-dsi-4.4-power-up-order.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1009-drm-panel-generic-dsi-4.4-waits-reset-and-sequence.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1010-mmc-dw_mmc-rockchip-4.4-sd-tuning-cache.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1011-pmdomain-rockchip-px30-keep-the-gpu-domain-on.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1012-px30-dmc-devfreq.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "1d806accd02e9bbfeca03cb5497179e77c7c18d8",
+        "path": "projects/ROCKNIX/devices/RK3326/patches/linux/036-px30-dmc-devfreq.patch",
+        "sha256_as_published": "f4968f5c1e79ecc065defd06dfebd45f3309208b4f3f6ed180253aae04a7e378"
+      }
+    },
+    {
+      "file": "1013-px30-dmc-pass-dram-settings-to-bl31.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "1d806accd02e9bbfeca03cb5497179e77c7c18d8",
+        "path": "projects/ROCKNIX/devices/RK3326/patches/linux/037-px30-dmc-pass-dram-settings-to-bl31.patch",
+        "sha256_as_published": "651745274be27ddd5f1f7c714b90e8d4f6523a791bc09dbcc32a5aa820e10d70"
+      }
+    },
+    {
+      "file": "1014-clk-rockchip-px30-npll-1040-and-a-gpu-source-for-520-mhz.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1015-devfreq-rockchip-dfi-count-on-ddr3.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1016-drm-panel-generic-dsi-one-retry-of-a-failed-start-up.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1017-power-rk817-charger-dc-detect-pin-online-and-status-as-4.4.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1018-wifi-rtl8xxxu-8188f-write-the-firmware-in-64-byte-blocks.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1019-wifi-rtl8xxxu-no-REG_CR-read-before-power-on-for-a-full-init-chip.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1020-wifi-rtl8xxxu-8188f-power-by-rate-as-realtek-s-driver-sends-it.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours",
+        "based_on": "the RTL8188F power-by-rate table of Realtek's rtl8188fu v5.15.3 (hal/phydm/rtl8188f/halhwimg8188f_bb.c array_mp_8188f_phy_reg_pg) in lcdyk0517/arkos.bsp.4.4 99784a9f, drivers/net/wireless/rockchip_wlan/rtl8188fu (Realtek; GPL-2.0)"
+      }
+    }
+  ],
+  "kernels": {
+    "g7": {
+      "config": "chips/rk3326/kernel/linux.config",
+      "trees": [
+        "r36s-g7",
+        "a10mini-v4-g7"
+      ]
+    }
+  }
+}

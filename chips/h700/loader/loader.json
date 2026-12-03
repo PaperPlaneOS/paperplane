@@ -1,0 +1,121 @@
+{
+  "comment": "The H700 boot loaders (u-boot-sunxi-with-spl.bin: SPL, BL31 with the suspend stubs, U-Boot proper), built by tools/build_loader_h700.sh <loader> with ROCKNIX's recipe (ROCKNIX/distribution 182cb1a618d4): the suspend stubs (h700-suspend-stub, one each for LPDDR4 and LPDDR3, from the patched U-Boot tree's DRAM driver), TF-A (packages/tf-a) with tf_a_make_args added to its make command line, then U-Boot (packages/u-boot-sunxi, its series first) with this chip's series (patches: applied after the stubs are built, so the stubs are the same for every loader) and fragment merged into the loader's defconfig (every line must reach the final .config). fit_align: the FIT's image data external, each image at a multiple of that many bytes, so SPL reads each image straight to its load address. loaders: the two the devices' defaults use (devices/*/default.json), the same series on their memory type's defconfig; memory: the DRAM settings the build's check compares the .config with; pins: the file their outputs are recorded in.",
+  "format": 1,
+  "sources": {
+    "u-boot": "packages/u-boot-sunxi/package.json",
+    "tf-a": "packages/tf-a/package.json",
+    "suspend-stub": {
+      "name": "h700-suspend-stub 712653d1",
+      "version": "712653d11230b2450061ddb8e25f31e072da7a48",
+      "url": "https://github.com/MagnominusGit/h700-suspend-stub/archive/712653d11230b2450061ddb8e25f31e072da7a48.tar.gz",
+      "sha256": "3698da9aad40c26c10f6aa31f8366158914e0a351d31f1084c6b8032147f4616",
+      "saved_as": "h700-suspend-stub-712653d11230b2450061ddb8e25f31e072da7a48.tar.gz",
+      "unpacks_to": "h700-suspend-stub-712653d11230b2450061ddb8e25f31e072da7a48",
+      "pinned_by": "ROCKNIX projects/ROCKNIX/devices/H700/packages/h700-suspend-stub/package.mk",
+      "licence": "GPL-2.0-or-later (COPYING = GPL v2 text; SPDX GPL-2.0+ in every source file)"
+    }
+  },
+  "patches": [
+    {
+      "file": "2001-boot-stage-marks-from-spl-to-the-kernel.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2002-boot-stage-marks-made-before-board_init_r.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2003-silent-console.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2004-no-kernel-move.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2005-lz4-word-copies.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2006-initcall-durations-and-jump-mark.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2007-spl-icache-after-dram.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2008-proper-icache-before-relocation.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2009-no-device-scan-before-relocation.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2010-memmove-backward-in-words.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2011-marks-per-fit-image-serial-split-heap-peak.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2012-axp717-rail-registers-read-at-spl-exit.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    }
+  ],
+  "fragment": "chips/h700/loader/u-boot.fragment",
+  "tf_a_make_args": [
+    "LOG_LEVEL=10"
+  ],
+  "fit_align": "0x200",
+  "loaders": {
+    "m3d": {
+      "memory": "lpddr3",
+      "defconfig": "anbernic_rg35xx_h700_lpddr3_defconfig",
+      "pins": "chips/h700/loader/pins.json"
+    },
+    "m3d-l4": {
+      "memory": "lpddr4",
+      "defconfig": "anbernic_rg35xx_h700_lpddr4_defconfig",
+      "pins": "chips/h700/loader/rg34xx-pins.json"
+    }
+  }
+}

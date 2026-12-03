@@ -1,0 +1,41 @@
+{
+  "comment": "Trusted Firmware-A for the Allwinner H700 (BL31, PLAT=sun50i_h616): the source and ROCKNIX's patches (packages/tf-a/patches, in number order; ROCKNIX's 000 and 001). Built by tools/build_loader_h700.sh (recipe chips/h700/loader/loader.json). Each patch's origin is in its entry and its first line (Origin:).",
+  "format": 1,
+  "name": "tf-a",
+  "version": "v2.12.0",
+  "licence": "BSD-3-Clause (docs/license.rst)",
+  "source": {
+    "name": "TF-A v2.12.0",
+    "version": "v2.12.0",
+    "url": "https://github.com/TrustedFirmware-A/trusted-firmware-a/archive/v2.12.0.tar.gz",
+    "sha256": "d95aaf292792c98035910d7e6c64ebfb297c897fef510415db1612f6d39f9223",
+    "saved_as": "trusted-firmware-a-v2.12.0.tar.gz",
+    "unpacks_to": "trusted-firmware-a-2.12.0",
+    "pinned_by": "ROCKNIX projects/ROCKNIX/packages/tools/atf/package.mk (H700 case)",
+    "licence": "BSD-3-Clause (docs/license.rst)"
+  },
+  "patches": [
+    {
+      "file": "0001-use-gcc-for-asm.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/packages/tools/atf/patches/H700/000-use-gcc-for-asm.patch",
+        "sha256_as_published": "35f6549d078fd11a9d9303436e9b981206c22350a1687d26d907a56858eaa1e1"
+      }
+    },
+    {
+      "file": "0002-allwinner-h616-psci-system-suspend.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/packages/tools/atf/patches/H700/001-allwinner-h616-psci-system-suspend.patch",
+        "sha256_as_published": "6928fc3eb21a47c77887c6226269e7da8f7795d02235b8bda59b56fa316f3725"
+      }
+    }
+  ]
+}

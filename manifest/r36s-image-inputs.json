@@ -1,0 +1,25 @@
+{
+  "comment": "The R36S V30's own part of the RK3326 image builder's pins (tools/build_image.py --device r36s; its devices/r36s/device.json names this file): its folder and pinned files, U-Boot's input tree, its Linux 7.2 tree. Everything else is chip-wide (chip: chips/rk3326/chip.json, merged by common.load_pins_parts).",
+  "format": 1,
+  "chip": "chips/rk3326/chip.json",
+  "image_prefix": "r36s",
+  "device": {
+    "path": "devices/r36s",
+    "files": [
+      "device.json",
+      "rk3326-r36s-linux.input.dtb"
+    ]
+  },
+  "dtb": {
+    "path": "devices/r36s/rk3326-r36s-linux.dtb",
+    "derived_from": "devices/r36s/rk3326-r36s-linux.input.dtb",
+    "input_built_from": "devices/r36s/u-boot-tree/arch/arm64/boot/dts/rockchip/rk3326-r36s-panel4-type1-linux.dts (lcdyk0517/arkos.bsp.4.4 at 99784a9f, that path; u-boot-tree holds every file it includes, byte for byte), unchanged: with T=devices/r36s/u-boot-tree, clang -E -nostdinc -I T/include -I T/arch/arm64/boot/dts -I T/arch/arm64/boot/dts/rockchip -undef -D__DTS__ -x assembler-with-cpp -P, then dtc -q -I dts -O dtb -@ (DTC 1.8.1). The same recipe on devices/a10mini-v4/u-boot-tree gives the A10 Mini V4's .input.dtb byte for byte (tests/integration/test_r36s_image.py).",
+    "how": "fdtput -c DTB /config; fdtput -t i DTB /config bootdelay 0; fdtput -t bx DTB /dsi@ff450000/panel@0 panel-init-sequence <panel_init_sequence>, in this order (DTC 1.8.1's fdtput)",
+    "panel_init_sequence": "15 00 02 ff 30 15 00 02 ff 52 15 00 02 ff 01 15 00 02 e3 00 15 00 02 25 10 15 00 02 28 6f 15 00 02 29 01 15 00 02 2a df 15 00 02 2c 22 15 00 02 c3 0f 15 00 02 37 9c 15 00 02 38 a7 15 00 02 39 41 15 00 02 80 20 15 00 02 91 67 15 00 02 92 67 15 00 02 a0 55 15 00 02 a1 50 15 00 02 a3 58 15 00 02 a4 9c 15 00 02 a7 02 15 00 02 a8 01 15 00 02 a9 21 15 00 02 aa fc 15 00 02 ab 28 15 00 02 ac 06 15 00 02 ad 06 15 00 02 ae 06 15 00 02 af 03 15 00 02 b0 08 15 00 02 b1 26 15 00 02 b2 28 15 00 02 b3 28 15 00 02 b4 03 15 00 02 b5 08 15 00 02 b6 26 15 00 02 b7 08 15 00 02 b8 26 15 00 02 2c 22 15 00 02 5c 40 15 00 02 c0 00 15 00 02 c1 00 15 00 02 c2 00 15 00 02 ff 30 15 00 02 ff 52 15 00 02 ff 02 15 00 02 b0 02 15 00 02 d0 02 15 00 02 b1 0f 15 00 02 d1 10 15 00 02 b2 11 15 00 02 d2 12 15 00 02 b3 32 15 00 02 d3 33 15 00 02 b4 36 15 00 02 d4 36 15 00 02 b5 3c 15 00 02 d5 3c 15 00 02 b6 20 15 00 02 d6 20 15 00 02 b7 3e 15 00 02 d7 3e 15 00 02 b8 0e 15 00 02 d8 0d 15 00 02 b9 05 15 00 02 d9 05 15 00 02 ba 11 15 00 02 da 12 15 00 02 bb 11 15 00 02 db 11 15 00 02 bc 13 15 00 02 dc 14 15 00 02 bd 14 15 00 02 dd 14 15 00 02 be 16 15 00 02 de 18 15 00 02 bf 0e 15 00 02 df 0f 15 00 02 c0 17 15 00 02 e0 17 15 00 02 c1 07 15 00 02 e1 08 15 00 02 ff 30 15 00 02 ff 52 15 00 02 ff 03 15 00 02 08 8a 15 00 02 09 8b 15 00 02 30 00 15 00 02 31 00 15 00 02 32 00 15 00 02 33 00 15 00 02 34 61 15 00 02 35 d4 15 00 02 36 24 15 00 02 37 03 15 00 02 40 86 15 00 02 41 87 15 00 02 42 84 15 00 02 43 85 15 00 02 44 11 15 00 02 45 de 15 00 02 46 dd 15 00 02 47 11 15 00 02 48 e0 15 00 02 49 df 15 00 02 50 82 15 00 02 51 83 15 00 02 52 80 15 00 02 53 81 15 00 02 54 11 15 00 02 55 e2 15 00 02 56 e1 15 00 02 57 11 15 00 02 58 e4 15 00 02 59 e3 15 00 02 82 0f 15 00 02 83 0f 15 00 02 84 00 15 00 02 85 0f 15 00 02 86 0f 15 00 02 87 0e 15 00 02 88 0e 15 00 02 89 06 15 00 02 8a 06 15 00 02 8b 07 15 00 02 8c 07 15 00 02 8d 04 15 00 02 8e 04 15 00 02 8f 05 15 00 02 90 05 15 00 02 98 0f 15 00 02 99 0f 15 00 02 9a 00 15 00 02 9b 0f 15 00 02 9c 0f 15 00 02 9d 0e 15 00 02 9e 0e 15 00 02 9f 06 15 00 02 a0 06 15 00 02 a1 07 15 00 02 a2 07 15 00 02 a3 04 15 00 02 a4 04 15 00 02 a5 05 15 00 02 a6 05 15 00 02 e0 02 15 00 02 e1 52 15 00 02 ff 30 15 00 02 ff 52 15 00 02 ff 00 15 00 02 36 02 05 c8 01 11 05 14 01 29",
+    "why": "bootdelay 0: U-Boot autoboot waits bootdelay seconds, by default 1. The A10 Mini V4's DTB has the same two fdtput steps (manifest/a10mini-v4-image-inputs.json dtb.how). panel-init-sequence: the tree's sequence without its two 5-byte DCS short writes 15 00 02 11 00 (sleep out) and 15 00 02 29 00 (display on) before the final 05 c8 01 11 and 05 14 01 29, so it is byte for byte the sequence of the V30's own image. Never use bootdelay -1, which stops autoboot.",
+    "role": "U-Boot's input tree: the device data's u_boot_dtb edits (devices/r36s/device.json) make U-Boot's own tree from it, the first .dtb boot.ini loads (U-Boot's input only; Linux 7.2 boots its own tree)."
+  },
+  "kernel": {
+    "tree": "g7/r36s-g7.dtb"
+  }
+}

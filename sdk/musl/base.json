@@ -1,0 +1,134 @@
+{
+ "note": "The musl SDK's base set: what every musl build has in common (gcc, musl-dev, binutils), installed offline on the base image by sdk/musl/Dockerfile (stage sdk). The set is what `apk add gcc musl-dev binutils` installed on the base image in the earlier build image (Alpine 3.20 is end of life: its repository does not change). Pins: size and apk's checksum (C:) from that image's package database, written by apk after checking the signed APKINDEX; sha256 recorded at the first download after apk checked the file's signature and the checksum. Build only.",
+ "request": "gcc musl-dev binutils",
+ "base_image": "alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+ "repository": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main",
+ "apks": [
+  {
+   "package": "binutils",
+   "version": "2.42-r1",
+   "file": "binutils-2.42-r1.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/binutils-2.42-r1.apk",
+   "size": 3344926,
+   "apk_checksum": "Q1HWUSjw+Gu3Jn+joJVH3NVn/EAeE=",
+   "sha256": "a4a1cd3cc9f0b1b4ae3b6465654d36623b7aeaad8a2ea30bf0b1cb44669c9b26"
+  },
+  {
+   "package": "gcc",
+   "version": "13.2.1_git20240309-r1",
+   "file": "gcc-13.2.1_git20240309-r1.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/gcc-13.2.1_git20240309-r1.apk",
+   "size": 44220130,
+   "apk_checksum": "Q1lPSbZV7fNbaN6mupLm7nJVwdJ4c=",
+   "sha256": "07ca04d225d3b8a36fb6f215650d2c2d4714d6b5e14bda568abd17176e6a3ad2"
+  },
+  {
+   "package": "gmp",
+   "version": "6.3.0-r1",
+   "file": "gmp-6.3.0-r1.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/gmp-6.3.0-r1.apk",
+   "size": 223174,
+   "apk_checksum": "Q1ZjBFgapaJvBkFxr0MR4jA8c7WYY=",
+   "sha256": "8c701fd183c60e0170a9f4583cf8c3a9aa9e3fec4179c10ff8d00fbfa820d87c"
+  },
+  {
+   "package": "isl26",
+   "version": "0.26-r1",
+   "file": "isl26-0.26-r1.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/isl26-0.26-r1.apk",
+   "size": 855457,
+   "apk_checksum": "Q1EgtnWbx6wlwHsRXRGpIztD1Iccs=",
+   "sha256": "869b52e2ba393d5a6e815b5a37fef9c7c0a98c61c84aac49ba3a336bff16d8bd"
+  },
+  {
+   "package": "jansson",
+   "version": "2.14-r4",
+   "file": "jansson-2.14-r4.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/jansson-2.14-r4.apk",
+   "size": 26024,
+   "apk_checksum": "Q1tSMH+QN1IwVNJE8Ghf4q3zyN3uI=",
+   "sha256": "6ed7108067d0e342a237effd25f0ccd63419fb5543abeae77c5ce953b2e61139"
+  },
+  {
+   "package": "libatomic",
+   "version": "13.2.1_git20240309-r1",
+   "file": "libatomic-13.2.1_git20240309-r1.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libatomic-13.2.1_git20240309-r1.apk",
+   "size": 10796,
+   "apk_checksum": "Q1vdR7oo0ZgyzE0ueFiho4SKWCDAQ=",
+   "sha256": "b9017a5cb111b9fc04612275743c286f4d05ad31bc8d536501fc18632cd49d2c"
+  },
+  {
+   "package": "libgcc",
+   "version": "13.2.1_git20240309-r1",
+   "file": "libgcc-13.2.1_git20240309-r1.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libgcc-13.2.1_git20240309-r1.apk",
+   "size": 50808,
+   "apk_checksum": "Q16STP1bUsfmwNZlDQpJnTblP6rIM=",
+   "sha256": "0d6aabf922c91c8bfc62cf625366a6669d67048c3a4fef2318a1246f152de2c0"
+  },
+  {
+   "package": "libgomp",
+   "version": "13.2.1_git20240309-r1",
+   "file": "libgomp-13.2.1_git20240309-r1.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libgomp-13.2.1_git20240309-r1.apk",
+   "size": 140647,
+   "apk_checksum": "Q1ZSSSk5CdCtoGs2XkmnqT9/PNIrY=",
+   "sha256": "26149ccba9100ef47386f34fbcb8b77370a604e3f88fe310d368ac6b7b88ba98"
+  },
+  {
+   "package": "libstdc++",
+   "version": "13.2.1_git20240309-r1",
+   "file": "libstdc++-13.2.1_git20240309-r1.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libstdc++-13.2.1_git20240309-r1.apk",
+   "size": 885578,
+   "apk_checksum": "Q1FTE0omNmZI5hxUup7fE39ClWGcE=",
+   "sha256": "ee68ab3af02350f2135b6c0de393a55be88fbb20171e6182cdda6517c38b60a0"
+  },
+  {
+   "package": "mpc1",
+   "version": "1.3.1-r1",
+   "file": "mpc1-1.3.1-r1.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/mpc1-1.3.1-r1.apk",
+   "size": 53670,
+   "apk_checksum": "Q1J6lDOcBbuIP8KlfUZE1U4QZGltE=",
+   "sha256": "7169845300015f9201afc97095e01b75a0efcb64e20c2361b54b093cc6c91c32"
+  },
+  {
+   "package": "mpfr4",
+   "version": "4.2.1-r0",
+   "file": "mpfr4-4.2.1-r0.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/mpfr4-4.2.1-r0.apk",
+   "size": 292957,
+   "apk_checksum": "Q1fL8u5v3GZ0aR7KMQNINcUy65Z9c=",
+   "sha256": "1be0b3caf7a2b0d079ceab159f2977d513e2a0a71d91772c551533cb323ef304"
+  },
+  {
+   "package": "musl",
+   "version": "1.2.5-r4",
+   "file": "musl-1.2.5-r4.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/musl-1.2.5-r4.apk",
+   "size": 416399,
+   "apk_checksum": "Q1wN3NRweFi/b96vOzdjuRPFSzDvQ=",
+   "sha256": "71d53cd568d014bf71fa3f76819ddcd68d4f2ec5d9e9203e8ad4dd44667b9e9f"
+  },
+  {
+   "package": "musl-dev",
+   "version": "1.2.5-r4",
+   "file": "musl-dev-1.2.5-r4.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/musl-dev-1.2.5-r4.apk",
+   "size": 2559390,
+   "apk_checksum": "Q1JVsAT+F6uQTeONovgt82egqOUoI=",
+   "sha256": "54c60103a486d0d54263289fd0bf89b490514e04b74d5228c346c78089d587e4"
+  },
+  {
+   "package": "zstd-libs",
+   "version": "1.5.6-r0",
+   "file": "zstd-libs-1.5.6-r0.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/zstd-libs-1.5.6-r0.apk",
+   "size": 366552,
+   "apk_checksum": "Q1vDOzDduxg8ysi32ip4ig+SC2430=",
+   "sha256": "accb18819efcfaead2c9e04ec632ab3941bbe03af44af1754f65b7321030de70"
+  }
+ ]
+}

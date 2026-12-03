@@ -1,0 +1,49 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] wifi: rtl8xxxu: no REG_CR read before power_on for a chip that always gets the full init
+
+init_device reads REG_CR and REG_SYS_CLKR before power_on to see whether the MAC is already on. For a chip
+with needs_full_init (8188f, 8192f, 8710b, ...) the answer is overridden at once (macpower = false). On the
+RTL8188FU the read of REG_CR gets no answer while the MAC is off: a 500 ms control timeout on every probe.
+Skip both reads when the result is not used. Wi-Fi comes on about 0.5 s sooner, at every on and every wake.
+--- a/drivers/net/wireless/realtek/rtl8xxxu/core.c
++++ b/drivers/net/wireless/realtek/rtl8xxxu/core.c
+@@ -3966,22 +3966,28 @@
+ 	u8 val8;
+ 	u16 val16;
+ 	u32 val32;
+-
+-	/* Check if MAC is already powered on */
+-	val8 = rtl8xxxu_read8(priv, REG_CR);
+-	val16 = rtl8xxxu_read16(priv, REG_SYS_CLKR);
+ 
+ 	/*
+-	 * Fix 92DU-VC S3 hang with the reason is that secondary mac is not
+-	 * initialized. First MAC returns 0xea, second MAC returns 0x00
++	 * Check if MAC is already powered on. Not for a chip that always gets
++	 * the full init: on the RTL8188FU a read of REG_CR before power_on gets
++	 * no answer while the MAC is off, a 500 ms control timeout on every
++	 * probe, for a value that is not used.
+ 	 */
+-	if (val8 == 0xea || !(val16 & SYS_CLK_MAC_CLK_ENABLE))
++	if (fops->needs_full_init) {
+ 		macpower = false;
+-	else
+-		macpower = true;
++	} else {
++		val8 = rtl8xxxu_read8(priv, REG_CR);
++		val16 = rtl8xxxu_read16(priv, REG_SYS_CLKR);
+ 
+-	if (fops->needs_full_init)
+-		macpower = false;
++		/*
++		 * Fix 92DU-VC S3 hang with the reason is that secondary mac is not
++		 * initialized. First MAC returns 0xea, second MAC returns 0x00
++		 */
++		if (val8 == 0xea || !(val16 & SYS_CLK_MAC_CLK_ENABLE))
++			macpower = false;
++		else
++			macpower = true;
++	}
+ 
+ 	ret = fops->power_on(priv);
+ 	if (ret < 0) {

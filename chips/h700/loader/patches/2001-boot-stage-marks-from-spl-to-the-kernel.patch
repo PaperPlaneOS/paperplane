@@ -1,0 +1,212 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] sunxi: boot-stage marks from SPL entry to the kernel jump
+
+PaperPlane, RG SP. Adds bootstage marks (names start "pp_") where U-Boot
+has none, so the counter time before Linux can be split:
+
+SPL:    pp_spl_entry (first line of board_init_f, recorded once bootstage is up),
+        pp_dram_start / pp_dram_done (around sunxi_dram_init), pp_spl_mmc_ready
+        (after mmc_init), pp_spl_fit_loaded and pp_dcdc3_reg=0xNN (a read, never a
+        write, of the AXP717 DCDC3 voltage register 0x85 through pmic_bus_read(), in
+        spl_perform_board_fixups(), before the "end phase" mark and the stash).
+Proper: pp_bootcmd (before the boot command runs), pp_label_boot / pp_kernel_read
+        (extlinux label chosen; kernel file read), pp_unpack_done (booti, compressed
+        kernels only), pp_image_placed (booti, after the Image is moved to its place).
+
+The FDT is shrunk with 4 KiB to spare when CONFIG_BOOTSTAGE_FDT is on, so the
+/bootstage node added in announce_and_cleanup() always fits. No PMIC write, DRAM
+parameter, clock or voltage is changed. Every mark compiles to nothing without
+CONFIG_(SPL_)BOOTSTAGE.
+
+---
+--- a/arch/arm/mach-sunxi/board.c
++++ b/arch/arm/mach-sunxi/board.c
+@@ -9,6 +9,7 @@
+  * Some init for sunxi platform.
+  */
+ 
++#include <bootstage.h>
+ #include <cpu_func.h>
+ #include <init.h>
+ #include <log.h>
+@@ -469,8 +470,16 @@
+ 	return result;
+ }
+ 
++#if CONFIG_IS_ENABLED(BOOTSTAGE)
++/* PaperPlane: SPL entry on the counter's scale; .data, as BSS is in DRAM */
++static ulong pp_spl_entry_us __section(".data");
++#endif
++
+ void board_init_f(ulong dummy)
+ {
++#if CONFIG_IS_ENABLED(BOOTSTAGE)
++	pp_spl_entry_us = timer_get_boot_us();
++#endif
+ 	sunxi_sram_init();
+ 
+ 	/* Enable non-secure access to some peripherals */
+@@ -481,6 +490,9 @@
+ 	gpio_init();
+ 
+ 	spl_init();
++#if CONFIG_IS_ENABLED(BOOTSTAGE)
++	bootstage_add_record(0, "pp_spl_entry", BOOTSTAGEF_ALLOC, pp_spl_entry_us);
++#endif
+ 	preloader_console_init();
+ 
+ #if CONFIG_IS_ENABLED(I2C) && CONFIG_IS_ENABLED(SYS_I2C_LEGACY)
+--- a/board/sunxi/board.c
++++ b/board/sunxi/board.c
+@@ -10,6 +10,7 @@
+  * Some board init for the Allwinner A10-evb board.
+  */
+ 
++#include <bootstage.h>
+ #include <clock_legacy.h>
+ #include <dm.h>
+ #include <env.h>
+@@ -655,7 +656,9 @@
+ #endif
+ #endif	/* CONFIG_AXPxxx_POWER */
+ 	printf("DRAM:");
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_dram_start");
+ 	gd->ram_size = sunxi_dram_init();
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_dram_done");
+ 	printf(" %d MiB\n", (int)(gd->ram_size >> 20));
+ 	if (!gd->ram_size)
+ 		hang();
+@@ -671,6 +674,32 @@
+ 	else
+ 		printf("Failed to set core voltage! Can't set CPU frequency\n");
+ }
++
++#if CONFIG_IS_ENABLED(BOOTSTAGE)
++/*
++ * PaperPlane: called by board_init_r() once the FIT is loaded, before the "end phase"
++ * mark and the stash. Marks the load, then reads (never writes) the AXP717 DCDC3
++ * (vdd-dram) voltage register through the same PMIC bus helper axp_init() uses; its raw
++ * value goes in the record's name. Register 0x85, 7-bit field: drivers/power/axp_spl.c.
++ */
++void spl_perform_board_fixups(struct spl_image_info *spl_image)
++{
++	static char pp_dcdc3[] = "pp_dcdc3_reg=0x??";
++	const char hex[] = "0123456789abcdef";
++	u8 val;
++
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_spl_fit_loaded");
++#ifdef CONFIG_AXP717_POWER
++	if (pmic_bus_read(0x85, &val)) {
++		bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_dcdc3_reg=err");
++		return;
++	}
++	pp_dcdc3[15] = hex[val >> 4];
++	pp_dcdc3[16] = hex[val & 0xf];
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, pp_dcdc3);
++#endif
++}
++#endif
+ #endif /* CONFIG_XPL_BUILD */
+ 
+ #ifdef CONFIG_USB_GADGET
+--- a/boot/image-fdt.c
++++ b/boot/image-fdt.c
+@@ -693,7 +693,8 @@
+ 	if (CONFIG_IS_ENABLED(LMB) && lmb)
+ 		lmb_free(map_to_sysmem(blob), fdt_totalsize(blob), LMB_NONE);
+ 
+-	ret = fdt_shrink_to_minimum(blob, 0);
++	/* PaperPlane: leave room for the /bootstage node added just before the jump */
++	ret = fdt_shrink_to_minimum(blob, IS_ENABLED(CONFIG_BOOTSTAGE_FDT) ? 0x1000 : 0);
+ 	if (ret < 0)
+ 		goto err;
+ 	of_size = ret;
+--- a/boot/pxe_utils.c
++++ b/boot/pxe_utils.c
+@@ -7,6 +7,7 @@
+ #define LOG_CATEGORY	LOGC_BOOT
+ 
+ #include <bootflow.h>
++#include <bootstage.h>
+ #include <command.h>
+ #include <dm.h>
+ #include <env.h>
+@@ -573,6 +574,7 @@
+ 		return 1;
+ 	}
+ 
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_label_boot");
+ 	if (get_relfile_envaddr(ctx, label->kernel, "kernel_addr_r",
+ 				(enum bootflow_img_t)IH_TYPE_KERNEL, NULL)
+ 				< 0) {
+@@ -580,6 +582,7 @@
+ 		       label->name);
+ 		return 1;
+ 	}
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_kernel_read");
+ 
+ 	kernel_addr = env_get("kernel_addr_r");
+ 	/* for FIT, append the configuration identifier */
+--- a/cmd/booti.c
++++ b/cmd/booti.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include <bootm.h>
++#include <bootstage.h>
+ #include <command.h>
+ #include <env.h>
+ #include <image.h>
+@@ -69,6 +70,7 @@
+ 				 decomp_len, &dest_end);
+ 		if (ret)
+ 			return ret;
++		bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_unpack_done");
+ 		/* dest_end contains the uncompressed Image size */
+ 		memmove((void *) ld, (void *)dest, dest_end);
+ 	}
+@@ -84,6 +86,7 @@
+ 		       relocated_addr, relocated_addr + image_size);
+ 		memmove((void *)relocated_addr, (void *)ld, image_size);
+ 	}
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_image_placed");
+ 
+ 	images->ep = relocated_addr;
+ 	images->os.start = relocated_addr;
+--- a/common/autoboot.c
++++ b/common/autoboot.c
+@@ -7,6 +7,7 @@
+ #include <config.h>
+ #include <autoboot.h>
+ #include <bootretry.h>
++#include <bootstage.h>
+ #include <cli.h>
+ #include <command.h>
+ #include <console.h>
+@@ -507,6 +508,7 @@
+ 		if (lock)
+ 			prev = disable_ctrlc(1); /* disable Ctrl-C checking */
+ 
++		bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_bootcmd");
+ 		run_command_list(s, -1, 0);
+ 
+ 		if (lock)
+--- a/common/spl/spl_mmc.c
++++ b/common/spl/spl_mmc.c
+@@ -15,6 +15,7 @@
+ #include <mmc.h>
+ #include <image.h>
+ #include <imx_container.h>
++#include <bootstage.h>
+ 
+ static ulong h_spl_load_read(struct spl_load_info *load, ulong off,
+ 			     ulong size, void *buf)
+@@ -388,6 +389,7 @@
+ 			printf("spl: mmc init failed with error: %d\n", ret);
+ 			return ret;
+ 		}
++		bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_spl_mmc_ready");
+ 	}
+ 
+ 	boot_mode = spl_mmc_boot_mode(mmc, bootdev->boot_device);

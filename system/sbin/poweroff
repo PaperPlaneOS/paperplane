@@ -1,0 +1,6 @@
+#!/bin/sh
+# The kernel's orderly_poweroff() runs this path (/proc/sys/kernel/poweroff_cmd
+# reads /sbin/poweroff). rk817_battery calls it at low battery with force=false,
+# so without a working helper the battery would just keep draining. The BusyBox
+# applet is not installed here because, without -f, it only signals PID 1.
+exec /lib/paperplane/shutdown.sh poweroff

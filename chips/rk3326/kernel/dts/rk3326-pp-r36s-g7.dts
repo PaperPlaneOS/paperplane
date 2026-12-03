@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline (R36S), for the g7 kernel: the g6 tree with the charger's DC detect pin
+ * (rk3326-pp-g7.dtsi) and the panel's start-up retry (kernel patch 1016), whose power-off time is the 4.4 tree's
+ * unprepare-delay-ms (rk3326-r36s-v30.dtb, panel@0: 20).
+ *
+ * The battery's OCV table is the R36S's own, from dArkOS's vendor tree for the R36S V30 (the same as
+ * the other R36S vendor trees): 0 % at 3300 mV, where rk3326-pp-common.dtsi has the V4's 3165 mV. Design capacity
+ * (3380 mAh) and charger limits are the same as rk3326-pp-common.dtsi's. The cell's real capacity is unknown.
+ */
+
+#include "rk3326-pp-r36s-g6.dts"
+#include "rk3326-pp-g7.dtsi"
+
+&internal_display {
+	paperplane,unprepare-delay-ms = <20>;
+};
+
+&battery {
+	ocv-capacity-table-0 =
+		<4046000 100>, <4001000 95>, <3967000 90>, <3940000 85>,
+		<3910000 80>, <3870000 75>, <3830000 70>, <3790000 65>,
+		<3750000 60>, <3720000 55>, <3690000 50>, <3650000 45>,
+		<3610000 40>, <3570000 35>, <3540000 30>, <3500000 25>,
+		<3460000 20>, <3420000 15>, <3380000 10>, <3340000 5>,
+		<3300000 0>;
+};

@@ -1,0 +1,331 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "device.schema.json",
+  "title": "A PaperPlane device: devices/<name>/device.json",
+  "description": "A device's own data: what it names (chip, name, pins) and only the values where it differs from its chip's device_defaults (chips/<chip>/chip.json, chip.schema.json). The builder merges the two (image/devicedata.py: objects key by key, a null removes the chip's value, anything else replaces it) and checks the merged view against this schema and $defs/complete.",
+  "type": "object",
+  "required": ["format", "chip", "name", "title", "pins"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": 2},
+    "chip": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
+             "description": "The chip folder of chips/ whose chip.json gives the defaults and the family (the image builder)."},
+    "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 .+-]{0,39}$",
+             "description": "The device's name (the menu's Settings > About)."},
+    "title": {"type": "string", "pattern": "^[A-Z0-9][A-Z0-9 .+-]{0,39}$",
+              "description": "The text menu's title, in capitals: \"<title> DIAGNOSTIC IMAGE\" (the device's name without a brand)."},
+    "pins": {"type": "string", "pattern": "^manifest/[a-z0-9][a-z0-9-]{0,63}\\.json$",
+             "description": "The device's own pins file (image/common.py device_pins_file)."},
+    "memory": {"$ref": "#/$defs/memory"},
+    "input": {"$ref": "#/$defs/input"},
+    "display": {"$ref": "#/$defs/display"},
+    "restart_word": {"$ref": "#/$defs/restart_word"},
+    "loader": {"$ref": "#/$defs/loader"},
+    "capabilities": {"$ref": "#/$defs/capabilities"},
+    "sequence": {"$ref": "#/$defs/sequence"},
+    "wifi": {"$ref": "#/$defs/wifi"},
+    "gpu_modules": {"$ref": "#/$defs/gpu_modules"},
+    "sleep_stub_regs": {"$ref": "#/$defs/sleep_stub_regs"},
+    "record": {"$ref": "#/$defs/record"},
+    "boot": {"$ref": "#/$defs/boot"},
+    "wireless": {"$ref": "#/$defs/wireless"},
+    "u_boot_dtb": {"$ref": "#/$defs/u_boot_dtb"},
+    "boot_files": {"$ref": "#/$defs/boot_files"}
+  },
+  "$defs": {
+    "complete": {
+      "description": "What the merged view (the chip's defaults with the device's values) must hold.",
+      "required": ["input", "display", "restart_word", "loader", "capabilities", "wifi", "gpu_modules",
+                   "sleep_stub_regs", "record", "boot"],
+      "properties": {
+        "input": {"required": ["joypad", "power_key", "select_code", "start_code", "x_code", "y_code"]},
+        "display": {"required": ["backlight_fallback", "text_size"]},
+        "loader": {"required": ["kind", "read"]},
+        "capabilities": {"required": ["lid", "jack_speaker", "sleep_on_charger", "readahead", "speaker_warmup",
+                                      "text_menu", "sd_tuning_cache", "reboot_test"]},
+        "wifi": {"required": ["keep_lease", "ask_address", "channel_first"]},
+        "record": {"required": ["devfreq", "mixer_libpath", "nodes", "regulators", "supplies", "always"]}
+      }
+    },
+    "word": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,40}$"},
+    "words": {"type": "array", "items": {"$ref": "#/$defs/word"}, "maxItems": 16, "uniqueItems": true},
+    "hex32": {"type": "string", "pattern": "^0x[0-9a-f]{1,8}$"},
+    "hex16": {"type": "string", "pattern": "^0x[0-9a-f]{4}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "memory": {
+      "type": "object", "additionalProperties": false, "required": ["type", "vdd_dram_mv"],
+      "properties": {
+        "type": {"enum": ["lpddr3", "lpddr4"], "description": "One memory type per device (its loader is built for it)."},
+        "vdd_dram_mv": {"type": "integer", "minimum": 500, "maximum": 2000,
+                        "description": "The memory rail the device's tree must set (a check of the tree, never a setting)."}
+      }
+    },
+    "input": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "joypad": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9 _.,:+-]{0,63}$",
+                   "description": "The gamepad's name in /proc/bus/input/devices."},
+        "power_key": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9 _.,:+-]{0,63}$",
+                      "description": "The Power key's input device name."},
+        "select_code": {"type": "integer", "minimum": 1, "maximum": 99999},
+        "start_code": {"type": "integer", "minimum": 1, "maximum": 99999},
+        "x_code": {"type": "integer", "minimum": 1, "maximum": 99999,
+                   "description": "The code the button printed X sends (the text menu names keys by these)."},
+        "y_code": {"type": "integer", "minimum": 1, "maximum": 99999,
+                   "description": "The code the button printed Y sends."},
+        "gamepad": {
+          "type": "object", "additionalProperties": false, "required": ["bus", "vendor", "product", "version", "buttons"],
+          "description": "The gamepad as SDL sees it, for the image's gamecontrollerdb.txt (image/ports.py gamepad_line).",
+          "properties": {
+            "comment": {"type": "string"},
+            "bus": {"$ref": "#/$defs/hex16"}, "vendor": {"$ref": "#/$defs/hex16"},
+            "product": {"$ref": "#/$defs/hex16"}, "version": {"$ref": "#/$defs/hex16"},
+            "buttons": {"type": "object", "description": "SDL's button name: the key code the button printed so sends.",
+                        "propertyNames": {"enum": ["a", "b", "back", "dpdown", "dpleft", "dpright", "dpup", "guide",
+                                                   "leftshoulder", "leftstick", "lefttrigger", "rightshoulder",
+                                                   "rightstick", "righttrigger", "start", "x", "y"]},
+                        "additionalProperties": {"type": "integer", "minimum": 1, "maximum": 767}},
+            "axes": {"type": "object", "description": "SDL's axis name: its ABS code.",
+                     "propertyNames": {"enum": ["leftx", "lefty", "rightx", "righty"]},
+                     "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 63}}
+          }
+        }
+      }
+    },
+    "display": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "backlight_fallback": {"type": "integer", "minimum": 1, "maximum": 99999,
+                               "description": "The level boot.sh writes only when the kernel left the backlight at 0."},
+        "text_size": {"enum": [1, 2, 3], "description": "The menu's base text size step."},
+        "rotation_degrees": {"enum": [0, 180], "description": "How the panel is mounted (RK3326: fbcon and pp_rotate)."},
+        "width_px": {"type": "integer", "minimum": 1, "maximum": 4096,
+                     "description": "The panel size the menu is told (pp_screen); none: the menu's built-in size."},
+        "height_px": {"type": "integer", "minimum": 1, "maximum": 4096},
+        "panels": {
+          "type": "array", "minItems": 1,
+          "description": "H700: one device tree per panel version, with the panel's table (a file of the device folder).",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "table", "tree"],
+            "properties": {
+              "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,23}$"},
+              "table": {"type": "string", "pattern": "^firmware/panels/[A-Za-z0-9][A-Za-z0-9,._-]{0,63}\\.panel$"},
+              "tree": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,40}\\.dtb$"}
+            }
+          }
+        }
+      }
+    },
+    "restart_word": {"type": "string", "pattern": "^[A-Z][a-z]{1,31}$",
+                     "description": "The console word while shutdown.sh restarts the device."},
+    "loader": {
+      "type": "object", "additionalProperties": false,
+      "description": "How the boot record names the loader on the card.",
+      "properties": {
+        "kind": {"enum": ["rk_slot_crc", "sha256"]},
+        "slot_sector": {"type": "integer", "minimum": 1, "maximum": 9999999999},
+        "read": {"enum": ["every_record", "test_first_record_or_failure_poweroff"]}
+      }
+    },
+    "capabilities": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "lid": {"type": "boolean"},
+        "jack_speaker": {"type": "boolean", "description": "The headphone jack switches the speaker."},
+        "sleep_on_charger": {"type": "boolean"},
+        "readahead": {"type": "boolean", "description": "The menu reads the first game ahead."},
+        "speaker_warmup": {"type": "boolean"},
+        "text_menu": {"type": "boolean", "description": "F+Start opens the text menu."},
+        "sd_tuning_cache": {"type": "boolean"},
+        "reboot_test": {"type": "boolean"},
+        "hdmi": {"type": "boolean", "description": "A TV output: the custom menu's PP_CAP_HDMI."},
+        "sticks": {"type": "integer", "minimum": 0, "maximum": 4,
+                   "description": "Analog sticks (data only until the menu reads it at run time)."},
+        "rumble": {"type": "boolean", "description": "A rumble motor (data only until the menu reads it at run time)."}
+      }
+    },
+    "sequence": {
+      "type": "object", "additionalProperties": false, "required": ["dir", "conf", "entry_max_bytes", "label"],
+      "description": "A test boot's sequence (H700: extlinux entries); none: no sequence on this device.",
+      "properties": {
+        "dir": {"type": "string", "pattern": "^[a-z0-9_][a-z0-9_.-]{0,31}$"},
+        "conf": {"type": "string", "pattern": "^[a-z0-9_][a-z0-9_.-]{0,63}$"},
+        "entry_max_bytes": {"type": "integer", "minimum": 1, "maximum": 99999},
+        "label": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,15}$"}
+      }
+    },
+    "wifi": {
+      "type": "object", "additionalProperties": false,
+      "description": "How ppwifi treats the network; the chip itself is in wireless.",
+      "properties": {
+        "keep_lease": {"type": "boolean"},
+        "ask_address": {"type": "boolean"},
+        "channel_first": {"type": "boolean"},
+        "sdio_host_node": {"type": "string", "pattern": "^[a-z0-9_][A-Za-z0-9_,.@-]{0,63}(/[A-Za-z0-9_][A-Za-z0-9_,.@-]{0,63}){0,7}$",
+                           "description": "An SDIO chip's host in the device tree, unbound while Wi-Fi is off."}
+      }
+    },
+    "gpu_modules": {"type": "array", "maxItems": 16, "uniqueItems": true,
+                    "items": {"type": "string", "pattern": "^[a-z0-9_]{1,40}$"},
+                    "description": "The GPU's modules (/proc/modules names); the menu loads them after its first frame."},
+    "sleep_stub_regs": {"type": "array", "maxItems": 32, "items": {"type": "string", "pattern": "^0x[0-9a-f]{8}$"},
+                        "description": "The suspend stub's registers a test boot's record reads."},
+    "record": {
+      "type": "object", "additionalProperties": false,
+      "description": "What the boot record reads on this device.",
+      "properties": {
+        "devfreq": {"$ref": "#/$defs/words"},
+        "mixer": {"type": "object", "additionalProperties": false, "required": ["card", "control"],
+                  "properties": {"card": {"type": "integer", "minimum": 0, "maximum": 99},
+                                 "control": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9 _.-]{0,39}$"}}},
+        "mixer_libpath": {"type": "array", "maxItems": 8,
+                          "items": {"type": "string", "pattern": "^/[A-Za-z0-9_][A-Za-z0-9_./-]{0,127}$"}},
+        "nodes": {"$ref": "#/$defs/words"},
+        "mmc_glob": {"type": "string", "pattern": "^\\*\\.[A-Za-z0-9_-]{1,31}$"},
+        "regulators": {"$ref": "#/$defs/words"},
+        "supplies": {"type": "array", "maxItems": 16, "uniqueItems": true,
+                     "items": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,40}/[a-z_]{1,32}$"}},
+        "always": {"type": "array", "uniqueItems": true, "items": {"enum": ["stages", "entry", "backlight"]}}
+      }
+    },
+    "kernel_word": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,40}(=[A-Za-z0-9_./,:-]{1,64})?$"},
+    "boot": {
+      "type": "object", "additionalProperties": false,
+      "description": "How the loader starts the kernel. RK3326: boot.ini (image/boot/bootini.py); H700: extlinux (image/boot/extlinux.py).",
+      "properties": {
+        "kernel_format": {"enum": ["raw", "lz4"]},
+        "kernel_addr_c": {"$ref": "#/$defs/hex32"},
+        "u_boot": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "variant": {"type": "string", "pattern": "^[A-Z]$"},
+            "slot_sha256": {"$ref": "#/$defs/sha256"},
+            "malloc_clear": {"type": "boolean"},
+            "sys_bootm_len": {"type": "integer", "minimum": 0},
+            "sys_bootm_len_header": {"type": "string", "pattern": "^u-boot/[A-Za-z0-9_./-]{1,127}\\.h$"},
+            "lz4": {"type": "boolean"},
+            "cmd_bootm": {"type": "boolean"},
+            "legacy_image": {"type": "boolean"}
+          }
+        },
+        "soak": {"type": "object", "additionalProperties": false, "required": ["status"],
+                 "properties": {"status": {"enum": ["pending", "passed"]}}},
+        "reboot_sd_powercut": {
+          "type": "object", "additionalProperties": false, "required": ["host", "driver", "cut_ms", "regulator"],
+          "properties": {
+            "host": {"type": "string", "pattern": "^[0-9a-f]{1,16}\\.[a-z][a-z0-9_-]{0,31}$"},
+            "driver": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"},
+            "cut_ms": {"type": "integer", "minimum": 1, "maximum": 5000},
+            "regulator": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$"}
+          }
+        },
+        "kernel_args": {"type": "array", "items": {"$ref": "#/$defs/kernel_word"}, "uniqueItems": true},
+        "kernel_formats": {"type": "array", "items": {"enum": ["raw", "gzip", "lz4"]}, "uniqueItems": true},
+        "entry_args": {"type": "array", "items": {"$ref": "#/$defs/kernel_word"}, "uniqueItems": true},
+        "bl31_reserved": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/hex32"}},
+        "u_boot_memory": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "kernel_addr_r": {"$ref": "#/$defs/hex32"},
+            "fdt_addr_r": {"$ref": "#/$defs/hex32"},
+            "kernel_comp_addr_r": {"$ref": "#/$defs/hex32"},
+            "kernel_comp_size": {"$ref": "#/$defs/hex32"},
+            "bootm_top": {"$ref": "#/$defs/hex32"},
+            "by_loader": {
+              "type": "object",
+              "propertyNames": {"pattern": "^[a-z0-9][a-z0-9-]{0,23}$"},
+              "additionalProperties": {
+                "type": "object", "additionalProperties": false,
+                "properties": {"kernel_addr_r": {"$ref": "#/$defs/hex32"},
+                               "compressed_runs_unpacked": {"type": "boolean"}}
+              }
+            }
+          }
+        }
+      }
+    },
+    "module": {
+      "type": "object", "additionalProperties": false, "required": ["name", "path"],
+      "properties": {"name": {"type": "string", "pattern": "^[A-Za-z0-9_]{1,56}$"},
+                     "path": {"type": "string", "pattern": "^kernel/[A-Za-z0-9_./-]{1,200}\\.ko$"}}
+    },
+    "wireless": {
+      "type": "object", "additionalProperties": false,
+      "description": "The Wi-Fi chip (and its Bluetooth), for ppwifi's and ppbt's device.conf; none: no Wi-Fi.",
+      "properties": {
+        "chip": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,32}$"},
+        "bus": {"enum": ["usb", "sdio"]},
+        "usb_id": {"type": "string", "pattern": "^[0-9a-f]{4}:[0-9a-f]{4}$"},
+        "usb_path": {"type": "string", "pattern": "^[0-9]{1,2}-[0-9]{1,2}(\\.[0-9]{1,2}){0,3}$"},
+        "sdio_id": {"type": "string", "pattern": "^[0-9a-f]{4}:[0-9a-f]{4}$"},
+        "host": {"type": "string", "pattern": "^[0-9a-f]{1,16}\\.[a-z]{2,8}$"},
+        "host_alias": {"type": "string", "pattern": "^mmc[0-9]$"},
+        "driver": {"type": "string", "pattern": "^[A-Za-z0-9_]{1,56}$"},
+        "interface": {"type": "string", "pattern": "^[a-z][a-z0-9]{0,14}$"},
+        "wpa_driver": {"type": "string", "pattern": "^(nl80211|wext)(,(nl80211|wext))?$"},
+        "modules": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/module"}},
+        "module_parameters": {"type": "object"},
+        "firmware_files": {"type": "array", "uniqueItems": true,
+                           "items": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,127}$"}},
+        "bluetooth": {
+          "anyOf": [
+            {"const": false},
+            {"type": "object", "additionalProperties": false,
+             "required": ["chip", "uart", "host_shared", "enable", "radio_module", "modules", "firmware_files"],
+             "properties": {
+               "chip": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,32}$"},
+               "uart": {"type": "string", "pattern": "^[0-9a-f]{1,8}\\.serial$"},
+               "host_shared": {"type": "boolean"},
+               "enable": {"type": "object", "additionalProperties": false,
+                          "required": ["chip", "offset", "pin", "low_ms"],
+                          "properties": {"chip": {"type": "string", "pattern": "^[0-9a-f]{1,8}\\.pinctrl$"},
+                                         "offset": {"type": "integer", "minimum": 0, "maximum": 1023},
+                                         "pin": {"type": "string", "pattern": "^P[A-Z][0-9]{1,2}$"},
+                                         "low_ms": {"type": "integer", "minimum": 1, "maximum": 5000}}},
+               "radio_module": {"type": "string", "pattern": "^[A-Za-z0-9_]{1,56}$"},
+               "modules": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/module"}},
+               "firmware_files": {"type": "array", "minItems": 1, "uniqueItems": true,
+                                  "items": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,127}$"}}
+             }}
+          ]
+        }
+      }
+    },
+    "dtb_edit": {
+      "type": "object", "additionalProperties": false, "required": ["node", "property", "type", "old"],
+      "properties": {
+        "node": {"type": "string", "pattern": "^/[A-Za-z0-9_,.@/-]{0,200}$"},
+        "property": {"type": "string", "pattern": "^[A-Za-z0-9_,.#+-]{1,63}$"},
+        "type": {"enum": ["u32", "bytes", "delete"]},
+        "old": {},
+        "new": {},
+        "old_phandle_of": {"type": "string", "pattern": "^/[A-Za-z0-9_,.@/-]{0,200}$"}
+      }
+    },
+    "u_boot_dtb": {
+      "type": "object", "additionalProperties": false, "required": ["input", "output", "edits"],
+      "description": "RK3326: U-Boot's own tree on BOOT, as edits to the device folder's BSP tree, both hashes checked.",
+      "properties": {
+        "input": {"type": "object", "additionalProperties": false, "required": ["file", "sha256"],
+                  "properties": {"file": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}\\.dtb$"},
+                                 "sha256": {"$ref": "#/$defs/sha256"}}},
+        "output": {"type": "object", "additionalProperties": false, "required": ["file", "sha256", "refresh_millihertz"],
+                   "properties": {"file": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}\\.dtb$"},
+                                  "sha256": {"$ref": "#/$defs/sha256"},
+                                  "refresh_millihertz": {"type": "integer", "minimum": 1000, "maximum": 999999}}},
+        "edits": {"type": "array", "items": {"$ref": "#/$defs/dtb_edit"}},
+        "unchanged": {"type": "array",
+                      "items": {"type": "object", "additionalProperties": false, "required": ["node", "property", "value"],
+                                "properties": {"node": {"type": "string", "pattern": "^/[A-Za-z0-9_,.@/-]{0,200}$"},
+                                               "property": {"type": "string", "pattern": "^[A-Za-z0-9_,.#+-]{1,63}$"},
+                                               "value": {}}}}
+      }
+    },
+    "boot_files": {
+      "type": "object",
+      "description": "Small text files the builder writes on BOOT as they are (the A10 Mini V4's .console).",
+      "propertyNames": {"pattern": "^\\.?[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"},
+      "additionalProperties": {"type": "string", "maxLength": 256, "pattern": "^[ -~\\n]*$"}
+    }
+  }
+}

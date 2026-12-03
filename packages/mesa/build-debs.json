@@ -1,0 +1,160 @@
+{
+  "note": "Build-only Debian trixie packages for tools/build_mesa.sh: glvnd's headers and pkg-config file, which Mesa's -Dglvnd=enabled needs at build time (libglvnd.pc and include/glvnd/*.h, for libEGL_mesa's vendor interface). Fetched and checked against the signed index by tools/fetch_debian_set.sh (LIBS_MANIFEST=packages/mesa/build-debs.json, OUT_ROOT=<tree>), copied into the throwaway build container only; nothing of it goes on the device (glvnd's run-time libraries are the games set's, packages/debian-sets/games-libs.json). Hand-written: snapshot, packages (name, version, why, take, leave_out). Written by the script: the rest.",
+  "snapshot": {
+    "base": "https://snapshot.debian.org/archive",
+    "date": "20261101T000000Z",
+    "container": "the glibc SDK, set games (sdk/glibc: base debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2, the same snapshot); keyrings from its debian-archive-keyring",
+    "suites": [
+      {
+        "archive": "debian",
+        "suite": "trixie",
+        "component": "main",
+        "keyrings": [
+          "debian-archive-trixie-automatic.pgp",
+          "debian-archive-trixie-stable.pgp"
+        ],
+        "signing_fingerprints": [
+          "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+          "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+        ]
+      },
+      {
+        "archive": "debian-security",
+        "suite": "trixie-security",
+        "component": "main",
+        "keyrings": [
+          "debian-archive-trixie-security-automatic.pgp"
+        ],
+        "signing_fingerprints": [
+          "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+        ]
+      }
+    ]
+  },
+  "packages": [
+    {
+      "name": "libglvnd-core-dev",
+      "version": "1.7.0-1+b2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "Mesa's meson dependency('libglvnd') (libglvnd.pc) and the vendor ABI headers glvnd/libeglabi.h, GLdispatchABI.h (Mesa 26.2.4 meson.build, src/egl/meson.build).",
+      "take": [
+        "usr/include/glvnd/*",
+        "usr/lib/aarch64-linux-gnu/pkgconfig/libglvnd.pc"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation"
+        },
+        {
+          "glob": "usr/share/bug/*",
+          "reason": "Debian bug-report data"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libg/libglvnd/libglvnd-core-dev_1.7.0-1+b2_arm64.deb",
+      "sha256": "68452567d4c72c538b53b0092a1bd955dd4c5e6949b883e3024b3e65dbe88553",
+      "size": 13352,
+      "source": "libglvnd",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/include/glvnd/GLdispatchABI.h",
+          "size": 4708,
+          "sha256": "35b3ad050dd226f6fb5439146b1e736c0f6e4aa21e468a33a7326a801e284b42",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/include/glvnd/libeglabi.h",
+          "size": 18133,
+          "sha256": "c87bd45f1b8d987535b8b56d2bc87d1089f25a00369b07b69246d9ed04b69b95",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/include/glvnd/libglxabi.h",
+          "size": 18166,
+          "sha256": "13945c394404ea83d7459548f6e0f4412bb22e988ddc3fa43441d5b3f76586a6",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/pkgconfig/libglvnd.pc",
+          "size": 218,
+          "sha256": "455d222f7240846f17e1e93a52c16997e8aed9b6595a74b42e78288af5ad645a",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/bug/libglvnd-core-dev/control",
+          "reason": "Debian bug-report data",
+          "size": 38
+        },
+        {
+          "path": "usr/share/doc/libglvnd-core-dev/changelog.Debian.arm64.gz",
+          "reason": "documentation",
+          "size": 223
+        },
+        {
+          "path": "usr/share/doc/libglvnd-core-dev/changelog.Debian.gz",
+          "reason": "documentation",
+          "size": 1478
+        },
+        {
+          "path": "usr/share/doc/libglvnd-core-dev/copyright",
+          "reason": "documentation",
+          "size": 4422
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libglvnd-core-dev/copyright",
+        "size": 4422,
+        "sha256": "37920f219f60efa2fde5d003c51be0608b2159cc74c5eb6d70d630907db2d9a3"
+      },
+      "taken_bytes": 41225
+    }
+  ],
+  "index": {
+    "trixie": {
+      "inrelease_url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/dists/trixie/InRelease",
+      "inrelease_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "release_date": "Sat, 12 Sep 2026 07:55:41 UTC",
+      "release_version": "13.7",
+      "signers": [
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "packages_xz": {
+        "sha256": "be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd",
+        "size": 9614192
+      }
+    },
+    "trixie-security": {
+      "inrelease_url": "https://snapshot.debian.org/archive/debian-security/20261101T000000Z/dists/trixie-security/InRelease",
+      "inrelease_sha256": "cb4c3601d733578e1fc7c70a6601e65dd0f3b8bb1d11c9d0ed0d2221c37ac596",
+      "release_date": "Sat, 31 Oct 2026 22:26:51 UTC",
+      "release_version": "13",
+      "signers": [
+        "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+      ],
+      "packages_xz": {
+        "sha256": "7aa308c3cab9191e2c44a101ada1479dcee617fbe1511255afce9a34dd53e607",
+        "size": 292048
+      }
+    }
+  },
+  "tree": {
+    "path": "work/mesa-build-debs/root",
+    "files": 4,
+    "links": 0,
+    "bytes": 41225,
+    "listing_sha256": "f7b9abbeb8a5df6f74cc2920e36c7b4b0f3c95e112afc608baade8131c7abd24"
+  },
+  "second_run": {
+    "path": "work/mesa-build-debs/rebuild",
+    "identical": true,
+    "differences": []
+  }
+}

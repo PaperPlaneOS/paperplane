@@ -1,0 +1,294 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] power: rk817_charger: the DC detect pin, online and status as the RK3326 4.4 driver had them
+
+PaperPlane, on top of patch 1005.
+On the A10 Mini V4 and the R36S, Linux 7.2's rk817 charger never saw a
+charger: the plug-in and plug-out interrupts never fired, online kept its
+probe value, and the battery read "Not charging" (CHRG_STS off, the average
+current at zero or above) while plugged in, though the percentage rose on
+the charger. Both devices' 4.4 trees (rk3326-a10mini-v4-60hz-30m.dtb,
+rk3326-r36s-v30.dtb) give the charger dc_det_gpio = <&gpio0 11
+GPIO_ACTIVE_HIGH>, and the 4.4 driver (the 4.4 BSP's
+drivers/power/rk817_charger.c: rk817_charge_init_dc,
+rk817_charge_dc_det_worker, rk817_charge_set_chrg_param,
+rk817_charge_pre_init) learned the plug from that pin: online, status
+Charging while it is high (Full at 100 %), Discharging while low; the
+BOOST off at a plug-in edge and on at a plug-out edge; the charger enabled
+(CHRG_EN) at probe. Mainline has no such pin.
+
+With paperplane,dc-det-gpios on the charger node:
+  - online follows the pin (both edges, read 10 ms after, as 4.4; and at
+    probe and at resume: the pin is no wake source, as on 7.2 so far);
+  - status: Discharging without a charger; with one Charging, Full when
+    CHRG_STS says finished or the capacity is 100 % (4.4's rule);
+  - with paperplane,dc-boost-off, the BOOST (POWER_EN_REG(3), its enable bit
+    and write mask, as 4.4's BOOST_EN field) off while the pin is high, on
+    while low (also at probe, where 4.4 waited for the first edge);
+  - CHRG_EN (PMIC_CHRG_OUT bit 7) set at probe, as 4.4's pre-init;
+  - after a charger goes out, the input limits the driver already sets at
+    probe and in its plug-out interrupt (4.5 V, 1.5 A) are written again.
+No charge voltage, charge current, input limit or termination value changes.
+The PMIC's plug interrupts, if they fire, take online from the pin too; the
+monitor and the gauge are as before.
+
+Test boots only (the last pp_testlog= word is pp_testlog=1): the charger's
+registers at probe, at each change, and again 2 s later:
+  pp_boot: charger at=probe|start|edge|resume|settled dc=N online=N sys_sts=0x.. chrg_sts=0x..
+    chrg_out=0x.. chrg_in=0x.. chrg_term=0x.. pwr_en3=0x.. int_sts1=0x.. int_msk1=0x.. cur_ua=N bat_uv=N usb_uv=N
+
+
+--- a/drivers/power/supply/rk817_charger.c
++++ b/drivers/power/supply/rk817_charger.c
+@@ -10,8 +10,11 @@
+ 
+ #include <linux/unaligned.h>
+ #include <linux/devm-helpers.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/mfd/rk808.h>
+ #include <linux/irq.h>
++#include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
+@@ -106,8 +109,29 @@
+ 
+ 	/* Work queue to periodically update values. */
+ 	struct delayed_work work;
++
++	/* PaperPlane (pp-0020): the charger's DC detect pin, as the RK3326 4.4 driver had it */
++	struct gpio_desc *pp_dc_det;
++	struct mutex pp_dc_lock;
++	int pp_dc;			/* the pin's last level: 1 a charger in, 0 none, -1 not read yet */
++	bool pp_boost_off;		/* paperplane,dc-boost-off: the BOOST off while a charger is in (4.4) */
++	struct delayed_work pp_dc_log;	/* test boots: the registers again 2 s after a change */
+ };
++
++/*
++ * PaperPlane (pp-0020): a test boot (the last pp_testlog= word is pp_testlog=1)
++ * logs the charger's registers at each plug change. Returning 0 leaves the word
++ * in init's environment, as before.
++ */
++static bool pp_testlog;
+ 
++static int __init __maybe_unused rk817_pp_testlog(char *s)
++{
++	pp_testlog = !strcmp(s, "1");
++	return 0;
++}
++__setup("pp_testlog=", rk817_pp_testlog);
++
+ /* ADC coefficients extracted from BSP kernel */
+ #define ADC_TO_CURRENT(adc_value, res_div)	\
+ 	(adc_value * 172 / res_div)
+@@ -445,6 +469,21 @@
+ 		val->intval = charger->battery_present;
+ 		break;
+ 	case POWER_SUPPLY_PROP_STATUS:
++		/*
++		 * PaperPlane (pp-0020): with the DC detect pin, 4.4's status (its
++		 * rk817_charge_set_chrg_param): Discharging without a charger;
++		 * with one Charging, Full when the PMIC says finished or at 100 %.
++		 */
++		if (charger->pp_dc_det) {
++			if (!charger->plugged_in)
++				val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
++			else if (charger->charge_status == CHARGE_FINISH ||
++				 (charger->soc + 500) / 1000 >= 100)
++				val->intval = POWER_SUPPLY_STATUS_FULL;
++			else
++				val->intval = POWER_SUPPLY_STATUS_CHARGING;
++			break;
++		}
+ 		if (charger->cur_avg_ua < 0) {
+ 			val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
+ 			break;
+@@ -567,15 +606,155 @@
+ 		return -EINVAL;
+ 	}
+ 	return 0;
++
++}
++
++/*
++ * PaperPlane: the charger's DC detect pin (paperplane,dc-det-gpios on the
++ * charger node), as the 4.4 BSP driver used it (rk817_charge_dc_det_worker).
++ * On the A10 Mini V4 and the R36S the RK817's own plug
++ * interrupts never fire, and CHRG_STS reads off with a charger in while the
++ * BOOST converter runs. So, as on 4.4: the BOOST goes off
++ * at a charger's plug-in edge (with paperplane,dc-boost-off, at the start
++ * too) and on at its plug-out edge, the charger is enabled (CHRG_EN) at
++ * probe, and the pin gives online. The driver's charge and input limits are
++ * re-applied after a charger goes out, as the plug-out interrupt does. The
++ * PMIC's own plug interrupts, if they fire, take online from the pin too.
++ */
++#define RK817_PP_BOOST_EN	(BIT(1) | BIT(5))	/* POWER_EN_REG(3): the BOOST's enable bit and its write mask */
++#define RK817_PP_BOOST_OFF	BIT(5)
++#define RK817_PP_CHRG_EN	BIT(7)			/* PMIC_CHRG_OUT: the charger enable (4.4: CHRG_EN) */
++
++static void rk817_pp_dc_regs(struct rk817_charger *charger, const char *at)
++{
++	struct regmap *map = charger->rk808->regmap;
++	unsigned int sys, sts, out, in, term, en3, int1, msk1;
++
++	if (!pp_testlog)
++		return;
++	regmap_read(map, RK817_SYS_STS, &sys);
++	regmap_read(map, RK817_PMIC_CHRG_STS, &sts);
++	regmap_read(map, RK817_PMIC_CHRG_OUT, &out);
++	regmap_read(map, RK817_PMIC_CHRG_IN, &in);
++	regmap_read(map, RK817_PMIC_CHRG_TERM, &term);
++	regmap_read(map, RK817_POWER_EN_REG(3), &en3);
++	regmap_read(map, RK817_INT_STS_REG1, &int1);
++	regmap_read(map, RK817_INT_STS_MSK_REG1, &msk1);
++	pr_info("pp_boot: charger at=%s dc=%d online=%d sys_sts=0x%02x chrg_sts=0x%02x chrg_out=0x%02x chrg_in=0x%02x chrg_term=0x%02x pwr_en3=0x%02x int_sts1=0x%02x int_msk1=0x%02x cur_ua=%d bat_uv=%d usb_uv=%d\n",
++		at, charger->pp_dc, charger->plugged_in, sys, sts, out, in, term, en3, int1, msk1,
++		charger->cur_avg_ua, charger->volt_avg_uv, charger->charger_input_volt_avg_uv);
++}
++
++static void rk817_pp_dc_log_work(struct work_struct *work)
++{
++	struct rk817_charger *charger = container_of(work, struct rk817_charger, pp_dc_log.work);
++
++	rk817_read_props(charger);
++	rk817_pp_dc_regs(charger, "settled");
++}
++
++static void rk817_pp_dc_update(struct rk817_charger *charger, const char *at)
++{
++	struct regmap *map = charger->rk808->regmap;
++	int dc;
++
++	mutex_lock(&charger->pp_dc_lock);
++	dc = gpiod_get_value_cansleep(charger->pp_dc_det);
++	if (dc < 0 || dc == charger->pp_dc) {
++		mutex_unlock(&charger->pp_dc_lock);
++		return;
++	}
++	charger->pp_dc = dc;
++	if (dc) {
++		/* 4.4's DC in: the BOOST off, so that the charger takes its input */
++		if (charger->pp_boost_off)
++			regmap_update_bits(map, RK817_POWER_EN_REG(3), RK817_PP_BOOST_EN, RK817_PP_BOOST_OFF);
++		charger->plugged_in = 1;
++		/* try to recalibrate capacity at full charge (as the plug-in interrupt) */
++		charger->soc_cal = 0;
++	} else {
++		/* 4.4's DC out: the BOOST on again; the input limits as the plug-out interrupt re-sets them */
++		if (charger->pp_boost_off)
++			regmap_update_bits(map, RK817_POWER_EN_REG(3), RK817_PP_BOOST_EN, RK817_PP_BOOST_EN);
++		charger->plugged_in = 0;
++		regmap_write_bits(map, RK817_PMIC_CHRG_IN, RK817_USB_VLIM_SEL, (0x05 << 4));
++		regmap_write_bits(map, RK817_PMIC_CHRG_IN, RK817_USB_VLIM_EN, (0x01 << 7));
++		regmap_write_bits(map, RK817_PMIC_CHRG_IN, RK817_USB_ILIM_SEL, 0x03);
++		regmap_write_bits(map, RK817_PMIC_CHRG_IN, RK817_USB_ILIM_EN, (0x01 << 3));
++	}
++	mutex_unlock(&charger->pp_dc_lock);
+ 
++	rk817_read_props(charger);
++	power_supply_changed(charger->chg_ps);
++	power_supply_changed(charger->bat_ps);
++	rk817_pp_dc_regs(charger, at);
++	if (pp_testlog)
++		mod_delayed_work(system_percpu_wq, &charger->pp_dc_log, msecs_to_jiffies(2000));
+ }
+ 
++static irqreturn_t rk817_pp_dc_isr(int irq, void *cg)
++{
++	struct rk817_charger *charger = cg;
++
++	/* 4.4 read the pin 10 ms after the edge */
++	msleep(10);
++	rk817_pp_dc_update(charger, "edge");
++	return IRQ_HANDLED;
++}
++
++static void rk817_pp_dc_cancel(void *data)
++{
++	struct rk817_charger *charger = data;
++
++	cancel_delayed_work_sync(&charger->pp_dc_log);
++}
++
++/* Probe's part: 0, or an error; no pin in the tree: nothing (the driver as before) */
++static int rk817_pp_dc_init(struct rk817_charger *charger, struct device_node *node)
++{
++	struct device *dev = charger->dev;
++	int irq, ret;
++
++	charger->pp_dc = -1;
++	charger->pp_dc_det = devm_fwnode_gpiod_get(dev, of_fwnode_handle(node), "paperplane,dc-det",
++						   GPIOD_IN, "rk817-dc-det");
++	if (IS_ERR(charger->pp_dc_det)) {
++		ret = PTR_ERR(charger->pp_dc_det);
++		charger->pp_dc_det = NULL;
++		if (ret == -ENOENT)
++			return 0;
++		return dev_err_probe(dev, ret, "DC detect pin\n");
++	}
++	charger->pp_boost_off = of_property_read_bool(node, "paperplane,dc-boost-off");
++	mutex_init(&charger->pp_dc_lock);
++	INIT_DELAYED_WORK(&charger->pp_dc_log, rk817_pp_dc_log_work);
++	ret = devm_add_action_or_reset(dev, rk817_pp_dc_cancel, charger);
++	if (ret)
++		return ret;
++
++	/* 4.4's probe: the charger enabled (rk817_charge_pre_init, rk817_charge_enable_charge) */
++	regmap_update_bits(charger->rk808->regmap, RK817_PMIC_CHRG_OUT, RK817_PP_CHRG_EN, RK817_PP_CHRG_EN);
++	rk817_pp_dc_regs(charger, "probe");
++
++	irq = gpiod_to_irq(charger->pp_dc_det);
++	if (irq < 0)
++		return dev_err_probe(dev, irq, "DC detect interrupt\n");
++	ret = devm_request_threaded_irq(dev, irq, NULL, rk817_pp_dc_isr,
++					IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
++					"rk817_dc_det", charger);
++	if (ret)
++		return dev_err_probe(dev, ret, "DC detect interrupt\n");
++	rk817_pp_dc_update(charger, "start");
++	return 0;
++}
++
+ static irqreturn_t rk817_plug_in_isr(int irq, void *cg)
+ {
+ 	struct rk817_charger *charger;
+ 
+ 	charger = (struct rk817_charger *)cg;
+-	charger->plugged_in = 1;
++	/* PaperPlane (pp-0020): with the DC detect pin, the pin says whether a charger is in */
++	charger->plugged_in = charger->pp_dc_det ? charger->pp_dc == 1 : 1;
+ 	power_supply_changed(charger->chg_ps);
+ 	power_supply_changed(charger->bat_ps);
+ 	/* try to recalibrate capacity if we hit full charge. */
+@@ -595,7 +774,7 @@
+ 
+ 	charger = (struct rk817_charger *)cg;
+ 	rk808 = charger->rk808;
+-	charger->plugged_in = 0;
++	charger->plugged_in = charger->pp_dc_det ? charger->pp_dc == 1 : 0;
+ 	power_supply_changed(charger->bat_ps);
+ 	power_supply_changed(charger->chg_ps);
+ 
+@@ -1205,6 +1384,11 @@
+ 	if (ret)
+ 		return ret;
+ 
++	/* PaperPlane (pp-0020) */
++	ret = rk817_pp_dc_init(charger, node);
++	if (ret)
++		return ret;
++
+ 	/* Force the first update immediately. */
+ 	mod_delayed_work(system_percpu_wq, &charger->work, 0);
+ 
+@@ -1225,6 +1409,10 @@
+ 
+ 	struct rk817_charger *charger = dev_get_drvdata(dev);
+ 
++	/* PaperPlane (pp-0020): a plug change while asleep (the pin is no wake source) */
++	if (charger->pp_dc_det)
++		rk817_pp_dc_update(charger, "resume");
++
+ 	/* force an immediate update */
+ 	mod_delayed_work(system_percpu_wq, &charger->work, 0);
+ 

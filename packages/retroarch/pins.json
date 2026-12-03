@@ -1,0 +1,43 @@
+{
+ "note": "RetroArch's build record (packages/retroarch/package.json): the outputs per chip, with their expected hashes in the lock (locks/packages/retroarch/pins.json), checked by tools/pkg.py and by the menu's packer.",
+ "outputs": {
+  "rk3326": {
+   "package": "retroarch",
+   "chip": "rk3326",
+   "output": "retroarch",
+   "build_id": "5c44bf145732e9cce3f85ca1c13a563f3a84153b",
+   "needed": [
+    "libasound.so.2",
+    "libgbm.so.1",
+    "libdrm.so.2",
+    "libGLESv2.so.2",
+    "libEGL.so.1",
+    "libstdc++.so.6",
+    "libm.so.6",
+    "libmvec.so.1",
+    "libgcc_s.so.1",
+    "libc.so.6"
+   ],
+   "type": "ELF 64-bit LSB pie executable, ARM aarch64, stripped, interpreter /lib/ld-linux-aarch64.so.1"
+  },
+  "h700": {
+   "package": "retroarch",
+   "chip": "h700",
+   "output": "retroarch",
+   "build_id": "eb1e2fc81585ec0e493c7d8705908930be69d1f7",
+   "needed": [
+    "libasound.so.2",
+    "libgbm.so.1",
+    "libdrm.so.2",
+    "libGLESv2.so.2",
+    "libEGL.so.1",
+    "libstdc++.so.6",
+    "libm.so.6",
+    "libmvec.so.1",
+    "libgcc_s.so.1",
+    "libc.so.6"
+   ],
+   "type": "ELF 64-bit LSB pie executable, ARM aarch64, stripped, interpreter /lib/ld-linux-aarch64.so.1"
+  }
+ }
+}

@@ -1,0 +1,45 @@
+Origin: ours (PaperPlane).
+EGL: OpenGL ES 3.x asked for above the driver's version gets the highest it has
+
+PaperPlane, for SDL2 2.32.10 (tools/build_ports.sh). Mesa gives no context
+above the driver's own version (st_manager.c: ST_CONTEXT_ERROR_BAD_VERSION), and
+Panfrost on the RG SP's Mali-G31 has OpenGL ES 3.1. A program asking for OpenGL ES
+3.2 got no context at all: Grand Theft Auto Vice City's reVC (librw, built with
+LIBRW_FORCE_GLES) asks for 3.2 first and only tries 2.0 when the window fails, so
+it stopped at "gladLoadGLLoader failed" and crashed. When eglCreateContext refuses
+an OpenGL ES 3.x context, the lower 3.x minor versions are tried in turn (3.2, 3.1,
+3.0): a newer version is backward compatible, and the program reads the version it
+got from GL_VERSION, as librw and glad do. Nothing changes for a context the
+driver gives at the first try, for desktop OpenGL, for OpenGL ES 1 and 2, or for
+the default context (OpenGL ES 2.0 in this build).
+
+--- a/src/video/SDL_egl.c
++++ b/src/video/SDL_egl.c
+@@ -972,6 +972,11 @@
+     }
+ #endif
+ 
++    /* PaperPlane: back here with a lower OpenGL ES 3 minor version when the driver
++       refused the one asked for (below). */
++retry_lower_es_minor:
++    attr = 0;
++
+     /* Set the context version and other attributes. */
+     if ((major_version < 3 || (minor_version == 0 && profile_es)) &&
+         _this->gl_config.flags == 0 &&
+@@ -1040,6 +1045,15 @@
+                                                     share_context, attribs);
+ 
+     if (egl_context == EGL_NO_CONTEXT) {
++        /* PaperPlane: a driver gives no context above its own version (Mesa's
++           Panfrost on the Mali-G31: OpenGL ES 3.1), so a program asking for
++           OpenGL ES 3.2 got none. Try the lower OpenGL ES 3 minor versions in turn,
++           as a newer version is backward compatible; the program finds the version
++           it got in GL_VERSION. Other profiles and versions fail as before. */
++        if (profile_es && major_version == 3 && minor_version > 0) {
++            --minor_version;
++            goto retry_lower_es_minor;
++        }
+         SDL_EGL_SetError("Could not create EGL context", "eglCreateContext");
+         return NULL;
+     }

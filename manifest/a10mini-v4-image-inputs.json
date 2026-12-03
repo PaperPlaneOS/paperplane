@@ -1,0 +1,24 @@
+{
+  "comment": "The A10 Mini V4's own part of the RK3326 image builder's pins (tools/build_image.py --device a10mini-v4; its devices/a10mini-v4/device.json names this file): its folder and pinned files, U-Boot's input tree, its Linux 7.2 tree. Everything else is chip-wide (chip: chips/rk3326/chip.json, merged by common.load_pins_parts).",
+  "format": 1,
+  "chip": "chips/rk3326/chip.json",
+  "image_prefix": "a10-v4",
+  "device": {
+    "path": "devices/a10mini-v4",
+    "files": [
+      "device.json",
+      "hooks.sh",
+      "rk3326-a10mini-v4-linux.input.dtb"
+    ]
+  },
+  "dtb": {
+    "path": "devices/a10mini-v4/rk3326-a10mini-v4-linux.dtb",
+    "derived_from": "devices/a10mini-v4/rk3326-a10mini-v4-linux.input.dtb",
+    "how": "fdtput -c DTB /config; fdtput -t i DTB /config bootdelay 0",
+    "why": "U-Boot autoboot waits bootdelay seconds; its default is 1, so 0 saves about a second. Never use -1, which stops autoboot.",
+    "role": "U-Boot's input tree: the device data's u_boot_dtb edits (devices/a10mini-v4/device.json) make U-Boot's own tree from it, the first .dtb boot.ini loads (U-Boot's input only; Linux 7.2 boots its own tree)."
+  },
+  "kernel": {
+    "tree": "g7/a10mini-v4-g7.dtb"
+  }
+}

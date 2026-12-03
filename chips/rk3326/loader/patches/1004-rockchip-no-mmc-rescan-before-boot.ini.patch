@@ -1,0 +1,31 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] rockchip: no "mmc rescan" before boot.ini is read for the DTB name
+
+load_dtb_from_boot_ini() ran "mmc rescan" first. The mmc command has no device selected
+at that point (curr_device is -1 in cmd/mmc.c), so do_mmcops() picks device 0 and
+do_mmc_rescan() forces a fresh init of it. Device 0 is the eMMC host (mmc0 = &emmc in
+arch/arm/dts/px30-u-boot.dtsi); the boot card is device 1 and was brought up just before,
+in boot_devtype_init(). So the command never touched the boot card: it tried to find an
+eMMC chip.
+
+
+The host itself is still probed, by mmc_initialize() in boot_devtype_init(). What is gone
+is the card init attempt on it. The second card slot is another host (sdio, ff380000),
+which U-Boot never used.
+
+
+--- a/arch/arm/mach-rockchip/board.c
++++ b/arch/arm/mach-rockchip/board.c
+@@ -355,7 +355,11 @@
+ 	char *line, *next_line;
+ 	char part[8];
+ 
+-	run_command("mmc rescan", 0);
++	/*
++	 * PaperPlane: no "mmc rescan" here. The boot card is up already
++	 * (boot_devtype_init()), and with no device selected yet the command
++	 * re-initialised mmc 0, the eMMC host, which is not the boot card.
++	 */
+ 
+ 	snprintf(part, sizeof(part), "%s:1", env_get("devnum"));
+ 	if (fs_set_blk_dev(env_get("devtype"), part, FS_TYPE_FAT))

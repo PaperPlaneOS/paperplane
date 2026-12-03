@@ -1,0 +1,447 @@
+{
+ "j": 12,
+ "out": "work/suites",
+ "prepare": [
+  {
+   "name": "dist-base-build",
+   "argv": [
+    "python3",
+    "-I",
+    "tools/build_image.py",
+    "--device",
+    "a10mini-v4"
+   ],
+   "tier": "fast"
+  }
+ ],
+ "jobs": [
+  {
+   "name": "test_boot_speed",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/integration/test_boot_speed.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_build_code",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_build_code.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_device_data",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_device_data.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_refusals",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/integration/test_refusals.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_compare_images",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_compare_images.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_run_suites",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_run_suites.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_fetch",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_fetch.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_diag_image",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/integration/test_diag_image.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_diag_shell",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_diag_shell.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "shards": 6,
+   "split": "tests",
+   "exclude": [
+    "ServicesTimer",
+    "ShutdownWorstCase"
+   ]
+  },
+  {
+   "name": "test_diag_shell_timer",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_diag_shell.py",
+    "ServicesTimer",
+    "ShutdownWorstCase"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "alone": true
+  },
+  {
+   "name": "test_fat_repair",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_fat_repair.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "lock": "loop"
+  },
+  {
+   "name": "test_games_setup",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_games_setup.py"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "lock": "loop"
+  },
+  {
+   "name": "test_h700_image",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/integration/test_h700_image.py"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "shards": 4,
+   "split": "classes"
+  },
+  {
+   "name": "test_kernels",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_kernels.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_patch_series",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_patch_series.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_sdk",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_sdk.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_pkg",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_pkg.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_h700_sequence",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_h700_sequence.py"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "shards": 2,
+   "split": "tests"
+  },
+  {
+   "name": "test_h700_startup",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_h700_startup.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_h700_wifi",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_h700_wifi.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_inspect_image",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_inspect_image.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_ppbt",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_ppbt.py"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "shards": 3,
+   "split": "tests",
+   "exclude": [
+    "WorstCase"
+   ]
+  },
+  {
+   "name": "test_ppbt_timing",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_ppbt.py",
+    "WorstCase"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "alone": true
+  },
+  {
+   "name": "test_r36s_image",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/integration/test_r36s_image.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_repo",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_repo.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "env": {
+    "PP_REPO_VIEW": "worktree"
+   }
+  },
+  {
+   "name": "test_rg34xx",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/integration/test_rg34xx.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_rk3326_ports",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/integration/test_rk3326_ports.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_sdtune",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_sdtune.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_first_frame_budget",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_first_frame_budget.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_ssh",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_ssh.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_startup_trace",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_startup_trace.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_time",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_time.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "exclude": [
+    "Ppsntp.test_total_time_is_a_hard_limit"
+   ]
+  },
+  {
+   "name": "test_time_timing",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_time.py",
+    "Ppsntp.test_total_time_is_a_hard_limit"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "alone": true
+  },
+  {
+   "name": "test_wifi",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_wifi.py"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "shards": 8,
+   "split": "tests",
+   "exclude": [
+    "PpwifiStateMachine.test_hung_rmmod_is_bounded_and_reported_stuck",
+    "PpwifiStateMachine.test_suspend_while_connecting_then_resume",
+    "PpwifiStateMachine.test_shutdown_keeps_the_saved_choice",
+    "PpwifiStateMachine.test_selftest_is_cancelled_by_a_sleep",
+    "PpwifiStateMachine.test_suspend_and_shutdown_keep_t_stop_and_their_budget",
+    "PpwifiStateMachine.test_off_gives_wpa_supplicant_0_3_s_then_kills_it",
+    "PpwifiStateMachine.test_shutdown_with_every_step_hung_ends_within_its_budget",
+    "PpwifiStateMachine.test_a_sleep_whose_rmmod_hangs_ends_stuck_within_its_budget_and_try"
+   ]
+  },
+  {
+   "name": "test_wifi_timing",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_wifi.py",
+    "PpwifiStateMachine.test_hung_rmmod_is_bounded_and_reported_stuck",
+    "PpwifiStateMachine.test_suspend_while_connecting_then_resume",
+    "PpwifiStateMachine.test_shutdown_keeps_the_saved_choice",
+    "PpwifiStateMachine.test_selftest_is_cancelled_by_a_sleep",
+    "PpwifiStateMachine.test_suspend_and_shutdown_keep_t_stop_and_their_budget",
+    "PpwifiStateMachine.test_off_gives_wpa_supplicant_0_3_s_then_kills_it",
+    "PpwifiStateMachine.test_shutdown_with_every_step_hung_ends_within_its_budget",
+    "PpwifiStateMachine.test_a_sleep_whose_rmmod_hangs_ends_stuck_within_its_budget_and_try"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "alone": true
+  },
+  {
+   "name": "test_xfer",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_xfer.py"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "shards": 2,
+   "split": "classes",
+   "lock": "loop",
+   "exclude": [
+    "Fuzz"
+   ]
+  },
+  {
+   "name": "test_xfer_fuzz",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_xfer.py",
+    "Fuzz"
+   ],
+   "tier": "full",
+   "unittest": true
+  }
+ ]
+}

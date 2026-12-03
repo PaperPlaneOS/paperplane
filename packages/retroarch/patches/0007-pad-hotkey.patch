@@ -1,0 +1,110 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, the H700 handhelds with Bluetooth (RG SP, RG34XX): with 0006-pad-port-map.patch's shared player 1
+(the device's own gamepad and the first Bluetooth controller), the hotkeys come from whichever of player 1's devices
+holds its hotkey button: Menu+Start and Menu+R1/L1 on the device, Home+Start on the controller (its profile in the
+menu's autoconfig/linuxraw), as before when the controller was player 1. Upstream reads the hotkeys from one user only
+(input/input_driver.c input_keys_pressed: "Hotkeys are only relevant for the first user"; input_hotkey_follows_player1
+still picks one user), so with the device's gamepad as user 1 the controller's Home+Start would do nothing (its Home
+alone opens RetroArch's menu from any user, upstream: the autoconf menu toggle is read before that return).
+
+What: input/input_driver.c input_driver_collect_system_input(). Each frame, before the users are read: the hotkey
+user as upstream picks it (user 1, or input_hotkey_follows_player1's), unless that user does not hold its
+enable_hotkey button and another user mapped to the same core port does; then that user is the hotkey user for the
+frame (pp_hotkey_user; the button read as input_keys_pressed reads it: the user's bind, else its device's autoconf
+bind). Acts only with $PP_RA_PORT_MAP set (read once); without it the hotkey user is upstream's.
+
+Applied after 0006-pad-port-map.patch (whose <stdlib.h> it uses) by every chip's build
+(packages/retroarch/build.sh, in number order), under the same patch.log rule. Test: the menu's
+tests/run_smoke_retroarch_pads.sh.
+Against RetroArch v1.22.2 (69a4f0ea), after 0006-pad-port-map.patch.
+
+--- a/input/input_driver.c
++++ b/input/input_driver.c
+@@ -6801,6 +6801,52 @@
+    input_remapping_restore_global_config(clear_cache, true);
+ }
+ 
++/* PaperPlane (retroarch-pad-hotkey.patch): with $PP_RA_PORT_MAP (retroarch-pad-port-map.patch: the device's own
++ * gamepad and a Bluetooth controller both player 1), the hotkeys come from whichever of player 1's devices holds its
++ * hotkey button: upstream reads them from one user only (input_keys_pressed, "port != hotkey_port"), so the
++ * controller's Home+Start would do nothing while the device's gamepad is user 1. Each frame: the hotkey user as
++ * upstream picks it, unless it does not hold its hotkey button and another user on the same core port does; then
++ * that user. Without the variable nothing changes. */
++static bool pp_user_hotkey_held(input_driver_state_t *input_st, settings_t *settings,
++      const input_device_driver_t *joypad, const input_device_driver_t *sec_joypad, unsigned user)
++{
++   rarch_joypad_info_t joypad_info;
++   const struct retro_keybind *bind_norm = &input_config_binds[user][RARCH_ENABLE_HOTKEY];
++   const struct retro_keybind *bind_auto = NULL;
++   joypad_info.axis_threshold = settings->floats.input_axis_threshold;
++   joypad_info.joy_idx        = settings->uints.input_joypad_index[user];
++   joypad_info.auto_binds     = input_autoconf_binds[joypad_info.joy_idx];
++   bind_auto                  = &input_autoconf_binds[joypad_info.joy_idx][RARCH_ENABLE_HOTKEY];
++   if (     !(bind_norm->valid || bind_auto->valid)
++         || !CHECK_INPUT_DRIVER_BLOCK_HOTKEY(bind_norm, bind_auto))
++      return false;
++   return input_state_wrap(input_st->current_driver, input_st->current_data, joypad, sec_joypad, &joypad_info,
++         (const retro_keybind_set *)input_config_binds,
++         (input_st->flags & INP_FLAG_KB_MAPPING_BLOCKED) ? true : false,
++         user, RETRO_DEVICE_JOYPAD, 0, RARCH_ENABLE_HOTKEY) != 0;
++}
++
++/* The user whose hotkeys count this frame in place of base (above), or -1 for base. */
++static int pp_hotkey_user(input_driver_state_t *input_st, settings_t *settings,
++      const input_device_driver_t *joypad, const input_device_driver_t *sec_joypad,
++      unsigned max_users, unsigned base)
++{
++   static int on = -1;
++   unsigned u;
++   if (on < 0)
++      on = string_is_empty(getenv("PP_RA_PORT_MAP")) ? 0 : 1;
++   if (     !on
++         || base >= max_users
++         || pp_user_hotkey_held(input_st, settings, joypad, sec_joypad, base))
++      return -1;
++   for (u = 0; u < max_users; u++)
++      if (     u != base
++            && settings->uints.input_remap_ports[u] == settings->uints.input_remap_ports[base]
++            && pp_user_hotkey_held(input_st, settings, joypad, sec_joypad, u))
++         return (int)u;
++   return -1;
++}
++
+ void input_driver_collect_system_input(input_driver_state_t *input_st,
+       settings_t *settings, input_bits_t *current_bits)
+ {
+@@ -6818,6 +6864,7 @@
+    uint8_t max_users                   = settings->uints.input_max_users;
+    uint8_t port                        = 0;
+    uint8_t hotkey_port                 = 0;
++   int pp_hotkey                       = -1;
+ #ifdef HAVE_MENU
+    bool all_users_control_menu         = settings->bools.input_all_users_control_menu;
+    bool display_kb                     = menu_input_dialog_get_display_kb();
+@@ -6827,6 +6874,16 @@
+          !(settings->bools.menu_unified_controls && !display_kb);
+ #endif
+    joypad_info.axis_threshold          = settings->floats.input_axis_threshold;
++
++   /* PaperPlane: the hotkey user for this frame (pp_hotkey_user, above). */
++   if (settings->bools.input_hotkey_follows_player1)
++   {
++      hotkey_port = settings->uints.input_remap_port_map[0][0];
++      if (hotkey_port >= MAX_USERS)
++         hotkey_port = 0;
++   }
++   pp_hotkey = pp_hotkey_user(input_st, settings, joypad, sec_joypad, max_users, hotkey_port);
++   hotkey_port = 0;
+ 
+    /* Gather input from each (enabled) joypad */
+    for (port = 0; port < (int)max_users; port++)
+@@ -6930,6 +6987,8 @@
+          if (hotkey_port >= MAX_USERS)
+             hotkey_port = 0;
+       }
++      if (pp_hotkey >= 0)
++         hotkey_port = (uint8_t)pp_hotkey;
+ 
+       input_keys_pressed(
+             port,

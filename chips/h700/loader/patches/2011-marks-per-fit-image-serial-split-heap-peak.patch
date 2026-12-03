@@ -1,0 +1,141 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] bootstage: marks per FIT image, serial_init split, heap peak
+
+PaperPlane, RG SP, diagnostics "diag" (records only).
+
+- SPL: pp_spl_ld_atf, pp_spl_ld_uboot, pp_spl_ld_fdt after each FIT image
+  is read and placed (load_simple_fit()).
+- U-Boot proper: serial_check_stdout() split into pp_s_find, pp_s_bind,
+  pp_s_probe durations (accum; 3 ms or more only; pp_initcall_span() of
+  patch 2006).
+- pp_heap_peak=0x<bytes> at start_kernel: dlmalloc's high-water mark, to
+  size CONFIG_SYS_MALLOC_LEN from a real boot. Recorded before pp_jump,
+  which stays the last record.
+
+---
+--- a/common/spl/spl_fit.c
++++ b/common/spl/spl_fit.c
+@@ -369,7 +369,18 @@
+ 			image_info->entry_point = FDT_ERROR;
+ 	}
+ 	log_debug("- done loading\n");
++#if CONFIG_IS_ENABLED(BOOTSTAGE)
++	{
++		/* PaperPlane: one mark per image read (and placed) */
++		const char *pp_name = fit_get_name(fit, node, NULL);
+ 
++		bootstage_mark_name(BOOTSTAGE_ID_ALLOC,
++				    !strcmp(pp_name, "atf") ? "pp_spl_ld_atf" :
++				    !strcmp(pp_name, "uboot") ? "pp_spl_ld_uboot" :
++				    "pp_spl_ld_fdt");
++	}
++#endif
++
+ 	upl_add_image(fit, node, load_addr, length);
+ 
+ 	return 0;
+--- a/drivers/serial/serial-uclass.c
++++ b/drivers/serial/serial-uclass.c
+@@ -21,6 +21,22 @@
+ #include <linux/build_bug.h>
+ #include <linux/delay.h>
+ 
++/*
++ * PaperPlane: serial_check_stdout() split into three durations (U-Boot proper
++ * with bootstage; records of 3 ms or more only, pp_initcall_span(),
++ * common/bootstage.c): finding the node, binding it, probing it.
++ */
++#if CONFIG_IS_ENABLED(BOOTSTAGE) && !defined(CONFIG_XPL_BUILD)
++#include <initcall.h>
++#define PP_SPAN_START(v)	ulong v = timer_get_boot_us()
++#define PP_SPAN_RESTART(v)	(v = timer_get_boot_us())
++#define PP_SPAN_END(v, name)	pp_initcall_span(v, name)
++#else
++#define PP_SPAN_START(v)
++#define PP_SPAN_RESTART(v)
++#define PP_SPAN_END(v, name)
++#endif
++
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+ /*
+@@ -34,6 +50,7 @@
+ 	int node = -1;
+ 	const char *str, *p;
+ 	int namelen;
++	PP_SPAN_START(pp_t);
+ 
+ 	/* Check for a chosen console */
+ 	str = fdtdec_get_chosen_prop(blob, "stdout-path");
+@@ -56,16 +73,22 @@
+ 		node = fdt_path_offset(blob, "console");
+ 	if (!uclass_get_device_by_of_offset(UCLASS_SERIAL, node, devp))
+ 		return 0;
++	PP_SPAN_END(pp_t, "pp_s_find");
+ 
+ 	/*
+ 	 * If the console is not marked to be bound before relocation, bind it
+ 	 * anyway.
+ 	 */
++	PP_SPAN_RESTART(pp_t);
+ 	if (node > 0 && !lists_bind_fdt(gd->dm_root, offset_to_ofnode(node),
+ 					devp, NULL, false)) {
+-		if (device_get_uclass_id(*devp) == UCLASS_SERIAL &&
+-		    !device_probe(*devp))
++		PP_SPAN_END(pp_t, "pp_s_bind");
++		PP_SPAN_RESTART(pp_t);
++		if (device_get_uclass_id(*devp) == UCLASS_SERIAL &&
++		    !device_probe(*devp)) {
++			PP_SPAN_END(pp_t, "pp_s_probe");
+ 			return 0;
++		}
+ 	}
+ 
+ 	return -ENODEV;
+--- a/common/dlmalloc.c
++++ b/common/dlmalloc.c
+@@ -687,6 +687,12 @@
+ 
+ /* The maximum via either sbrk or mmap */
+ static unsigned long max_total_mem = 0;
++
++/* PaperPlane: the malloc area's high-water mark (bytes), for a boot record */
++unsigned long pp_malloc_peak(void)
++{
++	return max_sbrked_mem;
++}
+ 
+ /* internal working copy of mallinfo */
+ static struct mallinfo current_mallinfo = {  0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+--- a/arch/arm/lib/bootm.c
++++ b/arch/arm/lib/bootm.c
+@@ -77,10 +77,28 @@
+ }
+ #endif
+ 
++#if defined(CONFIG_BOOTSTAGE_FDT) && !CONFIG_IS_ENABLED(SYS_MALLOC_SIMPLE)
++unsigned long pp_malloc_peak(void);
++#endif
++
+ static void announce_and_cleanup(int fake)
+ {
+ 	bootstage_mark_name(BOOTSTAGE_ID_BOOTM_HANDOFF, "start_kernel");
+ #ifdef CONFIG_BOOTSTAGE_FDT
++#if !CONFIG_IS_ENABLED(SYS_MALLOC_SIMPLE)
++	{
++		/*
++		 * PaperPlane: the most the malloc area held (dlmalloc's sbrk
++		 * high-water mark), in the record's name, to size
++		 * CONFIG_SYS_MALLOC_LEN from a real boot.
++		 */
++		static char pp_heap[32];
++
++		snprintf(pp_heap, sizeof(pp_heap), "pp_heap_peak=0x%lx",
++			 pp_malloc_peak());
++		bootstage_mark_name(BOOTSTAGE_ID_ALLOC, pp_heap);
++	}
++#endif
+ 	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_jump");
+ 	bootstage_fdt_add_report();
+ #endif

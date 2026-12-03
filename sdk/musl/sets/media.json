@@ -1,0 +1,71 @@
+{
+ "note": "The build packages of the menu's pp-media (its scripts/build_media.sh), installed offline on the musl SDK (sdk/musl/base.json) by sdk/musl/Dockerfile (stage set). The set is what `apk add gcc musl-dev linux-headers make binutils zlib-dev zlib-static xz` installed on the base image in the earlier build image, less the base set (Alpine 3.20 is end of life: its repository does not change). Pins: size and apk's checksum (C:) from that image's package database, written by apk after checking the signed APKINDEX; sha256 recorded at the first download after apk checked the file's signature and the checksum. Build only.",
+ "request": "gcc musl-dev linux-headers make binutils zlib-dev zlib-static xz",
+ "base_image": "alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+ "repository": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main",
+ "apks": [
+  {
+   "package": "linux-headers",
+   "version": "6.6-r0",
+   "file": "linux-headers-6.6-r0.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/linux-headers-6.6-r0.apk",
+   "size": 1597601,
+   "apk_checksum": "Q1LsBQukNBaoRrb1vt6GKh/kP08zo=",
+   "sha256": "bc25332bdecc5327393b7cdb626d81250e17bcb387005ec6d52d3fa09b6cac1b"
+  },
+  {
+   "package": "make",
+   "version": "4.4.1-r2",
+   "file": "make-4.4.1-r2.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/make-4.4.1-r2.apk",
+   "size": 121195,
+   "apk_checksum": "Q1LPYuiSNV6eOgg1jiZYT61w6kz8Y=",
+   "sha256": "31ea6d6e49f4d7fed93d821958b81978a4abe8431d416ffa23c13871afe10d68"
+  },
+  {
+   "package": "pkgconf",
+   "version": "2.2.0-r0",
+   "file": "pkgconf-2.2.0-r0.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/pkgconf-2.2.0-r0.apk",
+   "size": 54181,
+   "apk_checksum": "Q1IRlBfOKTj7+k9WDDxfAMLsvowg4=",
+   "sha256": "1ca5e711dc77a83892cda3c1c7eab847f50860c699507cf2b04a36e3f983514b"
+  },
+  {
+   "package": "xz",
+   "version": "5.8.3-r0",
+   "file": "xz-5.8.3-r0.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/xz-5.8.3-r0.apk",
+   "size": 70739,
+   "apk_checksum": "Q1OTPcGBvQqB7RmR2E7vrcgX+tfHw=",
+   "sha256": "6e5c044753d55ff30d9493829bc7ca6c05b9cb98e2f03843ce014c43dc163b12"
+  },
+  {
+   "package": "xz-libs",
+   "version": "5.8.3-r0",
+   "file": "xz-libs-5.8.3-r0.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/xz-libs-5.8.3-r0.apk",
+   "size": 117354,
+   "apk_checksum": "Q1kv8jT01P7iABKGKm5dGibu44PRM=",
+   "sha256": "461900d59852c0ed5cd4c3c31aca156a2e10667cf804d5305ea597c1d68746d3"
+  },
+  {
+   "package": "zlib-dev",
+   "version": "1.3.2-r0",
+   "file": "zlib-dev-1.3.2-r0.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/zlib-dev-1.3.2-r0.apk",
+   "size": 34561,
+   "apk_checksum": "Q1RuzQ1v6BPPK0fyGI1tarxw1Nz10=",
+   "sha256": "ddb990c3fb0307ff1521be9550d39d13e9779208d023d89a5d3baccf244f7388"
+  },
+  {
+   "package": "zlib-static",
+   "version": "1.3.2-r0",
+   "file": "zlib-static-1.3.2-r0.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/zlib-static-1.3.2-r0.apk",
+   "size": 58408,
+   "apk_checksum": "Q1olVv0hKbzBD/Cv88+H3Poni7A5M=",
+   "sha256": "7efd739be719ad5ae2443a2fb0db32cd09b91da5bb2586d003d1cffa840e669c"
+  }
+ ]
+}

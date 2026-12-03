@@ -1,0 +1,14 @@
+{
+  "comment": "ppsntp, PaperPlane's SNTP client for the clock.",
+  "format": 1,
+  "name": "ppsntp",
+  "version": "1",
+  "licence": "GPL-2.0-only",
+  "build": {
+    "sdk": "musl",
+    "script": "packages/ppsntp/build.sh",
+    "inputs": ["packages/ppsntp/ppsntp.c"],
+    "outputs": ["ppsntp"],
+    "toolchain": "Alpine 3.20 gcc 13.2.1_git20240309-r1, musl-dev 1.2.5-r4, binutils 2.42-r1 (sdk/musl)"
+  }
+}

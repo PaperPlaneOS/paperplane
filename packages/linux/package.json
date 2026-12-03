@@ -1,0 +1,39 @@
+{
+  "comment": "Linux 7.2 for every chip: the source, and the patches every chip's kernel carries (packages/linux/patches, applied first, in number order). Each chip's own series and kernels are chips/<chip>/kernel/kernels.json; tools/build_kernel.sh <chip> <kernel> builds one. Patch numbers never collide: 0001-0999 here, 1001-1999 the RK3326's, 2001-2999 the H700's. Each patch file's first line (Origin:) and its entry here say where it comes from (by: ours, or the project, commit and path it was taken from; sha256_as_published: the file as that project publishes it, without PaperPlane's Origin: line), for THIRD_PARTY.md. fuzz: 0 = applied exactly (no fuzz, no offset); 2 = as the project applies it (patch's fuzz of 2), only the hunks listed in fuzzed_hunks may need fuzz.",
+  "format": 1,
+  "name": "linux",
+  "version": "7.2",
+  "licence": "GPL-2.0 WITH Linux-syscall-note (COPYING)",
+  "source": {
+    "name": "linux",
+    "version": "7.2",
+    "file": "linux-7.2.tar.xz",
+    "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.2.tar.xz",
+    "sha256": "f9fef3d14c0df53819026f4be74459835c2a0b0dcbf5b5bbd9ea19f0829402b3",
+    "licence": "GPL-2.0 WITH Linux-syscall-note (COPYING)",
+    "pinned_by": "ROCKNIX's H700 linux package (packages/linux/package.mk), the same hash"
+  },
+  "patches": [
+    {
+      "file": "0001-init-log-arm-counter-at-kernel-start.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "0002-module-vermagic-pp1.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "0003-video-logo-the-paperplane-logo-as-a-file.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    }
+  ]
+}

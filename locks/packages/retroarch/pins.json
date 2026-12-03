@@ -1,0 +1,17 @@
+{
+ "format": 1,
+ "of": "packages/retroarch/pins.json",
+ "comment": "The expected outputs of packages/retroarch/pins.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "outputs": {
+   "rk3326": {
+    "sha256": "61f0e386ef9e340d0db47e789db060f26d8d9ae23daa7550accc1a6fd8b75b13",
+    "bytes": 12699032
+   },
+   "h700": {
+    "sha256": "6011373830949912dafa90137f9556c415792df86d4842c9362f8ff9ce7dbf18",
+    "bytes": 12699032
+   }
+  }
+ }
+}

@@ -1,0 +1,47 @@
+{
+  "note": "Firmware for the RK3326 images, loaded by mainline's rtl8xxxu from linux-firmware at the commit pinned in packages/linux-firmware/package.json; the builder checks sha256 and bytes (image/wireless.py load_firmware), the licence beside each file.",
+  "source": {
+    "name": "linux-firmware",
+    "tag": "20261019",
+    "commit": "a2dcb924f0897368b0b4f305cbf9808cdda90ce0",
+    "repository": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git",
+    "mirror": "https://gitlab.com/kernel-firmware/linux-firmware.git",
+    "same_as": "packages/linux-firmware/package.json source (the pinned commit)",
+    "whence_sha256": "0dd59e46f1e5d33d112236b17cb6de9d8f46fbf8fd09685cb474eb70a55f4da1",
+    "checked": "Both files and WHENCE fetched from git.kernel.org and gitlab.com at the commit, byte identical; WHENCE equals the RG SP manifest's whence_sha256."
+  },
+  "driver": "rtl8xxxu (Linux 7.2 drivers/net/wireless/realtek/rtl8xxxu: core.c device table 0bda:f179 -> 8188f, 0bda:8179 -> 8188e; 8188f.c and 8188e.c firmware names).",
+  "files": [
+    {
+      "name": "rtlwifi/rtl8188fufw.bin",
+      "package": "linux-firmware",
+      "file": "rtlwifi/rtl8188fufw.bin",
+      "image_path": "/lib/firmware/rtlwifi/rtl8188fufw.bin",
+      "sha256": "e6189d6d7032b83f0ed4284629c43db66262449a866f33fd329e611239f62e1f",
+      "bytes": 21020,
+      "for": "The A10 Mini V4's RTL8188FU (rtl8xxxu 8188f.c)",
+      "licence": "LICENCE.rtlwifi_firmware.txt",
+      "whence": "Driver: rtl8xxxu; Info: rtl8188fu taken from Realtek driver RTL8188FU_Linux_v4.3.23.6_20964.20170110; Licence: Redistributable. See LICENCE.rtlwifi_firmware.txt (WHENCE lines 3645-3650)"
+    },
+    {
+      "name": "rtlwifi/rtl8188eufw.bin",
+      "package": "linux-firmware",
+      "file": "rtlwifi/rtl8188eufw.bin",
+      "image_path": "/lib/firmware/rtlwifi/rtl8188eufw.bin",
+      "sha256": "2ff74315287529dec2e50eb57d6e0c97d2116f28ae166773ccdf93b6360000c4",
+      "bytes": 15262,
+      "for": "The R36S's RTL8188EUS (rtl8xxxu 8188e.c)",
+      "licence": "LICENCE.rtlwifi_firmware.txt",
+      "whence": "Driver: rtl8xxxu; Info: rtl8188eu taken from Realtek driver version v5.2.2.4_25483.20171222; Version 28.0; Licence: Redistributable. See LICENCE.rtlwifi_firmware.txt (WHENCE lines 3657-3662)"
+    },
+    {
+      "name": "rtlwifi/LICENCE.rtlwifi_firmware.txt",
+      "package": "linux-firmware",
+      "file": "LICENSES/LICENCE.rtlwifi_firmware.txt",
+      "image_path": "/lib/firmware/rtlwifi/LICENCE.rtlwifi_firmware.txt",
+      "sha256": "a61351665b4f264f6c631364f85b907d8f8f41f8b369533ef4021765f9f3b62e",
+      "bytes": 2115,
+      "for": "Realtek's terms (LICENSES/LICENCE.rtlwifi_firmware.txt at the same commit, as pinned in manifest/h700-firmware.json), beside the firmware as on the RG SP."
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline: the charger's DC detect pin, as the A10
+ * Mini V4's and the R36S's 4.4 trees have it (rk3326-a10mini-v4-60hz-30m.dtb, rk3326-r36s-v30.dtb: the charger node's
+ * dc_det_gpio = <&gpio0 11 GPIO_ACTIVE_HIGH>, GPIO0_B3, and its pin in the PMIC's default pinctrl with pull none),
+ * for kernel patch 1017 (online and status from the pin; the BOOST off while a
+ * charger is in, as 4.4's driver did, with paperplane,dc-boost-off). The pin's pinctrl node is ROCKNIX's dc_det
+ * (rk3326-gameconsole-r3xs.dtsi: GPIO0_B3, pull none), unused there. No charge voltage, current, limit or
+ * termination value changes: the battery node is rk3326-pp-common.dtsi's.
+ */
+
+&rk817 {
+	pinctrl-0 = <&pmic_int>, <&i2s1_2ch_mclk>, <&dc_det>;
+};
+
+&rk817_charger {
+	paperplane,dc-det-gpios = <&gpio0 RK_PB3 GPIO_ACTIVE_HIGH>;
+	paperplane,dc-boost-off;
+};

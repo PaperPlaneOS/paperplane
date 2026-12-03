@@ -1,0 +1,654 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+RetroArch for PaperPlane: settings saved trimmed and never to the read-only root, the picture turned
+with the panel (video_rotation 2), a second GBM format, the menu's timing lines, HTTP and TLS failures
+said in the log (and no crash without a CA bundle), a keyboard dialog closed with RetroArch's menu. Upstream text below each "PaperPlane:" comment says why.
+
+diff --color -ruN a/command.c b/command.c
+--- a/command.c	2025-11-20 08:17:08
++++ b/command.c	2026-11-10 07:57:18
+@@ -1275,6 +1275,114 @@
+ }
+ 
+ #ifdef HAVE_CONFIGFILE
++/* PaperPlane: after a save to $PP_RA_CONFIG_SAVE, keep in it only the settings that differ
++ * from the image's own: config_save_file writes every setting (about 3,150), so each launch
++ * would read them all back, and a later change to the image's settings would never reach a
++ * card that had saved once. $PP_RA_CONFIG_DEFAULTS is a full save made by this same binary
++ * from the root's retroarch.cfg alone (the menu's scripts/make_ra_defaults.sh). A line is
++ * dropped if it has the same value there, or if any other file in this run's --appendconfig
++ * list sets that key: those are read after the saved file at every launch (the protected
++ * settings, the menu's runtime file, the user's retroarch-append.cfg), so a copy here would
++ * never be used and would outlive its line there. Everything else is kept, keys the defaults
++ * file does not have included. With no defaults file, or on any error, the full file stays,
++ * as before. Written to <path>.tmp, then renamed over the file. */
++#include <unistd.h> /* fsync */
++#define PP_TRIM_MAX_LATER 8
++static void pp_trim_saved_config(const char *path)
++{
++   const char *defaults_path = getenv("PP_RA_CONFIG_DEFAULTS");
++   config_file_t *later[PP_TRIM_MAX_LATER];
++   config_file_t *defaults   = NULL;
++   config_file_t *saved      = NULL;
++   config_file_t *out        = NULL;
++   struct config_entry_list *e;
++   char list[PATH_MAX_LENGTH];
++   char tmp[PATH_MAX_LENGTH];
++   char *save_ptr            = NULL;
++   char *tok;
++   unsigned n_later = 0, kept = 0, same = 0, later_set = 0, i;
++   bool ok                   = false;
++
++   if (string_is_empty(defaults_path))
++      return;
++   if (!(defaults = config_file_new_from_path_to_string(defaults_path)))
++   {
++      fprintf(stderr, "PP_CONFIG_TRIM none: no defaults file %s\n", defaults_path);
++      return;
++   }
++   if (!(saved = config_file_new_from_path_to_string(path)))
++   {
++      config_file_free(defaults);
++      fprintf(stderr, "PP_CONFIG_TRIM none: cannot read %s\n", path);
++      return;
++   }
++   if (!path_is_empty(RARCH_PATH_CONFIG_APPEND))
++   {
++      strlcpy(list, path_get(RARCH_PATH_CONFIG_APPEND), sizeof(list));
++      for (tok = strtok_r(list, "|", &save_ptr); tok && n_later < PP_TRIM_MAX_LATER;
++            tok = strtok_r(NULL, "|", &save_ptr))
++      {
++         if (string_is_empty(tok) || string_is_equal(tok, path))
++            continue;
++         if ((later[n_later] = config_file_new_from_path_to_string(tok)))
++            n_later++;
++      }
++   }
++
++   out = config_file_new_alloc();
++   for (e = saved->entries; out && e; e = e->next)
++   {
++      struct config_entry_list *d;
++      bool set_later = false;
++      if (!e->key || !e->value)
++         continue;
++      d = config_get_entry(defaults, e->key);
++      if (d && d->value && string_is_equal(d->value, e->value))
++      {
++         same++;
++         continue;
++      }
++      for (i = 0; i < n_later && !set_later; i++)
++         set_later = config_get_entry(later[i], e->key) != NULL;
++      if (set_later)
++      {
++         later_set++;
++         continue;
++      }
++      config_set_string(out, e->key, e->value);
++      kept++;
++   }
++
++   /* config_file_write writes nothing for a file with no entries and does not check the
++    * write, so the file is written here: every error leaves the full file in place. */
++   snprintf(tmp, sizeof(tmp), "%s.tmp", path);
++   if (out)
++   {
++      FILE *fh = fopen(tmp, "wb");
++      if (fh)
++      {
++         config_file_dump(out, fh, true);
++         ok = !ferror(fh) && fflush(fh) == 0 && fsync(fileno(fh)) == 0;
++         ok = (fclose(fh) == 0) && ok;
++      }
++   }
++   if (ok && rename(tmp, path) == 0)
++      fprintf(stderr, "PP_CONFIG_TRIM kept=%u same=%u later=%u\n", kept, same, later_set);
++   else
++   {
++      filestream_delete(tmp);
++      fprintf(stderr, "PP_CONFIG_TRIM failed: the full file stays\n");
++   }
++   fflush(stderr);
++
++   if (out)
++      config_file_free(out);
++   for (i = 0; i < n_later; i++)
++      config_file_free(later[i]);
++   config_file_free(saved);
++   config_file_free(defaults);
++}
++
+ static size_t command_event_save_config(const char *config_path,
+    char *s, size_t len)
+ {
+@@ -1289,6 +1397,13 @@
+ #endif
+    if (path_exists && config_save_file(config_path))
+    {
++      /* PaperPlane: trimmed (see pp_trim_saved_config), then read by the menu, which then
++       * reads this file at every launch. */
++      const char *pp_to = getenv("PP_RA_CONFIG_SAVE");
++      if (!string_is_empty(pp_to) && string_is_equal(config_path, pp_to))
++         pp_trim_saved_config(config_path);
++      fprintf(stderr, "PP_CONFIG_SAVED %s\n", config_path);
++      fflush(stderr);
+ #if IOS
+       char tmp[PATH_MAX_LENGTH] = {0};
+       fill_pathname_abbreviate_special(tmp, config_path, sizeof(tmp));
+@@ -2079,6 +2194,19 @@
+                }
+                else
+                {
++                  /* PaperPlane: the --config file is on the read-only root. A save of it
++                   * goes to $PP_RA_CONFIG_SAVE on the game card instead, which is then this
++                   * run's config file. Any other config file is saved where it is. */
++                  const char *pp_from = getenv("PP_RA_CONFIG_FROM");
++                  const char *pp_to   = getenv("PP_RA_CONFIG_SAVE");
++                  if (     !string_is_empty(pp_from)
++                        && !string_is_empty(pp_to)
++                        && string_is_equal(path_get(RARCH_PATH_CONFIG), pp_from))
++                  {
++                     RARCH_LOG("[Config] PaperPlane: saving to \"%s\", not the read-only \"%s\".\n",
++                           pp_to, pp_from);
++                     path_set(RARCH_PATH_CONFIG, pp_to);
++                  }
+                   msg_cat = MESSAGE_QUEUE_CATEGORY_SUCCESS;
+                   _len    = command_event_save_config(path_get(RARCH_PATH_CONFIG), msg, sizeof(msg));
+                }
+diff --color -ruN a/gfx/display_servers/dispserv_kms.c b/gfx/display_servers/dispserv_kms.c
+--- a/gfx/display_servers/dispserv_kms.c	2025-11-20 08:17:08
++++ b/gfx/display_servers/dispserv_kms.c	2026-11-10 07:57:18
+@@ -33,6 +33,7 @@
+ #include "../video_crt_switch.h" /* Needed to set aspect for low resolution in Linux */
+ #include "../common/drm_common.h"
+ #include "../../verbosity.h"
++#include "../../command.h" /* PaperPlane: missing upstream, needed without widgets */
+ 
+ typedef struct
+ {
+diff --color -ruN a/gfx/drivers/gl2.c b/gfx/drivers/gl2.c
+--- a/gfx/drivers/gl2.c	2025-11-20 08:17:08
++++ b/gfx/drivers/gl2.c	2026-11-10 07:57:18
+@@ -374,6 +374,33 @@
+    return &gl2_tex_coords[0];
+ }
+ 
++/* PaperPlane: the menu, the on-screen messages and their background are drawn with
++ * mvp_no_rot, so without any rotation. This device's panel is mounted upside down and
++ * video_rotation turns the game's picture to match it; the same screen rotation (video_rotation
++ * only, never the core's own rotation) is applied to those too, so that RGUI is the right way
++ * up. With video_rotation 0 this is mvp_no_rot itself. */
++static math_matrix_4x4 pp_screen_mvp_m;
++static math_matrix_4x4 *pp_screen_mvp(gl2_t *gl)
++{
++   math_matrix_4x4 rot  = {{ 0.0f }};
++   settings_t *settings = config_get_ptr();
++   unsigned turns       = settings ? settings->uints.video_rotation % 4 : 0;
++   float radians, cosine, sine;
++
++   if (!turns)
++      return &gl->mvp_no_rot;
++   radians                 = M_PI * (90.0f * turns) / 180.0f;
++   cosine                  = cosf(radians);
++   sine                    = sinf(radians);
++   MAT_ELEM_4X4(rot, 0, 0) = cosine;
++   MAT_ELEM_4X4(rot, 0, 1) = -sine;
++   MAT_ELEM_4X4(rot, 1, 0) = sine;
++   MAT_ELEM_4X4(rot, 1, 1) = cosine;
++   MAT_ELEM_4X4(rot, 3, 3) = 1.0f;
++   matrix_4x4_multiply(pp_screen_mvp_m, rot, gl->mvp_no_rot);
++   return &pp_screen_mvp_m;
++}
++
+ static void *gfx_display_gl2_get_default_mvp(void *data)
+ {
+    gl2_t *gl = (gl2_t*)data;
+@@ -381,7 +408,7 @@
+    if (!gl)
+       return NULL;
+ 
+-   return &gl->mvp_no_rot;
++   return pp_screen_mvp(gl); /* PaperPlane */
+ }
+ 
+ static GLenum gfx_display_prim_to_gl_enum(
+@@ -520,7 +547,7 @@
+    gl->shader->set_coords(gl->shader_data, draw->coords);
+    gl->shader->set_mvp(gl->shader_data,
+          draw->matrix_data ? (math_matrix_4x4*)draw->matrix_data
+-      : (math_matrix_4x4*)&gl->mvp_no_rot);
++      : pp_screen_mvp(gl)); /* PaperPlane */
+ 
+ 
+    glDrawArrays(gfx_display_prim_to_gl_enum(
+@@ -821,7 +848,7 @@
+    {
+       gl->shader->set_coords(gl->shader_data, coords);
+       gl->shader->set_mvp(gl->shader_data,
+-            &gl->mvp_no_rot);
++            pp_screen_mvp(gl)); /* PaperPlane */
+    }
+ 
+    glDrawArrays(GL_TRIANGLES, 0, coords->vertices);
+@@ -3232,7 +3259,7 @@
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glBlendEquation(GL_FUNC_ADD);
+ 
+-   gl->shader->set_mvp(gl->shader_data, &gl->mvp_no_rot);
++   gl->shader->set_mvp(gl->shader_data, pp_screen_mvp(gl)); /* PaperPlane */
+ 
+    uniform_param.type              = UNIFORM_4F;
+    uniform_param.enabled           = true;
+@@ -3326,7 +3353,7 @@
+    gl->coords.vertices    = 4;
+ 
+    gl->shader->set_coords(gl->shader_data, &gl->coords);
+-   gl->shader->set_mvp(gl->shader_data, &gl->mvp_no_rot);
++   gl->shader->set_mvp(gl->shader_data, pp_screen_mvp(gl)); /* PaperPlane */
+ 
+    glEnable(GL_BLEND);
+ 
+diff --color -ruN a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
+--- a/gfx/drivers_context/drm_ctx.c	2025-11-20 08:17:08
++++ b/gfx/drivers_context/drm_ctx.c	2026-11-10 07:57:18
+@@ -207,6 +207,12 @@
+ }
+ 
+ #ifdef HAVE_EGL
++/* PaperPlane: SDL's KMSDRM backend renders on this device's libmali with GBM_FORMAT_ARGB8888
++ * (seen working on the hardware). Whether libmali offers an XRGB8888 config is not known, so
++ * ARGB8888 is tried first and upstream's XRGB8888 second. drmModeAddFB below uses depth 24,
++ * so the display ignores alpha either way. */
++static uint32_t pp_gbm_format = GBM_FORMAT_ARGB8888;
++
+ static bool gbm_choose_xrgb8888_cb(void *display_data, EGLDisplay dpy, EGLConfig config)
+ {
+    EGLint r, g, b, id;
+@@ -226,7 +232,7 @@
+    if (!egl_get_config_attrib(dpy, config, EGL_NATIVE_VISUAL_ID, &id))
+       return false;
+ 
+-   return id == GBM_FORMAT_XRGB8888;
++   return (uint32_t)id == pp_gbm_format;
+ }
+ 
+ #define DRM_EGL_ATTRIBS_BASE \
+@@ -883,24 +889,43 @@
+    drm->fb_width                   = g_drm_mode->hdisplay;
+    drm->fb_height                  = g_drm_mode->vdisplay;
+ 
+-   /* Create GBM surface. */
+-   drm->gbm_surface                = gbm_surface_create(
+-         drm->gbm_dev,
+-         drm->fb_width,
+-         drm->fb_height,
+-         GBM_FORMAT_XRGB8888,
+-         GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
++   /* Create GBM surface. PaperPlane: with a second try, see pp_gbm_format. */
++   for (i = 0; i < 2; i++)
++   {
++      bool pp_ok = false;
++      pp_gbm_format = (i == 0) ? GBM_FORMAT_ARGB8888 : GBM_FORMAT_XRGB8888;
++      drm->gbm_surface                = gbm_surface_create(
++            drm->gbm_dev,
++            drm->fb_width,
++            drm->fb_height,
++            pp_gbm_format,
++            GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
+ 
++      if (drm->gbm_surface)
++      {
++#ifdef HAVE_EGL
++         pp_ok = gfx_ctx_drm_egl_set_video_mode(drm);
++#else
++         pp_ok = true;
++#endif
++      }
++      RARCH_LOG("[KMS] PaperPlane: GBM format 0x%08x %s.\n",
++            (unsigned)pp_gbm_format, pp_ok ? "works" : "failed");
++      if (pp_ok)
++         break;
++#ifdef HAVE_EGL
++      egl_destroy(&drm->egl);
++#endif
++      if (drm->gbm_surface)
++         gbm_surface_destroy(drm->gbm_surface);
++      drm->gbm_surface = NULL;
++   }
++
+    if (!drm->gbm_surface)
+    {
+       RARCH_ERR("[KMS] Couldn't create GBM surface.\n");
+       goto error;
+    }
+-
+-#ifdef HAVE_EGL
+-   if (!gfx_ctx_drm_egl_set_video_mode(drm))
+-      goto error;
+-#endif
+ 
+    drm->bo   = gbm_surface_lock_front_buffer(drm->gbm_surface);
+ 
+diff --color -ruN a/gfx/video_driver.c b/gfx/video_driver.c
+--- a/gfx/video_driver.c	2025-11-20 08:17:08
++++ b/gfx/video_driver.c	2026-11-10 07:57:18
+@@ -15,6 +15,8 @@
+  */
+ 
+ #include <stdlib.h>
++#include <stdio.h>
++#include <time.h>
+ #include <math.h>
+ 
+ #include <retro_inline.h>
+@@ -4341,7 +4343,40 @@
+          video_st->flags |=  VIDEO_FLAG_ACTIVE;
+       else
+          video_st->flags &= ~VIDEO_FLAG_ACTIVE;
++      {
++         /* PaperPlane: read by the menu, for its timing log. */
++         static bool pp_first_frame = true;
++         if (pp_first_frame)
++         {
++            struct timespec pp_ts;
++            pp_first_frame = false;
++            clock_gettime(CLOCK_MONOTONIC, &pp_ts);
++            fprintf(stderr, "PP_TIMING ra_first_frame %llu\n",
++                  (unsigned long long)pp_ts.tv_sec * 1000ULL
++                  + (unsigned long long)pp_ts.tv_nsec / 1000000ULL);
++            fflush(stderr);
++         }
++      }
+    }
++
++   /* PaperPlane: a marker for the menu: the first frame drawn with RetroArch's menu open, and the first
++    * without it after, read by the menu for its log. */
++#ifdef HAVE_MENU
++   {
++      static bool pp_menu_drawn;
++      bool pp_alive = (video_info.menu_st_flags & MENU_ST_FLAG_ALIVE) ? true : false;
++      if (pp_alive != pp_menu_drawn)
++      {
++         struct timespec pp_ts;
++         pp_menu_drawn = pp_alive;
++         clock_gettime(CLOCK_MONOTONIC, &pp_ts);
++         fprintf(stderr, "PP_TIMING %s %llu\n", pp_alive ? "ra_menu_drawn" : "ra_menu_gone",
++               (unsigned long long)pp_ts.tv_sec * 1000ULL
++               + (unsigned long long)pp_ts.tv_nsec / 1000000ULL);
++         fflush(stderr);
++      }
++   }
++#endif
+ 
+    video_st->frame_count++;
+ 
+diff --color -ruN a/libretro-common/net/net_http.c b/libretro-common/net/net_http.c
+--- a/libretro-common/net/net_http.c	2025-11-20 08:17:08
++++ b/libretro-common/net/net_http.c	2026-11-10 07:57:18
+@@ -115,8 +115,15 @@
+ 
+    request_t request;
+    response_t response;
++   /* PaperPlane: where a transfer failed and errno there, for one log line (pp_http_why). */
++   const char *pp_stage;
++   int pp_errno;
+ };
+ 
++#include <errno.h>
++#define PP_FAIL(s, what, use_errno) do { if (!(s)->pp_stage) { (s)->pp_stage = (what); \
++   (s)->pp_errno = (use_errno) ? errno : -2; } } while (0)
++
+ struct http_connection_t
+ {
+    char *domain;
+@@ -888,7 +895,21 @@
+ 
+    snprintf(port_buf, sizeof(port_buf), "%hu", (unsigned short)port);
+ 
+-   getaddrinfo_retro(domain, port_buf, &hints, &addr);
++   {
++      /* PaperPlane: each lookup and what it gave, for retroarch-last.txt. */
++      char pp_list[200];
++      size_t pp_n = 0;
++      struct addrinfo *pp_a;
++      int pp_rc = getaddrinfo_retro(domain, port_buf, &hints, &addr);
++      pp_list[0] = '\0';
++      for (pp_a = addr; !pp_rc && pp_a && pp_n + 50 < sizeof(pp_list); pp_a = pp_a->ai_next)
++      {
++         char pp_host[64] = "?";
++         getnameinfo(pp_a->ai_addr, pp_a->ai_addrlen, pp_host, sizeof(pp_host), NULL, 0, NI_NUMERICHOST);
++         pp_n += snprintf(pp_list + pp_n, sizeof(pp_list) - pp_n, " %s", pp_host);
++      }
++      fprintf(stderr, "PP_HTTP lookup %s: %s%s\n", domain, pp_rc ? gai_strerror(pp_rc) : "ok", pp_list);
++   }
+    free(domain);
+ 
+    LOCK_DNS_CACHE();
+@@ -1184,6 +1205,7 @@
+       {
+          if (strncmp(response->data, "HTTP/1.", STRLEN_CONST("HTTP/1."))!=0)
+          {
++            PP_FAIL(state, "status line not HTTP/1.x", 0);
+             response->part = P_DONE;
+             state->err     = true;
+             return -1;
+@@ -1259,7 +1281,13 @@
+    if (newlen < 0 || state->err)
+    {
+       if (response->bodytype != T_FULL)
++         return false;
++      /* PaperPlane: with no length the body ends when the server closes the connection;
++       * upstream counted that as an error and kept no byte. A reset is still an error. */
++      if (errno != 0)
+          return false;
++      state->err          = false;
++      response->len       = response->pos;
+       response->part      = P_DONE;
+       if (response->buflen != response->len)
+          response->data      = (char*)realloc(response->data, response->len);
+@@ -1331,9 +1359,10 @@
+    {
+       response->pos += newlen;
+ 
+-      if (response->pos > response->len)
++      /* PaperPlane: T_LEN only; a body with no length (T_FULL) grows until the close. */
++      if (response->bodytype == T_LEN && response->pos > response->len)
+          return false;
+-      else if (response->pos == response->len)
++      else if (response->bodytype == T_LEN && response->pos == response->len)
+       {
+          response->part = P_DONE;
+          if (response->buflen != response->len)
+@@ -1428,7 +1457,10 @@
+       if (!state->conn)
+       {
+          if (!net_http_new_socket(state))
++         {
++            PP_FAIL(state, "no address (see the lookup line) or no socket", 0);
+             state->err = true;
++         }
+          return state->err;
+       }
+    }
+@@ -1436,15 +1468,24 @@
+    if (!state->conn->connected)
+    {
+       if (!net_http_connect(state))
++      {
++         PP_FAIL(state, "connect: refused, unreachable, no answer in 5 s or TLS (see PP_TLS)", 0);
+          state->err = true;
++      }
+       return state->err;
+    }
+ 
+    if (!state->request_sent)
+-      return net_http_send_request(state);
++   {
++      bool pp_done = net_http_send_request(state);
++      if (state->err)
++         PP_FAIL(state, "send", 1);
++      return pp_done;
++   }
+ 
+    response = (struct response*)&state->response;
+ 
++   errno = 0; /* PaperPlane: 0 below means the server closed the connection */
+ #ifdef HAVE_SSL
+    if (state->ssl && state->conn->ssl_ctx)
+       _len = ssl_socket_receive_all_nonblocking(state->conn->ssl_ctx, &state->err,
+@@ -1460,6 +1501,7 @@
+    {
+       if (_len < 0 || state->err)
+       {
++         PP_FAIL(state, "receive headers", 1);
+          net_http_conn_pool_remove(state->conn);
+          state->conn      = NULL;
+          state->err       = true;
+@@ -1474,6 +1516,7 @@
+    {
+       if (!net_http_receive_body(state, _len))
+       {
++         PP_FAIL(state, "receive body", 1);
+          net_http_conn_pool_remove(state->conn);
+          state->conn      = NULL;
+          state->err       = true;
+@@ -1618,5 +1661,21 @@
+  **/
+ bool net_http_error(struct http_t *state)
+ {
+-   return (state->err || state->response.status < 200 || state->response.status > 299);
++   bool failed = (state->err || state->response.status < 200 || state->response.status > 299);
++   /* PaperPlane: why, once per transfer, for retroarch-last.txt. */
++   if (failed && state->pp_errno != -1)
++   {
++      fprintf(stderr, "PP_HTTP failed %s://%s:%d/%s: %s%s%s, HTTP status %d, %u bytes, body %s\n",
++            state->ssl ? "https" : "http", state->request.domain, state->request.port,
++            state->request.path ? state->request.path : "",
++            state->pp_stage ? state->pp_stage : (state->err ? "error" : "status"),
++            state->pp_stage && state->pp_errno != -2 ? ": " : "",
++            !state->pp_stage || state->pp_errno == -2 ? "" :
++            state->pp_errno ? strerror(state->pp_errno) : "closed by the server",
++            state->response.status, (unsigned)state->response.pos,
++            state->response.bodytype == T_LEN ? "with length" :
++            state->response.bodytype == T_CHUNK ? "chunked" : "to close");
++      state->pp_errno = -1;
++   }
++   return failed;
+ }
+diff --color -ruN a/libretro-common/net/net_socket_ssl_bear.c b/libretro-common/net/net_socket_ssl_bear.c
+--- a/libretro-common/net/net_socket_ssl_bear.c	2025-11-20 08:17:08
++++ b/libretro-common/net/net_socket_ssl_bear.c	2026-11-10 07:57:18
+@@ -20,6 +20,7 @@
+  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+  */
+ 
++#include <stdio.h>
+ #include <net/net_socket_ssl.h>
+ #include <net/net_socket.h>
+ #include <encodings/base64.h>
+@@ -152,11 +153,17 @@
+  * statically allocatable mutex/etc */
+ static void initialize(void)
+ {
+-   void* certs_pem;
++   void* certs_pem = NULL;
+    if (TAs_NUM)
+       return;
+    /* filestream_read_file appends a NUL */
+-   filestream_read_file("/etc/ssl/certs/ca-certificates.crt", &certs_pem, NULL);
++   /* PaperPlane: with no CA bundle, upstream passed an unset pointer on (a crash). Now no
++    * certificate is trusted, so every TLS connection fails: closed, never open. */
++   if (!filestream_read_file("/etc/ssl/certs/ca-certificates.crt", &certs_pem, NULL) || !certs_pem)
++   {
++      fprintf(stderr, "PP_TLS no CA bundle at /etc/ssl/certs/ca-certificates.crt: TLS refused\n");
++      return;
++   }
+    append_certs_pem_x509((char*)certs_pem);
+    free(certs_pem);
+ }
+@@ -245,7 +252,12 @@
+       if (bearstate & BR_SSL_SENDAPP)
+          break; /* handshake done */
+       if (bearstate & BR_SSL_CLOSED)
++      {
++         /* PaperPlane: BearSSL's reason (bearssl_ssl.h, bearssl_x509.h), for retroarch-last.txt. */
++         fprintf(stderr, "PP_TLS handshake failed: BearSSL error %d\n",
++               br_ssl_engine_last_error(&state->sc.eng));
+          return -1; /* failed */
++      }
+    }
+ 
+    return 1;
+diff --color -ruN a/menu/menu_driver.c b/menu/menu_driver.c
+--- a/menu/menu_driver.c	2025-11-20 08:17:08
++++ b/menu/menu_driver.c	2026-11-10 09:34:30
+@@ -20,6 +20,8 @@
+ #include "../config.h"
+ #endif
+ 
++#include <stdio.h>
++#include <time.h>
+ #include <retro_timers.h>
+ #include <retro_math.h>
+ #include <file/file_path.h>
+@@ -6647,6 +6649,16 @@
+    /* Prevent stray input */
+    menu_st->input_driver_flushing_input = 2;
+ 
++   {
++      /* PaperPlane: read by the menu, for its log: RetroArch's menu was opened. */
++      struct timespec pp_ts;
++      clock_gettime(CLOCK_MONOTONIC, &pp_ts);
++      fprintf(stderr, "PP_TIMING ra_menu_open %llu\n",
++            (unsigned long long)pp_ts.tv_sec * 1000ULL
++            + (unsigned long long)pp_ts.tv_nsec / 1000000ULL);
++      fflush(stderr);
++   }
++
+ #ifdef HAVE_AUDIOMIXER
+    if (audio_enable_menu && audio_enable_menu_bgm)
+       audio_driver_mixer_play_menu_sound_looped(AUDIO_MIXER_SYSTEM_SLOT_BGM);
+@@ -6715,6 +6727,15 @@
+             &runloop_st->key_event,
+             &runloop_st->frontend_key_event,
+             false);
++   }
++
++   /* PaperPlane: close a keyboard dialog with the menu (F let go before X opens Search
++    * as F+X closes it), or every hotkey stays blocked in the game. */
++   if (menu_st->flags & MENU_ST_FLAG_INP_DLG_KB_DISPLAY)
++   {
++      input_keyboard_line_free(input_st);
++      menu_input_dialog_end();
++      input_st->flags &= ~INP_FLAG_KB_MAPPING_BLOCKED;
+    }
+ 
+    /* Prevent stray input */
+diff --color -ruN a/retroarch.c b/retroarch.c
+--- a/retroarch.c	2025-11-20 08:17:08
++++ b/retroarch.c	2026-11-10 07:57:18
+@@ -48,6 +48,7 @@
+ #endif
+ 
+ #include <stdio.h>
++#include <time.h>
+ #include <stdlib.h>
+ #include <stdarg.h>
+ #include <stdint.h>
+@@ -5947,6 +5948,15 @@
+    struct rarch_state *p_rarch         = &rarch_st;
+    runloop_state_t *runloop_st         = runloop_state_get_ptr();
+    video_driver_state_t *video_st      = video_state_get_ptr();
++   {
++      /* PaperPlane: read by the menu, for its timing log. */
++      struct timespec pp_ts;
++      clock_gettime(CLOCK_MONOTONIC, &pp_ts);
++      fprintf(stderr, "PP_TIMING ra_main %llu\n",
++            (unsigned long long)pp_ts.tv_sec * 1000ULL
++            + (unsigned long long)pp_ts.tv_nsec / 1000000ULL);
++      fflush(stderr);
++   }
+ #if defined(HAVE_CG) || defined(HAVE_GLSL) || defined(HAVE_SLANG) || defined(HAVE_HLSL)
+    video_st->flags   |= VIDEO_FLAG_SHADER_PRESETS_NEED_RELOAD;
+ #endif

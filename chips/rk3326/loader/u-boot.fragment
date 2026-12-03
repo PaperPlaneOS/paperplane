@@ -1,0 +1,34 @@
+# U-Boot variant D's options (packages/u-boot-rockchip-bsp/build.sh), merged into odroidgoa_defconfig.
+# merge_config.sh reads any line starting with "# CONFIG_x" as an option.
+
+# Silent console (patch 1003).
+CONFIG_SILENT_CONSOLE=y
+# Keeps U-Boot from adding console= to the kernel's bootargs (common/bootm.c).
+CONFIG_SILENT_U_BOOT_ONLY=y
+
+# The malloc area is not cleared at start-up.
+# With it on, U-Boot zeroes its 192 MiB malloc arena on every boot, a slow step at 600 MHz.
+# calloc() still zeroes what it returns (common/dlmalloc.c). Rockchip's Kconfig default for
+# its SoCs is off; only Hardkernel's odroidgoa defconfigs turn it on. Turned on per device in
+# the device data's boot.u_boot.malloc_clear, never by default.
+# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
+
+# Variant D's two options, with patches 1004-1006.
+# No stored environment. Without it U-Boot reads 32 KiB at 1 MiB into the boot card on every boot
+# (include/configs/odroidgoa.h), finds no valid CRC there and keeps the built-in
+# defaults: 9.4 ms for initr_env_switch (timing stamps, one boot). With this
+# the built-in environment is used directly and saveenv is not built. Nothing on the boot
+# path saves the environment.
+# Lost: values kept between boots (saveenv). A device that needs one, for example to boot
+# from internal eMMC with a boot counter or a slot choice, must not take this line.
+# CONFIG_ENV_IS_IN_MMC is not set
+CONFIG_ENV_IS_NOWHERE=y
+
+# No Rockchip vendor storage. Without it U-Boot reads 4 x 64 KiB at sector 7168 of the boot card to look
+# for an Ethernet address and a serial number: 13.5 ms (same boot). The device has no
+# Ethernet. The serial number then comes from the code after the vendor read, as it does
+# on a card with no vendor data.
+# Lost: U-Boot reads vendor storage from the boot device, so for a device that boots from
+# internal eMMC this drops the maker's serial number and Ethernet address (and rockusb's
+# vendor items). Such a device must not take this line. Booting from SD loses nothing.
+# CONFIG_ROCKCHIP_VENDOR_PARTITION is not set

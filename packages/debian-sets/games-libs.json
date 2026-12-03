@@ -1,0 +1,2870 @@
+{
+  "note": "Shared libraries for the RG SP's games (Mesa, RetroArch, the libretro cores): pinned Debian trixie packages, fetched and unpacked by tools/fetch_debian_set.sh into work/h700-libs/ (not in git). Hand-written: snapshot, packages (name, version, why, take, leave_out), not_taken, added_links. Written by the script: url, sha256, size, source, index, index_check, files, left_out, copyright, taken_bytes, tree, second_run, check.",
+  "snapshot": {
+    "base": "https://snapshot.debian.org/archive",
+    "date": "20261101T000000Z",
+    "container": "the glibc SDK, set games (sdk/glibc: base debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2, the same snapshot); keyrings from its debian-archive-keyring",
+    "suites": [
+      {
+        "archive": "debian",
+        "suite": "trixie",
+        "component": "main",
+        "keyrings": [
+          "debian-archive-trixie-automatic.pgp",
+          "debian-archive-trixie-stable.pgp"
+        ],
+        "signing_fingerprints": [
+          "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+          "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+        ]
+      },
+      {
+        "archive": "debian-security",
+        "suite": "trixie-security",
+        "component": "main",
+        "keyrings": [
+          "debian-archive-trixie-security-automatic.pgp"
+        ],
+        "signing_fingerprints": [
+          "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+        ]
+      }
+    ]
+  },
+  "packages": [
+    {
+      "name": "libc6",
+      "version": "2.41-12+deb13u4",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "The dynamic loader and the C library. libc.so.6 and libm.so.6: Mesa (GLIBC_2.38 newest), the cores (GLIBC_2.27), RetroArch. libpthread.so.0, libdl.so.2, librt.so.1: since glibc 2.34 only small stubs, but the cores built on glibc 2.28 name them (PCSX ReARMed, mGBA, Beetle PCE Fast); RetroArch's H700 build does not. libmvec.so.1: the H700 RetroArch names it (GCC 14 vectorised a loop calling a maths function). The version Mesa and RetroArch were built against.",
+      "take": [
+        "usr/lib/ld-linux-aarch64.so.1",
+        "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+        "usr/lib/aarch64-linux-gnu/libc.so.6",
+        "usr/lib/aarch64-linux-gnu/libm.so.6",
+        "usr/lib/aarch64-linux-gnu/libmvec.so.1",
+        "usr/lib/aarch64-linux-gnu/libpthread.so.0",
+        "usr/lib/aarch64-linux-gnu/libdl.so.2",
+        "usr/lib/aarch64-linux-gnu/librt.so.1"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/lib/aarch64-linux-gnu/gconv/*",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)"
+        },
+        {
+          "glob": "usr/lib/aarch64-linux-gnu/libnss_[fd]*.so.2",
+          "reason": "stubs: the files and dns name services are inside libc.so.6 since glibc 2.34"
+        },
+        {
+          "glob": "usr/lib/aarch64-linux-gnu/libresolv.so.2",
+          "reason": "the resolver is inside libc.so.6 since glibc 2.34; no consumer names libresolv"
+        },
+        {
+          "glob": "usr/lib/aarch64-linux-gnu/libnss_[ch]*.so.2",
+          "reason": "compat and hesiod name services: loaded only when /etc/nsswitch.conf names them"
+        },
+        {
+          "glob": "usr/lib/aarch64-linux-gnu/lib[aBcmnptu]*.so*",
+          "reason": "no consumer names it: libanl, libBrokenLocale, libc_malloc_debug, libmemusage, libnsl, libpcprofile, libthread_db, libutil (debugging, profiling, legacy)"
+        },
+        {
+          "glob": "etc/ld.so.conf.d/*",
+          "reason": "read only by ldconfig, which the device has not; the libraries sit in the loader's default path"
+        },
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/"
+        },
+        {
+          "glob": "usr/share/lintian/*",
+          "reason": "Debian packaging check data"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/g/glibc/libc6_2.41-12+deb13u4_arm64.deb",
+      "sha256": "8784eda966b189c777a384dac5ce009e8fc9b52d006926c5a013e7fa8aa688cc",
+      "size": 2483572,
+      "source": "glibc",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+          "size": 201344,
+          "sha256": "1b882eddacd494b060413a8aa4f0a4754ee3f84775e68cecbf8a86092b59cca6",
+          "mode": "0o755"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libc.so.6",
+          "size": 1716616,
+          "sha256": "70fa4c4cf57eabeb96097cce47582d02379c4cd1de3db3e98ade4dd7089a1b13",
+          "mode": "0o755"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libdl.so.2",
+          "size": 67592,
+          "sha256": "8023ba7cb6ecabb57d1910ecd24ce347cba5653d1b547d9c7950301ed59716ca",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libm.so.6",
+          "size": 591960,
+          "sha256": "a8afb2d1f4a0c5e14c0fc82f794ec839eafe29738907aa92895410f57630bbe2",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libmvec.so.1",
+          "size": 198736,
+          "sha256": "56a0c6ff299d2961dc75e94161164aef4721f490ee8bdb23c27ea806e1f1f13f",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libpthread.so.0",
+          "size": 67592,
+          "sha256": "b4f0bcbb029e42861545757592356a490d87ef42cfa8a7f2d4295846e42698b5",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/librt.so.1",
+          "size": 67664,
+          "sha256": "a4b07c4b8bf45da4ec97170e6cd15097c42af1f94124a9ab251551a9a0a79556",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/ld-linux-aarch64.so.1",
+          "link": "aarch64-linux-gnu/ld-linux-aarch64.so.1"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "etc/ld.so.conf.d/aarch64-linux-gnu.conf",
+          "reason": "read only by ldconfig, which the device has not; the libraries sit in the loader's default path",
+          "size": 103
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ANSI_X3.110.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ARMSCII-8.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ASMO_449.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/BIG5.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/BIG5HKSCS.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 264200
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/BRF.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP10007.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP1125.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP1250.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP1251.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP1252.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP1253.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP1254.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP1255.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP1256.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP1257.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP1258.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP737.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP770.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP771.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP772.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP773.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP774.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP775.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CP932.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CSN_369103.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/CWI.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/DEC-MCS.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-AT-DE-A.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-AT-DE.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-CA-FR.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-DK-NO-A.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-DK-NO.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-ES-A.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-ES-S.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-ES.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-FI-SE-A.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-FI-SE.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-FR.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-IS-FRISS.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-IT.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-PT.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-UK.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EBCDIC-US.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ECMA-CYRILLIC.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EUC-CN.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EUC-JISX0213.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EUC-JP-MS.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EUC-JP.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EUC-KR.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/EUC-TW.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/GB18030.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 198664
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/GBBIG5.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/GBGBK.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/GBK.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/GEORGIAN-ACADEMY.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/GEORGIAN-PS.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/GOST_19768-74.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/GREEK-CCITT.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/GREEK7-OLD.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/GREEK7.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/HP-GREEK8.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/HP-ROMAN8.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/HP-ROMAN9.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/HP-THAI8.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/HP-TURKISH8.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM037.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM038.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1004.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1008.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1008_420.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1025.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1026.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1046.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1047.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1097.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1112.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1122.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1123.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1124.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1129.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1130.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1132.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1133.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1137.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1140.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1141.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1142.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1143.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1144.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1145.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1146.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1147.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1148.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1149.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1153.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1154.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1155.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1156.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1157.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1158.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1160.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1161.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1162.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1163.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1164.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1166.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1167.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM12712.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1364.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 198664
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1371.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1388.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 198664
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1390.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 264200
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM1399.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 264200
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM16804.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM256.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM273.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM274.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM275.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM277.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM278.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM280.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM281.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM284.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM285.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM290.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM297.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM420.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM423.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM424.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM437.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM4517.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM4899.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM4909.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM4971.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM500.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM5347.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM803.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM850.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM851.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM852.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM855.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM856.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM857.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM858.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM860.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM861.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM862.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM863.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM864.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM865.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM866.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM866NAV.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM868.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM869.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM870.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM871.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM874.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM875.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM880.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM891.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM901.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM902.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM903.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM9030.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM904.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM905.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM9066.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM918.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM921.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM922.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM930.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM932.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM933.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM935.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM937.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM939.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM943.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IBM9448.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/IEC_P27-1.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/INIS-8.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/INIS-CYRILLIC.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/INIS.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISIRI-3342.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO-2022-CN-EXT.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO-2022-CN.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO-2022-JP-3.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO-2022-JP.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO-2022-KR.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO-IR-197.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO-IR-209.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO646.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-1.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-10.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-11.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-13.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-14.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-15.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-16.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-2.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-3.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-4.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-5.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-6.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-7.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-8.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-9.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO8859-9E.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO_10367-BOX.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO_11548-1.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO_2033.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO_5427-EXT.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO_5427.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO_5428.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO_6937-2.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/ISO_6937.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/JOHAB.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/KOI-8.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/KOI8-R.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/KOI8-RU.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/KOI8-T.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/KOI8-U.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/LATIN-GREEK-1.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/LATIN-GREEK.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/MAC-CENTRALEUROPE.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/MAC-IS.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/MAC-SAMI.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/MAC-UK.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/MACINTOSH.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/MIK.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/NATS-DANO.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/NATS-SEFI.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/PT154.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/RK1048.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/SAMI-WS2.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/SHIFT_JISX0213.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/SJIS.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/T.61.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/TCVN5712-1.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/TIS-620.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/TSCII.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/UHC.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/UNICODE.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/UTF-16.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/UTF-32.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/UTF-7.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/VISCII.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/gconv-modules",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 3916
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/gconv-modules.cache",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 27028
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/gconv-modules.d/gconv-modules-extra.conf",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 53974
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/libCNS.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 526344
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/libGB.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/libISOIR165.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/libJIS.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/libJISX0213.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 133128
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/gconv/libKSC.so",
+          "reason": "iconv character set modules: loaded only by iconv_open for sets outside glibc's built-in ones; no consumer checked imports iconv_open (check.summary.*.imports_of_note)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libBrokenLocale.so.1",
+          "reason": "no consumer names it: libanl, libBrokenLocale, libc_malloc_debug, libmemusage, libnsl, libpcprofile, libthread_db, libutil (debugging, profiling, legacy)",
+          "size": 67664
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libanl.so.1",
+          "reason": "no consumer names it: libanl, libBrokenLocale, libc_malloc_debug, libmemusage, libnsl, libpcprofile, libthread_db, libutil (debugging, profiling, legacy)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libc_malloc_debug.so.0",
+          "reason": "no consumer names it: libanl, libBrokenLocale, libc_malloc_debug, libmemusage, libnsl, libpcprofile, libthread_db, libutil (debugging, profiling, legacy)",
+          "size": 70080
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libmemusage.so",
+          "reason": "no consumer names it: libanl, libBrokenLocale, libc_malloc_debug, libmemusage, libnsl, libpcprofile, libthread_db, libutil (debugging, profiling, legacy)",
+          "size": 67664
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libnsl.so.1",
+          "reason": "no consumer names it: libanl, libBrokenLocale, libc_malloc_debug, libmemusage, libnsl, libpcprofile, libthread_db, libutil (debugging, profiling, legacy)",
+          "size": 133200
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libnss_compat.so.2",
+          "reason": "compat and hesiod name services: loaded only when /etc/nsswitch.conf names them",
+          "size": 68056
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libnss_dns.so.2",
+          "reason": "stubs: the files and dns name services are inside libc.so.6 since glibc 2.34",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libnss_files.so.2",
+          "reason": "stubs: the files and dns name services are inside libc.so.6 since glibc 2.34",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libnss_hesiod.so.2",
+          "reason": "compat and hesiod name services: loaded only when /etc/nsswitch.conf names them",
+          "size": 67664
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libpcprofile.so",
+          "reason": "no consumer names it: libanl, libBrokenLocale, libc_malloc_debug, libmemusage, libnsl, libpcprofile, libthread_db, libutil (debugging, profiling, legacy)",
+          "size": 67592
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libresolv.so.2",
+          "reason": "the resolver is inside libc.so.6 since glibc 2.34; no consumer names libresolv",
+          "size": 67880
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libthread_db.so.1",
+          "reason": "no consumer names it: libanl, libBrokenLocale, libc_malloc_debug, libmemusage, libnsl, libpcprofile, libthread_db, libutil (debugging, profiling, legacy)",
+          "size": 68184
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libutil.so.1",
+          "reason": "no consumer names it: libanl, libBrokenLocale, libc_malloc_debug, libmemusage, libnsl, libpcprofile, libthread_db, libutil (debugging, profiling, legacy)",
+          "size": 67592
+        },
+        {
+          "path": "usr/share/doc/libc6/NEWS.Debian.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 1334
+        },
+        {
+          "path": "usr/share/doc/libc6/NEWS.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 139833
+        },
+        {
+          "path": "usr/share/doc/libc6/README.Debian.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 2648
+        },
+        {
+          "path": "usr/share/doc/libc6/README.hesiod.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 2357
+        },
+        {
+          "path": "usr/share/doc/libc6/changelog.Debian.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 37607
+        },
+        {
+          "path": "usr/share/doc/libc6/changelog.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 153
+        },
+        {
+          "path": "usr/share/doc/libc6/copyright",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 51200
+        },
+        {
+          "path": "usr/share/lintian/overrides/libc6",
+          "reason": "Debian packaging check data",
+          "size": 971
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libc6/copyright",
+        "size": 51200,
+        "sha256": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d"
+      },
+      "taken_bytes": 2911504
+    },
+    {
+      "name": "libgcc-s1",
+      "version": "14.2.0-19",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "copyright_from": "gcc-14-base",
+      "why": "libgcc_s.so.1: Mesa's libgallium (GCC_3.0), libstdc++, five cores; glibc also dlopens it for pthread_cancel and unwinding. The version Mesa was built with.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libgcc_s.so.1"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation (a link to gcc-14-base's folder)"
+        },
+        {
+          "glob": "usr/share/lintian/*",
+          "reason": "Debian packaging check data"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb",
+      "sha256": "1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851",
+      "size": 54104,
+      "source": "gcc-14",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgcc_s.so.1",
+          "size": 133768,
+          "sha256": "9a146967dc38c3820c5dc21c3209812655f66b6551264072b187bd0e787947e0",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libgcc-s1",
+          "reason": "documentation (a link to gcc-14-base's folder)",
+          "link": "gcc-14-base"
+        },
+        {
+          "path": "usr/share/lintian/overrides/libgcc-s1",
+          "reason": "Debian packaging check data",
+          "size": 45
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/gcc-14-base/copyright",
+        "size": 69004,
+        "sha256": "20390f8a6f3b1e4d7cb45dd8652dabb259bbef688cbad839bcdb0b9ba7252f79"
+      },
+      "taken_bytes": 133768
+    },
+    {
+      "name": "libstdc++6",
+      "version": "14.2.0-19",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "copyright_from": "gcc-14-base",
+      "why": "libstdc++.so.6: Mesa's libgallium (GLIBCXX_3.4.29, CXXABI_1.3.9), five cores (GLIBCXX_3.4.21), RetroArch's ship build (slang shaders, glslang). The version Mesa was built with.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libstdc++.so.6",
+        "usr/lib/aarch64-linux-gnu/libstdc++.so.6.0.33"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/gcc/*",
+          "reason": "gdb pretty printers (Python)"
+        },
+        {
+          "glob": "usr/share/gdb/*",
+          "reason": "gdb auto-load script"
+        },
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation (a link to gcc-14-base's folder)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/g/gcc-14/libstdc++6_14.2.0-19_arm64.deb",
+      "sha256": "6669b0c52a2e7c6af9adfdabce3ff6e286065cdfbc7b85280862b5f799daebee",
+      "size": 637536,
+      "source": "gcc-14",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libstdc++.so.6",
+          "link": "libstdc++.so.6.0.33"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libstdc++.so.6.0.33",
+          "size": 2502136,
+          "sha256": "fff1f0050a33ddf29c44634c7639ac16e2573a61e3daab4fcc4c007b432ccf19",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libstdc++6",
+          "reason": "documentation (a link to gcc-14-base's folder)",
+          "link": "gcc-14-base"
+        },
+        {
+          "path": "usr/share/gcc/python/libstdcxx/__init__.py",
+          "reason": "gdb pretty printers (Python)",
+          "size": 1
+        },
+        {
+          "path": "usr/share/gcc/python/libstdcxx/v6/__init__.py",
+          "reason": "gdb pretty printers (Python)",
+          "size": 1149
+        },
+        {
+          "path": "usr/share/gcc/python/libstdcxx/v6/printers.py",
+          "reason": "gdb pretty printers (Python)",
+          "size": 111870
+        },
+        {
+          "path": "usr/share/gcc/python/libstdcxx/v6/xmethods.py",
+          "reason": "gdb pretty printers (Python)",
+          "size": 28943
+        },
+        {
+          "path": "usr/share/gdb/auto-load/usr/lib/aarch64-linux-gnu/libstdc++.so.6.0.33-gdb.py",
+          "reason": "gdb auto-load script",
+          "size": 2388
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/gcc-14-base/copyright",
+        "size": 69004,
+        "sha256": "20390f8a6f3b1e4d7cb45dd8652dabb259bbef688cbad839bcdb0b9ba7252f79"
+      },
+      "taken_bytes": 2502136
+    },
+    {
+      "name": "gcc-14-base",
+      "version": "14.2.0-19",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "No file goes on the device. Its copyright file is the one for libgcc-s1 and libstdc++6, whose documentation folders link here.",
+      "take": [],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb",
+      "sha256": "34ee90679b018c0e64234747a4c4c0ae6b7f63541115037465a8627c2dfbc594",
+      "size": 49444,
+      "source": "gcc-14",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [],
+      "left_out": [
+        {
+          "path": "usr/share/doc/gcc-14-base/README.Debian.arm64.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 3440
+        },
+        {
+          "path": "usr/share/doc/gcc-14-base/TODO.Debian",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 2212
+        },
+        {
+          "path": "usr/share/doc/gcc-14-base/changelog.Debian.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 30907
+        },
+        {
+          "path": "usr/share/doc/gcc-14-base/copyright",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 69004
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/gcc-14-base/copyright",
+        "size": 69004,
+        "sha256": "20390f8a6f3b1e4d7cb45dd8652dabb259bbef688cbad839bcdb0b9ba7252f79"
+      },
+      "taken_bytes": 0
+    },
+    {
+      "name": "libdrm2",
+      "version": "2.4.124-2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libdrm.so.2: all five Mesa files and RetroArch's KMS context. The version Mesa was built against.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libdrm.so.2",
+        "usr/lib/aarch64-linux-gnu/libdrm.so.2.124.0"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libd/libdrm/libdrm2_2.4.124-2_arm64.deb",
+      "sha256": "b535506630bb6a9a616bc07caf3b29915f980d8c3437852fb96ea64fb1a8a3f8",
+      "size": 38304,
+      "source": "libdrm",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libdrm.so.2",
+          "link": "libdrm.so.2.124.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libdrm.so.2.124.0",
+          "size": 133976,
+          "sha256": "537fa6aaa3f5f9337739aa8719a9aa30b3bd0424524e54c862d732ffe3e24803",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libdrm2/changelog.Debian.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 2662
+        },
+        {
+          "path": "usr/share/doc/libdrm2/copyright",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 15612
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libdrm2/copyright",
+        "size": 15612,
+        "sha256": "512c9a57fd8b449aa157351da9df07bf8e19f767e496a72205a4020268ddb2e0"
+      },
+      "taken_bytes": 133976
+    },
+    {
+      "name": "zlib1g",
+      "version": "1:1.3.dfsg+really1.3.1-1+b1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libz.so.1: Mesa's libgallium (shader cache compression). The version Mesa was built against.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libz.so.1",
+        "usr/lib/aarch64-linux-gnu/libz.so.1.3.1"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+b1_arm64.deb",
+      "sha256": "209aa5cf671e97b9eb0410844fa6df4cae2e75b0c72e7802ab6c8ece13e6ddef",
+      "size": 85116,
+      "source": "zlib",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libz.so.1",
+          "link": "libz.so.1.3.1"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libz.so.1.3.1",
+          "size": 133600,
+          "sha256": "6fe00acadf8119ff245855e5dcc7f26c6c0ffaf4bfa2baa88feab58f23727d65",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/zlib1g/changelog.Debian.arm64.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 233
+        },
+        {
+          "path": "usr/share/doc/zlib1g/changelog.Debian.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 1508
+        },
+        {
+          "path": "usr/share/doc/zlib1g/changelog.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 29508
+        },
+        {
+          "path": "usr/share/doc/zlib1g/copyright",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 2927
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/zlib1g/copyright",
+        "size": 2927,
+        "sha256": "9e5b96d63773a5d177ba264254390f792be07e41748ebd94730981c6cac31cc6"
+      },
+      "taken_bytes": 133600
+    },
+    {
+      "name": "libasound2t64",
+      "version": "1.2.14-1+deb13u1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libasound.so.2 (alsa-lib): RetroArch's ALSA sound driver (DT_NEEDED of the V4's ship build; audio_driver alsa). dmix, plug and hw are built into the library; no plugin files.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libasound.so.2",
+        "usr/lib/aarch64-linux-gnu/libasound.so.2.0.0"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation and an example asoundrc; the copyright file is kept in work/h700-libs/copyright/"
+        },
+        {
+          "glob": "usr/share/lintian/*",
+          "reason": "Debian packaging check data"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/a/alsa-lib/libasound2t64_1.2.14-1+deb13u1_arm64.deb",
+      "sha256": "9c808d819ccddc37c793dd3186c2ecd858b2feb2474cebb883f70386e7890d39",
+      "size": 341632,
+      "source": "alsa-lib",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libasound.so.2",
+          "link": "libasound.so.2.0.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libasound.so.2.0.0",
+          "size": 1182272,
+          "sha256": "9f8d4335961d3cacb1329bf2b94ba04248dfd729e1c99cc12c49e14f078f5bde",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libasound2t64/changelog.Debian.gz",
+          "reason": "documentation and an example asoundrc; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 3139
+        },
+        {
+          "path": "usr/share/doc/libasound2t64/copyright",
+          "reason": "documentation and an example asoundrc; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 1591
+        },
+        {
+          "path": "usr/share/doc/libasound2t64/examples/asoundrc.txt",
+          "reason": "documentation and an example asoundrc; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 11473
+        },
+        {
+          "path": "usr/share/lintian/overrides/libasound2t64",
+          "reason": "Debian packaging check data",
+          "size": 60
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libasound2t64/copyright",
+        "size": 1591,
+        "sha256": "28615d5f059d212259b6a82f6326daf8753349df8dfbdcd108310460ed2ec04f"
+      },
+      "taken_bytes": 1182272
+    },
+    {
+      "name": "libasound2-data",
+      "version": "1.2.14-1+deb13u1",
+      "architecture": "all",
+      "suite": "trixie",
+      "why": "alsa-lib's configuration: it cannot open a PCM without usr/share/alsa/alsa.conf, which loads /etc/asound.conf, cards/aliases.conf, ctl/default.conf and pcm/*.conf (dmix is defined there). cards/<driver>.conf is read only for a card with that driver. The same version as libasound2t64 (its dependency).",
+      "take": [
+        "usr/share/alsa/*"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/a/alsa-lib/libasound2-data_1.2.14-1+deb13u1_all.deb",
+      "sha256": "04688afdff3769c0f685541daed7b2f6f0cb946799ddf1d5847ddf11fe245559",
+      "size": 21188,
+      "source": "alsa-lib",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/share/alsa/alsa.conf",
+          "size": 10117,
+          "sha256": "ea7c6cedb7da16ba51a0fea3e960416a2240e29c1f5d42e475c1dfcd19eb74ee",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/AACI.conf",
+          "size": 669,
+          "sha256": "c6e894381791831b01df3403c5493027bcc22b11b9c018c32df93a8f17794ffe",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/ATIIXP-MODEM.conf",
+          "size": 302,
+          "sha256": "8ec8c18a874dc42f6cf925dff57b9cd8b86f0cda3e8ae9de0c6b382811ee4286",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/ATIIXP-SPDMA.conf",
+          "size": 2237,
+          "sha256": "753be05a4280bd8bbe50a04f5a54371886f9867798ee0968eb21156b770337f7",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/ATIIXP.conf",
+          "size": 2483,
+          "sha256": "626f6b628f29714ca8925b67a7a337ab12ec2cdd39c2fc5098ff8dd3865ad678",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/AU8810.conf",
+          "size": 437,
+          "sha256": "ca5b2b36906ef6f4322df049e44148d2c5657768dcbc21c55e696eebe5eeb0fe",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/AU8820.conf",
+          "size": 159,
+          "sha256": "f396368a200d99288919481bc398996b52e278ebb65f64974bc741dccdf1723a",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/AU8830.conf",
+          "size": 520,
+          "sha256": "5824b33f63d8884f927688111f38b9b8943747a2ee203646f8bc23ec5a40eae4",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/Audigy.conf",
+          "size": 4098,
+          "sha256": "6af986179f0e753617e36d3b596fce180394b1000862540954a6262cd59c09f0",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/Audigy2.conf",
+          "size": 5554,
+          "sha256": "8485eab66bcc53c6b21f18a3997607b77eabd698b437a4788d86baf67948a838",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/Aureon51.conf",
+          "size": 2369,
+          "sha256": "049002e88438628c145792a7059855d08c14c7f33b290a5547eb9203deffb7d2",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/Aureon71.conf",
+          "size": 2499,
+          "sha256": "b27ede016371d8b5202ad22092618da188e9509b889882e1f619e746321fe3c6",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/CA0106.conf",
+          "size": 3848,
+          "sha256": "0dff9acb89c5772ddd5bdf60bc11ce75d73e9097dd5214f2579ac2097834fc2a",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/CMI8338-SWIEC.conf",
+          "size": 1784,
+          "sha256": "7120140996a1a2037f0edb4a9d39c1f1074fd7d6072b6132014c0cb314c52301",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/CMI8338.conf",
+          "size": 1911,
+          "sha256": "db64d0d74de40d5c975dbceecf64feff164a4cc709ccbfa67958b457a2615218",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/CMI8738-MC6.conf",
+          "size": 2131,
+          "sha256": "aff8b0c75abbfe770cb2aab21612b5f404b5468a858d6bf333a535e40ee5611c",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/CMI8738-MC8.conf",
+          "size": 2982,
+          "sha256": "010df70a0dbf4fcfc3b19b43a9af30d58fa7e1121da8069573857336a62a889c",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/CMI8788.conf",
+          "size": 1641,
+          "sha256": "554b97e9bd91ca8debe8517e19f01dfb1bdf0e95e8bbffa431556457a1554557",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/CS46xx.conf",
+          "size": 2945,
+          "sha256": "79bd52df908894e3eca05c52db832a0996732556b038aba3b17a7738e7eda274",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/EMU10K1.conf",
+          "size": 4420,
+          "sha256": "367fe3988d35b9aa297be855a99504cbad7928fa22153e0b9d753a399eba2a80",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/EMU10K1X.conf",
+          "size": 2754,
+          "sha256": "37fe34f7ddc7a7758863cfd8f32718b1434acee5b5a93548ff5605629468648d",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/ENS1370.conf",
+          "size": 1367,
+          "sha256": "7e4f5a1d3007a5938c67b7faf2269cbc6c7bf7487797e5c8111574525c75f8bb",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/ENS1371.conf",
+          "size": 1806,
+          "sha256": "72f5b63f7016d076fc59087ab28b60eba988e9bc41814759fc430b364f42997d",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/ES1968.conf",
+          "size": 152,
+          "sha256": "fa3218152521ad798b5770aad93363fd57557c84dd32d630bf273041c21fa5dc",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/Echo_Echo3G.conf",
+          "size": 4399,
+          "sha256": "b6df2b1986dbc8cc543130f6fe07c58e8c0f96f360891081096df1d3b4bd865f",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/FM801.conf",
+          "size": 1227,
+          "sha256": "022ca9b10d7cc8a32f60b0aff3960fdd9fb06a68a2cecb2a54da5426d64f1903",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/FWSpeakers.conf",
+          "size": 333,
+          "sha256": "eab3789ba81a6800f11fb01a386e32ae397b0d225f4d7144f486e3ee393ad0bb",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/FireWave.conf",
+          "size": 702,
+          "sha256": "f4123f0f106c0baf213020ef8cb5aed19e79a2d896fb9e6603d43c001a704254",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/GUS.conf",
+          "size": 217,
+          "sha256": "97942d9546bca7fa50841e74168d7e1e8f62468ff8cb9fc3794dd7e3770d8ace",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/HDA-Intel.conf",
+          "size": 8049,
+          "sha256": "82eb3aa28d475c6c19b2f7bba270fee581f534c7c18fb8d028083121c9beb2b3",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/HdmiLpeAudio.conf",
+          "size": 1484,
+          "sha256": "4a8b283318bb6f38544da312f22868669227a371f4d29c2f1c391521ab571d5d",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/ICE1712.conf",
+          "size": 2409,
+          "sha256": "31761fd7920b74f976eb545f356c835d82cdd4d266812aca8c49c1575c642c85",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/ICE1724.conf",
+          "size": 2891,
+          "sha256": "88fcf5d6019e425f849f9d2aa67a5620203235982fe80993f0d6c6c9bb65a18e",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/ICH-MODEM.conf",
+          "size": 192,
+          "sha256": "3b455ac43aeaf36887eec1300c2580fe645499c8f6ef277f193635b0bd5b26c3",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/ICH.conf",
+          "size": 3054,
+          "sha256": "f846aba377c4930fa524fda0ef149b51f519065c9980403e1698371ae7a418fa",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/ICH4.conf",
+          "size": 2886,
+          "sha256": "f5f2ddbc85bd703a0fea9c677e9043bb98cd95b8578064092b67ae4c2b557b3c",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/Loopback.conf",
+          "size": 1272,
+          "sha256": "48d733a429b58b0721895b5c28a9df4aba7f6804c5cfb9df484b801660aa672c",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/Maestro3.conf",
+          "size": 558,
+          "sha256": "9291749b971d36f4f436127d105641031b44dde0da9ea0411937fb4e34897f24",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/NFORCE.conf",
+          "size": 4803,
+          "sha256": "812eda76155dfa495eb1d743356a2471fe02add40bea1d669188ee3f083b5dc4",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/PC-Speaker.conf",
+          "size": 657,
+          "sha256": "d6c8185b9a3bcfa829632ea2238ea1804f9eb7568d2047bdaf8e519e883146ee",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/PMac.conf",
+          "size": 486,
+          "sha256": "c79d68b2205708c68f073c4b3e86006c0b1fcbe2d93026f69f3b0671fcf97a29",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/PMacToonie.conf",
+          "size": 705,
+          "sha256": "778ac126c680298a4ca4f9e004098466bf51298433b91ca8ba850647e6b3e680",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/PS3.conf",
+          "size": 1152,
+          "sha256": "cddd47a62dcb70aa209d2788f743c469a3d799a0e1093fea5d200837a5ea6f9a",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/RME9636.conf",
+          "size": 780,
+          "sha256": "4c372e8777d554e4cf9b10ece78d967ef06daadaa0362d46468f927d9062ef5f",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/RME9652.conf",
+          "size": 780,
+          "sha256": "8a065a1bc0f7e9843e54fc098ccebb049dc85981d93f7e1a24db26f958f33339",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/SB-XFi.conf",
+          "size": 1502,
+          "sha256": "14751edd67a1b842be0c44a8104ba132acc85e619a4ffdf3cfb094656b345daa",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/SI7018.conf",
+          "size": 2278,
+          "sha256": "0d351ba328e6d216857cd0f73632b1e5b929fd9aafc622d7089d44ba78f3b549",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/TRID4DWAVENX.conf",
+          "size": 1792,
+          "sha256": "1e62875ffadcc69a78cee0146314121aa51317af113ff9782071875d23b22249",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/USB-Audio.conf",
+          "size": 9892,
+          "sha256": "c4cae7f6b27d7480a7256c60d03010450a9473b6d436e99b26bb2ff8913ea241",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/VIA686A.conf",
+          "size": 1199,
+          "sha256": "13d828536619f7b9aa16d00b6d8231e5e26266aa417dec1c5f293c9d6263e5ce",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/VIA8233.conf",
+          "size": 2756,
+          "sha256": "2ee6d46c2bda0be75a42bf29f9bf242ebfd3502dbee57a5bd08c0cae4b48d097",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/VIA8233A.conf",
+          "size": 2812,
+          "sha256": "c405ae909d53f9dcb71546c46bde37e63d76c6fed2bbd1f0e272ea26c69e832e",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/VIA8237.conf",
+          "size": 2586,
+          "sha256": "8fe2eb01c92038c0b50f98f0386c435db852fe131323a585f529d89f81fb2ba7",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/VX222.conf",
+          "size": 830,
+          "sha256": "39f4fedef3fdab641b954608f8f5f2c1d3ed4c1bb919929286b87a668f586529",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/VXPocket.conf",
+          "size": 839,
+          "sha256": "c5d14491b5de612c7bbc69b4b5989fd1002d93f6fd6a3a672249951f9367a515",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/VXPocket440.conf",
+          "size": 1480,
+          "sha256": "600ac09279191aded92809840171fdf6184663c6bc8e0c188df255862536e8e7",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/YMF744.conf",
+          "size": 1357,
+          "sha256": "d024c523af4e2dbcf967e88b2101ce340bc8dd1c1fa5f5ef3746fffe4ec11d7f",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/aliases.conf",
+          "size": 1511,
+          "sha256": "0fdda4ac180aac8414f3cd7e13afd3b1ee7931cb30cb352534b8abd5e746c3c5",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/pistachio-card.conf",
+          "size": 1889,
+          "sha256": "39ab71393579ea7ed4ad20b58cc61579462b4ac0db559e871840b218dc712fc5",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/cards/vc4-hdmi.conf",
+          "size": 1403,
+          "sha256": "b87b0c510051b16dd1de8a23c7a4847652c22752e89c4a02e7187b6327ed077d",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/ctl/default.conf",
+          "size": 539,
+          "sha256": "6ab4a977ee780c466ab09ce5b3eb11a81e829a07cc277e108416be5fb57360f8",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/center_lfe.conf",
+          "size": 803,
+          "sha256": "d7c6d1582e910445db3bdacdce95d57f5833373d57944b92d3604478df992663",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/default.conf",
+          "size": 760,
+          "sha256": "751d2fdecf36464d11f5b0895f020d5875265ca53423d20eae532d4ce72ecb57",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/dmix.conf",
+          "size": 1708,
+          "sha256": "68b8d7f66f991d7612cdaf379504bf4ca1ee75fefb3cc3a0479177287d655242",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/dpl.conf",
+          "size": 645,
+          "sha256": "ccec7c194270433c2dcdf3622b2ef25e3197020da800662c6111ff8b8638f30b",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/dsnoop.conf",
+          "size": 1590,
+          "sha256": "c2ac63498263b277b6adc2f19caf5463ce49f4ef8f8612fa17ac71433e5d008c",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/front.conf",
+          "size": 802,
+          "sha256": "f9c8750ab61549d15b24adccc39587459e1fd6a448f259625d3c31fb0e46f8db",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/hdmi.conf",
+          "size": 1186,
+          "sha256": "4d0708b1417921f72bece0217547b3b41ca348f93804496a5061f20c92c073f0",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/iec958.conf",
+          "size": 1218,
+          "sha256": "30e4411fb010b64f1c570534c805ce4ce9be98ed1bbad95a2cdb7e6ed8bb1bcd",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/modem.conf",
+          "size": 1312,
+          "sha256": "56eaca2008cdef9a8b94f1e622f10b6c21cc1496b9b4e570ff989b19369e85b8",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/rear.conf",
+          "size": 742,
+          "sha256": "663ebadd34cf94e8b5780fa51159c62d7cce503cf955f585a44b05eb9e390022",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/side.conf",
+          "size": 742,
+          "sha256": "de6aa38da3163709d3b81cc8a56c4afed3e76788cc0cd912c14ec6c5b2a0761a",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/surround21.conf",
+          "size": 923,
+          "sha256": "4849b4b523b4995d5d700370787511ab4cd73db447f8fc02dd6e0bb221025120",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/surround40.conf",
+          "size": 901,
+          "sha256": "f32c9810643fe2a371ff0e3c62011b4fbb544702e08424425983f74146989394",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/surround41.conf",
+          "size": 1004,
+          "sha256": "8ee8178f092294ff94ce2e065126888992eeb35cd5119e53487fd0b55fc8be32",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/surround50.conf",
+          "size": 1003,
+          "sha256": "7d028550074f0e1d14c9a09bb76a6498771c2ca8660a8cebbf61b6c19d5e70da",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/surround51.conf",
+          "size": 954,
+          "sha256": "6ee4124c414833fdfd24dbb584092b77564aaa3481a4b73f34c301ac79636428",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/share/alsa/pcm/surround71.conf",
+          "size": 1002,
+          "sha256": "615c9e0a739902b304787ea3cb202800ac861727fb2e1501eaa409f4c6a9fc40",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libasound2-data/changelog.Debian.gz",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 3137
+        },
+        {
+          "path": "usr/share/doc/libasound2-data/copyright",
+          "reason": "documentation; the copyright file is kept in work/h700-libs/copyright/",
+          "size": 1591
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libasound2-data/copyright",
+        "size": 1591,
+        "sha256": "28615d5f059d212259b6a82f6326daf8753349df8dfbdcd108310460ed2ec04f"
+      },
+      "taken_bytes": 150181
+    }
+  ],
+  "not_taken": [
+    {
+      "name": "libdrm-common",
+      "why": "A dependency of libdrm2 that holds only usr/share/libdrm/amdgpu.ids, read by libdrm_amdgpu (not shipped). Not fetched."
+    }
+  ],
+  "added_links": [
+    {
+      "path": "lib/ld-linux-aarch64.so.1",
+      "target": "../usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+      "why": "Every aarch64 program names /lib/ld-linux-aarch64.so.1 as its interpreter. Debian provides that path through its merged /usr (/lib a link to usr/lib); libc6 itself ships only usr/lib/ld-linux-aarch64.so.1. The root has a real /lib folder (system/lib/), so the link is made here."
+    }
+  ],
+  "index": {
+    "trixie": {
+      "inrelease_url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/dists/trixie/InRelease",
+      "inrelease_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "release_date": "Sat, 12 Sep 2026 07:55:41 UTC",
+      "release_version": "13.7",
+      "signers": [
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "packages_xz": {
+        "sha256": "be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd",
+        "size": 9614192
+      }
+    },
+    "trixie-security": {
+      "inrelease_url": "https://snapshot.debian.org/archive/debian-security/20261101T000000Z/dists/trixie-security/InRelease",
+      "inrelease_sha256": "cb4c3601d733578e1fc7c70a6601e65dd0f3b8bb1d11c9d0ed0d2221c37ac596",
+      "release_date": "Sat, 31 Oct 2026 22:26:51 UTC",
+      "release_version": "13",
+      "signers": [
+        "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+      ],
+      "packages_xz": {
+        "sha256": "7aa308c3cab9191e2c44a101ada1479dcee617fbe1511255afce9a34dd53e607",
+        "size": 292048
+      }
+    }
+  },
+  "tree": {
+    "path": "work/h700-libs/root",
+    "files": 90,
+    "links": 6,
+    "bytes": 7147437,
+    "listing_sha256": "f7d4d9a2f0dda35326fb18966c620ce639400bf4db9a88706bd4b14d6f67f7ba"
+  },
+  "second_run": {
+    "path": "work/h700-libs/rebuild",
+    "identical": true,
+    "differences": []
+  },
+  "check": {
+    "method": "In the container, a root made only of work/h700-libs/root plus Mesa's runtime files (usr/lib/aarch64-linux-gnu of its install, no pkgconfig) and the consumers; each consumer traced by /lib/ld-linux-aarch64.so.1 run inside that root (chroot) with LD_TRACE_LOADED_OBJECTS=1 LD_WARN=yes LD_BIND_NOW=yes (what ldd -r does): every DT_NEEDED found, every needed symbol version provided, every symbol bound. No /etc/ld.so.cache: the loader's default path, as on the device.",
+    "consumers": {
+      "mesa": "work/mesa-build/h700/install",
+      "cores": "paperplane-menu/out/h700-cores",
+      "retroarch": "paperplane-menu/out/h700-retroarch/retroarch (the H700 ship build)",
+      "v4-retroarch": "paperplane-menu/out/retroarch/retroarch (the V4's ship build; its libmali name cannot resolve here)"
+    },
+    "summary": {
+      "mesa": {
+        "objects": 5,
+        "all_resolved": true,
+        "missing": [],
+        "version_errors": [],
+        "undefined": [],
+        "libraries_used": [
+          "libc.so.6",
+          "libdrm.so.2",
+          "libgallium-26.2.4.so",
+          "libgbm.so.1",
+          "libgcc_s.so.1",
+          "libm.so.6",
+          "libstdc++.so.6",
+          "libz.so.1"
+        ],
+        "imports_of_note": [
+          "dlopen",
+          "newlocale"
+        ]
+      },
+      "cores": {
+        "objects": 12,
+        "all_resolved": true,
+        "missing": [],
+        "version_errors": [],
+        "undefined": [],
+        "libraries_used": [
+          "libc.so.6",
+          "libdl.so.2",
+          "libgcc_s.so.1",
+          "libm.so.6",
+          "libpthread.so.0",
+          "librt.so.1",
+          "libstdc++.so.6"
+        ],
+        "imports_of_note": [
+          "dlopen",
+          "gethostbyname",
+          "newlocale",
+          "setlocale"
+        ]
+      },
+      "retroarch": {
+        "objects": 1,
+        "all_resolved": true,
+        "missing": [],
+        "version_errors": [],
+        "undefined": [],
+        "libraries_used": [
+          "libEGL.so.1",
+          "libGLESv2.so.2",
+          "libasound.so.2",
+          "libc.so.6",
+          "libdrm.so.2",
+          "libgallium-26.2.4.so",
+          "libgbm.so.1",
+          "libgcc_s.so.1",
+          "libm.so.6",
+          "libmvec.so.1",
+          "libstdc++.so.6",
+          "libz.so.1"
+        ],
+        "imports_of_note": [
+          "dlopen",
+          "getaddrinfo",
+          "setlocale"
+        ]
+      },
+      "v4-retroarch": {
+        "objects": 1,
+        "all_resolved": false,
+        "missing": [
+          "libmali-bifrost-g31-rxp0-gbm.so"
+        ],
+        "version_errors": [],
+        "undefined": [],
+        "libraries_used": [
+          "libEGL.so.1",
+          "libGLESv2.so.2",
+          "libasound.so.2",
+          "libc.so.6",
+          "libdl.so.2",
+          "libdrm.so.2",
+          "libgallium-26.2.4.so",
+          "libgbm.so.1",
+          "libgcc_s.so.1",
+          "libm.so.6",
+          "libpthread.so.0",
+          "librt.so.1",
+          "libstdc++.so.6",
+          "libz.so.1"
+        ],
+        "imports_of_note": [
+          "dlopen",
+          "getaddrinfo",
+          "setlocale"
+        ]
+      }
+    },
+    "per_object": [
+      {
+        "group": "mesa",
+        "path": "/usr/lib/aarch64-linux-gnu/libEGL.so.1.0.0",
+        "needed": [
+          "libgallium-26.2.4.so",
+          "libgbm.so.1",
+          "libdrm.so.2",
+          "libm.so.6",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "mesa",
+        "path": "/usr/lib/aarch64-linux-gnu/libGLESv2.so.2.0.0",
+        "needed": [
+          "libgallium-26.2.4.so"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "mesa",
+        "path": "/usr/lib/aarch64-linux-gnu/libgallium-26.2.4.so",
+        "needed": [
+          "libdrm.so.2",
+          "libz.so.1",
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libgcc_s.so.1",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "mesa",
+        "path": "/usr/lib/aarch64-linux-gnu/libgbm.so.1.0.0",
+        "needed": [
+          "libdrm.so.2",
+          "libm.so.6",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "mesa",
+        "path": "/usr/lib/aarch64-linux-gnu/gbm/dri_gbm.so",
+        "needed": [
+          "libgallium-26.2.4.so",
+          "libdrm.so.2",
+          "libm.so.6",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/fake08_libretro.so",
+        "needed": [
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libgcc_s.so.1",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/fceumm_libretro.so",
+        "needed": [
+          "libm.so.6",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/gambatte_libretro.so",
+        "needed": [
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libgcc_s.so.1",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/gpsp_libretro.so",
+        "needed": [
+          "libm.so.6",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/mednafen_pce_fast_libretro.so",
+        "needed": [
+          "librt.so.1",
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libgcc_s.so.1",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/mednafen_wswan_libretro.so",
+        "needed": [
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/mgba_libretro.so",
+        "needed": [
+          "libm.so.6",
+          "libpthread.so.0",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/pcsx_rearmed_libretro.so",
+        "needed": [
+          "libpthread.so.0",
+          "libm.so.6",
+          "libdl.so.2",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/picodrive_libretro.so",
+        "needed": [
+          "libm.so.6",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/pokemini_libretro.so",
+        "needed": [
+          "libm.so.6",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/race_libretro.so",
+        "needed": [
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/snes9x_libretro.so",
+        "needed": [
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libgcc_s.so.1",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "retroarch",
+        "path": "/retroarch/retroarch",
+        "needed": [
+          "libasound.so.2",
+          "libgbm.so.1",
+          "libdrm.so.2",
+          "libGLESv2.so.2",
+          "libEGL.so.1",
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libmvec.so.1",
+          "libgcc_s.so.1",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "v4-retroarch",
+        "path": "/v4/retroarch",
+        "needed": [
+          "librt.so.1",
+          "libasound.so.2",
+          "libpthread.so.0",
+          "libmali-bifrost-g31-rxp0-gbm.so",
+          "libdrm.so.2",
+          "libGLESv2.so.2",
+          "libEGL.so.1",
+          "libdl.so.2",
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libgcc_s.so.1",
+          "libc.so.6"
+        ],
+        "missing": [
+          "libmali-bifrost-g31-rxp0-gbm.so"
+        ],
+        "version_errors": [],
+        "undefined": []
+      }
+    ]
+  },
+  "smoke": {
+    "method": "In the container, the check's root (the tree, Mesa's runtime files, the H700 RetroArch, the 12 cores, nothing else) plus /dev/null, /dev/zero, /dev/urandom, generated test programs and the V4's retroarch.cfg; RetroArch started inside it (chroot) with the null video, audio and joypad drivers, stopped by SIGTERM. Then the alsa driver with and without usr/share/alsa.",
+    "result": "SMOKE-OK",
+    "lines": [
+      "--version rc=0: PP_TIMING ra_main 2745 | RetroArch - Frontend for libretro | Version: 1.22.2 Nov 20 2025 | Compiler: GCC (14.2.0) 64-bit",
+      "--features rc=0:",
+      "ok   gpsp_libretro.so test.gba rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   gambatte_libretro.so test.gb rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   fceumm_libretro.so test.nes rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   snes9x_libretro.so test.sfc rc=0 early_exit=False ra_main=1 ra_first_frame=0",
+      "ok   picodrive_libretro.so test.md rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   pcsx_rearmed_libretro.so test.exe rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   mednafen_pce_fast_libretro.so test.pce rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   race_libretro.so test.ngp rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   mednafen_wswan_libretro.so test.wsc rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   pokemini_libretro.so test.min rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   fake08_libretro.so test.p8 rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   mgba_libretro.so test.gba rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   menu, no content rc=0",
+      "ALSA, with usr/share/alsa: rc=0 early_exit=False",
+      "ALSA, without usr/share/alsa: rc=0 early_exit=False",
+      "SMOKE-OK"
+    ]
+  }
+}

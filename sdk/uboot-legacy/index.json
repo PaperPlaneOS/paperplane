@@ -1,0 +1,65 @@
+{
+ "note": "The signed indexes of Debian bullseye (amd64) at snapshot 20260824T000000Z that the uboot-legacy SDK's .deb sets were pinned from (sdk/uboot-legacy/base.json, sets/u-boot.json). Each InRelease was checked with sqv against Debian's keyrings (debian-archive-keyring 2025.1 in the glibc games image, --network none); its authenticated Release gives Packages.xz's SHA-256 and size.",
+ "snapshot": "20260824T000000Z",
+ "suites": [
+  {
+   "suite": "bullseye",
+   "archive": "debian",
+   "signers": [
+    "1F89983E0081FDE018F3CC9673A4F27B8DD47936",
+    "A4285295FC7B1A81600062A9605C66F00D6C9793"
+   ],
+   "inrelease": {
+    "url": "https://snapshot.debian.org/archive/debian/20260824T000000Z/dists/bullseye/InRelease",
+    "sha256": "7917d4598768bfc4a25776eb0f6bf2f7d1f13301c2dc1e16467ef170dd752d40",
+    "size": 75123,
+    "file": "bullseye.InRelease"
+   },
+   "packages": {
+    "url": "https://snapshot.debian.org/archive/debian/20260824T000000Z/dists/bullseye/main/binary-amd64/Packages.xz",
+    "sha256": "1c3405444297ead864711c18e64bce4810db63b48340a2f9d81182d9f235ad71",
+    "size": 8065948,
+    "file": "bullseye-main-binary-amd64-Packages.xz"
+   }
+  },
+  {
+   "suite": "bullseye-security",
+   "archive": "debian-security",
+   "signers": [
+    "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0",
+    "AC530D520F2F3269F5E98313A48449044AAD5C5D"
+   ],
+   "inrelease": {
+    "url": "https://snapshot.debian.org/archive/debian-security/20260824T000000Z/dists/bullseye-security/InRelease",
+    "sha256": "27d0b1c8d7c6febfd2a1d28bf7e647ed72ae803fbdb8844d0d348c8de3c983e8",
+    "size": 27154,
+    "file": "bullseye-security.InRelease"
+   },
+   "packages": {
+    "url": "https://snapshot.debian.org/archive/debian-security/20260824T000000Z/dists/bullseye-security/main/binary-amd64/Packages.xz",
+    "sha256": "68d9fea439da9dec7875276f1589c17f4dbc2095e3fef31ac221390705310191",
+    "size": 474268,
+    "file": "bullseye-security-main-binary-amd64-Packages.xz"
+   }
+  },
+  {
+   "suite": "bullseye-updates",
+   "archive": "debian",
+   "signers": [
+    "1F89983E0081FDE018F3CC9673A4F27B8DD47936"
+   ],
+   "inrelease": {
+    "url": "https://snapshot.debian.org/archive/debian/20260824T000000Z/dists/bullseye-updates/InRelease",
+    "sha256": "e7c2ada1e773d679722b9ca1be52c8286213593273c6abaa718f608b9502a089",
+    "size": 44029,
+    "file": "bullseye-updates.InRelease"
+   },
+   "packages": {
+    "url": "https://snapshot.debian.org/archive/debian/20260824T000000Z/dists/bullseye-updates/main/binary-amd64/Packages.xz",
+    "sha256": "eebb6103cc6f76baa2fee74e7dd915be4c888033bf438756df0774890bdf9806",
+    "size": 18832,
+    "file": "bullseye-updates-main-binary-amd64-Packages.xz"
+   }
+  }
+ ]
+}

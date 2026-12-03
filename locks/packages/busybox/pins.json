@@ -1,0 +1,17 @@
+{
+ "format": 1,
+ "of": "packages/busybox/pins.json",
+ "comment": "The expected outputs of packages/busybox/pins.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "outputs": {
+   "musl": {
+    "sha256": "b16c83fb72202dd0f7223d97cc5bf61954355732b16027ac481de07e1c714e6f",
+    "bytes": 394976
+   },
+   "glibc": {
+    "sha256": "9ecdecc9cdd5a4a506c516fbc725576653309b300b1258d8c01b8d39b83fd597",
+    "bytes": 1253424
+   }
+  }
+ }
+}

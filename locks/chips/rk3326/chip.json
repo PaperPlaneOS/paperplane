@@ -1,0 +1,174 @@
+{
+ "format": 1,
+ "of": "chips/rk3326/chip.json",
+ "comment": "The expected outputs of chips/rk3326/chip.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "kernel": {
+   "pins": {
+    "g7/Image": "3b038e757568b0727e9aaacad5c43cc4f01858ab4e395c32635ad4c3529ac66d"
+   },
+   "config_sha256": "2447f4be20ac2185450416da70b87e6a7f411cc1831fc9032ed37302fb64160f"
+  },
+  "busybox_boot": {
+   "sha256": "b16c83fb72202dd0f7223d97cc5bf61954355732b16027ac481de07e1c714e6f",
+   "bytes": 394976
+  },
+  "u_boot": {
+   "variants": {
+    "D": {
+     "sha256": "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd",
+     "loader_range_sha256": "dd2bece44ad940b6ea7b4a87caf961680c1e2eee447c779ba4e4553b83a1bbc5",
+     "config_sha256": "ce43313d4c263b27d4d2b2c11088e56fea52721f4e4aef1e68c2f80570c5c26d"
+    }
+   },
+   "rebuild": {
+    "inputs_sha256": {
+     "chips/rk3326/loader/patches/1001-odroidgoa-no-logo-file-no-panel-power-up.patch": "5106c45362135664a5d8dde40c9b1349dacf45e715d10eade3b8c95a3315df8d",
+     "chips/rk3326/loader/patches/1002-rockchip-display-show_bmp-needs-the-lcd.patch": "52ff35b2b218dd372226148f1efd0eae1a0aebca586d1d14c2ec5647833cd49c",
+     "chips/rk3326/loader/patches/1003-odroidgoa-silent-console-by-default.patch": "2cc065498c3a879171949fc620cf5490ee6b213f2693aaf65b8efc7cbe8abb6f",
+     "chips/rk3326/loader/patches/1004-rockchip-no-mmc-rescan-before-boot.ini.patch": "6decb4f4cf7fc6d9a649de6b1c01a546db2c5fc3e7afd4a674b39e0c599e2cbc",
+     "chips/rk3326/loader/patches/1005-odroidgoa-no-emulationstation-lookup.patch": "ceca1981d0657af3b7e4245ca804abd44e760c9957de47258c6d2b170d7e5060",
+     "chips/rk3326/loader/patches/1006-cfgload-run-the-copy-of-boot.ini.patch": "8dd83c9306273f2dd6729caceb5aa98c4a3735762f6b909f720875701c2531c6",
+     "chips/rk3326/loader/u-boot.fragment": "75bdbad8faeb6e9c59734415f9abd8190fffbec7bac55e6e53cadf4cda26c098"
+    }
+   }
+  },
+  "loader": {
+   "range_sha256": "dd2bece44ad940b6ea7b4a87caf961680c1e2eee447c779ba4e4553b83a1bbc5"
+  },
+  "games": {
+   "modules": {
+    "g7": {
+     "archive_sha256": "be08d2988512c8cc29407f80b6ddea408e12f5f5084eddd2f5405d75933046e4",
+     "files": {
+      "kernel/drivers/gpu/drm/drm_shmem_helper.ko": "5baffacd5a6cf05bbee846ef84b0d1e2b6a3105dce78a35688d7274305afc9f0",
+      "kernel/drivers/gpu/drm/panfrost/panfrost.ko": "4dba55c45991cf8ea01a1b1067369c2a222e4b2c73c5d77f1659d1edd65cf2ab",
+      "kernel/drivers/gpu/drm/scheduler/gpu-sched.ko": "eabfc7392cb9101d9c1b3056eed9e7ef8cc979b33a6965bac9a0e12b01f6da51"
+     },
+     "sets": {
+      "sound": {
+       "files": {
+        "kernel/sound/core/snd-pcm-dmaengine.ko": "24c96945c846be0541c573a6378866f8a34fa904d59fe9414ad6e26531dd08b8",
+        "kernel/sound/core/snd-pcm.ko": "8ede51275eb8482b939ff606380d68b8369b4ce5e1f39df745c03a4225287330",
+        "kernel/sound/core/snd-timer.ko": "216d2cefe1db3e799e7899fc10b65c94f51fe4a514ba210f8070f0e64ade3b55",
+        "kernel/sound/core/snd.ko": "593509aa83679d6ade55b77dbe4a88bf014f0c6bccda2d6ddc8c2ba8af0d429b",
+        "kernel/sound/soc/codecs/snd-soc-rk817.ko": "61770b1562274a9af6b90142fa145d09f2e9191176dee438ae225ce6e2bd7029",
+        "kernel/sound/soc/generic/snd-soc-simple-card-utils.ko": "838e36c76675d1a9c73f811a765d23f52d7f8e527409d25c4a53748107c32e43",
+        "kernel/sound/soc/generic/snd-soc-simple-card.ko": "687a16a67a0c85f136a89f6a7dca6ef86f7a8331af6439713b1e466df9cf0b20",
+        "kernel/sound/soc/rockchip/snd-soc-rockchip-i2s.ko": "3b9ba51d6f40ffb2ace4b6b9f8b91f3be9cad3ebb7f3140768bd064a93334f61",
+        "kernel/sound/soc/snd-soc-core.ko": "d3d61acff5c78e351748ebd91295f970234810f2b0b83fbf7bbe4fe03ed174b6",
+        "kernel/sound/soundcore.ko": "41685943b7ca89294bc892b045ad2b64eb2d3a83889780ddfb426154210554b0"
+       }
+      },
+      "dmc": {
+       "files": {
+        "kernel/drivers/devfreq/event/rockchip-dfi.ko": "4e253cd46b53b360a715f91a683dba26e7a23d747b5171c62f96a8916b87909e",
+        "kernel/drivers/devfreq/px30_dmc.ko": "2050f5ac79e41706c03aa264e5e7c221ad174eb729da66f8c978430213389e80"
+       }
+      }
+     }
+    }
+   }
+  },
+  "wireless": {
+   "modules": {
+    "g7": {
+     "kernel/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.ko": "41184b6d78ca4a7fdd21b4e37f16f4ae7d7936c586300c2737fa452f5a2ebbfc",
+     "kernel/drivers/usb/core/usbcore.ko": "dc7f87c750dbdaa97eb04ce957dd2774a57e715eb3df32cb70dd67323f44e363",
+     "kernel/drivers/usb/dwc2/dwc2.ko": "42e5c2bc3c2c865779be71f4624e70950c932a74c80e129ddec57ad026def105",
+     "kernel/drivers/usb/gadget/udc/udc-core.ko": "bc0e9e970455a9604002cfab367d266f86df66f4725667ea4a217990778ea346",
+     "kernel/lib/crypto/libarc4.ko": "02f68e5c92746076724ff0e66c624161e899f51865ab7c965bdf15ae8356b7b8",
+     "kernel/net/mac80211/mac80211.ko": "4282e752a2663733c38cf86a80b06d08e7aeaa2ac3d66dd92acd792142b200ad",
+     "kernel/net/rfkill/rfkill.ko": "c578446e5f6d8f0f951d271420c6ad1e9bfde7f55ecd42559dadb255e969971d",
+     "kernel/net/wireless/cfg80211.ko": "3e1da2e42d5f7c77d44c97d9cbb508b411a77953993dbd2fdeb61f781417224f"
+    }
+   },
+   "tools": {
+    "binaries": {
+     "wpa_supplicant": {
+      "sha256": "367e015459b20e90344324215a372d2ece693893a1adc712b2e2f507fe969930",
+      "bytes": 859056
+     },
+     "wpa_cli": {
+      "sha256": "ae15696da65828593ec1c0b7dba96af8b7ba0932e6bb6bbf839ecfffe7aa73a5",
+      "bytes": 132912
+     },
+     "ppsntp": {
+      "sha256": "daa0dfbef8e272c0660876129c2efc59f66293e77fa97650355d3d220b6c894b",
+      "bytes": 132632
+     },
+     "ppxferd": {
+      "sha256": "c37e67a137b99efe3918f639482dc84cc23a53e773d2c5bd31ca3e36ec3a1e5e",
+      "bytes": 198000
+     },
+     "dropbear": {
+      "sha256": "d8d93dca7ac835282704e488647fd72684a062c63484554a0dd1d02fd7046042",
+      "bytes": 461680
+     },
+     "sftp-server": {
+      "sha256": "a03fe56602224884195ff49ea827f5f9f4277986f4165fec5f1414270bd85206",
+      "bytes": 132688
+     }
+    }
+   }
+  },
+  "ports": {
+   "modules": {
+    "g7": {
+     "kernel/drivers/block/loop.ko": "2a3ae7c984ab03e39b7993fad5ce15d12452da51e5ad7493cd6cde09bf8f97a7",
+     "kernel/fs/squashfs/squashfs.ko": "d9a49461ff868aa55174ea2ee5e9ef5941182bc0f6e428e7bdd304280c30e224",
+     "kernel/lib/lz4/lz4_decompress.ko": "d1bf31c74e38dbd08a2fc1dacc48a6626250ecdc481f76816301e4f053d89407",
+     "kernel/lib/lzo/lzo_decompress.ko": "ee2e6fa98d16027c46c7c0cfb4b4bbc7a52963b2763bfd95cc8060bb46a897ba",
+     "kernel/lib/xxhash.ko": "6eb076cf776922f2d3b4fa566f6f57e47cad6cce19352c1cfb295fce90bc92df",
+     "kernel/lib/zlib_inflate/zlib_inflate.ko": "ca085020a6afbe9029d331ff32172cd7e760e0f7579273f8a9859b1ca7a63236",
+     "kernel/lib/zstd/zstd_common.ko": "9a7f4862b460504a1ba6b597ea17c2dc06669a3051342869251e0a9b28889f6c",
+     "kernel/lib/zstd/zstd_decompress.ko": "5e2968c1d91a56444abeea0a0442338919ea468f69890974c7daf5dcf802a8b2"
+    }
+   }
+  },
+  "time_sync": {
+   "binaries": {
+    "ppsntp": {
+     "sha256": "daa0dfbef8e272c0660876129c2efc59f66293e77fa97650355d3d220b6c894b",
+     "bytes": 132632
+    }
+   }
+  },
+  "file_transfer": {
+   "binaries": {
+    "ppxferd": {
+     "sha256": "c37e67a137b99efe3918f639482dc84cc23a53e773d2c5bd31ca3e36ec3a1e5e",
+     "bytes": 198000
+    }
+   }
+  },
+  "ssh": {
+   "binaries": {
+    "dropbear": {
+     "sha256": "d8d93dca7ac835282704e488647fd72684a062c63484554a0dd1d02fd7046042",
+     "bytes": 461680
+    },
+    "sftp-server": {
+     "sha256": "a03fe56602224884195ff49ea827f5f9f4277986f4165fec5f1414270bd85206",
+     "bytes": 132688
+    }
+   }
+  },
+  "games_setup": {
+   "binaries": {
+    "ppgrow": {
+     "sha256": "094dd17928cb47b8ada598c93611960aab836d7ee930ee90b98f1969a5cab832",
+     "bytes": 67088
+    }
+   }
+  },
+  "fat_repair": {
+   "binaries": {
+    "fsck_fat": {
+     "sha256": "6fe67c4b3996d8f17ed242b1ada454ee543294ffeacfaa407c987fee4478b0f8",
+     "bytes": 132896
+    }
+   }
+  }
+ }
+}

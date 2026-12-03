@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * PaperPlane's HDMI sound nodes for the Allwinner H700 (H616 family): the audio hub (AHUB) and a sound card named
+ * "HDMI" whose codec is the HDMI controller. Included by every H700 device's tree after HDMI is on; the audio hub
+ * driver is kernel patch 2014.
+ *
+ * The nodes of 0204-dts-Enable-hdmi-sound.patch (tiopex), as carried by ROCKNIX and Batocera (batocera.linux
+ * fa0c8ef3cf, SHA-256 cbc3b96a8b07063dcb341ce6b4dbc6f2bc3c1134f3a66ce9fd9e463270576283), with the status its board
+ * hunk sets and values unchanged; its disabled second card (ahub_dam_mach) is left out. 0204 changes
+ * sun50i-h616.dtsi ((GPL-2.0+ OR MIT)), and ROCKNIX's LICENSE.md keeps changes under the changed file's licence, so
+ * GPL-2.0-only is allowed.
+ *
+ * The three drivers are modules, loaded on demand: nothing binds at boot. The nodes set no pin, regulator or clock
+ * rate (no pinctrl_used or ahub_regulator property); the card sets the hub's clocks at each stream's hw_params.
+ */
+
+&{/soc} {
+	ahub_dam_plat: ahub_dam_plat@5097000 {
+		#sound-dai-cells = <0>;
+		/* sound card without pcm for hardware mix setting */
+		compatible = "allwinner,sunxi-snd-plat-ahub_dam";
+		reg = <0x05097000 0x1000>;
+		resets = <&ccu RST_BUS_AUDIO_HUB>;
+		clocks = <&ccu CLK_AUDIO_CODEC_1X>,
+			 <&ccu CLK_AUDIO_CODEC_4X>,
+			 <&ccu CLK_AUDIO_HUB>,
+			 <&ccu CLK_BUS_AUDIO_HUB>;
+		clock-names = "clk_pll_audio",
+			      "clk_pll_audio_4x",
+			      "clk_audio_hub",
+			      "clk_bus_audio_hub";
+		status = "okay";
+	};
+
+	ahub1_plat: ahub1_plat {
+		#sound-dai-cells = <0>;
+		compatible = "allwinner,sunxi-snd-plat-ahub";
+		apb_num = <1>;	/* for dma port 4 */
+		dmas = <&dma 4>, <&dma 4>;
+		dma-names = "tx", "rx";
+		playback_cma = <128>;
+		capture_cma = <128>;
+		tx_fifo_size = <128>;
+		rx_fifo_size = <128>;
+
+		tdm_num = <1>;
+		tx_pin = <0>;
+		rx_pin = <0>;
+		status = "okay";
+	};
+
+	ahub1_mach_hdmi: ahub1_mach_hdmi {
+		compatible = "allwinner,sunxi-snd-mach";
+		soundcard-mach,name = "HDMI";
+
+		soundcard-mach,format = "i2s";
+		soundcard-mach,frame-master = <&ahub1_cpu>;
+		soundcard-mach,bitclock-master = <&ahub1_cpu>;
+		soundcard-mach,slot-num = <2>;
+		soundcard-mach,slot-width = <32>;
+		status = "okay";
+
+		ahub1_cpu: soundcard-mach,cpu {
+			sound-dai = <&ahub1_plat>;
+			soundcard-mach,pll-fs = <4>;
+			soundcard-mach,mclk-fs = <0>;
+		};
+
+		ahub1_codec: soundcard-mach,codec {
+			sound-dai = <&hdmi>;
+		};
+	};
+};

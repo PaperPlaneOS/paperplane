@@ -1,0 +1,148 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/logo-dark.svg">
+    <img src=".github/readme/logo-light.svg" alt="PaperPlane" height="64">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="#devices">Devices</a> &nbsp;·&nbsp;
+  <a href="#features">Features</a> &nbsp;·&nbsp;
+  <a href="#build">Build</a> &nbsp;·&nbsp;
+  <a href="#flashing">Flashing</a>
+</p>
+
+PaperPlane is a fast-booting custom firmware for small Linux handhelds. A Linux 7.2 kernel and a BusyBox `/init`
+start a read-only root file system and go straight to one frontend; games run in RetroArch. The game menu is the
+PaperPlane menu, maintained in its own repository (`paperplane-menu`). An image without a frontend boots to a text
+menu with system information, an input test and logs.
+
+## Boot time
+
+From the SoC's timer start at power-on (boot ROM included) to the menu's first frame:
+
+| Device | Boot loader | Linux to menu | Total |
+| --- | --- | --- | --- |
+| A10 Mini V4 | 0.9 s | 0.8 s | 1.7 s |
+| R36S V30 | 1.0 s | 0.9 s | 1.9 s |
+| Anbernic RG SP | 0.8-0.9 s | 0.7 s | 1.5-1.6 s |
+| Anbernic RG34XX | 0.9 s | 0.6 s | 1.5-1.6 s |
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src=".github/readme/screenshots/hangar-grid.png" alt="Hangar - Grid theme"></td>
+    <td><img src=".github/readme/screenshots/art-book-next.png" alt="Art Book Next theme"></td>
+  </tr>
+  <tr>
+    <td><img src=".github/readme/screenshots/settings.png" alt="Settings"></td>
+    <td><img src=".github/readme/screenshots/game-list.png" alt="Game list with box art"></td>
+  </tr>
+</table>
+
+## Devices
+
+| Device | Chip | Status |
+| --- | --- | --- |
+| A10 Mini V4 | Rockchip RK3326 | Supported |
+| R36S V30 | Rockchip RK3326 | Supported |
+| R36S variants | Rockchip RK3326 | In testing |
+| Anbernic RG SP | Allwinner H700 | Supported |
+| Anbernic RG34XX | Allwinner H700 | Supported |
+| Anbernic RG40XXH | Allwinner H700 | Supported |
+| Anbernic RG35XX Pro | Allwinner H700 | In testing |
+| Anbernic RG34XXSP | Allwinner H700 | In testing |
+| Anbernic RG40XXV | Allwinner H700 | In testing |
+| Anbernic RG35XXSP | Allwinner H700 | In testing |
+| Anbernic RG28XX | Allwinner H700 | In testing |
+| Anbernic RG35XX | Allwinner H700 | In testing |
+| Anbernic RG35XXH | Allwinner H700 | In testing |
+| Anbernic RG CubeXX | Allwinner H700 | In testing |
+| Miyoo Flip | Rockchip RK3566 | In testing |
+
+ROMs and BIOS files are not included.
+
+## Features
+
+- Power-on to menu in under 2 seconds
+- Sleep and wake (suspend to RAM)
+- Resume into the last game
+- Wi-Fi, SSH and file transfer
+- Bluetooth controllers and HDMI output with sound (H700)
+- PortMaster, installed from Settings
+- Box art and video previews; list, grid and Art Book Next themes
+
+## Technical overview
+
+| | RK3326 | Allwinner H700 |
+| --- | --- | --- |
+| Kernel | Mainline Linux 7.2, 23 patches | Mainline Linux 7.2, 20 patches |
+| Boot loader | U-Boot 2017.09 (Rockchip BSP) | U-Boot 2026.01, TF-A 2.12 |
+| GPU | Mali-G31, Mesa 26.2 Panfrost | Mali-G31, Mesa 26.2 Panfrost |
+| Wi-Fi and Bluetooth | RTL8188FU or RTL8188EUS (Wi-Fi) | RTL8821CS (Wi-Fi and Bluetooth) |
+
+- **Graphics:** OpenGL ES 3.1 through EGL and GBM on DRM/KMS, no X11 or Wayland. Desktop OpenGL through glvnd for
+  Ports.
+- **System:** a static BusyBox `/init`, a read-only ext4 root and a FAT32 `GAMES` partition. RetroArch, the cores and
+  Ports use glibc 2.41 from Debian 13; PaperPlane's own programs are static musl binaries.
+- **Emulation:** RetroArch 1.22.2 on KMS with 14 libretro cores, the same set on every device.
+- **Services:** wpa_supplicant, Dropbear, BlueZ.
+- **Build:** 516 upstream files pinned by URL and SHA-256, built in Docker containers with no network access. Lock
+  files record the expected hash of every package and are checked on each rebuild.
+
+## Build
+
+Requirements: a Mac with Apple silicon, Docker, Python 3.12 or later, git, the Xcode command line tools and
+`brew install e2fsprogs mtools lz4`. Linux hosts are not supported yet.
+
+```sh
+git clone https://github.com/PaperPlaneOS/paperplane.git
+git clone https://github.com/PaperPlaneOS/paperplane-menu.git
+cd paperplane
+tools/clean_build.sh --network ../build
+```
+
+This downloads the pinned sources, builds everything and writes the default images to `../build/images/<device>/`.
+Without `--network` the build uses only files already downloaded. Builds run in containers without network access.
+
+To build one image from a checkout: `tools/make_image.sh --device <name> paperplane` (or `diag` for the text menu
+only). The image goes to `work/images-<name>/`. Keep both repositories side by side, or set `PAPERPLANE_MENU`.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `devices/` | Per-device data, device trees and default loader and kernel |
+| `chips/` | Per-chip data, kernel and boot loader recipes |
+| `packages/` | Package recipes and patches |
+| `system/` | The root file system's own files and services |
+| `image/` | The image builder |
+| `sdk/` | Build environments |
+| `prebuilt/` | Binary files with no source, listed in `PREBUILT.json` |
+| `manifest/`, `locks/`, `schema/` | Pinned inputs, expected output hashes, data schemas |
+| `tools/` | Build, download and inspection tools |
+| `tests/` | Host tests |
+
+## Test
+
+```sh
+python3 -I tools/run_suites.py --tier fast
+python3 -I tools/run_suites.py --tier full
+```
+
+## Flashing
+
+Writing an image erases the card.
+
+1. Check the image: `shasum -a 256 -c <image>.img.sha256`.
+2. Write it to a card of at least 8 GB with balenaEtcher or Raspberry Pi Imager.
+3. Insert the card in the device's boot slot, with no other card, and power on with a charged battery.
+4. The first start shows "Preparing card..." while it creates the `GAMES` partition. Copy games to `GAMES` after that.
+
+## Licence
+
+PaperPlane is licensed under GPL-2.0-only; see `LICENSE`. Third-party components and their licences are listed in
+`THIRD_PARTY.md`; every upstream file is pinned by URL and SHA-256 (`python3 -I tools/fetch.py list`). The Snes9x,
+PicoDrive and ParaLLEl N64 cores and the Art Book Next theme are for non-commercial use only; the menu's
+`PP_NONCOMMERCIAL=0` builds images without them.

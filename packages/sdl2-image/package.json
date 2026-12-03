@@ -1,0 +1,14 @@
+{
+  "comment": "SDL2_image for the Ports set, with its built-in loaders only (PNG and JPEG by stb_image). Built by tools/build_ports.sh (the Ports build, with SDL2), which reads its source pin here; the build's record is manifest/ports-build.json.",
+  "format": 1,
+  "name": "sdl2-image",
+  "version": "2.8.8",
+  "licence": "Zlib (LICENSE.txt); stb_image public domain or MIT",
+  "source": {
+    "name": "SDL2_image",
+    "version": "2.8.8",
+    "url": "https://github.com/libsdl-org/SDL_image/releases/download/release-2.8.8/SDL2_image-2.8.8.tar.gz",
+    "sha256": "2213b56fdaff2220d0e38c8e420cbe1a83c87374190cba8c70af2156097ce30a",
+    "sha256_published_by": "none: GitHub's release API gives no digest for this asset; the SHA-256 recorded at the first download (2026-11-19)"
+  }
+}

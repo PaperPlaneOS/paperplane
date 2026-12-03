@@ -1,0 +1,14 @@
+{
+  "comment": "SDL2_ttf for the Ports set, with its bundled FreeType and no HarfBuzz. Built by tools/build_ports.sh (the Ports build, with SDL2), which reads its source pin here; the build's record is manifest/ports-build.json.",
+  "format": 1,
+  "name": "sdl2-ttf",
+  "version": "2.24.0",
+  "licence": "Zlib (LICENSE.txt); the bundled FreeType: FTL or GPL-2.0 (used under the FTL)",
+  "source": {
+    "name": "SDL2_ttf",
+    "version": "2.24.0",
+    "url": "https://github.com/libsdl-org/SDL_ttf/releases/download/release-2.24.0/SDL2_ttf-2.24.0.tar.gz",
+    "sha256": "0b2bf1e7b6568adbdbc9bb924643f79d9dedafe061fa1ed687d1d9ac4e453bfd",
+    "sha256_published_by": "none: GitHub's release API gives no digest for this asset; the SHA-256 recorded at the first download (2026-11-19)"
+  }
+}

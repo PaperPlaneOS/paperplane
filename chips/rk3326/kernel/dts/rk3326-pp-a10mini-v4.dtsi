@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline: the A10 Mini V4. The R36S tree's base and common include, with every difference
+ * between the two devices' 4.4 trees taken from the V4's own (rk3326-a10mini-v4-60hz-30m.dtb, SHA-256 c1350824...):
+ * the panel (rk3326-pp-a10mini-v4-panel.dtsi), the board (no sticks, L3/R3 swapped, backlight, LED, volume-key pulls:
+ * rk3326-pp-a10mini-v4-board.dtsi), vcc_wifi without regulator-boot-on, and the model and compatible. PMIC, battery,
+ * codec and SD wiring are the R36S's (the two 4.4 DTBs compared).
+ */
+
+/dts-v1/;
+#include "rk3326-gameconsole-r3xs.dtsi"
+#include "rk3326-pp-common.dtsi"
+#include "rk3326-pp-a10mini-v4-panel.dtsi"
+#include "rk3326-pp-a10mini-v4-board.dtsi"
+
+/ {
+	model = "YMC A10Mini V4";
+	compatible = "rockchip,rk3326-a10mini-linux", "rockchip,rk3326";
+};

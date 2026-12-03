@@ -1,0 +1,62 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] ASoC: sun4i-codec: the speaker wait is 50 ms
+
+PaperPlane.
+
+sun4i_codec_spk_event() switches the speaker amplifier's enable GPIO
+(allwinner,pa-gpios; PI5 on the RG SP) and, on power-up, sleeps a fixed
+700 ms (upstream 1f2675f6655838aaf910f911fd0abc821e3ff3df, 2019, "fix first
+delay on Speaker": "700ms seems to be the best compromise not to feel this
+delay while playing a sound"). Upstream chose the value by ear and cites no
+start-up time; the amplifier's own start-up time is unknown. The DAPM path
+powers down after the codec's pmdown time, so a sound after a pause pays
+the wait again: on the RG SP it was most of a game start from a cold
+speaker.
+
+This patch makes the wait 50 ms (SUN4I_CODEC_SPK_WAIT_MS), the shortest
+value tried, which sounds no different from 700.
+
+No kernel command-line word and no log line. Only the wait changes: the
+GPIO and its order, the DAPM widgets and routes, regulators, clocks and
+voltages are untouched, and so is the device tree. msleep(50) is rounded up
+to whole jiffies (CONFIG_HZ=300), as the 700 always was.
+
+--- a/sound/soc/sunxi/sun4i-codec.c
++++ b/sound/soc/sunxi/sun4i-codec.c
+@@ -1659,6 +1659,19 @@
+ 
+ 	return link;
+ };
++
++/*
++ * PaperPlane: the wait after the speaker amplifier's enable GPIO is
++ * switched on, in milliseconds: 50 in place of upstream's 700, which
++ * was chosen by ear and delays the first sound after the speaker
++ * powers down (most of a game start on the RG SP). The amplifier's
++ * start-up time is unknown.
++ *
++ * 50 is the shortest value tried, and sounds no different from 700;
++ * values below 50 were not tried. msleep() rounds the wait up to
++ * whole jiffies.
++ */
++#define SUN4I_CODEC_SPK_WAIT_MS	50
+ 
+ static int sun4i_codec_spk_event(struct snd_soc_dapm_widget *w,
+ 				 struct snd_kcontrol *k, int event)
+@@ -1671,11 +1684,12 @@
+ 
+ 	if (SND_SOC_DAPM_EVENT_ON(event)) {
+ 		/*
+-		 * Need a delay to wait for DAC to push the data. 700ms seems
+-		 * to be the best compromise not to feel this delay while
+-		 * playing a sound.
++		 * Need a delay to wait for DAC to push the data. Upstream
++		 * waits 700ms, "the best compromise not to feel this delay
++		 * while playing a sound"; PaperPlane waits
++		 * SUN4I_CODEC_SPK_WAIT_MS (above).
+ 		 */
+-		msleep(700);
++		msleep(SUN4I_CODEC_SPK_WAIT_MS);
+ 	}
+ 
+ 	return 0;

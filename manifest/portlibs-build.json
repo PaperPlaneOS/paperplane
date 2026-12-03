@@ -1,0 +1,138 @@
+{
+  "note": "The RG SP's Ports libraries built here (tools/build_portlibs.sh): libjpeg.so.8 (libjpeg-turbo, libjpeg 8 interface), libfluidsynth.so.3 (FluidSynth without its optional sound servers and front ends) and FFmpeg 4.3's libavcodec.so.58, libavformat.so.58, libavutil.so.56 and libswscale.so.5 (built-in codecs only), from Debian source packages checked against Debian's signed Sources indexes, with Debian's patches. Staged by image/ports.py when the frontend asks for Ports. Written by the script.",
+  "sources": [
+    {
+      "name": "libjpeg-turbo",
+      "version": "1:2.1.5-4",
+      "suite": "trixie",
+      "directory": "pool/main/libj/libjpeg-turbo",
+      "files": [
+        {
+          "file": "libjpeg-turbo_2.1.5.orig.tar.gz",
+          "sha256": "254f3642b04e309fee775123133c6464181addc150499561020312ec61c1bf7c",
+          "size": 2264471
+        },
+        {
+          "file": "libjpeg-turbo_2.1.5-4.debian.tar.xz",
+          "sha256": "739e7dc22904dccdc5ab105de57a6e4c1515c0e841e68226e6410ff4976e0e91",
+          "size": 108128
+        }
+      ],
+      "signed_index": "SHA256 and size equal the signed Sources entry"
+    },
+    {
+      "name": "fluidsynth",
+      "version": "2.4.4+dfsg-1+deb13u3",
+      "suite": "trixie",
+      "directory": "pool/main/f/fluidsynth",
+      "files": [
+        {
+          "file": "fluidsynth_2.4.4+dfsg.orig.tar.xz",
+          "sha256": "f2521f3c5107340e9f652d29f632a98c1f2d1a6e1736dfa0e6cfe2cc76125636",
+          "size": 1410540
+        },
+        {
+          "file": "fluidsynth_2.4.4+dfsg-1+deb13u3.debian.tar.xz",
+          "sha256": "eca6ad0ba47ae5e68bee8f4d468e914b42a7e40294b883ebf2c7fa92e6f45814",
+          "size": 21588
+        }
+      ],
+      "signed_index": "SHA256 and size equal the signed Sources entry"
+    },
+    {
+      "name": "ffmpeg",
+      "version": "7:4.3.9-0+deb11u2",
+      "suite": "bullseye-security",
+      "directory": "pool/updates/main/f/ffmpeg",
+      "files": [
+        {
+          "file": "ffmpeg_4.3.9.orig.tar.xz",
+          "sha256": "9e2a718f3956fa87a7dbc73e647d74171bf23b8964b6478d868b9aa623d03374",
+          "size": 9410664
+        },
+        {
+          "file": "ffmpeg_4.3.9-0+deb11u2.debian.tar.xz",
+          "sha256": "0fcf6ba4809d5b067bb5625a04379cd4c747da3e6b01a830b5860d338bbecc55",
+          "size": 97920
+        }
+      ],
+      "signed_index": "SHA256 and size equal the signed Sources entry"
+    }
+  ],
+  "indexes": {
+    "trixie": {
+      "archive": "debian",
+      "signers": [
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "release_date": "Sat, 12 Sep 2026 07:55:41 UTC",
+      "inrelease_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "sources_xz_sha256": "6002f81f463a2d976d84b34170367cc16da2d60bd0ba9ab9d868d6e1c1a935d9"
+    },
+    "bullseye-security": {
+      "archive": "debian-security",
+      "signers": [
+        "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0",
+        "AC530D520F2F3269F5E98313A48449044AAD5C5D"
+      ],
+      "release_date": "Sat, 12 Sep 2026 09:27:08 UTC",
+      "inrelease_sha256": "405ed3dd62cd1fb797b1f5340ccef3f14b32352e564ba65b4d68c29933660ff4",
+      "sources_xz_sha256": "27389f2226981951993bd850f620c0cf203700a063e19f76e0bf23c8d26f7473"
+    }
+  },
+  "debian_patches": {
+    "libjpeg-turbo": [
+      "1001-use-utc-timestamp.patch a6d206462d1b22118ea4b84d0e723e59f2f88e148f31818c37de80e4e79c94f8",
+      "2001_dont-set-RPATH.patch 239f95f21eeada74f2ce72bf55f5961c03d60e9195ba746f1f95fc9564921396",
+      "1001_fix-groff-warning-macro-f-not-defined.patch cf4f8f7fe628fd249ae18c567ac36a17c58f104938e0adfd0eea2efbc5a8989b",
+      "0001_initialize-simd-support-before-every-use.patch 0924f84aad86f8c604707faee3357d790013ca0f1de9e9d9ada96d43cdd88bfd"
+    ],
+    "fluidsynth": [
+      "CVE-2025-56225.patch 2d252bf02569c4241923d29e12535751eed6306c46f82a6461787eb436752957",
+      "CVE-2026-58264.patch cf316d870b4f452b7c9f4a3541d40179395ab025b365fd6806848f0ede362aa4",
+      "CVE-2026-61714.patch c4fba494cdb1a554e4cafb74cd4c3fbd2d9e1580dc06df04b60f6b96781ddfcf"
+    ],
+    "ffmpeg": [
+      "0001-avcodec-arm-sbcenc-avoid-callee-preserved-vfp-regist.patch 06bd27ca2316cec738ff53ec827b2795bd9fbcba9f78d88af49c329f8569db5c",
+      "0002-Fix-build-on-powerpc-and-ppc64.patch 172cff2cd78d451bddc1e6af6dc39b8f193abedcf9c59c1b61ae0727a7a4aa1e",
+      "CVE-2024-31578.patch 23ce9bd14d2d59ae9fdf847f0e02f01349822ee720e0d5c77647bd07ca07fd48",
+      "CVE-2024-36618.patch 9e6de76575ec2ce95e6503b440700107ae90bf5282585cdfb47087e66ed875b1",
+      "CVE-2024-35368.patch 809cbe70c0c94a2567e0be2a11fc4702ccd14a6783501ec49a57d32808fd122b",
+      "CVE-2024-35367.patch 63f70b9f7db9aee21adb464aaf6979386cfc5a8b0ab4468b49420747ef98ec26",
+      "CVE-2025-22921.patch 36fae90cdc99a69e1bff61c0d892daaa898de8a19457b24fd1b30346c6566dc6",
+      "CVE-2025-22919.patch 8d1a00e53652d1b76418ccd00e48c8b25f5fc9ea5ec2824d56fd0fd3dff0369a",
+      "CVE-2023-6603.patch b67cc5d4fc1447b8a92e4c03f8aa5500f96aadea03e36d1190268ad36901f676",
+      "CVE-2024-36615-1.patch 743c723ee8df405128a0925c3a3bd1695882ea74316cab79ea19e6ce83155d5c",
+      "CVE-2024-36615-2.patch 32ff2526d2d8fff853c960f1a18015b1147849c9c4c88b1384229f4e5efff48e",
+      "CVE-2025-1594.patch e1a079bb628ab57a70f2c66683e5f366f7edcdd8937a03d65f630d87efb93baf",
+      "CVE-2025-7700.patch 44e96a51ddbcdd4d2063cf3f9da8022f1031d08b71e4656d66b9acb36683e280",
+      "CVE-2025-9951-1.patch df35eeb5f864e7a1f7e55e1507b769e762ab2712b329ed7f88c1822fcacad93a",
+      "CVE-2025-9951-2.patch 9acc840e3213dab4973d354dba07ef45a08359d31a093e8c99fc96d8c41bf1df",
+      "fix-use-of-uninitialized-memory.patch 82c052175669c4bdb833d54e644910e2ac8d435dd495736181593ce8ef141488",
+      "CVE-2025-10256.patch 0c8d75a5272c107cc7bdbada08a2039e6c4e3c0d192fd13cb74a6a1497bff802",
+      "CVE-2025-63757.patch c5ae911cc2598ad4acaa70929ab685bcb2df1b02838e66210ae58d5c42a74420"
+    ]
+  },
+  "licences": {
+    "libjpeg-turbo": "IJG and BSD-3-Clause (libjpeg-turbo's LICENSE.md), zlib for the SIMD parts",
+    "fluidsynth": "LGPL-2.1-or-later",
+    "ffmpeg": "LGPL-2.1-or-later (built without --enable-gpl or --enable-nonfree; FFmpeg's LICENSE.md)"
+  },
+  "container": {
+    "sdk": "glibc",
+    "set": "sdk/glibc/sets/portlibs.json",
+    "dockerfile": "sdk/glibc/Dockerfile",
+    "dockerfile_sha256": "9bf9c949acbd938f13c3a1788e20bf60e3e34442f0a647161b2973961ea09410",
+    "debian_snapshot": "20261101T000000Z",
+    "image_tag": "pp-sdk-glibc-portlibs:182259d711ea",
+    "image_id": "sha256:638d8a7fa288d9d3bb9e60948a7d2f263288790b55bddc427dfdb6691ccbf26f",
+    "network": "none",
+    "cpu_flags": "-O2 -mcpu=cortex-a53"
+  },
+  "second_build": {
+    "identical": true,
+    "differences": [],
+    "how": "two containers at the same time, same inputs; files.txt compared"
+  }
+}

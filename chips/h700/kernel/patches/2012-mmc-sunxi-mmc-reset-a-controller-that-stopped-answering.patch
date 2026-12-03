@@ -1,0 +1,323 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] mmc: sunxi-mmc: reset a controller that stopped answering
+
+PaperPlane, every H700 kernel, applied after the logo.
+
+Why: on the RG34XX with a Lexar card at 50 MHz during Wi-Fi uploads, a
+data CRC error on a multi-block write (cmd 25, DCE) was followed by "send
+stop command failed" after 1000 ms, then the controller raised no
+interrupt for any command (RINTR stuck at 0x10, the byte counters frozen):
+every later CMD13 and CMD12 waited forever, the block layer's recovery with
+them, and the card came back only after a power cycle. Mainline resets only
+the DMA and the FIFO after an error and has no request timeout (blk-mq's
+timeout handler resets the timer for MMC). Allwinner's BSP driver resets
+the host after the manual stop.
+
+What:
+1. When the manual stop after a data error fails (no COMMAND_DONE within
+   1 s, or an error bit), the controller is reset before the request is
+   completed: its reset line (reset_control_reset), then
+   sunxi_mmc_init_host, the bus width and the card clock, the steps of
+   sunxi_mmc_runtime_resume, with the interrupt held off meanwhile. The
+   request is already failed by finalize, so the MMC core recovers the
+   card as after any data error: CMD13, CMD12 when the card is not in the
+   transfer state, a retry, and a card reset before the last retry
+   (drivers/mmc/core/block.c mmc_blk_mq_rw_recovery).
+2. A request watchdog, the last resort: a request still pending 15 s after
+   it was started is ended through finalize as a timeout (errors set, DMA
+   stopped, buffers unmapped), the controller is reset in place of the
+   manual stop, and the request is completed. 15 s: the core waits for a
+   card's busy signal up to 10 s after a write (block.c MMC_BLK_TIMEOUT_MS)
+   by polling, each poll a short request of its own; a single request is
+   its transfer (at most 4 MiB, about 0.2 s at 25 MB/s) plus the card's
+   busy time, so 15 s stays above anything the core would still wait for.
+   One delayed work per host, re-armed with each request and cancelled at
+   its end (finalize); a run that finds no request, or a newer one, does
+   nothing.
+3. sunxi_mmc.log_recovery (bool, default off, writable in
+   /sys/module/sunxi_mmc/parameters/): one warning-level line per
+   recovery, "recovery N: <what failed>: cmd <opcode> [WR|RD] blocks <n>,
+   int 0x<status> <error flags>, controller reset: recovered|not
+   recovered (<err>)". sunxi_mmc.recoveries (read only): the count since
+   boot, all hosts. Without the word the driver prints nothing new.
+
+No register value, clock, phase or timeout of a working request changes.
+--- a/drivers/mmc/host/sunxi-mmc.c
++++ b/drivers/mmc/host/sunxi-mmc.c
+@@ -35,6 +35,8 @@
+ #include <linux/scatterlist.h>
+ #include <linux/slab.h>
+ #include <linux/spinlock.h>
++#include <linux/sysfs.h>
++#include <linux/workqueue.h>
+ 
+ /* register offset definitions */
+ #define SDXC_REG_GCTRL	(0x00) /* SMC Global Control Register */
+@@ -230,6 +232,48 @@
+ 
+ #define SDXC_CAL_TIMEOUT	3	/* in seconds, 3s is enough*/
+ 
++/*
++ * Recovery of a controller that stops answering. When the driver's manual
++ * CMD12 after a data error fails, the controller can be left mid-transfer:
++ * it raises no interrupt for any later command and every request waits until
++ * a power cycle. So when the stop fails, the controller is reset (reset line,
++ * then registers, bus width and card clock, as at a runtime resume) and the
++ * failed request completed; the MMC core then recovers the card as after any
++ * data error (mmc_blk_mq_rw_recovery).
++ *
++ * As a last resort, a request with no interrupt after SUNXI_MMC_REQ_TIMEOUT_MS
++ * is ended the same way, with -ETIMEDOUT. The longest request is its transfer
++ * (at most 4 MiB, about 0.2 s) plus the card's busy time, which the core
++ * allows 10 s, so 15 s never cuts a request the core would still wait for.
++ *
++ * sunxi_mmc.log_recovery=1 prints one line per recovery (off by default);
++ * sunxi_mmc.recoveries counts them since boot, on every host (read only).
++ */
++#define SUNXI_MMC_REQ_TIMEOUT_MS	15000
++
++static bool log_recovery;
++module_param(log_recovery, bool, 0644);
++MODULE_PARM_DESC(log_recovery, "Print one line per controller recovery (default: off)");
++
++static atomic_t sunxi_mmc_recoveries = ATOMIC_INIT(0);
++
++static int sunxi_mmc_recoveries_get(char *buf, const struct kernel_param *kp)
++{
++	return sysfs_emit(buf, "%u\n", (unsigned int)atomic_read(&sunxi_mmc_recoveries));
++}
++
++static int sunxi_mmc_recoveries_set(const char *val, const struct kernel_param *kp)
++{
++	return -EPERM;
++}
++
++static const struct kernel_param_ops sunxi_mmc_recoveries_ops = {
++	.set = sunxi_mmc_recoveries_set,
++	.get = sunxi_mmc_recoveries_get,
++};
++module_param_cb(recoveries, &sunxi_mmc_recoveries_ops, NULL, 0444);
++MODULE_PARM_DESC(recoveries, "Controller recoveries since boot, all hosts (read only)");
++
+ struct sunxi_mmc_clk_delay {
+ 	u32 output;
+ 	u32 sample;
+@@ -300,6 +344,11 @@
+ 
+ 	/* timings */
+ 	bool		use_new_timings;
++
++	/* recovery */
++	struct delayed_work	req_timeout;
++	unsigned long	req_start;	/* jiffies when host->mrq was started */
++	u32		err_int_sum;	/* int_sum of the last request ended by an error */
+ };
+ 
+ static int sunxi_mmc_reset_host(struct sunxi_mmc_host *host)
+@@ -441,9 +490,11 @@
+ 		   SDXC_IDMAC_FIX_BURST | SDXC_IDMAC_IDMA_ON);
+ }
+ 
+-static void sunxi_mmc_send_manual_stop(struct sunxi_mmc_host *host,
++/* Returns false when the stop got no COMMAND_DONE within 1 s, or an error. */
++static bool sunxi_mmc_send_manual_stop(struct sunxi_mmc_host *host,
+ 				       struct mmc_request *req)
+ {
++	bool ok = true;
+ 	u32 arg, cmd_val, ri;
+ 	unsigned long expire = jiffies + msecs_to_jiffies(1000);
+ 
+@@ -471,12 +522,15 @@
+ 		dev_err(mmc_dev(host->mmc), "send stop command failed\n");
+ 		if (req->stop)
+ 			req->stop->resp[0] = -ETIMEDOUT;
++		ok = false;
+ 	} else {
+ 		if (req->stop)
+ 			req->stop->resp[0] = mmc_readl(host, REG_RESP0);
+ 	}
+ 
+ 	mmc_writel(host, REG_RINTR, 0xffff);
++
++	return ok;
+ }
+ 
+ static void sunxi_mmc_dump_errinfo(struct sunxi_mmc_host *host)
+@@ -513,11 +567,15 @@
+ 	struct mmc_data *data = mrq->data;
+ 	u32 rval;
+ 
++	/* The request has ended: its watchdog goes (it does nothing if already running). */
++	cancel_delayed_work(&host->req_timeout);
++
+ 	mmc_writel(host, REG_IMASK, host->sdio_imask);
+ 	mmc_writel(host, REG_IDIE, 0);
+ 
+ 	if (host->int_sum & SDXC_INTERRUPT_ERROR_BIT) {
+ 		sunxi_mmc_dump_errinfo(host);
++		host->err_int_sum = host->int_sum;
+ 		mrq->cmd->error = -ETIMEDOUT;
+ 
+ 		if (data) {
+@@ -621,14 +679,21 @@
+ 	return ret;
+ }
+ 
++static int sunxi_mmc_recover_host(struct sunxi_mmc_host *host);
++static void sunxi_mmc_log_recovery(struct sunxi_mmc_host *host, const char *what,
++				   struct mmc_request *mrq, u32 int_sum, int ret);
++
+ static irqreturn_t sunxi_mmc_handle_manual_stop(int irq, void *dev_id)
+ {
+ 	struct sunxi_mmc_host *host = dev_id;
+ 	struct mmc_request *mrq;
+ 	unsigned long iflags;
++	u32 int_sum;
++	int ret;
+ 
+ 	spin_lock_irqsave(&host->lock, iflags);
+ 	mrq = host->manual_stop_mrq;
++	int_sum = host->err_int_sum;
+ 	spin_unlock_irqrestore(&host->lock, iflags);
+ 
+ 	if (!mrq) {
+@@ -646,7 +711,11 @@
+ 	 * Additionally we have wait states within this function
+ 	 * so having it in a lock is a very bad idea.
+ 	 */
+-	sunxi_mmc_send_manual_stop(host, mrq);
++	if (!sunxi_mmc_send_manual_stop(host, mrq)) {
++		/* The controller may be stuck in the transfer: reset it before the core goes on. */
++		ret = sunxi_mmc_recover_host(host);
++		sunxi_mmc_log_recovery(host, "stop failed after a data error", mrq, int_sum, ret);
++	}
+ 
+ 	spin_lock_irqsave(&host->lock, iflags);
+ 	host->manual_stop_mrq = NULL;
+@@ -951,6 +1020,100 @@
+ 	sunxi_mmc_card_power(host, ios);
+ 	sunxi_mmc_set_bus_width(host, ios->bus_width);
+ 	sunxi_mmc_set_clk(host, ios);
++}
++
++/*
++ * Resets the controller and sets it up again as sunxi_mmc_runtime_resume()
++ * does: the module's reset line, the registers, the bus width and the card
++ * clock. Process context only (the manual stop's thread or the request
++ * watchdog), with no request in host->mrq; the core sends no new one until
++ * the current request is completed. The interrupt is held off meanwhile, so
++ * the handler never reads a controller in reset. Returns 0 or the error.
++ */
++static int sunxi_mmc_recover_host(struct sunxi_mmc_host *host)
++{
++	struct mmc_host *mmc = host->mmc;
++	int ret;
++
++	disable_irq_nosync(host->irq);
++	synchronize_hardirq(host->irq);
++
++	ret = IS_ERR(host->reset) ? 0 : reset_control_reset(host->reset);
++	if (!ret)
++		ret = sunxi_mmc_init_host(host);
++	if (!ret) {
++		sunxi_mmc_set_bus_width(host, mmc->ios.bus_width);
++		sunxi_mmc_set_clk(host, &mmc->ios);
++		ret = host->ferror;
++	}
++
++	enable_irq(host->irq);
++
++	return ret;
++}
++
++/* Counts a recovery, and with log_recovery prints one line about it. */
++static void sunxi_mmc_log_recovery(struct sunxi_mmc_host *host, const char *what,
++				   struct mmc_request *mrq, u32 int_sum, int ret)
++{
++	unsigned int n = atomic_inc_return(&sunxi_mmc_recoveries);
++	struct mmc_data *data = mrq->data;
++
++	if (!log_recovery)
++		return;
++
++	dev_warn(mmc_dev(host->mmc),
++		 "recovery %u: %s: cmd %u%s blocks %u, int 0x%08x%s%s%s%s%s%s%s%s%s, controller reset: %s (%d)\n",
++		 n, what, mrq->cmd->opcode,
++		 data ? (data->flags & MMC_DATA_WRITE ? " WR" : " RD") : "",
++		 data ? data->blocks : 0, int_sum,
++		 int_sum & SDXC_RESP_ERROR       ? " RE"  : "",
++		 int_sum & SDXC_RESP_CRC_ERROR   ? " RCE" : "",
++		 int_sum & SDXC_DATA_CRC_ERROR   ? " DCE" : "",
++		 int_sum & SDXC_RESP_TIMEOUT     ? " RTO" : "",
++		 int_sum & SDXC_DATA_TIMEOUT     ? " DTO" : "",
++		 int_sum & SDXC_FIFO_RUN_ERROR   ? " FE"  : "",
++		 int_sum & SDXC_HARD_WARE_LOCKED ? " HL"  : "",
++		 int_sum & SDXC_START_BIT_ERROR  ? " SBE" : "",
++		 int_sum & SDXC_END_BIT_ERROR    ? " EBE" : "",
++		 ret ? "not recovered" : "recovered", ret);
++}
++
++/*
++ * The request watchdog: a request still pending SUNXI_MMC_REQ_TIMEOUT_MS
++ * after it was started is ended as a timeout through finalize (errors set,
++ * DMA stopped, buffers unmapped), the controller is reset instead of the
++ * manual stop (which would go through the stuck controller), and the request
++ * is completed. A run that finds no request, or a newer one (whose own timer
++ * is armed), does nothing.
++ */
++static void sunxi_mmc_req_timeout(struct work_struct *work)
++{
++	struct sunxi_mmc_host *host = container_of(to_delayed_work(work),
++						   struct sunxi_mmc_host, req_timeout);
++	struct mmc_request *mrq;
++	unsigned long iflags;
++	u32 int_sum;
++	int ret;
++
++	spin_lock_irqsave(&host->lock, iflags);
++	mrq = host->mrq;
++	if (!mrq || time_before(jiffies, host->req_start +
++				msecs_to_jiffies(SUNXI_MMC_REQ_TIMEOUT_MS))) {
++		spin_unlock_irqrestore(&host->lock, iflags);
++		return;
++	}
++	int_sum = host->int_sum;
++	host->int_sum |= mrq->data ? SDXC_DATA_TIMEOUT : SDXC_RESP_TIMEOUT;
++	sunxi_mmc_finalize_request(host);
++	host->manual_stop_mrq = NULL;
++	spin_unlock_irqrestore(&host->lock, iflags);
++
++	ret = sunxi_mmc_recover_host(host);
++	sunxi_mmc_log_recovery(host, "no interrupt for " __stringify(SUNXI_MMC_REQ_TIMEOUT_MS) " ms",
++			       mrq, int_sum, ret);
++
++	mmc_request_done(host->mmc, mrq);
+ }
+ 
+ static int sunxi_mmc_volt_switch(struct mmc_host *mmc, struct mmc_ios *ios)
+@@ -1094,6 +1257,9 @@
+ 
+ 	host->mrq = mrq;
+ 	host->wait_dma = wait_dma;
++	host->req_start = jiffies;
++	mod_delayed_work(system_dfl_wq, &host->req_timeout,
++			 msecs_to_jiffies(SUNXI_MMC_REQ_TIMEOUT_MS));
+ 	mmc_writel(host, REG_IMASK, host->sdio_imask | imask);
+ 	mmc_writel(host, REG_CARG, cmd->arg);
+ 	mmc_writel(host, REG_CMDR, cmd_val);
+@@ -1378,6 +1544,7 @@
+ 	host->dev = &pdev->dev;
+ 	host->mmc = mmc;
+ 	spin_lock_init(&host->lock);
++	INIT_DELAYED_WORK(&host->req_timeout, sunxi_mmc_req_timeout);
+ 
+ 	ret = sunxi_mmc_resource_request(host, pdev);
+ 	if (ret)
+@@ -1486,6 +1653,7 @@
+ 	struct sunxi_mmc_host *host = mmc_priv(mmc);
+ 
+ 	mmc_remove_host(mmc);
++	cancel_delayed_work_sync(&host->req_timeout);
+ 	pm_runtime_disable(&pdev->dev);
+ 	if (!pm_runtime_status_suspended(&pdev->dev)) {
+ 		disable_irq(host->irq);

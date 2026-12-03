@@ -1,0 +1,83 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] ASoC: sun4i-codec: suspend the card with the system
+
+PaperPlane, applied after patch 2010 (the 50 ms speaker wait).
+
+What: the codec's platform driver gets ASoC's standard system-sleep ops,
+snd_soc_pm_ops (sound/soc/soc-core.c:2284-2291). This device is the card's
+device (snd_soc_register_card() sets its driver data to the card,
+soc-core.c:2440), so at a system suspend snd_soc_suspend() runs for the
+card (soc-core.c:656-750): user space is held off (D3hot), every open PCM
+is suspended (snd_pcm_suspend_all(); a running stream gets trigger
+SUSPEND: the codec clears the DAC's DMA request, sun4i-codec.c:395-399,
+and the DMA engine pauses the channel, sound/core/pcm_dmaengine.c:206-208,
+as sun6i-dma has pause and resume, :423-424), and DAPM powers the paths
+down (the card in D3hot, soc-dapm.c:1415-1426: the speaker's GPIO goes
+low). At the resume snd_soc_resume() schedules soc_resume_deferred()
+(soc-core.c:757-819), which powers up again the paths of the streams
+still open (the speaker wait runs there, once: 50 ms with patch 2010) and
+then lets user space in (D0). The stream stays SUSPENDED until its user
+resumes or prepares it; alsa-lib's dmix resumes, drops, prepares and
+starts its slave (alsa-lib 1.2.14 src/pcm/pcm_direct.c:610-642), so the
+DMA is stopped and a new transfer started after every wake.
+
+The pcm's own device PM stays skipped (soc-pcm.c:3056 no_device_suspend,
+sound/core/pcm.c:599): for an ASoC card the card's ops suspend the PCMs,
+which is what this adds. The hibernation ops in snd_soc_pm_ops (freeze,
+thaw, poweroff, restore) never run: CONFIG_HIBERNATION is not set.
+
+Why: after the second of two quick sleeps in a game the game's sound DMA
+never ran again, though the stream said RUNNING. Without this patch
+nothing in Linux touches a playing stream across a system sleep: the codec
+driver has no PM, ASoC sets no_device_suspend and sun6i-dma has no PM ops.
+A likely cause: the DMA runs into the firmware's suspend stub, which cuts
+the bus masters under it.
+
+Taken from ROCKNIX's 0163 (origin kailashrs/H700_rocknix_enhancement
+c2dcab6bb): its .suspend =
+snd_soc_suspend and its .resume, which ends in snd_soc_resume(): the part
+that suspends the stream. Left out: the amplifier supply (cldo1 stays
+always-on: no allwinner,pa-supply, no 100 ms settle, no device-tree
+change); the gating of the codec's module and APB clocks in suspend_late
+and resume_early, and the register save and restore that exists for it;
+startup's -EIO while those clocks are off. They are not needed for a
+correct suspend and resume: with this patch no clock,
+reset or register of the codec is touched outside DAPM and the PCM ops,
+as at any stream stop and start; the APB clock stays on from probe, the
+module clock while the stream is open, the reset stays deasserted, and
+DAPM sets its power bits again against the hardware (no register cache)
+when it powers the path up. The firmware's suspend stub does not touch
+the codec, its clocks or the power chip, and the codec's DAC set-up
+comes through a sleep with its clocks on.
+
+
+A sleep with no stream open: no PCM is suspended (closed ones are
+skipped), and DAPM powers down only a path still held by the 5 s
+power-down delay after a stream's end: it now goes down before the sleep
+instead of after the wake.
+
+No kernel command-line word, no log line. No clock, regulator, voltage,
+GPIO order, DAPM widget or route, or device-tree change.
+
+Linux 7.2 line numbers; in sun4i-codec.c before patch 2010.
+
+
+--- a/sound/soc/sunxi/sun4i-codec.c
++++ b/sound/soc/sunxi/sun4i-codec.c
+@@ -2456,6 +2456,16 @@
+ 	.driver = {
+ 		.name = "sun4i-codec",
+ 		.of_match_table = sun4i_codec_of_match,
++		/*
++		 * PaperPlane: ASoC's standard system-sleep ops for this card
++		 * (the card's device is this device). At a system suspend a
++		 * playing stream is suspended (the DAC's DMA request off, the
++		 * DMA channel paused) and DAPM powers the paths down; at the
++		 * resume DAPM powers them up again and the stream waits,
++		 * SUSPENDED, for its user to resume or prepare it. Clocks,
++		 * registers and the amplifier supply are left as they are.
++		 */
++		.pm = &snd_soc_pm_ops,
+ 	},
+ 	.probe = sun4i_codec_probe,
+ 	.remove = sun4i_codec_remove,

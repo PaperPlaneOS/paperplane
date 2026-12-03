@@ -1,0 +1,415 @@
+Origin: ours (PaperPlane).
+KMSDRM: the picture turned 180 degrees on request (SDL_KMSDRM_ROTATION=180)
+
+PaperPlane, for SDL2 2.32.10 (the Ports SDL2 build, tools/build_ports.sh).
+The A10 Mini V4's panel is mounted upside down (its boot.ini: fbcon=rotate:2;
+the menu turns its own picture and RetroArch gets video_rotation 2). SDL's
+KMSDRM driver draws the panel's way up, so every port
+was upside down there. With SDL_KMSDRM_ROTATION=180 (a hint, or the environment:
+PaperPlane's menu sets it for a port on a device mounted that way) each frame is
+turned before it is shown; without it, or with any other value, nothing changes,
+so one build serves every device.
+
+How: Linux 7.2's PX30 display controller has no mirror bits for its windows
+(rockchip_vop_reg.c px30_win0/1/2_data), so its planes have no rotation
+property (rockchip_drm_vop.c
+vop_plane_add_properties) and the turn cannot be the display's. It is drawn:
+just before each eglSwapBuffers a GLES 2 context of SDL's own, created once
+from the window's EGL config, is made current on the window's surface, copies
+the finished back buffer into a texture (glCopyTexSubImage2D) and draws it back
+with both axes mirrored; after the swap the program's context is current again.
+The program's context and its GL state are never touched, so this works for SDL
+renderer programs and programs that use GLES themselves alike. Cost: one full-
+screen copy and one textured draw a frame. If the context cannot be made the
+turn is given up (logged once with SDL_LogError) and frames are shown as
+before. The context is freed with the window's EGL surface.
+
+The mouse cursor is on the display's cursor plane, outside the picture, so it
+is turned on its own (SDL_kmsdrmmouse.c): its image is copied into the cursor
+buffer turned 180 degrees, and its place is mirrored so that its hot spot lands
+on the program's point on the turned picture. The hot spot is applied in that
+place: Linux's legacy cursor call puts the plane's top left corner where it is
+told, and Rockchip's driver has no hot spot properties (drm_plane.c
+drm_mode_cursor_universal). The cursor's size is not changed (the program's
+image, in the 64x64 buffer DRM gives by default). Without this the pointer
+stays unturned on the V4's turned picture; the R36S has no
+turn and shows it the right way up.
+
+ROCKNIX turns rotated panels in its compositor (sway, with SDL_VIDEODRIVER=
+wayland; its wlroots patch puts the turn on the primary plane where the plane
+can rotate). Nothing of it is copied here. Rockchip's RGA, another way to
+turn frames, has no node or driver for the PX30 in Linux 7.2.
+
+--- a/src/video/kmsdrm/SDL_kmsdrmmouse.c
++++ b/src/video/kmsdrm/SDL_kmsdrmmouse.c
+@@ -31,6 +31,7 @@
+ #include "../../events/default_cursor.h"
+ 
+ #include "../SDL_pixels_c.h"
++#include "SDL_hints.h"
+ 
+ static SDL_Cursor *KMSDRM_CreateDefaultCursor(void);
+ static SDL_Cursor *KMSDRM_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y);
+@@ -55,6 +56,28 @@
+ /*  and mouse->cursor_shown is 1.                                                     */
+ /**************************************************************************************/
+ 
++/* PaperPlane: with SDL_KMSDRM_ROTATION=180 the picture is turned 180 degrees
++   (SDL_kmsdrmopengles.c), but the cursor is on its own plane, outside the
++   picture. So its image is turned here as well, and its place mirrored: the
++   cursor's hot spot lands where the program's point (x, y) is on the turned
++   picture. The hot spot is applied here (Linux's legacy cursor call places
++   the plane's top left corner, and drivers without hot spot properties, such
++   as Rockchip's, ignore the one given). Without the hint nothing changes. */
++static SDL_bool KMSDRM_CursorTurned(void)
++{
++    const char *hint = SDL_GetHint("SDL_KMSDRM_ROTATION");
++    return (hint && SDL_strcmp(hint, "180") == 0) ? SDL_TRUE : SDL_FALSE;
++}
++
++/* The plane's place for the mouse at (x, y), when turned: the image turned in
++   its own w x h box puts the hot spot at (w-1-hot_x, h-1-hot_y), which must
++   land on (hdisplay-1-x, vdisplay-1-y). */
++static void KMSDRM_TurnedCursorPlace(SDL_DisplayData *dispdata, KMSDRM_CursorData *curdata, int *x, int *y)
++{
++    *x = (int)dispdata->mode.hdisplay - *x - curdata->w + curdata->hot_x;
++    *y = (int)dispdata->mode.vdisplay - *y - curdata->h + curdata->hot_y;
++}
++
+ static SDL_Cursor *KMSDRM_CreateDefaultCursor(void)
+ {
+     return SDL_CreateCursor(default_cdata, default_cmask, DEFAULT_CWIDTH, DEFAULT_CHEIGHT, DEFAULT_CHOTX, DEFAULT_CHOTY);
+@@ -148,6 +171,7 @@
+     size_t bufsize;
+     uint8_t *ready_buffer = NULL;
+     uint8_t *src_row;
++    SDL_bool turned = KMSDRM_CursorTurned();
+ 
+     int i;
+     int ret;
+@@ -171,7 +195,17 @@
+     /* Copy from the cursor buffer to a buffer that we can dump to the GBM BO. */
+     for (i = 0; i < curdata->h; i++) {
+         src_row = &((uint8_t *)curdata->buffer)[i * curdata->w * 4];
+-        SDL_memcpy(ready_buffer + (i * bo_stride), src_row, (size_t)4 * curdata->w);
++        if (turned) {
++            /* PaperPlane: turned 180 degrees, the last row first, each row backwards. */
++            const uint32_t *src = &curdata->buffer[(curdata->h - 1 - i) * curdata->w];
++            uint32_t *dst = (uint32_t *)(ready_buffer + (i * bo_stride));
++            int j;
++            for (j = 0; j < curdata->w; j++) {
++                dst[j] = src[curdata->w - 1 - j];
++            }
++        } else {
++            SDL_memcpy(ready_buffer + (i * bo_stride), src_row, (size_t)4 * curdata->w);
++        }
+     }
+ 
+     /* Dump the cursor buffer to our GBM BO. */
+@@ -182,9 +216,20 @@
+ 
+     /* Put the GBM BO buffer on screen using the DRM interface. */
+     bo_handle = KMSDRM_gbm_bo_get_handle(dispdata->cursor_bo).u32;
+-    if (curdata->hot_x == 0 && curdata->hot_y == 0) {
++    if (turned) {
++        /* PaperPlane: the hot spot is in the plane's place (KMSDRM_TurnedCursorPlace),
++           which depends on this cursor's size and hot spot, so it is set again now. */
++        SDL_Mouse *mouse = SDL_GetMouse();
++        int x = mouse ? mouse->x : 0, y = mouse ? mouse->y : 0;
++        KMSDRM_TurnedCursorPlace(dispdata, curdata, &x, &y);
+         ret = KMSDRM_drmModeSetCursor(viddata->drm_fd, dispdata->crtc->crtc_id,
+                                       bo_handle, dispdata->cursor_w, dispdata->cursor_h);
++        if (!ret) {
++            ret = KMSDRM_drmModeMoveCursor(viddata->drm_fd, dispdata->crtc->crtc_id, x, y);
++        }
++    } else if (curdata->hot_x == 0 && curdata->hot_y == 0) {
++        ret = KMSDRM_drmModeSetCursor(viddata->drm_fd, dispdata->crtc->crtc_id,
++                                      bo_handle, dispdata->cursor_w, dispdata->cursor_h);
+     } else {
+         ret = KMSDRM_drmModeSetCursor2(viddata->drm_fd, dispdata->crtc->crtc_id,
+                                        bo_handle, dispdata->cursor_w, dispdata->cursor_h, curdata->hot_x, curdata->hot_y);
+@@ -378,6 +423,10 @@
+         if (dispdata->cursor_bo) {
+             int ret = 0;
+ 
++            if (KMSDRM_CursorTurned() && mouse->cur_cursor->driverdata) {
++                /* PaperPlane: the place mirrored for the turned picture (above). */
++                KMSDRM_TurnedCursorPlace(dispdata, (KMSDRM_CursorData *)mouse->cur_cursor->driverdata, &x, &y);
++            }
+             ret = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc->crtc_id, x, y);
+ 
+             if (ret) {
+@@ -438,7 +487,14 @@
+             return;
+         }
+ 
+-        ret = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc->crtc_id, mouse->x, mouse->y);
++        if (KMSDRM_CursorTurned() && mouse->cur_cursor->driverdata) {
++            /* PaperPlane: the place mirrored for the turned picture (above). */
++            int x = mouse->x, y = mouse->y;
++            KMSDRM_TurnedCursorPlace(dispdata, (KMSDRM_CursorData *)mouse->cur_cursor->driverdata, &x, &y);
++            ret = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc->crtc_id, x, y);
++        } else {
++            ret = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc->crtc_id, mouse->x, mouse->y);
++        }
+ 
+         if (ret) {
+             SDL_SetError("drmModeMoveCursor() failed.");
+--- a/src/video/kmsdrm/SDL_kmsdrmopengles.c
++++ b/src/video/kmsdrm/SDL_kmsdrmopengles.c
+@@ -30,6 +30,8 @@
+ #include "SDL_kmsdrmopengles.h"
+ #include "SDL_kmsdrmdyn.h"
+ #include <errno.h>
++#include "SDL_hints.h"
++#include "SDL_opengles2.h"
+ 
+ #ifndef EGL_PLATFORM_GBM_MESA
+ #define EGL_PLATFORM_GBM_MESA 0x31D7
+@@ -86,6 +88,180 @@
+     return 0;
+ }
+ 
++/* PaperPlane: the picture turned 180 degrees, for a panel mounted upside down.
++   SDL_KMSDRM_ROTATION=180 (a hint or the environment; PaperPlane's menu sets it
++   for a port on such a device, the A10 Mini V4) turns every frame; any other
++   value, or none, changes nothing. Linux 7.2's PX30 display controller (VOP)
++   has no mirror bits for its windows, so the planes have no rotation property
++   (rockchip_vop_reg.c px30_win*_data, rockchip_drm_vop.c
++   vop_plane_add_properties) and the turn is drawn: just before each swap a
++   GLES 2 context of SDL's own, on the window's surface, copies the finished
++   back buffer into a texture and draws it back turned (both axes mirrored),
++   then swaps; the program's context is made current again after the swap.
++   The program's context and GL state are never touched. Cost: one full-screen
++   copy and one textured draw a frame. The mouse cursor, on its own plane, is
++   turned in SDL_kmsdrmmouse.c.
++   If the context cannot be made, the turn is given up (logged once). */
++typedef struct KMSDRM_Rot180
++{
++    EGLContext context;
++    GLuint program, texture;
++    GLint position;
++    int width, height; /* the texture's size, 0 before the first copy */
++    void (GL_APIENTRYP CopyTexImage2D)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint);
++    void (GL_APIENTRYP CopyTexSubImage2D)(GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei);
++    void (GL_APIENTRYP BindTexture)(GLenum, GLuint);
++    void (GL_APIENTRYP Viewport)(GLint, GLint, GLsizei, GLsizei);
++    void (GL_APIENTRYP UseProgram)(GLuint);
++    void (GL_APIENTRYP VertexAttribPointer)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void *);
++    void (GL_APIENTRYP EnableVertexAttribArray)(GLuint);
++    void (GL_APIENTRYP DrawArrays)(GLenum, GLint, GLsizei);
++} KMSDRM_Rot180;
++
++static const char rot180_vertex[] =
++    "attribute vec2 p;\n"
++    "varying highp vec2 t;\n"
++    "void main() { t = vec2(0.5) - p * 0.5; gl_Position = vec4(p, 0.0, 1.0); }\n";
++static const char rot180_fragment[] =
++    "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
++    "precision highp float;\n"
++    "#else\n"
++    "precision mediump float;\n"
++    "#endif\n"
++    "varying highp vec2 t;\n"
++    "uniform sampler2D s;\n"
++    "void main() { gl_FragColor = vec4(texture2D(s, t).rgb, 1.0); }\n";
++static const GLfloat rot180_quad[] = { -1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f };
++
++void KMSDRM_GLES_Rot180Destroy(_THIS, SDL_WindowData *windata)
++{
++    KMSDRM_Rot180 *r = (KMSDRM_Rot180 *)windata->rot180_data;
++    if (!r) {
++        return;
++    }
++    if (r->context != EGL_NO_CONTEXT && _this->egl_data) {
++        _this->egl_data->eglDestroyContext(_this->egl_data->egl_display, r->context);
++    }
++    SDL_free(r);
++    windata->rot180_data = NULL;
++}
++
++/* With r->context current: the program, the texture and the GL entry points. */
++static SDL_bool KMSDRM_GLES_Rot180Init(KMSDRM_Rot180 *r)
++{
++    GLuint (GL_APIENTRYP CreateShader)(GLenum) = SDL_GL_GetProcAddress("glCreateShader");
++    void (GL_APIENTRYP ShaderSource)(GLuint, GLsizei, const GLchar *const *, const GLint *) = SDL_GL_GetProcAddress("glShaderSource");
++    void (GL_APIENTRYP CompileShader)(GLuint) = SDL_GL_GetProcAddress("glCompileShader");
++    GLuint (GL_APIENTRYP CreateProgram)(void) = SDL_GL_GetProcAddress("glCreateProgram");
++    void (GL_APIENTRYP AttachShader)(GLuint, GLuint) = SDL_GL_GetProcAddress("glAttachShader");
++    void (GL_APIENTRYP BindAttribLocation)(GLuint, GLuint, const GLchar *) = SDL_GL_GetProcAddress("glBindAttribLocation");
++    void (GL_APIENTRYP LinkProgram)(GLuint) = SDL_GL_GetProcAddress("glLinkProgram");
++    void (GL_APIENTRYP GetProgramiv)(GLuint, GLenum, GLint *) = SDL_GL_GetProcAddress("glGetProgramiv");
++    GLint (GL_APIENTRYP GetUniformLocation)(GLuint, const GLchar *) = SDL_GL_GetProcAddress("glGetUniformLocation");
++    void (GL_APIENTRYP Uniform1i)(GLint, GLint) = SDL_GL_GetProcAddress("glUniform1i");
++    void (GL_APIENTRYP GenTextures)(GLsizei, GLuint *) = SDL_GL_GetProcAddress("glGenTextures");
++    void (GL_APIENTRYP TexParameteri)(GLenum, GLenum, GLint) = SDL_GL_GetProcAddress("glTexParameteri");
++    GLuint vs, fs;
++    GLint linked = 0;
++    const GLchar *src;
++
++    r->CopyTexImage2D = SDL_GL_GetProcAddress("glCopyTexImage2D");
++    r->CopyTexSubImage2D = SDL_GL_GetProcAddress("glCopyTexSubImage2D");
++    r->BindTexture = SDL_GL_GetProcAddress("glBindTexture");
++    r->Viewport = SDL_GL_GetProcAddress("glViewport");
++    r->UseProgram = SDL_GL_GetProcAddress("glUseProgram");
++    r->VertexAttribPointer = SDL_GL_GetProcAddress("glVertexAttribPointer");
++    r->EnableVertexAttribArray = SDL_GL_GetProcAddress("glEnableVertexAttribArray");
++    r->DrawArrays = SDL_GL_GetProcAddress("glDrawArrays");
++    if (!CreateShader || !ShaderSource || !CompileShader || !CreateProgram || !AttachShader || !BindAttribLocation ||
++        !LinkProgram || !GetProgramiv || !GetUniformLocation || !Uniform1i || !GenTextures || !TexParameteri ||
++        !r->CopyTexImage2D || !r->CopyTexSubImage2D || !r->BindTexture || !r->Viewport || !r->UseProgram ||
++        !r->VertexAttribPointer || !r->EnableVertexAttribArray || !r->DrawArrays) {
++        return SDL_FALSE;
++    }
++    vs = CreateShader(GL_VERTEX_SHADER);
++    src = rot180_vertex;
++    ShaderSource(vs, 1, &src, NULL);
++    CompileShader(vs);
++    fs = CreateShader(GL_FRAGMENT_SHADER);
++    src = rot180_fragment;
++    ShaderSource(fs, 1, &src, NULL);
++    CompileShader(fs);
++    r->program = CreateProgram();
++    AttachShader(r->program, vs);
++    AttachShader(r->program, fs);
++    BindAttribLocation(r->program, 0, "p");
++    LinkProgram(r->program);
++    GetProgramiv(r->program, GL_LINK_STATUS, &linked);
++    if (!linked) {
++        return SDL_FALSE;
++    }
++    r->position = 0;
++    r->UseProgram(r->program);
++    Uniform1i(GetUniformLocation(r->program, "s"), 0);
++    GenTextures(1, &r->texture);
++    r->BindTexture(GL_TEXTURE_2D, r->texture);
++    TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++    TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++    TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++    TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++    r->VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, rot180_quad);
++    r->EnableVertexAttribArray(0);
++    /* Blending, depth, stencil, scissor and culling are off in a new context. */
++    return SDL_TRUE;
++}
++
++/* Turns the finished back buffer (width x height) and leaves the turn's context
++   current: SDL_TRUE, and the caller swaps and makes the program's context
++   current again. SDL_FALSE: nothing done, the program's context still current. */
++static SDL_bool KMSDRM_GLES_Rot180Draw(_THIS, SDL_WindowData *windata, int width, int height)
++{
++    KMSDRM_Rot180 *r = (KMSDRM_Rot180 *)windata->rot180_data;
++    EGLDisplay display = _this->egl_data->egl_display;
++
++    if (windata->rot180 == 0) {
++        const char *hint = SDL_GetHint("SDL_KMSDRM_ROTATION");
++        windata->rot180 = (hint && SDL_strcmp(hint, "180") == 0) ? 1 : -1;
++    }
++    if (windata->rot180 < 0) {
++        return SDL_FALSE;
++    }
++    if (!r) {
++        static const EGLint attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
++        r = (KMSDRM_Rot180 *)SDL_calloc(1, sizeof(*r));
++        if (!r) {
++            windata->rot180 = -1;
++            return SDL_FALSE;
++        }
++        windata->rot180_data = r;
++        _this->egl_data->eglBindAPI(EGL_OPENGL_ES_API);
++        r->context = _this->egl_data->eglCreateContext(display, _this->egl_data->egl_config, EGL_NO_CONTEXT, attribs);
++        if (r->context == EGL_NO_CONTEXT ||
++            !_this->egl_data->eglMakeCurrent(display, windata->egl_surface, windata->egl_surface, r->context) ||
++            !KMSDRM_GLES_Rot180Init(r)) {
++            SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: SDL_KMSDRM_ROTATION=180 given up (EGL 0x%x)",
++                         (unsigned)_this->egl_data->eglGetError());
++            SDL_EGL_MakeCurrent(_this, windata->egl_surface, SDL_GL_GetCurrentContext());
++            KMSDRM_GLES_Rot180Destroy(_this, windata);
++            windata->rot180 = -1;
++            return SDL_FALSE;
++        }
++    } else if (!_this->egl_data->eglMakeCurrent(display, windata->egl_surface, windata->egl_surface, r->context)) {
++        return SDL_FALSE;
++    }
++    r->BindTexture(GL_TEXTURE_2D, r->texture);
++    if (r->width != width || r->height != height) {
++        r->CopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, width, height, 0);
++        r->width = width;
++        r->height = height;
++    } else {
++        r->CopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
++    }
++    r->Viewport(0, 0, width, height);
++    r->DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++    return SDL_TRUE;
++}
++
+ int KMSDRM_GLES_SwapWindow(_THIS, SDL_Window *window)
+ {
+     SDL_WindowData *windata = ((SDL_WindowData *)window->driverdata);
+@@ -93,6 +269,7 @@
+     SDL_VideoData *viddata = ((SDL_VideoData *)_this->driverdata);
+     KMSDRM_FBInfo *fb_info;
+     int ret = 0;
++    SDL_bool turned, swapped;
+ 
+     /* Always wait for the previous issued flip before issuing a new one,
+        even if you do async flips. */
+@@ -125,10 +302,16 @@
+ 
+     windata->bo = windata->next_bo;
+ 
++    /* PaperPlane: the picture turned 180 degrees when asked (above). */
++    turned = KMSDRM_GLES_Rot180Draw(_this, windata, dispdata->mode.hdisplay, dispdata->mode.vdisplay);
++
+     /* Mark a buffer to become the next front buffer.
+        This won't happen until pagelip completes. */
+-    if (!(_this->egl_data->eglSwapBuffers(_this->egl_data->egl_display,
+-                                          windata->egl_surface))) {
++    swapped = _this->egl_data->eglSwapBuffers(_this->egl_data->egl_display, windata->egl_surface) ? SDL_TRUE : SDL_FALSE;
++    if (turned) {
++        SDL_EGL_MakeCurrent(_this, windata->egl_surface, SDL_GL_GetCurrentContext());
++    }
++    if (!swapped) {
+         SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "eglSwapBuffers failed");
+         return 0;
+     }
+--- a/src/video/kmsdrm/SDL_kmsdrmopengles.h
++++ b/src/video/kmsdrm/SDL_kmsdrmopengles.h
+@@ -39,6 +39,8 @@
+ extern int KMSDRM_GLES_LoadLibrary(_THIS, const char *path);
+ extern SDL_GLContext KMSDRM_GLES_CreateContext(_THIS, SDL_Window *window);
+ extern int KMSDRM_GLES_SwapWindow(_THIS, SDL_Window *window);
++/* PaperPlane: frees the 180-degree turn's context, if any (SDL_kmsdrmopengles.c). */
++extern void KMSDRM_GLES_Rot180Destroy(_THIS, SDL_WindowData *windata);
+ extern int KMSDRM_GLES_MakeCurrent(_THIS, SDL_Window *window, SDL_GLContext context);
+ 
+ #endif /* SDL_VIDEO_DRIVER_KMSDRM */
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.c
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c
+@@ -1124,6 +1124,10 @@
+ 
+     SDL_EGL_MakeCurrent(_this, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+ 
++    /* PaperPlane: the 180-degree turn's context goes with the surface (made
++       again at the next swap). */
++    KMSDRM_GLES_Rot180Destroy(_this, windata);
++
+     if (windata->egl_surface != EGL_NO_SURFACE) {
+         SDL_EGL_DestroySurface(_this, windata->egl_surface);
+         windata->egl_surface = EGL_NO_SURFACE;
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.h
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.h
+@@ -142,6 +142,12 @@
+        got DRM master), and how many frames have waited for master so far. */
+     SDL_bool crtc_ready;
+     Uint32 crtc_waits;
++
++    /* PaperPlane: the picture turned 180 degrees (SDL_KMSDRM_ROTATION=180,
++       SDL_kmsdrmopengles.c): asked for (0 not looked at yet, 1 yes, -1 no or
++       given up), and the turn's own GLES context and objects. */
++    int rot180;
++    void *rot180_data;
+ } SDL_WindowData;
+ 
+ typedef struct KMSDRM_FBInfo

@@ -1,0 +1,71 @@
+{
+ "note": "The Ports build tree of every aarch64 device with Ports (tools/build_ports.sh): SDL2 (desktop OpenGL and OpenGL ES) and its three satellite libraries built against PaperPlane's Mesa with built-in decoders only, and Python's .pyc files for the Ports library tree (packages/debian-sets/ports-libs.json). Staged by image/ports.py when the frontend asks for Ports. Written by the script from the build on the host.",
+ "sources": [
+  {
+   "name": "SDL2",
+   "version": "2.32.10",
+   "url": "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz",
+   "sha256": "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165"
+  },
+  {
+   "name": "SDL2_image",
+   "version": "2.8.8",
+   "url": "https://github.com/libsdl-org/SDL_image/releases/download/release-2.8.8/SDL2_image-2.8.8.tar.gz",
+   "sha256": "2213b56fdaff2220d0e38c8e420cbe1a83c87374190cba8c70af2156097ce30a"
+  },
+  {
+   "name": "SDL2_ttf",
+   "version": "2.24.0",
+   "url": "https://github.com/libsdl-org/SDL_ttf/releases/download/release-2.24.0/SDL2_ttf-2.24.0.tar.gz",
+   "sha256": "0b2bf1e7b6568adbdbc9bb924643f79d9dedafe061fa1ed687d1d9ac4e453bfd"
+  },
+  {
+   "name": "SDL2_mixer",
+   "version": "2.8.1",
+   "url": "https://github.com/libsdl-org/SDL_mixer/releases/download/release-2.8.1/SDL2_mixer-2.8.1.tar.gz",
+   "sha256": "cb760211b056bfe44f4a1e180cc7cb201137e4d1572f2002cc1be728efd22660"
+  }
+ ],
+ "sdl2_patches": [
+  {
+   "path": "packages/sdl2/patches/0001-kmsdrm-drm-master-at-the-first-frame.patch",
+   "sha256": "797c58dec804c4369e74d7f2e6a86288ebb2bf10961b2c435a3013536c2c860e"
+  },
+  {
+   "path": "packages/sdl2/patches/0002-joystick-buttons-only-gamepad-without-udev.patch",
+   "sha256": "a0c40f67a760bbbe14d959091aaa9458481d0576b16628dd0f468b3cc7bc8e24"
+  },
+  {
+   "path": "packages/sdl2/patches/0003-evdev-find-devices-without-udev.patch",
+   "sha256": "6e261ffffcb084cd3ebec1a19e26a01f3c423b7af1cebaef92ba514b45e6ef12"
+  },
+  {
+   "path": "packages/sdl2/patches/0005-egl-lower-gles3-minor-version-when-refused.patch",
+   "sha256": "a04a51e869aebd95ab96cf60028f45d26a634ea2647d180fb3713d7022910a62"
+  },
+  {
+   "path": "packages/sdl2/patches/0007-kmsdrm-turn-the-picture-180-degrees-on-request.patch",
+   "sha256": "643628bc2e0bd73cdc39c3b03f376b4cd21380e4e355a04e4a3887146c0896de"
+  },
+  {
+   "path": "packages/sdl2/patches/0008-kmsdrm-named-connector-and-scaled-frame.patch",
+   "sha256": "1d05344513088694303c3c8b3ae01decdd88f9fcbec10bfa145d4880e59a09d7"
+  }
+ ],
+ "container": "pp-sdk-glibc-ports:decd23a7a114",
+ "container_debs": {
+  "sets": [
+   "sdk/glibc/base.json",
+   "sdk/glibc/sets/ports.json"
+  ],
+  "sha256": [
+   "f24748ecba2d4cb7476aac2eec2d7a825b3e36ea1d6f97f48528cfa1e47cfcfc",
+   "fdf0bfdedc0663fd8a92299bc4a74691be805bee0c26e1b099448019b27ad2c1"
+  ]
+ },
+ "packages_file": "work/ports-build/aarch64/a/packages.txt (the container's Debian packages)",
+ "second_build": {
+  "identical": true,
+  "differences": []
+ }
+}

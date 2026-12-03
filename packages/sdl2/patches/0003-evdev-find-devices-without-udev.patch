@@ -1,0 +1,164 @@
+Origin: ours (PaperPlane).
+evdev without libudev: find keyboards, mice and touch devices in /dev/input
+
+PaperPlane, for SDL2 2.32.10 (tools/build_ports.sh, built with
+--disable-libudev). Upstream's SDL_EVDEV_Init opens only the devices named in
+SDL_EVDEV_DEVICES when there is no udev ("TODO: Scan the devices manually"), so
+the KMSDRM driver had no keyboard at all: ports that run gptokeyb (pad to
+keyboard through uinput) got no keys. When SDL_EVDEV_DEVICES is not set, the
+event nodes in /dev/input are classified as udev's callback would take them
+(keyboard, mouse, touch; not joysticks) and opened; at most once a second, when
+/dev/input's time has changed, the folder is read again (a uinput device made
+later, a node removed).
+
+--- a/src/core/linux/SDL_evdev.c
++++ b/src/core/linux/SDL_evdev.c
+@@ -37,6 +37,8 @@
+ #include <fcntl.h>
+ #include <sys/ioctl.h>
+ #include <linux/input.h>
++#include <dirent.h> /* PaperPlane: SDL_EVDEV_ScanDevices */
++#include <limits.h>
+ 
+ #include "SDL.h"
+ #include "SDL_endian.h"
+@@ -132,6 +134,14 @@
+ static int SDL_EVDEV_device_added(const char *dev_path, int udev_class);
+ #ifdef SDL_USE_LIBUDEV
+ static void SDL_EVDEV_udev_callback(SDL_UDEV_deviceevent udev_event, int udev_class, const char *dev_path);
++#else
++/* PaperPlane: without libudev, the keyboards, mice and touch devices are found in /dev/input
++   (SDL_EVDEV_ScanDevices), at start and again when that folder changes. */
++static SDL_bool evdev_scan = SDL_FALSE;
++static struct timespec evdev_scan_mtime;
++static Uint32 evdev_scan_ticks;
++static void SDL_EVDEV_ScanDevices(void);
++static void SDL_EVDEV_RescanDevices(void);
+ #endif /* SDL_USE_LIBUDEV */
+ 
+ static Uint8 EVDEV_MouseButtons[] = {
+@@ -207,7 +217,16 @@
+                     }
+                 }
+             } else {
+-                /* TODO: Scan the devices manually, like a caveman */
++                /* PaperPlane: scan the devices manually, like a caveman. */
++                struct stat sb;
++
++                evdev_scan = SDL_TRUE;
++                evdev_scan_ticks = SDL_GetTicks();
++                SDL_zero(evdev_scan_mtime);
++                if (stat("/dev/input", &sb) == 0) {
++                    evdev_scan_mtime = sb.st_mtim;
++                }
++                SDL_EVDEV_ScanDevices();
+             }
+         }
+ #endif /* SDL_USE_LIBUDEV */
+@@ -282,7 +301,97 @@
+     }
+ }
+ #endif /* SDL_USE_LIBUDEV */
++
++#ifndef SDL_USE_LIBUDEV
++/* PaperPlane: the classes as udev's callback would take them (keyboard, mouse, touch; not a
++   joystick, which the joystick code opens), guessed from the device's own capabilities. */
++static void SDL_EVDEV_ScanDevices(void)
++{
++    SDL_evdevlist_item *item, *next;
++    struct dirent *entry;
++    struct stat sb;
++    char path[PATH_MAX];
++    DIR *folder;
+ 
++    /* Forget the devices whose node is gone (a uinput device that was closed). */
++    for (item = _this->first; item; item = next) {
++        next = item->next;
++        if (stat(item->path, &sb) < 0) {
++            SDL_EVDEV_device_removed(item->path);
++        }
++    }
++
++    folder = opendir("/dev/input");
++    if (!folder) {
++        return;
++    }
++    while ((entry = readdir(folder)) != NULL) {
++        unsigned long evbit[NBITS(EV_MAX)] = { 0 };
++        unsigned long keybit[NBITS(KEY_MAX)] = { 0 };
++        unsigned long absbit[NBITS(ABS_MAX)] = { 0 };
++        unsigned long relbit[NBITS(REL_MAX)] = { 0 };
++        int fd, devclass = 0;
++        SDL_bool known = SDL_FALSE;
++
++        if (SDL_strncmp(entry->d_name, "event", 5) != 0) {
++            continue;
++        }
++        (void)SDL_snprintf(path, sizeof(path), "/dev/input/%s", entry->d_name);
++        for (item = _this->first; item; item = item->next) {
++            if (SDL_strcmp(path, item->path) == 0) {
++                known = SDL_TRUE;
++                break;
++            }
++        }
++        if (known) {
++            continue;
++        }
++
++        fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
++        if (fd < 0) {
++            continue;
++        }
++        if ((ioctl(fd, EVIOCGBIT(0, sizeof(evbit)), evbit) >= 0) &&
++            (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keybit)), keybit) >= 0) &&
++            (ioctl(fd, EVIOCGBIT(EV_REL, sizeof(relbit)), relbit) >= 0) &&
++            (ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(absbit)), absbit) >= 0)) {
++            devclass = SDL_EVDEV_GuessDeviceClass(evbit, absbit, keybit, relbit);
++        }
++        close(fd);
++
++        if ((devclass & (SDL_UDEV_DEVICE_MOUSE | SDL_UDEV_DEVICE_KEYBOARD | SDL_UDEV_DEVICE_TOUCHSCREEN | SDL_UDEV_DEVICE_TOUCHPAD)) &&
++            !(devclass & SDL_UDEV_DEVICE_JOYSTICK)) {
++            SDL_EVDEV_device_added(path, devclass);
++        }
++    }
++    closedir(folder);
++}
++
++/* At most once a second, a scan when /dev/input has changed (a device added or removed). */
++static void SDL_EVDEV_RescanDevices(void)
++{
++    struct stat sb;
++    Uint32 now;
++
++    if (!evdev_scan) {
++        return;
++    }
++    now = SDL_GetTicks();
++    if (evdev_scan_ticks && !SDL_TICKS_PASSED(now, evdev_scan_ticks + 1000)) {
++        return;
++    }
++    evdev_scan_ticks = now ? now : 1;
++    if (stat("/dev/input", &sb) < 0) {
++        return;
++    }
++    if (sb.st_mtim.tv_sec == evdev_scan_mtime.tv_sec && sb.st_mtim.tv_nsec == evdev_scan_mtime.tv_nsec) {
++        return;
++    }
++    evdev_scan_mtime = sb.st_mtim;
++    SDL_EVDEV_ScanDevices();
++}
++#endif /* !SDL_USE_LIBUDEV */
++
+ void SDL_EVDEV_SetVTSwitchCallbacks(void (*release_callback)(void*), void *release_callback_data,
+                                     void (*acquire_callback)(void*), void *acquire_callback_data)
+ {
+@@ -320,6 +429,8 @@
+ 
+ #ifdef SDL_USE_LIBUDEV
+     SDL_UDEV_Poll();
++#else
++    SDL_EVDEV_RescanDevices();
+ #endif
+ 
+     SDL_EVDEV_kbd_update(_this->kbd);

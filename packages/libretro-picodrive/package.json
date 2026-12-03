@@ -1,0 +1,86 @@
+{
+  "comment": "PicoDrive, a libretro core of the custom menu (picodrive_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-picodrive:rk3326, libretro-picodrive:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-picodrive",
+  "version": "b0be121b7d58",
+  "licence": "PicoDrive licence: no commercial use (COPYING); MAME-derived SH2 parts non-commercial",
+  "sources": [
+    {
+      "name": "picodrive",
+      "repo": "https://github.com/irixxxx/picodrive",
+      "commit": "b0be121b7d58d6ee1ee2809974e62893c80a8264",
+      "file": "picodrive-b0be121b7d58d6ee1ee2809974e62893c80a8264.tar.gz",
+      "url": "https://codeload.github.com/irixxxx/picodrive/tar.gz/b0be121b7d58d6ee1ee2809974e62893c80a8264",
+      "sha256": "6ca90eac9c04f4c33f9a25d0b8928c18fbb0c8b7a7cb4b3a8a5c184478d7712c",
+      "licence": "PicoDrive licence: no commercial use (COPYING); MAME-derived SH2 parts non-commercial"
+    },
+    {
+      "name": "picodrive_libchdr",
+      "repo": "https://github.com/irixxxx/libchdr",
+      "commit": "e62ac5995b1c7ef65ece35293914843b8ee57d49",
+      "file": "picodrive_libchdr-e62ac5995b1c7ef65ece35293914843b8ee57d49.tar.gz",
+      "url": "https://codeload.github.com/irixxxx/libchdr/tar.gz/e62ac5995b1c7ef65ece35293914843b8ee57d49",
+      "sha256": "59b99005d3d6317a0d1e45e1c4abf0e551070dbf32c8fdc66ed5b4ae6d8ea702",
+      "licence": "BSD-3-Clause (LICENSE.txt)",
+      "submodule_of": "picodrive",
+      "path": "pico/cd/libchdr"
+    },
+    {
+      "name": "picodrive_emu2413",
+      "repo": "https://github.com/digital-sound-antiques/emu2413",
+      "commit": "a2dfc20ff507e4fd075cd325620bcea655e2c1f7",
+      "file": "picodrive_emu2413-a2dfc20ff507e4fd075cd325620bcea655e2c1f7.tar.gz",
+      "url": "https://codeload.github.com/digital-sound-antiques/emu2413/tar.gz/a2dfc20ff507e4fd075cd325620bcea655e2c1f7",
+      "sha256": "bd816079cfbf13c56a260c095d6b8e260c2f877e5b13f50d4e570b96e8b92830",
+      "licence": "MIT",
+      "submodule_of": "picodrive",
+      "path": "pico/sound/emu2413"
+    },
+    {
+      "name": "picodrive_dr_libs",
+      "repo": "https://github.com/mackron/dr_libs",
+      "commit": "dd762b861ecadf5ddd5fb03e9ca1db6707b54fbb",
+      "file": "picodrive_dr_libs-dd762b861ecadf5ddd5fb03e9ca1db6707b54fbb.tar.gz",
+      "url": "https://codeload.github.com/mackron/dr_libs/tar.gz/dd762b861ecadf5ddd5fb03e9ca1db6707b54fbb",
+      "sha256": "8f0be8a4aa27cd4ddaba41acbb845b1641964f2cc2f5a5f7b4b72f73368c1c12",
+      "licence": "Public domain or MIT-0",
+      "submodule_of": "picodrive",
+      "path": "platform/common/dr_libs"
+    },
+    {
+      "name": "picodrive_libpicofe",
+      "repo": "https://github.com/irixxxx/libpicofe",
+      "commit": "86a086ed64aadc1e87fc58a90703a07d91c9cdbe",
+      "file": "picodrive_libpicofe-86a086ed64aadc1e87fc58a90703a07d91c9cdbe.tar.gz",
+      "url": "https://codeload.github.com/irixxxx/libpicofe/tar.gz/86a086ed64aadc1e87fc58a90703a07d91c9cdbe",
+      "sha256": "45e3a2eca5f0c2a746b06d23d97008ad16ce9453cba4e1c50fb078a51b203d61",
+      "licence": "GPL-2.0-or-later / LGPL-2.1-or-later / MAME (README). Unpacked for the build; no object of it is in the libretro core (build log)",
+      "submodule_of": "picodrive",
+      "path": "platform/libpicofe"
+    }
+  ],
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-picodrive/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "picodrive_libretro.so"
+    ]
+  }
+}

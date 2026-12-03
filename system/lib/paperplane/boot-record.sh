@@ -1,0 +1,798 @@
+# Sourced by logger.sh (record_parts) after common.sh and the device's facts, only when a record is
+# written or a test boot's sequence steps (one logger for every device; a boot that only checks the
+# SD tuning cache never parses this file). The record: its reads, its text and csv, its counter and
+# rotation on BOOT. POSIX sh plus `local`; reads only, after the first frame, but for the record's
+# own files on BOOT and tmpfs.
+#
+# Device parts come from the facts (common.sh device_facts): the loader (PP_LOADER_KIND, PP_LOADER_READ),
+# the sequence (PP_CAP_SEQUENCE, PP_SEQ_DIR), the record's device files (PP_RECORD_*). A test boot's
+# record has every part; PP_RECORD_ALWAYS names the shared parts a device's record has without the
+# test word too (record_has).
+
+. "$LIB/startup-record.sh"; . "$LIB/sleep-record.sh"
+
+PSTORE_MAX_BYTES=262144
+RECORD_TXT=$RUN_DIR/record.txt
+RECORD_CSV=$RUN_DIR/record.csv
+BOOT_NO_FILE=$RUN_DIR/boot_no
+# Rotation (rotate_logs): BOOT/logs keeps the newest ROTATE_KEEP boots' records by number.
+ROTATE_KEEP=100
+ROTATE_MAX_BOOTS=50
+# Which U-Boot the card's slot holds.
+# The header of the first of its four copies, read once per boot after the first frame, on a
+# device whose loader is named that way (PP_LOADER_KIND rk_slot_crc, PP_LOADER_SLOT_SECTOR).
+UBOOT_SLOT_SECTOR=${PP_LOADER_SLOT_SECTOR:-}
+UBOOT_SLOT=$RUN_DIR/uboot_slot
+# Which loader the card holds, by its hash (PP_LOADER_KIND sha256, the RG SP): the image builder
+# writes LOADER_CONF, the loader's first sector (16 on the RG SP, where the boot ROM looks), its length
+# in sectors and their SHA-256. Read once per boot after the first frame.
+LOADER_CONF=${PAPERPLANE_LOADER_CONF:-$PAPERPLANE_ROOT/etc/paperplane-loader}
+LOADER_STATUS=$RUN_DIR/loader
+# Test images with a boot sequence (PP_CAP_SEQUENCE): the boot sequence on BOOT (sequence.sh). The entry that ran is
+# pp_entry= on the kernel command line (the image builder adds it to every entry).
+SEQUENCE_STATUS=$RUN_DIR/sequence
+SEQUENCE_DONE=$RUN_DIR/sequence.done
+# The loader's boot stages, which a U-Boot built with BOOTSTAGE_FDT puts in the kernel's device tree
+# (the H700 loaders). Read once per boot by read_bootstage, never before the first frame.
+BOOTSTAGE_DIR=${PAPERPLANE_BOOTSTAGE_DIR:-$PROC/device-tree/bootstage}
+BOOTSTAGE_STATUS=$RUN_DIR/bootstage
+BOOTSTAGE_RECORDS=$RUN_DIR/bootstage.txt
+
+# record_has PART: a shared part of the record that a device may have only on a test boot. On a test
+# boot every one; otherwise those named in the device's PP_RECORD_ALWAYS: stages (the loader's boot
+# stages lines), entry (the pp_entry= and sequence= lines), backlight (the backlight's now: lines).
+# No fork.
+record_has() {
+    testlog_on && return 0
+    case " ${PP_RECORD_ALWAYS:-} " in *" $1 "*) return 0 ;; esac
+    return 1
+}
+
+section() {
+    local title rc
+    title=$1
+    shift
+    printf '\n== %s ==\n' "$title"
+    "$@"
+    rc=$?
+    [ "$rc" -eq 0 ] || printf '[%s failed, rc=%s]\n' "$1" "$rc"
+}
+
+show_marker() {
+    read_first_line "$RUN_DIR/$2"
+    printf '%s=%s\n' "$1" "$LINE"
+}
+
+# The "power supply" section by the device's fixed files (PP_RECORD_SUPPLIES, "<entry>/<file>" words);
+# a device without them lists every entry by type (power_supply_lines, startup-record.sh).
+power_supply_values() {
+    local f
+    for f in ${PP_RECORD_SUPPLIES:-}; do
+        read_first_line "$SYS/class/power_supply/$f"
+        printf '%s=%s\n' "$f" "$LINE"
+    done
+}
+
+# pstore holds console and oops text from the previous boot, if RAM survived.
+pstore_files() {
+    local d f
+    d=$SYS/fs/pstore
+    [ -d "$d" ] || { printf 'no pstore directory\n'; return 0; }
+    is_mounted /sys/fs/pstore || mount -t pstore pstore "$d" 2>/dev/null
+    for f in "$d"/*; do
+        [ -f "$f" ] || continue
+        printf '%s %s\n' '---' "${f##*/}"
+        head -c "$PSTORE_MAX_BYTES" "$f"
+        printf '\n'
+    done
+    return 0
+}
+
+# Then the device's devfreq entries (PP_RECORD_DEVFREQ), governor and cur_freq each.
+cpu_gpu_values() {
+    local f d
+    for f in devices/system/cpu/cpufreq/policy0/scaling_governor \
+        devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq \
+        devices/system/cpu/cpufreq/policy0/scaling_cur_freq \
+        devices/system/cpu/cpufreq/policy0/scaling_max_freq; do
+        read_first_line "$SYS/$f"
+        printf '%s=%s\n' "$f" "$LINE"
+    done
+    for d in ${PP_RECORD_DEVFREQ:-}; do
+        for f in "class/devfreq/$d/governor" "class/devfreq/$d/cur_freq"; do
+            read_first_line "$SYS/$f"
+            printf '%s=%s\n' "$f" "$LINE"
+        done
+    done
+}
+
+# What reading a crash needs: whether addresses are random this boot, and how the
+# kernel answers a large mapping. cat, not read_first_line: a sysctl file answers only a read at offset 0, and the
+# shell's read takes one byte at a time.
+address_space_values() {
+    local f
+    for f in kernel/randomize_va_space vm/overcommit_memory; do
+        printf '%s=%s\n' "$f" "$(cat "$PROC/sys/$f" 2>/dev/null)"
+    done
+}
+
+# The value the volume control holds, after the frontend's wrapper. Not on the first
+# frame path: the logger runs later. The diagnostic route has the same files. The device's
+# card and control (PP_RECORD_MIXER "<card> <control>") and amixer's library folders under the
+# root (PP_RECORD_LIBPATH); nothing without them.
+mixer_values() {
+    local m rest lib libpath
+    m=${PP_RECORD_MIXER:-}
+    [ -n "$m" ] || return 0
+    [ -x "$PAPERPLANE_ROOT/usr/bin/amixer" ] || return 0
+    rest=${PP_RECORD_LIBPATH:-}
+    libpath=
+    while [ -n "$rest" ]; do
+        lib=${rest%%:*}
+        if [ "$lib" = "$rest" ]; then rest=; else rest=${rest#*:}; fi
+        libpath=${libpath:+$libpath:}$PAPERPLANE_ROOT$lib
+    done
+    LD_LIBRARY_PATH=$libpath "$PAPERPLANE_ROOT/usr/bin/amixer" -c "${m%% *}" sget "${m#* }"
+}
+
+# Only in images with Wi-Fi. Reads ppwifi's files; never waits for the radio.
+wifi_status() {
+    [ -r "$WIFI_DEVICE_CONF" ] || { printf 'no Wi-Fi in this image\n'; return 0; }
+    "$LIB/ppwifi" status
+}
+
+# wifi_file FILE [BYTES]: a Wi-Fi file, or its last BYTES; one line instead when it is absent
+# or empty (Wi-Fi not used this boot, or no power-off yet), so that is not a read error.
+wifi_file() {
+    if [ ! -e "$1" ]; then
+        printf '(absent: %s)\n' "$WIFI_ABSENT"
+    elif [ ! -s "$1" ]; then
+        printf '(empty)\n'
+    elif [ -n "${2:-}" ]; then
+        tail -c "$2" "$1"
+    else
+        cat "$1"
+    fi
+}
+
+wifi_log() { WIFI_ABSENT='Wi-Fi was not used this boot'; wifi_file "$RUN_DIR/wifi.log" 65536; }
+wifi_errors() { WIFI_ABSENT='Wi-Fi was not used this boot'; wifi_file "$RUN_DIR/ppwifi.err" 8192; }
+wifi_stop() { WIFI_ABSENT='written at power-off, in images with Wi-Fi'; wifi_file "$RUN_DIR/wifi_stop"; }
+# Images with Bluetooth only: shutdown.sh's bt_stop (ppbt shutdown's rc) and bt.log's lines of that stop.
+bt_stop() {
+    WIFI_ABSENT='written at power-off when Bluetooth ran this boot'
+    wifi_file "$RUN_DIR/bt_stop"
+    [ -e "$RUN_DIR/bt_stop" ] || return 0
+    grep 'src=shutdown' "$RUN_DIR/bt.log" 2>/dev/null || printf '(no shutdown line in bt.log)\n'
+}
+# Test boots with Bluetooth: ppbt's own lines of bt.log, the last 40 (its on, off, sleep, wake and power-off, with the
+# why of a STUCK), by their first word. Never the agent's lines ("agent ..."), which name controllers. No line of
+# ppbt's holds a name or an address (test_ppbt); the record is masked as a whole (mask_net).
+bt_lines() {
+    [ -e "$RUN_DIR/bt.log" ] || { printf '(absent: Bluetooth was not used this boot)\n'; return 0; }
+    grep -E '^[0-9]+ (on|off|suspend|resume|host_bind|host_unbind|radio|restore|save|choice|lock|job) ' "$RUN_DIR/bt.log" \
+        | tail -n 40
+}
+time_log() { WIFI_ABSENT='no time sync this boot'; wifi_file "$RUN_DIR/time.log" 16384; }
+time_errors() { WIFI_ABSENT='no time sync this boot'; wifi_file "$RUN_DIR/pptime.err" 4096; }
+time_status() { [ -x "$LIB/pptime" ] && "$LIB/pptime" status; }
+xfer_log() { WIFI_ABSENT='no file transfer this boot'; wifi_file "$RUN_DIR/xfer.log" 32768; }
+xfer_errors() { WIFI_ABSENT='no file transfer this boot'; wifi_file "$RUN_DIR/ppxfer.err" 4096; }
+xfer_status() { [ -x "$LIB/ppxfer" ] && "$LIB/ppxfer" status; }
+
+csv_clean_file() {
+    [ -r "$1" ] && tr -d '\000,"\r\n' <"$1"
+}
+
+# charger_state: sets USB_STATE, the csv's usb_state: each charger supply's online value, as
+# usb=<online> for type USB and ac=<online> for type Mains (its own name for another type), ';'
+# between, empty if none. The supplies are those of the device's fixed "<entry>/online" files
+# (PP_RECORD_SUPPLIES: rk817-charger, type USB, on the A10 Mini V4 and the R36S on Linux 7.2) or,
+# without fixed files, every entry of /sys/class/power_supply but the Battery (the RG SP:
+# axp20x-usb, type USB). No name is assumed here.
+charger_add() {
+    local key
+    [ -e "$1/online" ] || return 0
+    read_first_line "$1/type"
+    case $LINE in
+        Battery) return 0 ;;
+        USB) key=usb ;;
+        Mains) key=ac ;;
+        *) key=${1##*/} ;;
+    esac
+    read_first_line "$1/online"
+    USB_STATE="${USB_STATE:+$USB_STATE;}$key=$LINE"
+}
+
+charger_state() {
+    local f
+    USB_STATE=
+    if [ -n "${PP_RECORD_SUPPLIES:-}" ]; then
+        for f in $PP_RECORD_SUPPLIES; do
+            case $f in */online) charger_add "$SYS/class/power_supply/${f%/online}" ;; esac
+        done
+        return 0
+    fi
+    for f in "$SYS"/class/power_supply/*; do
+        [ -d "$f" ] && charger_add "$f"
+    done
+    return 0
+}
+
+# Unknown markers stay empty and are never estimated. T4 and T5 need the video. The notes name the
+# card's entry and sequence and the loader's stamps where the record has those parts (record_has).
+compose_csv() {
+    local why t2 t3 draw first battery usb_state model notes frontend gs ge modules entry seq stages
+    why=$1
+    read_first_line "$RUN_DIR/t2"; t2=$LINE
+    read_first_line "$RUN_DIR/t3"; t3=$LINE
+    read_first_line "$RUN_DIR/menu_first_draw"; draw=$LINE
+    read_first_line "$RUN_DIR/first_input"; first=$LINE
+    read_first_line "$RUN_DIR/frontend"; frontend=$LINE
+    read_first_line "$RUN_DIR/t_games_start"; gs=$LINE
+    read_first_line "$RUN_DIR/t_games_end"; ge=$LINE
+    read_first_line "$RUN_DIR/modules"; modules=${LINE%% /*}
+    read_first_line "$SYS/class/power_supply/battery/capacity"; battery=$LINE
+    charger_state; usb_state=$USB_STATE
+    model=$(csv_clean_file "$PAPERPLANE_ROOT/proc/device-tree/model")
+    notes="record=$why"
+    if record_has entry; then
+        read_first_line "$RUN_DIR/pp_entry"; entry=$LINE
+        seq=$(csv_clean_file "$SEQUENCE_STATUS")
+        notes="$notes;pp_entry=${entry:-none};sequence=${seq:-not read}"
+    fi
+    if record_has stages; then
+        read_first_line "$BOOTSTAGE_STATUS"; stages=${LINE%% (*}; stages=${stages#bootstage=}
+        notes="$notes;loader_stamps=${stages:-not read}"
+    fi
+    notes="$notes;t1=0 is the kernel uptime zero not a measurement;times are /proc/uptime seconds"
+    printf 'run_id,build_id,device_revision,card_id,boot_type,usb_state,battery_percent,t0_reference,t1_kernel,t2_init,t3_handoff,t4_first_frame,t5_responsive,clock_basis,boot_success,notes,menu_first_draw,first_input,frontend,t_games_start,t_games_end,first_module_start_end_rc\n'
+    printf '%s,%s,%s,,,%s,%s,,0,%s,%s,,,proc_uptime_s,,%s,%s,%s,%s,%s,%s,%s\n' \
+        "$BOOT_NO" "$BUILD_ID" "$model" "$usb_state" "$battery" \
+        "$t2" "$t3" "$notes" "$draw" "$first" "$frontend" "$gs" "$ge" "$modules"
+}
+
+# One 512-byte read of the card at the U-Boot slot, once per boot: the Rockchip loader
+# header's payload CRC (offset 0x18, little-endian) names the build. Read only.
+read_uboot_slot() {
+    local disk t0
+    [ -e "$UBOOT_SLOT" ] && return 0
+    if [ "${PP_LOADER_KIND:-}" != rk_slot_crc ] || ! is_uint "$UBOOT_SLOT_SECTOR"; then
+        printf 'u_boot_slot=none on this device\n' >"$UBOOT_SLOT"
+        return 0
+    fi
+    uptime_now; t0=$UPTIME_NOW
+    disk=${BOOT_DEV%p[0-9]}
+    set -- $(dd if="$disk" bs=512 skip="$UBOOT_SLOT_SECTOR" count=1 2>/dev/null | od -An -tx1 -v -N 32)
+    if [ "$#" -eq 32 ] && [ "$1$2$3$4$5$6$7$8" = 4c4f414445522020 ]; then
+        printf 'u_boot_slot=crc32:%s%s%s%s\n' "${28}" "${27}" "${26}" "${25}" >"$UBOOT_SLOT"
+    else
+        printf 'u_boot_slot=unreadable (%s bytes)\n' "$#" >"$UBOOT_SLOT"
+    fi
+    # When the raw read ran, and for which record: at a quick reboot it is the shutdown's.
+    uptime_now
+    printf 'u_boot_slot_read=%s..%s record=%s\n' "$t0" "$UPTIME_NOW" "${RECORD_WHY:-?}" >"$UBOOT_SLOT.time"
+}
+
+# The loader's sectors read from the card and hashed, once per boot, and compared with what the
+# image was built with (LOADER_CONF). Read only.
+read_loader() {
+    local disk t0 key value first count want found
+    [ -e "$LOADER_STATUS" ] && return 0
+    uptime_now; t0=$UPTIME_NOW
+    first= count= want=
+    if [ -r "$LOADER_CONF" ]; then
+        while IFS='=' read -r key value; do
+            case $key in
+                LOADER_FIRST_SECTOR) first=$value ;;
+                LOADER_SECTORS) count=$value ;;
+                LOADER_SHA256) want=$value ;;
+            esac
+        done <"$LOADER_CONF"
+    fi
+    if ! is_uint "$first" || ! is_uint "$count"; then
+        printf 'loader=unknown (no %s)\n' "$LOADER_CONF" >"$LOADER_STATUS"
+        return 0
+    fi
+    disk=${BOOT_DEV%p[0-9]}
+    set -- $(dd if="$disk" bs=512 skip="$first" count="$count" 2>/dev/null | "$BUSYBOX" sha256sum)
+    found=${1:-}
+    if [ "${#found}" -ne 64 ]; then
+        printf 'loader=unreadable sectors=%s+%s\n' "$first" "$count" >"$LOADER_STATUS"
+    elif [ "$found" = "$want" ]; then
+        printf 'loader=sha256:%s sectors=%s+%s match=yes\n' "$found" "$first" "$count" >"$LOADER_STATUS"
+    else
+        printf 'loader=sha256:%s sectors=%s+%s match=no expected=%s\n' "$found" "$first" "$count" "$want" >"$LOADER_STATUS"
+    fi
+    # When the raw read ran, and for which record: at a quick reboot it is the shutdown's.
+    uptime_now
+    printf 'loader_read=%s..%s record=%s\n' "$t0" "$UPTIME_NOW" "${RECORD_WHY:-?}" >"$LOADER_STATUS.time"
+}
+
+# The loader's identity by its kind (PP_LOADER_KIND): rk_slot_crc, the U-Boot slot's header CRC;
+# sha256, the hash of its sectors. No kind: nothing is read.
+read_loader_kind() {
+    case ${PP_LOADER_KIND:-} in
+        rk_slot_crc) read_uboot_slot ;;
+        sha256) read_loader ;;
+    esac
+    return 0
+}
+
+# The loader's boot stages: one child of /proc/device-tree/bootstage per U-Boot record, named 0, 1,
+# ... (newest first, numbers may skip), each with name (a string) and mark (a point in time) or
+# accum (a duration), 4 bytes big-endian, microseconds of the 24 MHz counter the kernel's pp_boot
+# line also reads (U-Boot v2026.01 common/bootstage.c:269-313). One line per record, in the node's
+# order; a host reader sorts and splits them. No node: the loader has no stamps
+# (ROCKNIX's, PaperPlane's built without them, or another device's loader), not an error, and nothing is run.
+# Two processes per record (tr, od), so this runs once per boot and only when nothing can be
+# waiting for a first frame: the menu has drawn (menu_first_draw), the boot gave up (fatal), or it
+# is powering off or rebooting. Otherwise the record says "not read yet" and a later one reads it.
+read_bootstage() {
+    local d kind n t0
+    [ -e "$BOOTSTAGE_STATUS" ] && return 0
+    case $RECORD_WHY in
+        shutdown-*) ;;
+        *) [ -e "$RUN_DIR/menu_first_draw" ] || [ -e "$RUN_DIR/fatal" ] || return 0 ;;
+    esac
+    uptime_now; t0=$UPTIME_NOW
+    printf 'bootstage_read=%s record=%s\n' "$t0" "${RECORD_WHY:-?}" >"$BOOTSTAGE_STATUS.time"
+    if [ ! -d "$BOOTSTAGE_DIR" ]; then
+        printf 'bootstage=absent (no /proc/device-tree/bootstage: a loader without stamps)\n' >"$BOOTSTAGE_STATUS"
+        return 0
+    fi
+    n=0
+    for d in "$BOOTSTAGE_DIR"/*; do
+        [ -d "$d" ] || continue
+        kind=mark
+        [ -f "$d/mark" ] || kind=accum
+        set -- $(od -A n -v -t u1 "$d/$kind" 2>/dev/null)
+        if [ "$#" -eq 4 ] && is_uint "$1$2$3$4"; then
+            set -- "$(( ($1 << 24) | ($2 << 16) | ($3 << 8) | $4 ))"
+        else
+            set -- "bad($# bytes)"
+        fi
+        printf 'bootstage node=%s %s_us=%s name=%s\n' "${d##*/}" "$kind" "$1" \
+            "$(tr -d '\000\r\n' <"$d/name" 2>/dev/null)"
+        n=$(( n + 1 ))
+    done >"$BOOTSTAGE_RECORDS"
+    uptime_now
+    printf 'bootstage=%s records\n' "$n" >"$BOOTSTAGE_STATUS"
+    printf 'bootstage_read=%s..%s record=%s\n' "$t0" "$UPTIME_NOW" "${RECORD_WHY:-?}" >"$BOOTSTAGE_STATUS.time"
+}
+
+# The reads made only for the record, before BOOT is mounted, each once per boot. On a test boot the
+# start-up clock line (clock_mark), and the loader's boot stages after the loader. The loader by the
+# device's rule (PP_LOADER_READ): every_record, at every record (the V4's U-Boot slot);
+# test_first_record_or_failure_poweroff, on a test boot from its first record, and without the word
+# only for a power-off or restart record, with the boot stages (the RG SP's: about 140 ms).
+record_reads() {
+    testlog_on && clock_mark
+    case ${PP_LOADER_READ:-} in
+        every_record) read_loader_kind ;;
+        test_first_record_or_failure_poweroff)
+            if testlog_on; then
+                read_loader_kind
+            else
+                case $RECORD_WHY in shutdown-*) read_loader_kind; read_bootstage ;; esac
+            fi ;;
+    esac
+    testlog_on && read_bootstage
+    return 0
+}
+
+# The card's entry (pp_entry= on the kernel command line, "none" without) in every record that has the
+# entry part; and on a device with a sequence (PP_CAP_SEQUENCE) the boot sequence (sequence.sh, in
+# BOOT's PP_SEQ_DIR): at the power-off or reboot record, once per boot, it counts this boot and may
+# move the card to its next entry; at other records it only reads where the card is. Its line goes in
+# the record. Without a sequence: "none on this device", nothing run. BOOT is mounted.
+sequence_record() {
+    local word entry drawn setup
+    entry=
+    read_first_line "$PROC/cmdline"
+    for word in $LINE; do
+        case $word in pp_entry=*) entry=${word#pp_entry=} ;; esac
+    done
+    printf '%s\n' "${entry:-none}" >"$RUN_DIR/pp_entry"
+    [ -e "$SEQUENCE_DONE" ] && return 0
+    if [ "${PP_CAP_SEQUENCE:-0}" != 1 ]; then
+        printf 'none on this device\n' >"$SEQUENCE_STATUS"
+        return 0
+    fi
+    case $RECORD_WHY in
+        shutdown-*)
+            drawn=0
+            [ -e "$RUN_DIR/menu_first_draw" ] && drawn=1
+            setup=0
+            [ -e "$RUN_DIR/games_setup" ] && setup=1
+            : >"$SEQUENCE_DONE"
+            "$LIB/sequence.sh" step "$BOOT_MNT/$PP_SEQ_DIR" "$entry" "$drawn" "$setup" \
+                >"$SEQUENCE_STATUS" 2>>"$RUN_DIR/sequence.err" </dev/null
+            ;;
+        *)
+            "$LIB/sequence.sh" show "$BOOT_MNT/$PP_SEQ_DIR" "$entry" \
+                >"$SEQUENCE_STATUS" 2>>"$RUN_DIR/sequence.err" </dev/null
+            ;;
+    esac
+}
+
+# The test boot's collectors. Reads only. debugfs is mounted for the clock
+# tree and the SD hosts if the kernel has it and nothing mounted it; a kernel without debugfs has no
+# /sys/kernel/debug (Linux fs/debugfs/inode.c debugfs_init), so nothing is run there.
+debugfs_dir() {
+    DEBUGFS=$SYS/kernel/debug
+    [ -d "$DEBUGFS" ] || return 1
+    is_mounted /sys/kernel/debug || mount -t debugfs debugfs "$DEBUGFS" 2>/dev/null
+    is_mounted /sys/kernel/debug
+}
+
+# The display, video PLL and SD lines of the clock tree, with its header.
+clock_lines() {
+    debugfs_dir || { printf 'no debugfs\n'; return 0; }
+    [ -r "$DEBUGFS/clk/clk_summary" ] || { printf 'no clk_summary\n'; return 0; }
+    grep -E 'enable|-----|pll-video|tcon|lcd|mmc|pll-de|de |mixer|hdmi' "$DEBUGFS/clk/clk_summary"
+}
+
+mmc_ios() {
+    local d
+    debugfs_dir || { printf 'no debugfs\n'; return 0; }
+    for d in "$DEBUGFS"/mmc*; do
+        [ -r "$d/ios" ] || continue
+        printf -- '-- %s\n' "${d##*/}"
+        cat "$d/ios"
+    done
+    return 0
+}
+
+power_supply_uevents() {
+    local d
+    for d in "$SYS"/class/power_supply/*; do
+        [ -r "$d/uevent" ] || continue
+        printf -- '-- %s\n' "${d##*/}"
+        cat "$d/uevent"
+    done
+    return 0
+}
+
+# Sound: the card's files. Control names need amixer or an ioctl reader, and the record has neither.
+sound_card() {
+    [ -d "$PROC/asound/card0" ] || { printf 'no card0\n'; return 0; }
+    ls -l "$PROC/asound/card0"
+    cat "$PROC/asound/card0/id" 2>/dev/null
+}
+
+# The device's regulators (PP_RECORD_REGULATORS; the RG SP: vdd-dram) as the regulator framework has
+# them, and the kernel's lines about them and its pp_boot lines.
+dram_and_stamps() {
+    local r n pattern
+    for r in "$SYS"/class/regulator/regulator.*; do
+        [ -n "${PP_RECORD_REGULATORS:-}" ] || break
+        [ -r "$r/name" ] || continue
+        read_first_line "$r/name"
+        case " $PP_RECORD_REGULATORS " in *" $LINE "*) ;; *) continue ;; esac
+        printf '%s name=%s' "${r##*/}" "$LINE"
+        read_first_line "$r/microvolts"; printf ' microvolts=%s' "$LINE"
+        read_first_line "$r/state"; printf ' state=%s\n' "$LINE"
+    done
+    pattern=
+    for n in ${PP_RECORD_REGULATORS:-}; do pattern="$pattern$n|"; done
+    dmesg 2>/dev/null | grep -E "${pattern}pp_boot"
+    return 0
+}
+
+# fat_dirty=: the boot card's partitions whose FAT the kernel found dirty when this boot mounted
+# them (fs/fat/inode.c fat_set_state: "FAT-fs (<dev>): Volume was not properly unmounted"), or
+# none. A dirty one means an earlier boot ended without a clean unmount.
+fat_dirty_line() {
+    local disk line dev list
+    disk=${BOOT_DEV##*/}
+    disk=${disk%p[0-9]}
+    list=
+    dmesg 2>/dev/null | grep -F 'Volume was not properly unmounted' >"$RUN_DIR/fat_dirty.tmp" 2>/dev/null
+    while IFS= read -r line; do
+        dev=${line#*FAT-fs (}
+        dev=${dev%%)*}
+        case $dev in "$disk"p[0-9]*) ;; *) continue ;; esac
+        case ",$list," in *",$dev,"*) ;; *) list=$list,$dev ;; esac
+    done <"$RUN_DIR/fat_dirty.tmp"
+    rm -f "$RUN_DIR/fat_dirty.tmp"
+    list=${list#,}
+    printf 'fat_dirty=%s\n' "${list:-none}"
+}
+
+# record_why=: why this record is written: testlog (a test boot), failure (what
+# failed this boot, each once, from common.sh FAILURE_FILE), or both. No fork.
+record_why_line() {
+    local why list w
+    why=
+    testlog_on && why=testlog
+    if [ -e "$FAILURE_FILE" ]; then
+        list=
+        while IFS= read -r w; do
+            [ -n "$w" ] || continue
+            case ",$list," in *",$w,"*) ;; *) list=$list,$w ;; esac
+        done <"$FAILURE_FILE"
+        list=${list#,}
+        why="${why:+$why, }failure (${list:-?})"
+    fi
+    printf 'record_why=%s\n' "${why:-none}"
+}
+
+# The loader's line and when it was read, in the spelling of its kind (PP_LOADER_KIND).
+loader_lines() {
+    local f d
+    case ${PP_LOADER_KIND:-} in
+        rk_slot_crc) f=$UBOOT_SLOT d=u_boot_slot ;;
+        sha256) f=$LOADER_STATUS d=loader ;;
+        *) printf 'loader=none on this device\n'; return 0 ;;
+    esac
+    read_first_line "$f"
+    printf '%s\n' "${LINE:-$d=not read}"
+    read_first_line "$f.time"
+    [ -n "$LINE" ] && printf '%s\n' "$LINE"
+    return 0
+}
+
+compose_txt() {
+    local why f
+    why=$1
+    printf 'PaperPlane boot record\n'
+    printf 'boot_counter=%s\nbuild_id=%s\nrecord=%s\n' "$BOOT_NO" "$BUILD_ID" "$why"
+    loader_lines
+    if record_has stages; then
+        read_first_line "$BOOTSTAGE_STATUS"
+        printf '%s\n' "${LINE:-bootstage=not read yet (read after the first frame)}"
+        read_first_line "$BOOTSTAGE_STATUS.time"
+        [ -n "$LINE" ] && printf '%s\n' "$LINE"
+    fi
+    record_has entry && show_marker pp_entry pp_entry
+    # The test boot's switch (common.sh testlog_on), one line. A record is written on a test boot,
+    # where it reads on, or after a failure (step 1b), where it can read off; record_why= says which.
+    if testlog_on; then printf 'testlog=on\n'; else printf 'testlog=off\n'; fi
+    record_why_line
+    if record_has entry; then
+        read_first_line "$SEQUENCE_STATUS"
+        printf 'sequence=%s\n' "${LINE:-not read}"
+    fi
+    fat_dirty_line
+    read_first_line "$RUN_DIR/log_rotation"
+    printf 'log_rotation=%s\n' "${LINE:-not yet}"
+    printf 'clock=/proc/uptime seconds; t1_kernel=0 is the uptime zero by convention\n'
+    printf 't1_kernel=0\n'
+    show_marker t2_init t2
+    show_marker t3_handoff t3
+    show_marker menu_first_draw menu_first_draw
+    show_marker frontend frontend
+    show_marker frontend_status frontend_status
+    show_marker t_games_start t_games_start
+    show_marker t_games_end t_games_end
+    show_marker first_input first_input
+    show_marker first_input_key first_input_key
+    uptime_now
+    printf 'uptime_at_record=%s\n' "$UPTIME_NOW"
+    show_marker stage stage
+    show_marker fatal fatal
+    section 'date' date
+    section 'notes' cat "$RUN_DIR/notes"
+    if record_has backlight; then
+        section 'backlight' backlight_lines
+    else
+        section 'backlight' cat "$RUN_DIR/backlight"
+    fi
+    testlog_on && section 'leds (/sys/class/leds, read only)' led_lines
+    section 'sd tuning cache' cat "$SDTUNE_STATUS"
+    if [ -n "${PP_RECORD_SUPPLIES:-}" ]; then
+        section 'power supply' power_supply_values
+    else
+        section 'power supply' power_supply_lines
+    fi
+    # Files a part writes only when it ran (the text menu and its input daemon, boot.sh's own module loading, a
+    # frontend stopped by shutdown.sh): read only when present, so a boot without them has no "can't open" lines.
+    [ -e "$RUN_DIR/menu_exits" ] && section 'menu exits (uptime rc)' cat "$RUN_DIR/menu_exits"
+    [ -e "$RUN_DIR/menu.err" ] && section 'menu errors' cat "$RUN_DIR/menu.err"
+    [ -e "$RUN_DIR/inputd.err" ] && section 'input daemon errors' cat "$RUN_DIR/inputd.err"
+    section 'logger errors' cat "$RUN_DIR/logger.err"
+    [ -s "$RUN_DIR/sequence.err" ] && section 'sequence errors' cat "$RUN_DIR/sequence.err"
+    [ -e "$RUN_DIR/modules" ] && section 'modules (uptime before, after, rc, path)' cat "$RUN_DIR/modules"
+    [ -e "$RUN_DIR/modules.err" ] && section 'module errors' cat "$RUN_DIR/modules.err"
+    section '/proc/modules' cat "$PROC/modules"
+    # frontend_exits: written at a frontend's exit (boot.sh); games_unmount: at a power-off's GAMES unmount
+    # (shutdown.sh). Read only when present, as the files above.
+    [ -e "$RUN_DIR/frontend_exits" ] && section 'frontend exits (uptime rc)' cat "$RUN_DIR/frontend_exits"
+    section 'frontend log, last 64 KiB' tail -c 65536 "$FRONTEND_LOG"
+    [ -e "$RUN_DIR/frontend_stop" ] && section 'frontend stop at power-off' cat "$RUN_DIR/frontend_stop"
+    [ -e "$RUN_DIR/games_unmount" ] && section 'game partition unmount' cat "$RUN_DIR/games_unmount"
+    # Only on a boot that set GAMES up, or looked at an unfinished setup (gamessetup.sh).
+    [ -e "$RUN_DIR/games_setup" ] && section 'games setup (first boot)' cat "$RUN_DIR/games_setup"
+    [ -s "$RUN_DIR/games_setup.err" ] && section 'games setup errors' cat "$RUN_DIR/games_setup.err"
+    # Written by shutdown.sh just before this record, at a power-off or reboot.
+    [ -e "$RUN_DIR/prereboot" ] && section 'state before the power-off or reboot' cat "$RUN_DIR/prereboot"
+    [ -e "$RUN_DIR/reboot_test" ] && section 'reboot test' cat "$RUN_DIR/reboot_test"
+    section 'wifi status' wifi_status
+    section 'wifi log (uptime ms, event), last 64 KiB' wifi_log
+    section 'wifi errors, last 8 KiB' wifi_errors
+    section 'wifi stop at power-off' wifi_stop
+    if [ -r "$PAPERPLANE_ROOT/etc/ppbt/device.conf" ]; then
+        section 'bluetooth stop at power-off' bt_stop
+        testlog_on && section 'bluetooth log (on, off, sleep, wake, power-off), last 40 lines' bt_lines
+    fi
+    section 'time sync log (uptime ms, event), last 16 KiB' time_log
+    section 'time sync errors, last 4 KiB' time_errors
+    section 'time status' time_status
+    section 'file transfer log (uptime ms, event or request), last 32 KiB' xfer_log
+    section 'file transfer errors, last 4 KiB' xfer_errors
+    section 'file transfer status' xfer_status
+    section 'cpu and gpu' cpu_gpu_values
+    section 'kernel console levels' cat "$PROC/sys/kernel/printk"
+    section 'address space' address_space_values
+    section '/proc/asound/cards' cat "$PROC/asound/cards"
+    section 'volume control' mixer_values
+    # /dev/dri, snd and input, then the device's own nodes (PP_RECORD_NODES).
+    set -- "$DEV/dri" "$DEV/snd" "$DEV/input"
+    for f in ${PP_RECORD_NODES:-}; do set -- "$@" "$DEV/$f"; done
+    section 'device nodes' ls -l "$@"
+    section '/proc/cmdline' cat "$PROC/cmdline"
+    section 'uname' uname -a
+    section '/proc/mounts' cat "$PROC/mounts"
+    [ -e "$RUN_DIR/input_devices" ] && section 'input devices found' cat "$RUN_DIR/input_devices"
+    section '/proc/bus/input/devices' cat "$PROC/bus/input/devices"
+    [ -e "$BOOTSTAGE_RECORDS" ] && section 'loader boot stages (/proc/device-tree/bootstage)' cat "$BOOTSTAGE_RECORDS"
+    if testlog_on; then
+        section "${PP_RECORD_REGULATORS:+$PP_RECORD_REGULATORS and }pp_boot" dram_and_stamps
+        section 'clocks: display, video PLL, SD' clock_lines
+        section 'SD hosts (debugfs ios)' mmc_ios
+        section 'power supplies (uevent)' power_supply_uevents
+        section 'sound card 0' sound_card; games_sections; sleep_sections
+    fi
+    section 'pstore from the previous boot' pstore_files
+    section 'dmesg' dmesg
+    testlog_on && section 'power state (/sys/class/power_supply, read only)' power_state
+    return 0
+}
+
+# Picks the counter once per boot. The highest existing record also counts, so a
+# torn boot_count.txt cannot make a later boot overwrite an earlier record.
+allocate_boot_no() {
+    local n f v
+    if [ -r "$BOOT_NO_FILE" ]; then
+        read_first_line "$BOOT_NO_FILE"
+        BOOT_NO=$LINE
+        BOOT_NAME=$(printf 'boot-%05d' "$BOOT_NO")
+        return 0
+    fi
+    n=0
+    read_first_line "$BOOT_MNT/logs/boot_count.txt"
+    case $LINE in
+        ''|*[!0-9]*|0*|??????????*) ;;
+        *) n=$LINE ;;
+    esac
+    for f in "$BOOT_MNT"/logs/boot-*.txt; do
+        [ -f "$f" ] || continue
+        v=${f##*/boot-}
+        v=${v%.txt}
+        while [ "${v#0}" != "$v" ]; do v=${v#0}; done
+        case $v in
+            ''|*[!0-9]*|??????????*) continue ;;
+        esac
+        [ "$v" -gt "$n" ] && n=$v
+    done
+    BOOT_NO=$(( n + 1 ))
+    printf '%s\n' "$BOOT_NO" >"$BOOT_MNT/logs/boot_count.txt" || return 1
+    printf '%s\n' "$BOOT_NO" >"$BOOT_NO_FILE"
+    BOOT_NAME=$(printf 'boot-%05d' "$BOOT_NO")
+    return 0
+}
+
+# record_no NAME: sets REC_NO to the number of a record's name, boot-<digits>.txt or .csv, the
+# whole name (leading zeros taken off: ash reads them as octal). Returns 1 for anything else.
+record_no() {
+    local v
+    REC_NO=
+    case $1 in boot-*.txt|boot-*.csv) ;; *) return 1 ;; esac
+    v=${1#boot-}
+    v=${v%.???}
+    case $v in ''|*[!0-9]*|??????????*) return 1 ;; esac
+    while [ "${v#0}" != "$v" ]; do v=${v#0}; done
+    REC_NO=${v:-0}
+}
+
+# Log rotation, once per boot: BOOT/logs keeps the records (boot-N.txt and .csv) of the newest
+# ROTATE_KEEP boots by number, this boot's always among them. Only at the settled write: t_settled
+# is there (10 s into boot.sh's timer, after the first frame), and never once a power-off or
+# reboot is under way. At most ROTATE_MAX_BOOTS boots' records go in one boot, so a card with
+# many more is cleaned over a few boots and BOOT stays mounted only briefly. Nothing else in logs/
+# is touched: boot_count.txt, a .tmp or .ctmp left by a torn write, any other file. Numbering
+# can't repeat: allocate_boot_no takes the higher of the counter and the highest record, and the
+# highest records are the ones kept. The result, in log_rotation, is in the next record.
+rotate_logs() {
+    local f nos n k lo hi mid c v removed t0
+    [ -e "$RUN_DIR/log_rotation" ] && return 0
+    [ -e "$RUN_DIR/t_settled" ] || return 0
+    [ -e "$RUN_DIR/shutting_down" ] && return 0
+    is_uint "$BOOT_NO" || return 0
+    uptime_now; to_ms "$UPTIME_NOW"; t0=$MS
+    # The other boots' numbers, each once.
+    nos=' '
+    n=0
+    hi=0
+    for f in "$BOOT_MNT"/logs/boot-*; do
+        [ -f "$f" ] || continue
+        record_no "${f##*/}" || continue
+        [ "$REC_NO" = "$BOOT_NO" ] && continue
+        case $nos in *" $REC_NO "*) continue ;; esac
+        nos="$nos$REC_NO "
+        n=$(( n + 1 ))
+        [ "$REC_NO" -gt "$hi" ] && hi=$REC_NO
+    done
+    # k boots go: the oldest, so that this one and ROTATE_KEEP - 1 others stay.
+    k=$(( n - (ROTATE_KEEP - 1) ))
+    [ "$k" -gt "$ROTATE_MAX_BOOTS" ] && k=$ROTATE_MAX_BOOTS
+    removed=0
+    if [ "$k" -gt 0 ]; then
+        # The k-th lowest number, by halving the range (at most 30 rounds): lo ends as the
+        # lowest value with k numbers at or below it.
+        lo=0
+        while [ "$lo" -lt "$hi" ]; do
+            mid=$(( (lo + hi) / 2 ))
+            c=0
+            for v in $nos; do [ "$v" -le "$mid" ] && c=$(( c + 1 )); done
+            if [ "$c" -ge "$k" ]; then hi=$mid; else lo=$(( mid + 1 )); fi
+        done
+        for f in "$BOOT_MNT"/logs/boot-*; do
+            [ -f "$f" ] || continue
+            record_no "${f##*/}" || continue
+            [ "$REC_NO" = "$BOOT_NO" ] && continue
+            [ "$REC_NO" -le "$lo" ] || continue
+            rm -f "$f" && removed=$(( removed + 1 ))
+        done
+    else
+        k=0
+    fi
+    uptime_now; to_ms "$UPTIME_NOW"
+    printf 'removed=%s files of %s boots, kept %s boots, keep=%s ms=%s\n' "$removed" "$k" \
+        "$(( n - k + 1 ))" "$ROTATE_KEEP" "$(( ${MS:-0} - ${t0:-0} ))" >"$RUN_DIR/log_rotation"
+}
+
+# mask_net: the record without network details: no network name, plain or in
+# hex, no MAC or BSSID (the device's, an access point's, a controller's), no IP address (the device's, the router's,
+# a DNS server's, a time server's). PaperPlane's own logs write presence words already (ssid=set, ip=set); what is
+# copied as its programs wrote it (ppwifi status, wpa_supplicant's and udhcpc's lines, the file transfer's lines, the
+# kernel's, /proc/bus/input/devices) is masked here: key=value addresses and names become key=set (ssid=, the
+# status's own line, to its end), a quoted network name <ssid> (to the line's last quote: a name may hold a quote or
+# an escaped one), any other MAC address <mac>, any other IPv4 address <ip> (also one a full stop ends) and IPv6
+# address <ip>, each twice (two addresses one character apart). A value that is not a name or an address (none, -,
+# empty) stays. One sed over the record on tmpfs (BusyBox's, by its path: the root links no sed). The menu masks its
+# kernel log on GAMES by the same rules (its src/features/net_mask.c).
+mask_net() {
+    local v4 v6 h
+    v4='(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}(\.*([^0-9.]|$))'
+    h='[0-9A-Fa-f]{1,4}'
+    v6="(^|[^0-9A-Za-z:])(($h:){7}$h|($h(:$h)*)?::($h(:$h)*)?)([^0-9A-Za-z:]|\$)"
+    "$BUSYBOX" sed -E \
+        -e 's/^(ssid|bssid)=.+/\1=set/' \
+        -e 's/(^|[^A-Za-z0-9_])((connect_)?ssid_hex|bssid|ip|router|dns|addr|gateway|serverid|server_ip)=[0-9A-Fa-f][^[:space:],;]*/\1\2=set/g' \
+        -e "s/SSID ?=? ?'.*'/SSID '<ssid>'/g" \
+        -e 's/ssid=".*"/ssid="<ssid>"/g' \
+        -e 's/[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}/<mac>/g' \
+        -e "s/$v4/\\1<ip>\\3/g" -e "s/$v4/\\1<ip>\\3/g" \
+        -e "s/$v6/\\1<ip>\\8/g" -e "s/$v6/\\1<ip>\\8/g"
+}
+
+write_files() {
+    mkdir -p "$BOOT_MNT/logs" || { log_status "FAILED: cannot create /logs"; return 1; }
+    allocate_boot_no || { log_status "FAILED: cannot write boot_count.txt"; return 1; }
+
+    # Built on tmpfs first: a dmesg failure still leaves everything else.
+    compose_txt "$1" 2>&1 | mask_net >"$RECORD_TXT"
+    compose_csv "$1" >"$RECORD_CSV" 2>/dev/null
+
+    cp "$RECORD_TXT" "$BOOT_MNT/logs/$BOOT_NAME.tmp" \
+        && mv -f "$BOOT_MNT/logs/$BOOT_NAME.tmp" "$BOOT_MNT/logs/$BOOT_NAME.txt" \
+        || { log_status "FAILED: cannot write $BOOT_NAME.txt"; return 1; }
+    cp "$RECORD_CSV" "$BOOT_MNT/logs/$BOOT_NAME.ctmp" \
+        && mv -f "$BOOT_MNT/logs/$BOOT_NAME.ctmp" "$BOOT_MNT/logs/$BOOT_NAME.csv" \
+        || { log_status "FAILED: cannot write $BOOT_NAME.csv"; return 1; }
+    log_status "saved $BOOT_NAME ($1)"
+    rotate_logs
+    return 0
+}

@@ -1,0 +1,83 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] sunxi: read-only stamps of every AXP717 rail register at SPL exit
+
+PaperPlane, RG SP (records only).
+
+SPL reads 23 AXP717 registers at the point where patch 2001 already reads DCDC3
+(spl_perform_board_fixups(), after the FIT is loaded, before "end phase" and
+the stash), through pmic_bus_read(), the routine SPL's own PMIC code reads
+with. One record, a mark, carries the raw values in its name:
+
+  pp_axp=03:VV,19:VV,1e:VV,80:VV,83:VV,84:VV,85:VV,86:VV,90:VV,91:VV,93:VV,
+         94:VV,95:VV,96:VV,97:VV,98:VV,99:VV,9a:VV,9b:VV,9c:VV,9d:VV,9e:VV,9f:VV
+
+(one line, 144 characters). A failed read gives "RR:--" and ends the record
+there. pp_dcdc3_reg=0xNN is unchanged and still comes first; if it reads
+"err", no pp_axp record is made. Reads only: no PMIC write, DRAM parameter,
+clock or voltage is changed. Compiles to nothing without SPL_BOOTSTAGE and
+AXP717_POWER.
+
+---
+--- a/board/sunxi/board.c
++++ b/board/sunxi/board.c
+@@ -682,5 +682,53 @@
+ 		printf("Failed to set core voltage! Can't set CPU frequency\n");
+ }
++
++#if CONFIG_IS_ENABLED(BOOTSTAGE) && defined(CONFIG_AXP717_POWER)
++/*
++ * PaperPlane: reads (never writes) every AXP717 rail register at SPL exit,
++ * through pmic_bus_read() as the DCDC3 read below, and puts the raw values in
++ * one record's name: "pp_axp=RR:VV,RR:VV,..." (two lowercase hex digits each).
++ * If a read fails, its VV is "--" and the record ends there (no further reads,
++ * as the DCDC3 read stops at its error); the boot carries on. Addresses: chip
++ * id 0x03 (TF-A's AXP717 check), boost enable 0x19 and voltage 0x1e, DCDC
++ * enables 0x80 and DCDC1-4 0x83-0x86, LDO enables 0x90/0x91, ALDO1-4, BLDO1-4,
++ * CLDO1-4 and CPUSLDO 0x93-0x9f (drivers/power/regulator/axp_regulator.c,
++ * axp717_regulators[]).
++ */
++static const u8 pp_axp_regs[] = {
++	0x03, 0x19, 0x1e, 0x80, 0x83, 0x84, 0x85, 0x86, 0x90, 0x91, 0x93, 0x94,
++	0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9d, 0x9e, 0x9f,
++};
+ 
++/* "pp_axp=" (7), then 5 characters and a comma (or the final NUL) per register */
++static char pp_axp[7 + 6 * ARRAY_SIZE(pp_axp_regs)];
++
++static void pp_axp_stamp(const char *hex)
++{
++	const char *prefix = "pp_axp=";
++	char *p = pp_axp;
++	unsigned int i;
++	u8 val;
++
++	while (*prefix)
++		*p++ = *prefix++;
++	for (i = 0; i < ARRAY_SIZE(pp_axp_regs); i++) {
++		if (i)
++			*p++ = ',';
++		*p++ = hex[pp_axp_regs[i] >> 4];
++		*p++ = hex[pp_axp_regs[i] & 0xf];
++		*p++ = ':';
++		if (pmic_bus_read(pp_axp_regs[i], &val)) {
++			*p++ = '-';
++			*p++ = '-';
++			break;
++		}
++		*p++ = hex[val >> 4];
++		*p++ = hex[val & 0xf];
++	}
++	*p = '\0';
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, pp_axp);
++}
++#endif
++
+ #if CONFIG_IS_ENABLED(BOOTSTAGE)
+ /*
+@@ -705,4 +753,5 @@
+ 	pp_dcdc3[16] = hex[val & 0xf];
+ 	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, pp_dcdc3);
++	pp_axp_stamp(hex);
+ #endif
+ }

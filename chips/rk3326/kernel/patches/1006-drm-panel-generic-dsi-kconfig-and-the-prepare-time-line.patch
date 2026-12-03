@@ -1,0 +1,94 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] drm/panel: generic-dsi: Kconfig entry and the prepare time line
+
+ROCKNIX's panel-generic-dsi.c (projects/ROCKNIX/packages/linux-drivers/
+generic-dsi/sources/, ROCKNIX/distribution commit 1d806accd02e9bbfeca03cb5497179e77c7c18d8,
+GPL-2.0) goes into drivers/gpu/drm/panel/ unchanged, by patch 1001, as
+ROCKNIX's linux package copies it there (post_patch). ROCKNIX builds it with an
+unconditional obj-y line; here it gets a Kconfig symbol,
+DRM_PANEL_GENERIC_DSI, so the config says whether it is in.
+
+Measurement, as the V4's 4.4 patch 0015 (panel-simple) and the H700's
+patch 2009 (panel-mipi): one line at the end of every prepare, at boot and on
+every resume:
+  pp_boot: panel prepare ms=N cmds_ms=N delays=P/R/I enable_wait=E
+cmds_ms is the init sequence with its own waits plus the display-on and
+exit-sleep commands this driver sends after it; delays are the
+description's prepare, reset and init waits (4.4's line printed the same
+three as delays=2/1/20); enable_wait is the "enable" wait, which this
+driver sleeps at the end of prepare (4.4's panel-simple slept it in
+enable, its own "panel enable" line). ms covers all of it. No wait or
+command is changed.
+
+
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -138,6 +138,16 @@
+ 	  KD35T133 controller for 320x480 LCD panels with MIPI-DSI
+ 	  system interfaces.
+ 
++config DRM_PANEL_GENERIC_DSI
++	tristate "ROCKNIX generic MIPI DSI panel"
++	depends on OF
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  ROCKNIX's panel-generic-dsi driver ("rocknix,generic-dsi"): the
++	  panel's lanes, format, mode, waits and init sequence come from the
++	  device tree's panel_description strings. PaperPlane's RK3326 panels.
++
+ config DRM_PANEL_FEIXIN_K101_IM2BA02
+ 	tristate "Feixin K101 IM2BA02 panel"
+ 	depends on OF
+--- a/drivers/gpu/drm/panel/Makefile
++++ b/drivers/gpu/drm/panel/Makefile
+@@ -18,6 +18,7 @@
+ obj-$(CONFIG_DRM_PANEL_ELIDA_KD35T133) += panel-elida-kd35t133.o
+ obj-$(CONFIG_DRM_PANEL_FEIXIN_K101_IM2BA02) += panel-feixin-k101-im2ba02.o
+ obj-$(CONFIG_DRM_PANEL_FEIYANG_FY07024DI26A30D) += panel-feiyang-fy07024di26a30d.o
++obj-$(CONFIG_DRM_PANEL_GENERIC_DSI) += panel-generic-dsi.o
+ obj-$(CONFIG_DRM_PANEL_FOCALTECH_OTA7290B) += panel-focaltech-ota7290b.o
+ obj-$(CONFIG_DRM_PANEL_HIMAX_HX8279) += panel-himax-hx8279.o
+ obj-$(CONFIG_DRM_PANEL_HIMAX_HX83102) += panel-himax-hx83102.o
+--- a/drivers/gpu/drm/panel/panel-generic-dsi.c
++++ b/drivers/gpu/drm/panel/panel-generic-dsi.c
+@@ -12,6 +12,7 @@
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/hex.h>
++#include <linux/ktime.h>
+ #include <linux/media-bus-format.h>
+ #include <linux/module.h>
+ #include <linux/firmware.h>
+@@ -422,6 +423,8 @@
+ {
+     struct generic_panel *ctx = panel_to_generic_panel(panel);
+     struct mipi_dsi_device *dsi = to_mipi_dsi_device(ctx->dev);
++    ktime_t pp_start = ktime_get(), pp_t;
++    s64 pp_cmds_ms;
+     int ret;
+ 
+     if (ctx->prepared) {
+@@ -449,6 +452,7 @@
+ 
+     msleep(ctx->delays.init);
+ 
++    pp_t = ktime_get();
+     ret = generic_panel_init_sequence(ctx);
+     if (ret < 0) {
+         dev_err(ctx->dev, "Panel init sequence failed: %d\n", ret);
+@@ -467,10 +471,14 @@
+         goto disable_iovcc;
+     }
+ 
++    pp_cmds_ms = ktime_ms_delta(ktime_get(), pp_t);
+     msleep(ctx->delays.enable);
+ 
+     //msleep(ctx->delays.ready);
+ 
++    pr_info("pp_boot: panel prepare ms=%lld cmds_ms=%lld delays=%d/%d/%d enable_wait=%d\n",
++            ktime_ms_delta(ktime_get(), pp_start), pp_cmds_ms,
++            ctx->delays.prepare, ctx->delays.reset, ctx->delays.init, ctx->delays.enable);
+     ctx->prepared = true;
+ 
+     return 0;

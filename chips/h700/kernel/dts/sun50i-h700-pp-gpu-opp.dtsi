@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * PaperPlane's GPU table for the Allwinner H700's Mali-G31 (&gpu): an OPP table (420-600 MHz at 900 mV, 696 MHz at
+ * 960 mV) and operating-points-v2 on &gpu, so Panfrost adds its devfreq device. Included by each H700 board's tree,
+ * whose GPU supply (mali-supply) must allow 900-960 mV: upstream's RG35XX 2024 tree fixes vdd-gpu-sys at 940 mV, so
+ * each board's tree widens it.
+ *
+ * 420-600 MHz from ROCKNIX's H700 GPU table (ROCKNIX/distribution@7f24ef2268, 0007-rg35xx-add-GPU-opp.patch), without
+ * its 648 MHz step; 696 MHz at 960 mV from knulli's BSP tree for the RG SP. pll-gpu makes every rate exactly from the
+ * 24 MHz oscillator (ccu-sun50i-h616.c).
+ */
+
+/ {
+	gpu_opp_table: opp-table-gpu {
+		compatible = "operating-points-v2";
+
+		opp-420000000 {
+			opp-hz = /bits/ 64 <420000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-456000000 {
+			opp-hz = /bits/ 64 <456000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-504000000 {
+			opp-hz = /bits/ 64 <504000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-552000000 {
+			opp-hz = /bits/ 64 <552000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-600000000 {
+			opp-hz = /bits/ 64 <600000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-696000000 {
+			opp-hz = /bits/ 64 <696000000>;
+			opp-microvolt = <960000>;
+		};
+	};
+};
+
+&gpu {
+	operating-points-v2 = <&gpu_opp_table>;
+};

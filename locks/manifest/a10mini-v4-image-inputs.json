@@ -1,0 +1,12 @@
+{
+ "format": 1,
+ "of": "manifest/a10mini-v4-image-inputs.json",
+ "comment": "The expected outputs of manifest/a10mini-v4-image-inputs.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "kernel": {
+   "pins": {
+    "g7/a10mini-v4-g7.dtb": "cc3819d707beaa581447be51b90e569de65a3efbdb7448797d2850afa079fa18"
+   }
+  }
+ }
+}

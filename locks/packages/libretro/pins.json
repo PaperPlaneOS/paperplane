@@ -1,0 +1,149 @@
+{
+ "format": 1,
+ "of": "packages/libretro/pins.json",
+ "comment": "The expected outputs of packages/libretro/pins.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "cores": {
+   "libretro-gpsp": {
+    "rk3326": {
+     "sha256": "158d06d31cf923a97a999faad371a7ae97de3b4ff53b5f3e80a34b32c198e686",
+     "bytes": 1102784
+    },
+    "h700": {
+     "sha256": "a8529e84572004fd986f43ecfa73bd455c2b8ce5acd65e40a7d9a000e3244875",
+     "bytes": 1102784
+    }
+   },
+   "libretro-gambatte": {
+    "rk3326": {
+     "sha256": "4bd7577b20e820ebb5fa3709e3eacc3ed92267503bf861fc0f88c9c025f7fb7d",
+     "bytes": 4830384
+    },
+    "h700": {
+     "sha256": "20ab7f8dfacb03fd6e6f34c3a1b919babd99c5b4de5ee1cb586920b6ff8d7aa2",
+     "bytes": 4830384
+    }
+   },
+   "libretro-fceumm": {
+    "rk3326": {
+     "sha256": "84dc9241e89bcac633463633bc42a9f8251aad79955b9fb04745610a0497017e",
+     "bytes": 4480848
+    },
+    "h700": {
+     "sha256": "f9169246f0179e547c1317e4d83fc8e963da7771683fedc8bbe3a911dfc4dcba",
+     "bytes": 4480848
+    }
+   },
+   "libretro-snes9x": {
+    "rk3326": {
+     "sha256": "0961eed8d54c680aa96f7d68cc985ddfbd459f53a2956fd3db8f9d3c7e30f791",
+     "bytes": 2840848
+    },
+    "h700": {
+     "sha256": "8f09a367d02ea9ee91b21ad0f3e604f1d480a333e5feac0094a11e5973431209",
+     "bytes": 2840848
+    }
+   },
+   "libretro-pcsx-rearmed": {
+    "rk3326": {
+     "sha256": "d6d14cf8d8cd51db34a5c9c3eef64841ce9b6d7df95fea96583ec97684c7cc8f",
+     "bytes": 1794376
+    },
+    "h700": {
+     "sha256": "14e0927b6a032623b097a6edc446f3dc5b1109f7a5be772511fa1b80ab9b60d3",
+     "bytes": 1794376
+    }
+   },
+   "libretro-picodrive": {
+    "rk3326": {
+     "sha256": "5a1bc38f7c61ed91bd7ae0fce4fa86c88f77378c3a18ede2db220ba9b94d21dd",
+     "bytes": 1719872
+    },
+    "h700": {
+     "sha256": "9660688ac02f5cb343c04c6a4e4d55ecced489f69797fa031eb9e354d5ac638e",
+     "bytes": 1719872
+    }
+   },
+   "libretro-mgba": {
+    "rk3326": {
+     "sha256": "376d03e285dada30b0874bc136cc49423c3e947ebe21b44eae90c34b5d524681",
+     "bytes": 3304952
+    },
+    "h700": {
+     "sha256": "b39eb93c95c465ac07b9c85100aad63dbf5b4a7d70cc24e88c762ff07fe20011",
+     "bytes": 3304952
+    }
+   },
+   "libretro-beetle-pce-fast": {
+    "rk3326": {
+     "sha256": "7ecb037fad30a40252cb1a9aa4eaa51f4f8658f9b43675be785eae99d7d2113e",
+     "bytes": 4510464
+    },
+    "h700": {
+     "sha256": "c92329de3845700c9b01a0474c4e57bdd94bee73fdad165c7f75f67876ac651d",
+     "bytes": 4510464
+    }
+   },
+   "libretro-race": {
+    "rk3326": {
+     "sha256": "28c8fc38e226a741071155da7d93f96370fc77afa9831bf0273a99d608dcf48b",
+     "bytes": 443552
+    },
+    "h700": {
+     "sha256": "9d2589a31a52704059789d82f0931bdb3abaee49550cbcbbd4876893d650477d",
+     "bytes": 443552
+    }
+   },
+   "libretro-fake08": {
+    "rk3326": {
+     "sha256": "4c7652cfb94bcc877f0efaac5982cfe21d8a4c0b61da8425e586c7f800de9590",
+     "bytes": 871384
+    },
+    "h700": {
+     "sha256": "0b44ec2ea6bc19d0702d9ad947cdb111c71bce93ffb8ce82a214149a96708c2e",
+     "bytes": 871384
+    }
+   },
+   "libretro-pokemini": {
+    "rk3326": {
+     "sha256": "73b459cd2d9994d2749f48d194f078b0656986b449f325f26b9f72653a691b1b",
+     "bytes": 339808
+    },
+    "h700": {
+     "sha256": "33c87d246ea2dbf5ab316c952fa1dc38d7ef342efeb00984d01ad42941114953",
+     "bytes": 405344
+    }
+   },
+   "libretro-beetle-wswan": {
+    "rk3326": {
+     "sha256": "0fde253a9528565160316b307da81e23908a3634e2e844b015a6f27e9dc9eb8a",
+     "bytes": 1189408
+    },
+    "h700": {
+     "sha256": "168b279038a651125fcd0602ad322a232cef900d2062266a590b3fbb56ba46ee",
+     "bytes": 1189408
+    }
+   },
+   "libretro-parallel-n64": {
+    "rk3326": {
+     "sha256": "690bf8c14c9e007a42d45c9fe81befc98aaffc46041b5a740f85f6f546ec6db1",
+     "bytes": 3998928
+    },
+    "h700": {
+     "sha256": "6e403eb7b68ddd49a559a996b2ebc8dbaa88c97cde9c8d32288998872bea6a0c",
+     "bytes": 3998928
+    }
+   },
+   "libretro-flycastvl": {
+    "rk3326": {
+     "sha256": "70426f9b5ccde81881b10879f79f64e590132aea494d8e0ce570bca531aa534e",
+     "bytes": 22617464
+    },
+    "h700": {
+     "sha256": "e7374b470ab04eae139db8e1f0a778959a2a8800f7f484b39d0accb6c0548e2c",
+     "bytes": 22617464
+    }
+   }
+  }
+ }
+}

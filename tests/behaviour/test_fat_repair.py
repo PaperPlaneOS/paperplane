@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Host tests of the start-up FAT repair: common.sh fat_marked_dirty, boot.sh's games_fat_check, fatrepair.sh,
+logger.sh's BOOT check, and fsck.fat (packages/dosfstools, from the build cache).
+
+Run with: python3 -I tests/behaviour/test_fat_repair.py
+PP_FAT_TIMING=1 adds the 128 GB card with 20,000 files (several minutes; SIZE_FILES=N for another count).
+
+The cases (tests/behaviour/fat-repair/run_cases.sh) run in one privileged arm64 Docker container on loop devices made
+from sparse card files, never on a real card, judged by Debian's fsck.fat -n and a read-only mount. Skipped without
+Docker or its test image. Not covered: the device's kernel, an SD card's own behaviour, timing on the device.
+"""
+
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
+sys.path.insert(0, ROOT)  # image/
+from image import common  # noqa: E402
+
+LIB = os.path.join(ROOT, "system", "lib", "paperplane")
+TEST_IMAGE = "a10cfw-gamestest:trixie-1"
+
+
+def fsck_fat() -> str:
+    """The pinned fsck.fat: packages/dosfstools' build in the build cache (built first when missing)."""
+    with open(os.path.join(ROOT, "chips", "rk3326", "chip.json")) as fh:
+        return common.pinned_file(ROOT, json.load(fh)["fat_repair"]["binaries"]["fsck_fat"])
+
+
+def read(path, default=None):
+    try:
+        with open(path, errors="replace") as fh:
+            return fh.read()
+    except FileNotFoundError:
+        if default is None:
+            raise
+        return default
+
+
+def source(name):
+    return read(os.path.join(LIB, name))
+
+
+def function(text, name):
+    body = text[text.index(f"\n{name}() {{") + 1:]
+    return body[:body.index("\n}\n") + 2]
+
+
+def kernel_says_dirty(sector: bytes) -> bool:
+    """fs/fat/inode.c: FAT32 when fat_length (bytes 22-23) is 0 and fat32.length (36-39) is not; the
+    state byte is fat32.state (65) or fat16.state (37); FAT_STATE_DIRTY is bit 0."""
+    if len(sector) < 66:
+        return False
+    fat32 = int.from_bytes(sector[22:24], "little") == 0 and int.from_bytes(sector[36:40], "little") != 0
+    return bool((sector[65] if fat32 else sector[37]) & 1)
+
+
+class Static(unittest.TestCase):
+    def test_the_check_sits_after_the_games_setup_and_before_services_and_the_frontend(self):
+        text = source("boot.sh")
+        main = text[text.index("\nquiet_kernel_console\n"):]
+        order = [main.index(w) for w in ("\ngames_setup_check\n", '\nfat_marked_dirty 3 && "$LIB/fatrepair.sh" GAMES\n',
+                                         "\nstart_services\n", "\nfrontend_from_cmdline\n", "\nsupervise_menu\n")]
+        self.assertEqual(order, sorted(order))
+
+    def test_the_always_read_scripts_carry_only_the_check_and_the_call(self):
+        """boot.sh, common.sh and logger.sh: one comment line and one line each, plus the check itself in
+        common.sh; everything else is in fatrepair.sh, which runs only when the check says so."""
+        for name, want in (("boot.sh", 2), ("logger.sh", 2)):
+            lines = [l for l in source(name).splitlines()
+                     if re.search(r"fat_marked_dirty|fatrepair|FAT_BOOT|is repaired before", l) and l != "FAT_BOOT="]
+            self.assertEqual(len(lines), want, f"{name}: {lines}")
+        body = function(source("common.sh"), "fat_marked_dirty")
+        self.assertLessEqual(len(body), 640)
+        self.assertNotIn("#", body)
+
+    def test_a_clean_start_runs_builtins_only(self):
+        """fat_marked_dirty: the shell's own commands and card_partition (builtins only); no fork."""
+        allowed = {"local", "card_partition", "read", "case", "esac", "return", "e"}
+        body = function(source("common.sh"), "fat_marked_dirty")
+        for line in body.splitlines()[1:-1]:
+            line = line.strip()
+            for word in re.findall(r"(?:^|&&|\|\||;|\{|\)|then|do|else)\s*([A-Za-z_][A-Za-z_0-9]*)", line):
+                self.assertIn(word, allowed, line)
+        self.assertNotRegex(body, r"\$\(|`")
+
+    def test_boot_is_checked_before_the_loggers_first_mount(self):
+        body = function(source("logger.sh"), "write_record")
+        check = body.index('fat_marked_dirty 1 && { "$LIB/fatrepair.sh" BOOT; record_on && RECORD_NOW=1; }')
+        self.assertLess(body.index("boot_partition"), check)
+        self.assertLess(check, body.index('mount -t vfat -o "$BOOT_MODE,noatime"'))
+        self.assertIn('[ -n "$FAT_BOOT" ] || { FAT_BOOT=1;', body, "once per logger process")
+
+    def test_fsck_runs_in_automatic_mode_without_immediate_writes(self):
+        text = source("fatrepair.sh")
+        self.assertEqual(re.findall(r'(?m)^\s+"\$FSCK"[^\n]*', text), ['        "$FSCK" -a "$DEVICE" </dev/null >"$RUN_DIR/fat_repair_$NAME.log" 2>&1 &'])
+        self.assertIn("LIMIT_S=${PAPERPLANE_FAT_REPAIR_LIMIT_S:-60}", text)
+
+    def test_the_screen_text_is_the_approved_one(self):
+        self.assertIn("REPAIR_TEXT='Checking card...'", source("fatrepair.sh"))
+        self.assertNotIn("fat_repair", source("boot-record.sh"), "the record carries a repair in its notes")
+
+    def test_the_builder_puts_fsck_fat_on_every_root(self):
+        """common.stage_games_setup, which every device's builder calls: the pinned static program, 0755."""
+        for manifest in ("chips/rk3326/chip.json", "chips/h700/chip.json"):
+            with self.subTest(manifest=manifest):
+                pins = locks.read(ROOT, manifest)
+                stage = tempfile.mkdtemp(prefix="pp-fat-stage-")
+                self.addCleanup(shutil.rmtree, stage, True)
+                report = common.stage_games_setup(stage, pins, ROOT, b"x\n", [])
+                path = os.path.join(stage, common.FAT_REPAIR_TOOL)
+                self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o755")
+                with open(path, "rb") as fh:
+                    self.assertEqual(common.sha256_bytes(fh.read()), pins["fat_repair"]["binaries"]["fsck_fat"]["sha256"])
+                self.assertEqual(report["fat_repair_tool"], "/usr/sbin/fsck.fat")
+
+    def test_the_pins_agree(self):
+        """Both chips pin the same build (packages/dosfstools' fsck.fat), and the build cache's file is it."""
+        pins = []
+        for manifest in ("chips/rk3326/chip.json", "chips/h700/chip.json"):
+            pins.append(locks.read(ROOT, manifest)["fat_repair"]["binaries"]["fsck_fat"])
+        self.assertEqual(pins[0], pins[1])
+        self.assertEqual((pins[0]["package"], pins[0]["output"]), ("dosfstools", "fsck.fat"))
+        with open(fsck_fat(), "rb") as fh:
+            data = fh.read()
+        self.assertEqual((common.sha256_bytes(data), len(data)), (pins[0]["sha256"], pins[0]["bytes"]))
+        self.assertIn("dosfstools", read(os.path.join(ROOT, "THIRD_PARTY.md")))
+
+
+def oracle_sectors(seed=20261121, count=400):
+    """Boot sectors that try the check: FAT32 and FAT16 layouts, the state bit on and off, other bits,
+    and the bytes the fast path cares about ('~', '|', NUL, newline, ash's 0x81-0x88) in random places."""
+    rng = random.Random(seed)
+    special = [0, 0, 0, 0x7E, 0x7C, 0x0A, 0x20, 0x5C, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0xFF, 0x01]
+    out = {}
+    for n in range(count):
+        b = bytearray(rng.choice(special) if rng.random() < 0.5 else rng.randrange(256) for _ in range(512))
+        kind = n % 4
+        if kind == 0:      # FAT32 as mkfs.fat makes it
+            b[22:24] = b"\0\0"
+            b[36:40] = rng.randrange(1, 1 << 24).to_bytes(4, "little")
+        elif kind == 1:    # FAT16
+            b[22:24] = rng.randrange(1, 256).to_bytes(2, "little")
+        elif kind == 2:    # neither length set: the kernel reads the FAT16 byte
+            b[22:24] = b"\0\0"
+            b[36:40] = b"\0\0\0\0"
+        b[65] = rng.choice([0, 1, 2, 3, 0x7E, 0x7C, 0x81, 0xFF, rng.randrange(256)])
+        b[37] = rng.choice([0, 1, 2, 3, 0x7E, 0x0A, 0x83, rng.randrange(256)])
+        out[f"s{n:04d}.bin"] = bytes(b)
+    out["short.bin"] = bytes(40)
+    out["exactly66.bin"] = bytes(65) + b"\x01"     # FAT16 by the rule (no lengths): byte 37 is 0
+    out["fat32_66.bin"] = bytes(36) + b"\x01\0\0\0" + bytes(25) + b"\x01"
+    return out
+
+
+@unittest.skipIf(shutil.which("docker") is None, "no docker")
+class OnLoopDevices(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if subprocess.run(["docker", "image", "inspect", TEST_IMAGE], capture_output=True).returncode:
+            build = subprocess.run(["docker", "build", "--platform", "linux/arm64", "-t", TEST_IMAGE,
+                                    os.path.join(ROOT, "tests", "behaviour", "games-setup")], capture_output=True)
+            if build.returncode:
+                raise unittest.SkipTest(f"cannot build {TEST_IMAGE}")
+        cls.tmp = tempfile.mkdtemp(prefix="pp-fat-")
+        inp, cls.out = os.path.join(cls.tmp, "in"), os.path.join(cls.tmp, "out")
+        os.makedirs(os.path.join(inp, "lib"))
+        os.makedirs(os.path.join(inp, "oracle"))
+        os.makedirs(cls.out)
+        for name in os.listdir(LIB):
+            shutil.copy(os.path.join(LIB, name), os.path.join(inp, "lib"))
+        bb = locks.read(ROOT, "chips/rk3326/chip.json")["busybox"]
+        with open(os.path.join(inp, "busybox"), "wb") as fh:
+            fh.write(common.extract_deb_member(common.busybox_deb(ROOT, bb), bb["deb_member"]))
+        shutil.copy(fsck_fat(), os.path.join(inp, "fsck.fat"))
+        cls.sectors = oracle_sectors()
+        for name, data in cls.sectors.items():
+            with open(os.path.join(inp, "oracle", name), "wb") as fh:
+                fh.write(data)
+        cases = ["all"]
+        env = []
+        if os.environ.get("PP_FAT_TIMING"):
+            cases = ["oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot timing"]
+            env = ["-e", f"SIZE_FILES={os.environ.get('SIZE_FILES', '20000')}"]
+        run = subprocess.run(["docker", "run", "--rm", "--pull=never", "--privileged", "--platform", "linux/arm64",
+                              "--network", "none", *env, "-v", f"{inp}:/in:ro", "-v", f"{cls.out}:/out",
+                              "-v", f"{os.path.join(ROOT, 'tests', 'behaviour', 'fat-repair', 'run_cases.sh')}:/run_cases.sh:ro",
+                              TEST_IMAGE, "bash", "/run_cases.sh", *cases],
+                             capture_output=True, text=True, timeout=7200)
+        cls.run_output = run.stdout + run.stderr
+        if os.environ.get("PP_FAT_KEEP"):
+            print(f"\nkept: {cls.out}", file=sys.stderr)
+
+    @classmethod
+    def tearDownClass(cls):
+        if getattr(cls, "tmp", None) and not os.environ.get("PP_FAT_KEEP"):
+            shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def path(self, *parts):
+        return os.path.join(self.out, *parts)
+
+    def text(self, *parts, default=None):
+        return read(self.path(*parts), default)
+
+    def assert_repaired(self, case, name="GAMES"):
+        rec = self.text(case, "fat_repair")
+        self.assertRegex(rec, rf"^name={name} device=\S+ result=repaired rc=1 ms=\d+ limit_s=60 last=\S+: \d+ files, "
+                              r"\d+/\d+ clusters\n$", self.text(case, f"fat_repair_{name}.log", default=""))
+        self.assertEqual(self.text(case, "judge_rc").strip(), "0", self.text(case, "judge.txt", default=""))
+        self.assertIn(f"fat-repair-{name}-repaired", self.text(case, "failure"))
+        self.assertRegex(self.text(case, "kmsg"), rf"^pp_fat: {name} repaired in \d+ ms rc=1\n$")
+        self.assertRegex(self.text(case, "notes"), rf"^fat repair \({name}\): repaired in \d+ ms \(fsck.fat rc=1, limit 60 s\)\n"
+                                                   r"(  fsck.fat: .*\n)+$")
+
+    def test_finished(self):
+        self.assertTrue(os.path.exists(self.path("finished")), self.run_output[-3000:])
+
+    def test_the_check_reads_the_flag_as_the_kernel_does(self):
+        rows = [line.split() for line in self.text("oracle.txt").splitlines()]
+        self.assertEqual(rows[-1], ["missing", "1", "alive"], "a missing partition: clean, and the shell goes on")
+        lines = {r[0]: (r[1], r[2]) for r in rows[:-1]}
+        self.assertEqual(len(lines), len(self.sectors), self.text("oracle.err", default=""))
+        missed = [n for n, d in self.sectors.items() if kernel_says_dirty(d) and lines[n][0] != "0"]
+        self.assertEqual(missed, [], "the start's check never misses a set flag")
+        wrong = [n for n, d in self.sectors.items() if (lines[n][1] == "0") != kernel_says_dirty(d)]
+        self.assertEqual(wrong, [], "fatrepair.sh's own check is the kernel's rule")
+        self.assertGreater(sum(kernel_says_dirty(d) for d in self.sectors.values()), 50)
+        extra = [n for n, d in self.sectors.items() if not kernel_says_dirty(d) and lines[n][0] == "0"]
+        print(f"\nstart check: {len(extra)} of {len(self.sectors)} random sectors sent to fatrepair.sh needlessly",
+              file=sys.stderr)
+
+    def test_a_clean_card_runs_nothing_and_is_not_touched(self):
+        self.assertEqual(self.text("clean", "out"), "rc=0\n")
+        self.assertEqual(self.text("clean", "unchanged"), "same\n")
+        for name in ("fat_repair", "fsck-calls", "stage", "failure", "games_done"):
+            self.assertFalse(os.path.exists(self.path("clean", name)), name)
+        self.assertEqual(self.text("clean", "tty1"), "", "nothing on the screen")
+        a, b = self.text("clean", "cost_fast").split()
+        print(f"\nclean check: {(float(b) - float(a)) / 2000 * 1e6:.0f} us per call (host)", file=sys.stderr)
+
+    def test_a_power_cut_card_is_repaired_before_the_mount(self):
+        case = "dirty_kernel"
+        self.assertEqual(self.text(case, "byte65_before").strip(), "1", "the kernel set the flag at mount")
+        self.assertEqual(self.text(case, "out"), "rc=0\n")
+        self.assertEqual(self.text(case, "fsck-calls"), "fsck.fat -a /x/root/dev/mmcblk0p3\n")
+        self.assert_repaired(case)
+        self.assertEqual(self.text(case, "byte65").strip(), "0")
+        self.assertEqual(self.text(case, "stage"), "fat-repair\n")
+        self.assertIn("./Saves/GBA/Game 1 (E).srm\n", self.text(case, "listing"), "the save written before the cut")
+        self.assertEqual(self.text(case, "tty1"), "\033[0m\033[r\033[2J\033[H\n Checking card...\n\033[0m\033[r\033[2J\033[H")
+        self.assertFalse(os.path.exists(self.path(case, "second", "fsck-calls")), "the next start is clean")
+
+    def test_the_bit_set_as_the_kernel_sets_it(self):
+        self.assert_repaired("dirty_bit")
+        self.assertEqual(self.text("dirty_bit", "byte65").strip(), "0")
+
+    def test_bit_0_alone_is_the_flag(self):
+        self.assertFalse(os.path.exists(self.path("other_bits", "two", "fsck-calls")), "0x02 is clean")
+        self.assertEqual(self.text("other_bits", "three", "fsck-calls"), "fsck.fat -a /x/root/dev/mmcblk0p3\n")
+        self.assertEqual(self.text("other_bits", "three", "judge_rc").strip(), "0")
+
+    def test_fat16_uses_byte_37(self):
+        self.assertEqual(self.text("fat16", "byte37_before").strip(), "1")
+        self.assert_repaired("fat16")
+        self.assertEqual(self.text("fat16", "byte37").strip(), "0")
+
+    def test_a_damaged_card_is_repaired_and_the_lost_chain_kept(self):
+        case = "damaged"
+        before = self.text(case, "judge_before.txt")
+        self.assertIn("share clusters", before, "a cross-link")
+        self.assertRegex(before, r"Reclaimed \d+ unused clusters", "a lost chain")
+        self.assert_repaired(case)
+        log = self.text(case, "fat_repair_GAMES.log")
+        self.assertIn("share clusters", log)
+        self.assertRegex(log, r"Reclaimed \d+ unused clusters \(\d+ bytes\) in 2 chains")
+        self.assertIn("./FSCK0000.REC\n", self.text(case, "listing"))
+        self.assertIn("./KEEP.TXT\n", self.text(case, "listing"))
+
+    def test_a_repair_that_does_not_end_is_stopped(self):
+        case = "timeout"
+        rec = self.text(case, "fat_repair")
+        self.assertRegex(rec, r"^name=GAMES device=\S+ result=stopped rc=137 ms=\d+ limit_s=1 ")
+        # Stopped by the script's own 1 s limit (rc=137 above), long before the stand-in's 1000 s; a hang guard only.
+        self.assertLess(int(self.text(case, "ms")), 120000)
+        self.assertEqual(self.text(case, "left"), "", "nothing left running")
+        self.assertEqual(self.text(case, "out"), "rc=0\n", "the start goes on")
+        self.assertIn("fat-repair-GAMES-stopped", self.text(case, "failure"))
+
+    def test_no_tool_goes_on(self):
+        self.assertRegex(self.text("no_tool", "fat_repair"), r"^name=GAMES device=\S+ result=no_tool rc=none ")
+        self.assertEqual(self.text("no_tool", "out"), "rc=0\n")
+
+    def test_not_a_fat_runs_nothing(self):
+        for sub in ("zeros", "short"):
+            self.assertEqual(self.text("not_fat", sub, "out"), "rc=0\n", sub)
+            self.assertFalse(os.path.exists(self.path("not_fat", sub, "fsck-calls")), sub)
+
+    def test_boot_is_repaired_quietly(self):
+        case = "boot"
+        self.assertEqual(self.text(case, "byte65_before").strip(), "1")
+        self.assertEqual(self.text(case, "out"), "record_on\nrecord_now=1\n")
+        self.assert_repaired(case, "BOOT")
+        self.assertEqual(self.text(case, "tty1"), "", "no screen after the first frame")
+        self.assertIn("./logs/boot_count.txt\n", self.text(case, "listing"))
+
+    @unittest.skipUnless(os.environ.get("PP_FAT_TIMING"), "PP_FAT_TIMING=1 for the 128 GB card")
+    def test_timing_128_gb(self):
+        info = self.text("timing", "info")
+        print(f"\n128 GB timing: {info.strip()} / {self.text('timing', 'fat_repair').strip()}", file=sys.stderr)
+        self.assert_repaired("timing")
+
+
+if __name__ == "__main__":
+    unittest.main()

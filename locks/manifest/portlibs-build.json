@@ -1,0 +1,74 @@
+{
+ "format": 1,
+ "of": "manifest/portlibs-build.json",
+ "comment": "The expected outputs of manifest/portlibs-build.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "install": {
+   "files": [
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libavcodec.so.58.91.100",
+     "size": 11572408,
+     "sha256": "0ed2214b4b831bf105d950296326de44b3bd0171305d03a58cf12cc71fdcf56d",
+     "mode": "0o644"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libavformat.so.58.45.100",
+     "size": 2384728,
+     "sha256": "e02e3a1f7e2c44e572aacd51a15737a6dfb205050ce522f729cf1892e8dd4833",
+     "mode": "0o644"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libavutil.so.56.51.100",
+     "size": 527808,
+     "sha256": "d5e2bdc5830cc5e609aedf95eacc495e717bd4bd3134a0e94e756eee3de6a717",
+     "mode": "0o644"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libfluidsynth.so.3.3.4",
+     "size": 529800,
+     "sha256": "afd29bac8d55a7f69f5d78f13fe45ee8becc084a98e6140eeb83a523b2314b43",
+     "mode": "0o644"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libjpeg.so.8.2.2",
+     "size": 461504,
+     "sha256": "37307dee485f992f7646e527f60b046c33e7dc94739f8a2f73c23c2b0cfe045d",
+     "mode": "0o644"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libswscale.so.5.7.100",
+     "size": 460984,
+     "sha256": "7cd86727451af9f8fcac3530337e159cf1e43a1810a94236fea4791aeb36153a",
+     "mode": "0o644"
+    }
+   ],
+   "links": [
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libavcodec.so.58",
+     "target": "libavcodec.so.58.91.100"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libavformat.so.58",
+     "target": "libavformat.so.58.45.100"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libavutil.so.56",
+     "target": "libavutil.so.56.51.100"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libfluidsynth.so.3",
+     "target": "libfluidsynth.so.3.3.4"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libjpeg.so.8",
+     "target": "libjpeg.so.8.2.2"
+    },
+    {
+     "path": "usr/lib/aarch64-linux-gnu/libswscale.so.5",
+     "target": "libswscale.so.5.7.100"
+    }
+   ],
+   "bytes": 15937232
+  }
+ }
+}

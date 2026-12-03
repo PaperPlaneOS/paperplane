@@ -1,0 +1,275 @@
+{
+  "note": "glvnd's run-time libraries for the H700's games (Mesa is built with glvnd, so RetroArch's and the cores' libEGL.so.1 and libGLESv2.so.2 are glvnd's, which find Mesa through usr/share/glvnd/egl_vendor.d/50_mesa.json): pinned Debian trixie packages, fetched and unpacked by tools/fetch_debian_set.sh (LIBS_MANIFEST=packages/debian-sets/games-glvnd.json OUT_ROOT=work/h700-glvnd) into work/h700-glvnd/ (not in git). The H700 builder stages them with the games set (chips/h700/chip.json games.glvnd). A manifest of their own, not packages/debian-sets/games-libs.json: the A10 Mini V4's and the R36S's pins name that manifest by its packages' hash (their roots' glibc set), which must not change. Hand-written: snapshot, packages (name, version, why, take, leave_out). Written by the script: url, sha256, size, source, index, index_check, files, left_out, copyright, taken_bytes, tree, second_run.",
+  "snapshot": {
+    "base": "https://snapshot.debian.org/archive",
+    "date": "20261101T000000Z",
+    "container": "the glibc SDK, set games (sdk/glibc: base debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2, the same snapshot); keyrings from its debian-archive-keyring",
+    "suites": [
+      {
+        "archive": "debian",
+        "suite": "trixie",
+        "component": "main",
+        "keyrings": [
+          "debian-archive-trixie-automatic.pgp",
+          "debian-archive-trixie-stable.pgp"
+        ],
+        "signing_fingerprints": [
+          "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+          "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+        ]
+      }
+    ]
+  },
+  "packages": [
+    {
+      "name": "libglvnd0",
+      "version": "1.7.0-1+b2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libGLdispatch.so.0, glvnd's dispatch, DT_NEEDED by libEGL.so.1 and libGLESv2.so.2 (glvnd's, this set): Mesa is built with glvnd (OpenGL ES 1 and desktop OpenGL for ports), as ROCKNIX does. RetroArch's and the cores' DT_NEEDED names are the same as with Mesa's own libraries.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libGLdispatch.so.*"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation"
+        },
+        {
+          "glob": "usr/share/lintian/*",
+          "reason": "Debian packaging check data"
+        },
+        {
+          "glob": "usr/share/bug/*",
+          "reason": "Debian bug-report data"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libg/libglvnd/libglvnd0_1.7.0-1+b2_arm64.deb",
+      "sha256": "29ec7b8cf1c9a47055de643eb0a1921854e762b4789a7f3bc3b0dea498fd4da9",
+      "size": 41588,
+      "source": "libglvnd",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libGLdispatch.so.0",
+          "link": "libGLdispatch.so.0.0.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libGLdispatch.so.0.0.0",
+          "size": 1575248,
+          "sha256": "4edb1144c2ef58c8402c3c93a07e19c45ddd62046f16da0761cf06c236e8ee5e",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/bug/libglvnd0/control",
+          "reason": "Debian bug-report data",
+          "size": 38
+        },
+        {
+          "path": "usr/share/doc/libglvnd0/changelog.Debian.arm64.gz",
+          "reason": "documentation",
+          "size": 223
+        },
+        {
+          "path": "usr/share/doc/libglvnd0/changelog.Debian.gz",
+          "reason": "documentation",
+          "size": 1478
+        },
+        {
+          "path": "usr/share/doc/libglvnd0/copyright",
+          "reason": "documentation",
+          "size": 4422
+        },
+        {
+          "path": "usr/share/lintian/overrides/libglvnd0",
+          "reason": "Debian packaging check data",
+          "size": 49
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libglvnd0/copyright",
+        "size": 4422,
+        "sha256": "37920f219f60efa2fde5d003c51be0608b2159cc74c5eb6d70d630907db2d9a3"
+      },
+      "taken_bytes": 1575248
+    },
+    {
+      "name": "libegl1",
+      "version": "1.7.0-1+b2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libEGL.so.1, glvnd's EGL: it reads /usr/share/glvnd/egl_vendor.d/50_mesa.json (Mesa's) and loads Mesa's libEGL_mesa.so.0. In place of Mesa's own libEGL.so.1.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libEGL.so.*"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation"
+        },
+        {
+          "glob": "usr/share/bug/*",
+          "reason": "Debian bug-report data"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libg/libglvnd/libegl1_1.7.0-1+b2_arm64.deb",
+      "sha256": "b663ad1777df7ed8e320f897bbf678c2baef67f5458fe4a43195ac9b444c7afb",
+      "size": 33952,
+      "source": "libglvnd",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libEGL.so.1",
+          "link": "libEGL.so.1.1.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libEGL.so.1.1.0",
+          "size": 133664,
+          "sha256": "40c8eb369e48dd97017e504c6adf5e3ec7f9647c3f11625df4b55f73370ff3d9",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/bug/libegl1/control",
+          "reason": "Debian bug-report data",
+          "size": 38
+        },
+        {
+          "path": "usr/share/doc/libegl1/changelog.Debian.arm64.gz",
+          "reason": "documentation",
+          "size": 223
+        },
+        {
+          "path": "usr/share/doc/libegl1/changelog.Debian.gz",
+          "reason": "documentation",
+          "size": 1478
+        },
+        {
+          "path": "usr/share/doc/libegl1/copyright",
+          "reason": "documentation",
+          "size": 4422
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libegl1/copyright",
+        "size": 4422,
+        "sha256": "37920f219f60efa2fde5d003c51be0608b2159cc74c5eb6d70d630907db2d9a3"
+      },
+      "taken_bytes": 133664
+    },
+    {
+      "name": "libgles2",
+      "version": "1.7.0-1+b2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libGLESv2.so.2, glvnd's OpenGL ES 2/3 dispatch library, in place of Mesa's own (the functions are libgallium's, through libGLdispatch.so.0).",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libGLESv2.so.*"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation"
+        },
+        {
+          "glob": "usr/share/lintian/*",
+          "reason": "Debian packaging check data"
+        },
+        {
+          "glob": "usr/share/bug/*",
+          "reason": "Debian bug-report data"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libg/libglvnd/libgles2_1.7.0-1+b2_arm64.deb",
+      "sha256": "c727fa1746ed3e343d1a2917932363d71e961eacca0443a1e2296587e03c47fb",
+      "size": 18036,
+      "source": "libglvnd",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libGLESv2.so.2",
+          "link": "libGLESv2.so.2.1.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libGLESv2.so.2.1.0",
+          "size": 198840,
+          "sha256": "955d7bf5a98cbcdf3a52c3e9160acfccc6e36efee479502a66c629bc68a89f05",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/bug/libgles2/control",
+          "reason": "Debian bug-report data",
+          "size": 38
+        },
+        {
+          "path": "usr/share/doc/libgles2/changelog.Debian.arm64.gz",
+          "reason": "documentation",
+          "size": 223
+        },
+        {
+          "path": "usr/share/doc/libgles2/changelog.Debian.gz",
+          "reason": "documentation",
+          "size": 1479
+        },
+        {
+          "path": "usr/share/doc/libgles2/copyright",
+          "reason": "documentation",
+          "size": 4422
+        },
+        {
+          "path": "usr/share/lintian/overrides/libgles2",
+          "reason": "Debian packaging check data",
+          "size": 46
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libgles2/copyright",
+        "size": 4422,
+        "sha256": "37920f219f60efa2fde5d003c51be0608b2159cc74c5eb6d70d630907db2d9a3"
+      },
+      "taken_bytes": 198840
+    }
+  ],
+  "index": {
+    "trixie": {
+      "inrelease_url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/dists/trixie/InRelease",
+      "inrelease_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "release_date": "Sat, 12 Sep 2026 07:55:41 UTC",
+      "release_version": "13.7",
+      "signers": [
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "packages_xz": {
+        "sha256": "be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd",
+        "size": 9614192
+      }
+    }
+  },
+  "tree": {
+    "path": "work/h700-glvnd/root",
+    "files": 3,
+    "links": 3,
+    "bytes": 1907752,
+    "listing_sha256": "cc4fddc54f627a548e7462a1d9692dd9d83bd3335eba6704e455a04bfb35408d"
+  },
+  "second_run": {
+    "path": "work/h700-glvnd/rebuild",
+    "identical": true,
+    "differences": []
+  }
+}

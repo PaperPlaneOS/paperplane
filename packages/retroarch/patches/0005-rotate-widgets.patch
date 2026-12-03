@@ -1,0 +1,64 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane: RetroArch's on-screen widgets the right way round on a panel turned half a turn (video_rotation 2, the A10
+Mini V4). Every chip's build (packages/retroarch/build.sh, in number order), after
+0001-paperplane-settings-display-and-logs.patch, whose pp_screen_mvp it uses: that patch turns what gfx_display draws,
+but each widget quad (a notification's background, its bar and icon, the frame-rate text's backdrop) is placed by
+glViewport in gfx_display_gl2_draw, and a rotation inside the viewport turns the quad in place without moving it. So
+with video_rotation 2 those quads sat in the opposite corner from their text (which the rotation does move): Source
+verified, gfx/drivers/gl2.c. On the A10 Mini V4 a small black bar showed while a notification was on screen (Hardware
+verified). With video_rotation 0 (the R36S, the H700) the calls are upstream's (glViewport and glScissor with the same
+values), plus one config_get_ptr() per widget quad.
+--- a/gfx/drivers/gl2.c
++++ b/gfx/drivers/gl2.c
+@@ -399,6 +399,25 @@
+    MAT_ELEM_4X4(rot, 3, 3) = 1.0f;
+    matrix_4x4_multiply(pp_screen_mvp_m, rot, gl->mvp_no_rot);
+    return &pp_screen_mvp_m;
++}
++
++/* PaperPlane: where a display quad goes with the screen rotation. gfx_display_gl2_draw places each quad of
++ * the on-screen widgets (the notifications' background, bar and icon, the frame-rate text's backdrop) with
++ * glViewport and draws it with pp_screen_mvp inside that viewport: the rotation turns the quad in place but
++ * does not move the viewport, so with video_rotation 2 those quads stayed where an unturned screen has them,
++ * in the opposite corner from their text, which the rotation does move. For a half turn the viewport is
++ * mirrored too (and a scissor box, below). Quarter turns are left as they were (no PaperPlane device uses
++ * one). With video_rotation 0 this is upstream's call. */
++static void pp_screen_viewport(int x, int y, unsigned width, unsigned height,
++      unsigned video_width, unsigned video_height)
++{
++   settings_t *settings = config_get_ptr();
++
++   if (settings && settings->uints.video_rotation % 4 == 2)
++      glViewport((int)video_width - x - (int)width,
++            (int)video_height - y - (int)height, width, height);
++   else
++      glViewport(x, y, width, height);
+ }
+ 
+ static void *gfx_display_gl2_get_default_mvp(void *data)
+@@ -541,7 +560,8 @@
+    if (!draw->coords->lut_tex_coord)
+       draw->coords->lut_tex_coord = &gl2_tex_coords[0];
+ 
+-   glViewport(draw->x, draw->y, draw->width, draw->height);
++   pp_screen_viewport(draw->x, draw->y, draw->width, draw->height,
++         video_width, video_height); /* PaperPlane */
+    glBindTexture(GL_TEXTURE_2D, (GLuint)draw->texture);
+ 
+    gl->shader->set_coords(gl->shader_data, draw->coords);
+@@ -643,7 +663,13 @@
+       int x, int y,
+       unsigned width, unsigned height)
+ {
+-   glScissor(x, video_height - y - height, width, height);
++   settings_t *settings = config_get_ptr();
++
++   /* PaperPlane: mirrored with a half turn, as pp_screen_viewport */
++   if (settings && settings->uints.video_rotation % 4 == 2)
++      glScissor((int)video_width - x - (int)width, y, width, height);
++   else
++      glScissor(x, video_height - y - height, width, height);
+    glEnable(GL_SCISSOR_TEST);
+ #ifdef MALI_BUG
+    /* TODO/FIXME: If video width/height changes between

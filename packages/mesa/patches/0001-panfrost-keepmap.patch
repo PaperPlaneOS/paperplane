@@ -1,0 +1,139 @@
+Origin: ours (PaperPlane).
+PaperPlane: Panfrost keeps the CPU mapping of buffers in its buffer cache ("keepmap").
+
+Against Mesa 26.2.4 (src/gallium/drivers/panfrost/pan_bo.c and pan_bo.h); applied by
+tools/build_mesa.sh from the source root (-p1), exactly: no offset, no fuzz.
+
+What: a buffer object (BO) going back into Panfrost's BO cache keeps its CPU mapping (in
+kept_cpu) instead of being unmapped, and panfrost_bo_mmap() hands that mapping back on reuse;
+panfrost_bo_free() unmaps it. Such BOs are never marked DONTNEED (evictable), so the kernel never
+purges a BO that is still mapped; they leave the cache through the stale-BO eviction (a few
+seconds unused) or evict_all, as before. Not with PAN_MESA_DEBUG=nocache or overflow, nor for
+shared (exported/imported) BOs.
+
+Why: Mesa 26.2.4 munmaps every BO it caches (pan_bo.c, panfrost_bo_unreference -> munmap,
+panfrost_bo_cache_put -> madvise DONTNEED) and maps it again on reuse, so each page of a reused BO
+takes a fresh page fault: hundreds of faults and milliseconds of kernel time per frame on
+RetroArch's GL thread in Flycast VL and ParaLLEl N64. Upstream kept
+cached BOs mapped once (794c239a, MR 5124) and reverted it (a61532e4, MR 5355) over the kernel
+purging BOs that were still mapped; never marking a mapped BO DONTNEED avoids that path. Cost:
+cached, mapped BOs cannot be reclaimed by the kernel's shrinker until they leave the cache (at most
+a few seconds unused).
+
+Origin: this project (PaperPlane), 2026. Licence: MIT, as the files it changes.
+
+diff -ruN a/src/gallium/drivers/panfrost/pan_bo.c b/src/gallium/drivers/panfrost/pan_bo.c
+--- a/src/gallium/drivers/panfrost/pan_bo.c
++++ b/src/gallium/drivers/panfrost/pan_bo.c
+@@ -102,11 +102,30 @@
+    return NULL;
+ }
+ 
++/* Unmap both the live CPU mapping and the one a cached BO kept, if any. */
+ static void
++panfrost_bo_drop_cpu_maps(struct panfrost_bo *bo)
++{
++   void *maps[] = {(void *)(uintptr_t)bo->ptr.cpu, bo->kept_cpu};
++
++   for (unsigned i = 0; i < ARRAY_SIZE(maps); i++) {
++      if (maps[i] && os_munmap(maps[i], panfrost_bo_size(bo))) {
++         mesa_loge("munmap failed: %s", strerror(errno));
++         abort();
++      }
++   }
++
++   bo->ptr.cpu = NULL;
++   bo->kept_cpu = NULL;
++}
++
++static void
+ panfrost_bo_free(struct panfrost_bo *bo)
+ {
+    PAN_TRACE_FUNC(PAN_TRACE_GL_BO);
+ 
++   panfrost_bo_drop_cpu_maps(bo);
++
+    struct pan_kmod_bo *kmod_bo = bo->kmod_bo;
+    struct pan_kmod_vm *vm = bo->dev->kmod.vm;
+    uint64_t gpu_va = bo->ptr.gpu;
+@@ -217,7 +236,9 @@
+       list_del(&entry->bucket_link);
+       list_del(&entry->lru_link);
+ 
+-      if (!pan_kmod_bo_make_unevictable(entry->kmod_bo)) {
++      /* A BO that kept its CPU mapping was never made evictable (see
++       * panfrost_bo_cache_put()), so it cannot have been purged. */
++      if (!entry->kept_cpu && !pan_kmod_bo_make_unevictable(entry->kmod_bo)) {
+          panfrost_bo_free(entry);
+          continue;
+       }
+@@ -272,7 +293,12 @@
+    struct list_head *bucket = pan_bucket(dev, MAX2(panfrost_bo_size(bo), 4096));
+    struct timespec time;
+ 
+-   pan_kmod_bo_make_evictable(bo->kmod_bo);
++   /* A BO that keeps its CPU mapping stays unevictable: the kernel purging a
++    * BO that is still mapped is what made Mesa revert "panfrost: Keep cached
++    * BOs mmap'd" (794c239a, reverted by a61532e4). Such BOs leave the cache
++    * through the stale-BO eviction (a few seconds unused) or evict_all. */
++   if (!bo->kept_cpu)
++      pan_kmod_bo_make_evictable(bo->kmod_bo);
+ 
+    /* Add us to the bucket */
+    list_addtail(&bo->bucket_link, bucket);
+@@ -325,6 +351,13 @@
+    if (bo->ptr.cpu)
+       return 0;
+ 
++   /* Reuse the mapping the BO kept while it was in the cache. */
++   if (bo->kept_cpu) {
++      bo->ptr.cpu = bo->kept_cpu;
++      bo->kept_cpu = NULL;
++      return 0;
++   }
++
+    bo->ptr.cpu =
+       pan_kmod_bo_mmap(bo->kmod_bo, PROT_READ | PROT_WRITE, MAP_SHARED, NULL);
+    if (bo->ptr.cpu == MAP_FAILED) {
+@@ -456,8 +489,24 @@
+     * the slot has been returned already.
+     */
+    if (bo->dev && p_atomic_read(&bo->refcnt) == 0) {
+-      /* When the reference count goes to zero, we need to cleanup */
+-      panfrost_bo_munmap(bo);
++      /* When the reference count goes to zero, we need to cleanup. A BO
++       * that can go into the BO cache keeps its CPU mapping (in kept_cpu;
++       * ptr.cpu is NULL as before), so reusing it needs no mmap and no page
++       * faults. Not with PAN_MESA_DEBUG=nocache or overflow (its guard page
++       * must not outlive the BO's use). */
++#ifdef PAN_DBG_OVERFLOW
++      const unsigned no_keep = PAN_DBG_NO_CACHE | PAN_DBG_OVERFLOW;
++#else
++      const unsigned no_keep = PAN_DBG_NO_CACHE;
++#endif
++      if (bo->ptr.cpu && !(bo->flags & PAN_BO_SHARED) &&
++          !(dev->debug & no_keep)) {
++         assert(!bo->kept_cpu);
++         bo->kept_cpu = (void *)(uintptr_t)bo->ptr.cpu;
++         bo->ptr.cpu = NULL;
++      } else {
++         panfrost_bo_munmap(bo);
++      }
+ 
+       if (dev->debug & (PAN_DBG_TRACE | PAN_DBG_SYNC))
+          pandecode_inject_free(dev->decode_ctx, bo->ptr.gpu,
+diff -ruN a/src/gallium/drivers/panfrost/pan_bo.h b/src/gallium/drivers/panfrost/pan_bo.h
+--- a/src/gallium/drivers/panfrost/pan_bo.h
++++ b/src/gallium/drivers/panfrost/pan_bo.h
+@@ -83,6 +83,11 @@
+    /* Mapping for the entire object (all levels) */
+    struct pan_ptr ptr;
+ 
++   /* CPU mapping a BO keeps while it sits in the BO cache (ptr.cpu is NULL
++    * then). panfrost_bo_mmap() hands it back without a syscall;
++    * panfrost_bo_free() unmaps it. */
++   void *kept_cpu;
++
+    uint32_t flags;
+ 
+    /* Combination of PAN_BO_ACCESS_{READ,WRITE} flags encoding pending

@@ -1,0 +1,955 @@
+{
+ "note": "The build packages of tools/build_portlibs.sh, installed offline on the glibc SDK (sdk/glibc/base.json) by sdk/glibc/Dockerfile (stage set). The set is what `apt-get install --no-install-recommends gcc g++ libc6-dev binutils make cmake pkgconf file xz-utils bzip2 patch libglib2.0-dev libsndfile1-dev libasound2-dev zlib1g-dev libbz2-dev` resolves to on the base image at the snapshot (less the base set). Each file's SHA-256 and size are the ones in Debian's signed index of the snapshot (index, pinned in packages/debian-sets/games-libs.json: InRelease checked with sqv by tools/fetch_debian_set.sh). tools/sdk.py fills a folder from the download cache and gives it to the image build. Build only: nothing of it goes on a device.",
+ "request": "gcc g++ libc6-dev binutils make cmake pkgconf file xz-utils bzip2 patch libglib2.0-dev libsndfile1-dev libasound2-dev zlib1g-dev libbz2-dev",
+ "snapshot": "20261101T000000Z",
+ "base_image": "debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2",
+ "index": {
+  "trixie": {
+   "inrelease_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+   "packages_xz_sha256": "be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd"
+  },
+  "trixie-security": {
+   "inrelease_sha256": "cb4c3601d733578e1fc7c70a6601e65dd0f3b8bb1d11c9d0ed0d2221c37ac596",
+   "packages_xz_sha256": "7aa308c3cab9191e2c44a101ada1479dcee617fbe1511255afce9a34dd53e607"
+  }
+ },
+ "index_pinned_in": "packages/debian-sets/games-libs.json index (the same files)",
+ "debs": [
+  {
+   "package": "bzip2",
+   "version": "1.0.8-6",
+   "archive": "debian",
+   "pool": "pool/main/b/bzip2/bzip2_1.0.8-6_arm64.deb",
+   "file": "bzip2_1.0.8-6_arm64.deb",
+   "size": 39492,
+   "sha256": "9fa8514c3fb3f363e7fa8bc85f699aaf15e747afaf220c57b978e9b74fd568bc"
+  },
+  {
+   "package": "cmake-data",
+   "version": "3.31.6-2",
+   "archive": "debian",
+   "pool": "pool/main/c/cmake/cmake-data_3.31.6-2_all.deb",
+   "file": "cmake-data_3.31.6-2_all.deb",
+   "size": 2268208,
+   "sha256": "d9060145be892f43cd1888024114ceab019c81479d4b0a3383fe14cebe2295cb"
+  },
+  {
+   "package": "cmake",
+   "version": "3.31.6-2",
+   "archive": "debian",
+   "pool": "pool/main/c/cmake/cmake_3.31.6-2_arm64.deb",
+   "file": "cmake_3.31.6-2_arm64.deb",
+   "size": 9905888,
+   "sha256": "983aa00debd072f7bfae69f93b1b9e4628da0a914c3745b9022e4cd60215493b"
+  },
+  {
+   "package": "file",
+   "version": "1:5.46-5",
+   "archive": "debian",
+   "pool": "pool/main/f/file/file_5.46-5_arm64.deb",
+   "file": "file_5.46-5_arm64.deb",
+   "size": 43660,
+   "sha256": "6160ce90e6246a12eb644685dde480d6d7383bb733fa3b3e16b171348d05ba26"
+  },
+  {
+   "package": "g++-14-aarch64-linux-gnu",
+   "version": "14.2.0-19",
+   "archive": "debian",
+   "pool": "pool/main/g/gcc-14/g++-14-aarch64-linux-gnu_14.2.0-19_arm64.deb",
+   "file": "g++-14-aarch64-linux-gnu_14.2.0-19_arm64.deb",
+   "size": 10059100,
+   "sha256": "411dac8f1c1d0293e58deddeb170c641ad82c56d51a95f056ee12ba02c24288b"
+  },
+  {
+   "package": "g++-14",
+   "version": "14.2.0-19",
+   "archive": "debian",
+   "pool": "pool/main/g/gcc-14/g++-14_14.2.0-19_arm64.deb",
+   "file": "g++-14_14.2.0-19_arm64.deb",
+   "size": 22540,
+   "sha256": "f4813643994aa96c527e687c9c7d01855aa5fdd86e63cc8bd05c63ecc9373796"
+  },
+  {
+   "package": "g++-aarch64-linux-gnu",
+   "version": "4:14.2.0-1",
+   "archive": "debian",
+   "pool": "pool/main/g/gcc-defaults/g++-aarch64-linux-gnu_14.2.0-1_arm64.deb",
+   "file": "g++-aarch64-linux-gnu_14.2.0-1_arm64.deb",
+   "size": 1200,
+   "sha256": "655d9a7cb70b0342f5f1bf4f2a7b0241df15d49ab9a2567445c785b7592122f9"
+  },
+  {
+   "package": "g++",
+   "version": "4:14.2.0-1",
+   "archive": "debian",
+   "pool": "pool/main/g/gcc-defaults/g++_14.2.0-1_arm64.deb",
+   "file": "g++_14.2.0-1_arm64.deb",
+   "size": 1332,
+   "sha256": "e4b8f8fae7c838c40b9db29251b152c9af03a4d4463388d69efdda66c4e97e79"
+  },
+  {
+   "package": "girepository-tools",
+   "version": "2.84.4-3~deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/g/glib2.0/girepository-tools_2.84.4-3~deb13u5_arm64.deb",
+   "file": "girepository-tools_2.84.4-3~deb13u5_arm64.deb",
+   "size": 141160,
+   "sha256": "1a4aded9e0ea5cc968458580741025df3a3b68bd2fb2a46c0ff16ea4b9881f9b"
+  },
+  {
+   "package": "libarchive13t64",
+   "version": "3.7.4-4+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/liba/libarchive/libarchive13t64_3.7.4-4+deb13u1_arm64.deb",
+   "file": "libarchive13t64_3.7.4-4+deb13u1_arm64.deb",
+   "size": 324064,
+   "sha256": "9dc7897bc1c83b03a69c581018010fbd9723ce199b99433639343d8b3a5bcf81"
+  },
+  {
+   "package": "libasound2-data",
+   "version": "1.2.14-1+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/a/alsa-lib/libasound2-data_1.2.14-1+deb13u1_all.deb",
+   "file": "libasound2-data_1.2.14-1+deb13u1_all.deb",
+   "size": 21188,
+   "sha256": "04688afdff3769c0f685541daed7b2f6f0cb946799ddf1d5847ddf11fe245559"
+  },
+  {
+   "package": "libasound2-dev",
+   "version": "1.2.14-1+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/a/alsa-lib/libasound2-dev_1.2.14-1+deb13u1_arm64.deb",
+   "file": "libasound2-dev_1.2.14-1+deb13u1_arm64.deb",
+   "size": 120148,
+   "sha256": "fd28b8f24feac0a6f1d3e3181ea097741d3f291f95c193bffa179a28dca3b612"
+  },
+  {
+   "package": "libasound2t64",
+   "version": "1.2.14-1+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/a/alsa-lib/libasound2t64_1.2.14-1+deb13u1_arm64.deb",
+   "file": "libasound2t64_1.2.14-1+deb13u1_arm64.deb",
+   "size": 341632,
+   "sha256": "9c808d819ccddc37c793dd3186c2ecd858b2feb2474cebb883f70386e7890d39"
+  },
+  {
+   "package": "libblkid-dev",
+   "version": "2.41.5-0+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/u/util-linux/libblkid-dev_2.41.5-0+deb13u1_arm64.deb",
+   "file": "libblkid-dev_2.41.5-0+deb13u1_arm64.deb",
+   "size": 212256,
+   "sha256": "18fc2da74bbbe194cabb96e8870512627434c5d5b2f25f082cc5ede36f502913"
+  },
+  {
+   "package": "libbrotli1",
+   "version": "1.1.0-2+deb13u1",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb",
+   "file": "libbrotli1_1.1.0-2+deb13u1_arm64.deb",
+   "size": 293896,
+   "sha256": "a8caceeddd3a407888234ef488e0a773299e05fac703c8695166a0a9bc86587f"
+  },
+  {
+   "package": "libbz2-dev",
+   "version": "1.0.8-6",
+   "archive": "debian",
+   "pool": "pool/main/b/bzip2/libbz2-dev_1.0.8-6_arm64.deb",
+   "file": "libbz2-dev_1.0.8-6_arm64.deb",
+   "size": 31880,
+   "sha256": "580ca6907c86073e275241fc25448bd7867938d0c326cc3975a9ea84f8a7ba0f"
+  },
+  {
+   "package": "libcom-err2",
+   "version": "1.47.2-3+b12",
+   "archive": "debian",
+   "pool": "pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb",
+   "file": "libcom-err2_1.47.2-3+b12_arm64.deb",
+   "size": 24932,
+   "sha256": "1acba7e14a17a3f4b8008454e1a75840a5cdff4259d3c1d369092d82089ea0d8"
+  },
+  {
+   "package": "libcurl4t64",
+   "version": "8.14.1-2+deb13u7",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/c/curl/libcurl4t64_8.14.1-2+deb13u7_arm64.deb",
+   "file": "libcurl4t64_8.14.1-2+deb13u7_arm64.deb",
+   "size": 361184,
+   "sha256": "264718feb6d2466fff82da4dd783a1f221ae73031fbda7a9e398cc5861fd2303"
+  },
+  {
+   "package": "libelf1t64",
+   "version": "0.192-4",
+   "archive": "debian",
+   "pool": "pool/main/e/elfutils/libelf1t64_0.192-4_arm64.deb",
+   "file": "libelf1t64_0.192-4_arm64.deb",
+   "size": 189080,
+   "sha256": "815b4265c7d6c89c5bbad456bdeed7af893da6912c9d16cf4c581001927c0e37"
+  },
+  {
+   "package": "libexpat1",
+   "version": "2.9.0-1~deb13u1",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/e/expat/libexpat1_2.9.0-1~deb13u1_arm64.deb",
+   "file": "libexpat1_2.9.0-1~deb13u1_arm64.deb",
+   "size": 113920,
+   "sha256": "d9e1c50fcdad079fe16d77f1578adcc763be1bf7f2da7fa8adca7010b0c84c83"
+  },
+  {
+   "package": "libffi-dev",
+   "version": "3.4.8-2",
+   "archive": "debian",
+   "pool": "pool/main/libf/libffi/libffi-dev_3.4.8-2_arm64.deb",
+   "file": "libffi-dev_3.4.8-2_arm64.deb",
+   "size": 57192,
+   "sha256": "55f6d389cc954407cdba6e4ba5e7039dd2042d2ca8929d6f5eb49d6b97ba92de"
+  },
+  {
+   "package": "libffi8",
+   "version": "3.4.8-2",
+   "archive": "debian",
+   "pool": "pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb",
+   "file": "libffi8_3.4.8-2_arm64.deb",
+   "size": 21260,
+   "sha256": "d84a783b818f2386627604e64b793eb4ac5bb9ea1ba321a194a1c9c82fe09a01"
+  },
+  {
+   "package": "libflac-dev",
+   "version": "1.5.0+ds-2",
+   "archive": "debian",
+   "pool": "pool/main/f/flac/libflac-dev_1.5.0+ds-2_arm64.deb",
+   "file": "libflac-dev_1.5.0+ds-2_arm64.deb",
+   "size": 236484,
+   "sha256": "51a2aaef6ff51b1f2bf1723975bf320e9f6bfe209e9b6db74570c3efba784cf2"
+  },
+  {
+   "package": "libflac14",
+   "version": "1.5.0+ds-2",
+   "archive": "debian",
+   "pool": "pool/main/f/flac/libflac14_1.5.0+ds-2_arm64.deb",
+   "file": "libflac14_1.5.0+ds-2_arm64.deb",
+   "size": 179768,
+   "sha256": "11800827306e56fcbd1a65ea67d9d13126fc02bf87fdfecd35e0f48a145b3c59"
+  },
+  {
+   "package": "libgio-2.0-dev-bin",
+   "version": "2.84.4-3~deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/g/glib2.0/libgio-2.0-dev-bin_2.84.4-3~deb13u5_arm64.deb",
+   "file": "libgio-2.0-dev-bin_2.84.4-3~deb13u5_arm64.deb",
+   "size": 167392,
+   "sha256": "d7f0a564b04d5439ff6336786c052a57a96df5b461e31a9a5cb6cf79883b98c1"
+  },
+  {
+   "package": "libgio-2.0-dev",
+   "version": "2.84.4-3~deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/g/glib2.0/libgio-2.0-dev_2.84.4-3~deb13u5_arm64.deb",
+   "file": "libgio-2.0-dev_2.84.4-3~deb13u5_arm64.deb",
+   "size": 1710404,
+   "sha256": "1fe9975a28332e4606eab301902e8ab445365ee0ad7c3ddeba56cd0f658fadad"
+  },
+  {
+   "package": "libgirepository-2.0-0",
+   "version": "2.84.4-3~deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/g/glib2.0/libgirepository-2.0-0_2.84.4-3~deb13u5_arm64.deb",
+   "file": "libgirepository-2.0-0_2.84.4-3~deb13u5_arm64.deb",
+   "size": 136024,
+   "sha256": "8997c194a647565474632f0c40fed38760c373935b4db7571647c4daba528d92"
+  },
+  {
+   "package": "libglib2.0-0t64",
+   "version": "2.84.4-3~deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb",
+   "file": "libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb",
+   "size": 1428508,
+   "sha256": "d446f0ea85fb9dc411219ce861e59e5eabe1981c796918771a7d2aa97cc72481"
+  },
+  {
+   "package": "libglib2.0-bin",
+   "version": "2.84.4-3~deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/g/glib2.0/libglib2.0-bin_2.84.4-3~deb13u5_arm64.deb",
+   "file": "libglib2.0-bin_2.84.4-3~deb13u5_arm64.deb",
+   "size": 128488,
+   "sha256": "abc9841d2f924604510ca255fb069add0417023b593bfc9552b0d4ab1fa5fffb"
+  },
+  {
+   "package": "libglib2.0-data",
+   "version": "2.84.4-3~deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/g/glib2.0/libglib2.0-data_2.84.4-3~deb13u5_all.deb",
+   "file": "libglib2.0-data_2.84.4-3~deb13u5_all.deb",
+   "size": 1286548,
+   "sha256": "11c671d0a21dd99215bc62fc0219a1fcbb1482f36329ab6b85732e09ddff9e1c"
+  },
+  {
+   "package": "libglib2.0-dev-bin",
+   "version": "2.84.4-3~deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/g/glib2.0/libglib2.0-dev-bin_2.84.4-3~deb13u5_arm64.deb",
+   "file": "libglib2.0-dev-bin_2.84.4-3~deb13u5_arm64.deb",
+   "size": 56940,
+   "sha256": "5fd1e0a0c594fcd0df456887bc433507bcd73f2aeda550bd400504d3c104f1df"
+  },
+  {
+   "package": "libglib2.0-dev",
+   "version": "2.84.4-3~deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/g/glib2.0/libglib2.0-dev_2.84.4-3~deb13u5_arm64.deb",
+   "file": "libglib2.0-dev_2.84.4-3~deb13u5_arm64.deb",
+   "size": 57740,
+   "sha256": "0fcf8c9e3aaa007ee36e121908d028eb92206b55a5157847e04308b6d61de954"
+  },
+  {
+   "package": "libgnutls30t64",
+   "version": "3.8.9-3+deb13u4",
+   "archive": "debian",
+   "pool": "pool/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb",
+   "file": "libgnutls30t64_3.8.9-3+deb13u4_arm64.deb",
+   "size": 1378804,
+   "sha256": "337ef41ab360015d051d6a07f85f8aa6706b35712e3dea23157eba9c902196e2"
+  },
+  {
+   "package": "libgssapi-krb5-2",
+   "version": "1.21.3-5+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u1_arm64.deb",
+   "file": "libgssapi-krb5-2_1.21.3-5+deb13u1_arm64.deb",
+   "size": 127624,
+   "sha256": "70803e8f5b9dd0a7167671bdd0b3cd05642384c1fc49e8270d340d85bf6c7d4c"
+  },
+  {
+   "package": "libidn2-0",
+   "version": "2.3.8-2",
+   "archive": "debian",
+   "pool": "pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb",
+   "file": "libidn2-0_2.3.8-2_arm64.deb",
+   "size": 107232,
+   "sha256": "d2e5cef812f15db1eeb35f0a193158ee102a9e94284036c0e293521f2761d2d7"
+  },
+  {
+   "package": "libjsoncpp26",
+   "version": "1.9.6-3",
+   "archive": "debian",
+   "pool": "pool/main/libj/libjsoncpp/libjsoncpp26_1.9.6-3_arm64.deb",
+   "file": "libjsoncpp26_1.9.6-3_arm64.deb",
+   "size": 72912,
+   "sha256": "346da1614a66ae07549243f2abf1dc5fdcc590a4ccb408458b5ea7ef7997477d"
+  },
+  {
+   "package": "libk5crypto3",
+   "version": "1.21.3-5+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/k/krb5/libk5crypto3_1.21.3-5+deb13u1_arm64.deb",
+   "file": "libk5crypto3_1.21.3-5+deb13u1_arm64.deb",
+   "size": 81416,
+   "sha256": "2453e8d4fa3b91b868d5bc10e84a15ad9c7bc4e4cb49379cb1f560bdce50db4a"
+  },
+  {
+   "package": "libkeyutils1",
+   "version": "1.6.3-6",
+   "archive": "debian",
+   "pool": "pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb",
+   "file": "libkeyutils1_1.6.3-6_arm64.deb",
+   "size": 9716,
+   "sha256": "5e680f317a6613161986417fb3ed63007c9228343f5ac2348551b103cc7fd7b4"
+  },
+  {
+   "package": "libkrb5-3",
+   "version": "1.21.3-5+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/k/krb5/libkrb5-3_1.21.3-5+deb13u1_arm64.deb",
+   "file": "libkrb5-3_1.21.3-5+deb13u1_arm64.deb",
+   "size": 308256,
+   "sha256": "1f5c46480abf894f662d894696c8a6c6510c2b20616cd453e88b27b11d3be25d"
+  },
+  {
+   "package": "libkrb5support0",
+   "version": "1.21.3-5+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/k/krb5/libkrb5support0_1.21.3-5+deb13u1_arm64.deb",
+   "file": "libkrb5support0_1.21.3-5+deb13u1_arm64.deb",
+   "size": 32508,
+   "sha256": "6381bcb54e58854f9ebac2dfa580c3d6112d01b4ca3f725e7263b9374f79608e"
+  },
+  {
+   "package": "libldap2",
+   "version": "2.6.10+dfsg-1",
+   "archive": "debian",
+   "pool": "pool/main/o/openldap/libldap2_2.6.10+dfsg-1_arm64.deb",
+   "file": "libldap2_2.6.10+dfsg-1_arm64.deb",
+   "size": 179312,
+   "sha256": "38fae6af20d41e4b0a8ea1b96d0b81a7a5551a61595bc866c9af870eadfdf1bd"
+  },
+  {
+   "package": "libmagic-mgc",
+   "version": "1:5.46-5",
+   "archive": "debian",
+   "pool": "pool/main/f/file/libmagic-mgc_5.46-5_arm64.deb",
+   "file": "libmagic-mgc_5.46-5_arm64.deb",
+   "size": 337800,
+   "sha256": "3b09b5391373b137ea8c881fafdf708d621816c27cd546edaaf559204490ab5d"
+  },
+  {
+   "package": "libmagic1t64",
+   "version": "1:5.46-5",
+   "archive": "debian",
+   "pool": "pool/main/f/file/libmagic1t64_5.46-5_arm64.deb",
+   "file": "libmagic1t64_5.46-5_arm64.deb",
+   "size": 103244,
+   "sha256": "c37244e188d63139b0e7d175a1d8e81253a6b505dac7b5c14e2fd9142f1f5672"
+  },
+  {
+   "package": "libmount-dev",
+   "version": "2.41.5-0+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/u/util-linux/libmount-dev_2.41.5-0+deb13u1_arm64.deb",
+   "file": "libmount-dev_2.41.5-0+deb13u1_arm64.deb",
+   "size": 30736,
+   "sha256": "3407555e8f12a76904df25829d8d83d7681823370b48cd3bb6f1c40448d4dc31"
+  },
+  {
+   "package": "libmp3lame0",
+   "version": "3.100-6+b3",
+   "archive": "debian",
+   "pool": "pool/main/l/lame/libmp3lame0_3.100-6+b3_arm64.deb",
+   "file": "libmp3lame0_3.100-6+b3_arm64.deb",
+   "size": 354760,
+   "sha256": "ed3563722129ffa4def03b7af0b589fa20eef972bdcc4599202ddb1ac654c58e"
+  },
+  {
+   "package": "libmpg123-0t64",
+   "version": "1.32.10-1+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/m/mpg123/libmpg123-0t64_1.32.10-1+deb13u1_arm64.deb",
+   "file": "libmpg123-0t64_1.32.10-1+deb13u1_arm64.deb",
+   "size": 143208,
+   "sha256": "d284df39ff3b64f1cdf274352613c52534c55eed82c3a2ff0fc7ba154acd7bf0"
+  },
+  {
+   "package": "libmpg123-dev",
+   "version": "1.32.10-1+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/m/mpg123/libmpg123-dev_1.32.10-1+deb13u1_arm64.deb",
+   "file": "libmpg123-dev_1.32.10-1+deb13u1_arm64.deb",
+   "size": 61880,
+   "sha256": "17a9fce20ce124f47aa38f1c92217e7f2aeaf7629c773b615c17866015aa02b3"
+  },
+  {
+   "package": "libncursesw6",
+   "version": "6.5+20250216-2",
+   "archive": "debian",
+   "pool": "pool/main/n/ncurses/libncursesw6_6.5+20250216-2_arm64.deb",
+   "file": "libncursesw6_6.5+20250216-2_arm64.deb",
+   "size": 124048,
+   "sha256": "72121aeb08be2d915da321ddfae74f62a0764286f336279b2c2609ba07496d6d"
+  },
+  {
+   "package": "libnghttp2-14",
+   "version": "1.64.0-1.1+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/n/nghttp2/libnghttp2-14_1.64.0-1.1+deb13u1_arm64.deb",
+   "file": "libnghttp2-14_1.64.0-1.1+deb13u1_arm64.deb",
+   "size": 71604,
+   "sha256": "ca222b98d5bef2193c05a1e736d0619798ba7a8f8e92526f3e1d06edcd0bf751"
+  },
+  {
+   "package": "libnghttp3-9",
+   "version": "1.8.0-1",
+   "archive": "debian",
+   "pool": "pool/main/n/nghttp3/libnghttp3-9_1.8.0-1_arm64.deb",
+   "file": "libnghttp3-9_1.8.0-1_arm64.deb",
+   "size": 63232,
+   "sha256": "26bfb8d1bead043f57d95663bab02f7611e7078fb7cf71383fa480c4b4c24d81"
+  },
+  {
+   "package": "libogg-dev",
+   "version": "1.3.5-3+b2",
+   "archive": "debian",
+   "pool": "pool/main/libo/libogg/libogg-dev_1.3.5-3+b2_arm64.deb",
+   "file": "libogg-dev_1.3.5-3+b2_arm64.deb",
+   "size": 200088,
+   "sha256": "011a9491051cf72f4728bbdb895126d9d1026d4b4d5d9f70d783c3eec559311c"
+  },
+  {
+   "package": "libogg0",
+   "version": "1.3.5-3+b2",
+   "archive": "debian",
+   "pool": "pool/main/libo/libogg/libogg0_1.3.5-3+b2_arm64.deb",
+   "file": "libogg0_1.3.5-3+b2_arm64.deb",
+   "size": 23580,
+   "sha256": "d59a83ab352bf0c16ce9513fdf264f87214813ca8c628c652801ef476ece8286"
+  },
+  {
+   "package": "libopus-dev",
+   "version": "1.5.2-2",
+   "archive": "debian",
+   "pool": "pool/main/o/opus/libopus-dev_1.5.2-2_arm64.deb",
+   "file": "libopus-dev_1.5.2-2_arm64.deb",
+   "size": 2876120,
+   "sha256": "544425aae285926bf1649a1eb854efa63dea573d098f3781fae39cb3b3e7fd7e"
+  },
+  {
+   "package": "libopus0",
+   "version": "1.5.2-2",
+   "archive": "debian",
+   "pool": "pool/main/o/opus/libopus0_1.5.2-2_arm64.deb",
+   "file": "libopus0_1.5.2-2_arm64.deb",
+   "size": 2812952,
+   "sha256": "1d980e8a4717074805a98dbe07671cb3bee068c25709315f3de836980c629836"
+  },
+  {
+   "package": "libout123-0t64",
+   "version": "1.32.10-1+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/m/mpg123/libout123-0t64_1.32.10-1+deb13u1_arm64.deb",
+   "file": "libout123-0t64_1.32.10-1+deb13u1_arm64.deb",
+   "size": 29364,
+   "sha256": "0be3435e43657aefc6fd62d710162f8484d9f31b62aae1f4bd10cbc21f40b4dc"
+  },
+  {
+   "package": "libp11-kit0",
+   "version": "0.25.5-3",
+   "archive": "debian",
+   "pool": "pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb",
+   "file": "libp11-kit0_0.25.5-3_arm64.deb",
+   "size": 409108,
+   "sha256": "78bfc746e68a5217e845f488f69100ed89d10c8886fbd3ffce937acb6a7d88fb"
+  },
+  {
+   "package": "libpcre2-16-0",
+   "version": "10.46-1~deb13u3",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/p/pcre2/libpcre2-16-0_10.46-1~deb13u3_arm64.deb",
+   "file": "libpcre2-16-0_10.46-1~deb13u3_arm64.deb",
+   "size": 247336,
+   "sha256": "6aefea24fc8345e56bdf69a3f36190a4b852d8d000a4ea960888ee3ebedeb13b"
+  },
+  {
+   "package": "libpcre2-32-0",
+   "version": "10.46-1~deb13u3",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/p/pcre2/libpcre2-32-0_10.46-1~deb13u3_arm64.deb",
+   "file": "libpcre2-32-0_10.46-1~deb13u3_arm64.deb",
+   "size": 237836,
+   "sha256": "09b28638a7051be57fa7cd8331ed85ebaae7983af1f081e2bf14dc8ebe9e1f1c"
+  },
+  {
+   "package": "libpcre2-dev",
+   "version": "10.46-1~deb13u3",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/p/pcre2/libpcre2-dev_10.46-1~deb13u3_arm64.deb",
+   "file": "libpcre2-dev_10.46-1~deb13u3_arm64.deb",
+   "size": 757148,
+   "sha256": "07e436a1131e57357ecd2f5d8e3d70c6335287e801621311d591cac4adfd1899"
+  },
+  {
+   "package": "libpcre2-posix3",
+   "version": "10.46-1~deb13u3",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/p/pcre2/libpcre2-posix3_10.46-1~deb13u3_arm64.deb",
+   "file": "libpcre2-posix3_10.46-1~deb13u3_arm64.deb",
+   "size": 64284,
+   "sha256": "a867cf24144176dea321158f01b6860105f5114f8b45bc3729f0721b94bd975f"
+  },
+  {
+   "package": "libpkgconf3",
+   "version": "1.8.1-4",
+   "archive": "debian",
+   "pool": "pool/main/p/pkgconf/libpkgconf3_1.8.1-4_arm64.deb",
+   "file": "libpkgconf3_1.8.1-4_arm64.deb",
+   "size": 35324,
+   "sha256": "8a9477ed7af47d7ddefa1fe02bf9f87d6778e8cc59062064f1b076880a7a14a5"
+  },
+  {
+   "package": "libproc2-0",
+   "version": "2:4.0.4-9",
+   "archive": "debian",
+   "pool": "pool/main/p/procps/libproc2-0_4.0.4-9_arm64.deb",
+   "file": "libproc2-0_4.0.4-9_arm64.deb",
+   "size": 62752,
+   "sha256": "e81069b58fe82223c71fcd74c760cb0fd3b0e61792fbaf2e5675fd948dc16dba"
+  },
+  {
+   "package": "libpsl5t64",
+   "version": "0.21.2-1.1+b1",
+   "archive": "debian",
+   "pool": "pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1+b1_arm64.deb",
+   "file": "libpsl5t64_0.21.2-1.1+b1_arm64.deb",
+   "size": 57076,
+   "sha256": "7ea03d8a7d16edce7b1b1e94980c058c0f1fb3c595eb9154b0e8590d0e7f75af"
+  },
+  {
+   "package": "libpython3-stdlib",
+   "version": "3.13.5-1",
+   "archive": "debian",
+   "pool": "pool/main/p/python3-defaults/libpython3-stdlib_3.13.5-1_arm64.deb",
+   "file": "libpython3-stdlib_3.13.5-1_arm64.deb",
+   "size": 10180,
+   "sha256": "0e5b09b3c90f34399a357c32e1be08a3f31b39d3c615464f00354b309f82e732"
+  },
+  {
+   "package": "libpython3.13-minimal",
+   "version": "3.13.5-2+deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/p/python3.13/libpython3.13-minimal_3.13.5-2+deb13u5_arm64.deb",
+   "file": "libpython3.13-minimal_3.13.5-2+deb13u5_arm64.deb",
+   "size": 856328,
+   "sha256": "3655ef258b19142cf6fe38ef89731d5c630b2cf3309632494a720b28c1cfcd85"
+  },
+  {
+   "package": "libpython3.13-stdlib",
+   "version": "3.13.5-2+deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/p/python3.13/libpython3.13-stdlib_3.13.5-2+deb13u5_arm64.deb",
+   "file": "libpython3.13-stdlib_3.13.5-2+deb13u5_arm64.deb",
+   "size": 1894712,
+   "sha256": "d1178d24e4d143cc6c577d9dc0f26dd982efccc2e600d25ce86361f168a22be0"
+  },
+  {
+   "package": "libreadline8t64",
+   "version": "8.2-6",
+   "archive": "debian",
+   "pool": "pool/main/r/readline/libreadline8t64_8.2-6_arm64.deb",
+   "file": "libreadline8t64_8.2-6_arm64.deb",
+   "size": 159264,
+   "sha256": "f78ff432b2a627bc04f7eef0e6e2696501c9e06feca748a5b741d5e594429033"
+  },
+  {
+   "package": "librhash1",
+   "version": "1.4.5-1",
+   "archive": "debian",
+   "pool": "pool/main/r/rhash/librhash1_1.4.5-1_arm64.deb",
+   "file": "librhash1_1.4.5-1_arm64.deb",
+   "size": 128888,
+   "sha256": "3bee5b995ee3219779d0f50b2622b0fbc05bb89c69fa833c83d685a3c88aa73d"
+  },
+  {
+   "package": "librtmp1",
+   "version": "2.4+20151223.gitfa8646d.1-2+b5",
+   "archive": "debian",
+   "pool": "pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b5_arm64.deb",
+   "file": "librtmp1_2.4+20151223.gitfa8646d.1-2+b5_arm64.deb",
+   "size": 56840,
+   "sha256": "20d52d20c4834158e956ae8e1d42a61d22330062052116d5422daa2d3b1d433b"
+  },
+  {
+   "package": "libsasl2-2",
+   "version": "2.1.28+dfsg1-9",
+   "archive": "debian",
+   "pool": "pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg1-9_arm64.deb",
+   "file": "libsasl2-2_2.1.28+dfsg1-9_arm64.deb",
+   "size": 55628,
+   "sha256": "6431628c62524c8397255c1c4a7c7ef63661b801f3be9a59ad41e7a2e46e6210"
+  },
+  {
+   "package": "libsasl2-modules-db",
+   "version": "2.1.28+dfsg1-9",
+   "archive": "debian",
+   "pool": "pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28+dfsg1-9_arm64.deb",
+   "file": "libsasl2-modules-db_2.1.28+dfsg1-9_arm64.deb",
+   "size": 20144,
+   "sha256": "ed6eb05f8ded71ab16a0369845805b373fc8a71c0e7d33f73fa2fb11e83a1977"
+  },
+  {
+   "package": "libselinux1-dev",
+   "version": "3.8.1-1",
+   "archive": "debian",
+   "pool": "pool/main/libs/libselinux/libselinux1-dev_3.8.1-1_arm64.deb",
+   "file": "libselinux1-dev_3.8.1-1_arm64.deb",
+   "size": 171664,
+   "sha256": "32b994441e6a445365fd99711e9c2c25aaa492a3ff9729ba3b881fe4e8901ef4"
+  },
+  {
+   "package": "libsepol-dev",
+   "version": "3.8.1-1",
+   "archive": "debian",
+   "pool": "pool/main/libs/libsepol/libsepol-dev_3.8.1-1_arm64.deb",
+   "file": "libsepol-dev_3.8.1-1_arm64.deb",
+   "size": 355868,
+   "sha256": "83c6a0333dd9eb04db23a98817a8df09e4c5d2a88c012f900dc809f63c8ad6b8"
+  },
+  {
+   "package": "libsndfile1-dev",
+   "version": "1.2.2-2+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/libs/libsndfile/libsndfile1-dev_1.2.2-2+deb13u1_arm64.deb",
+   "file": "libsndfile1-dev_1.2.2-2+deb13u1_arm64.deb",
+   "size": 324024,
+   "sha256": "9dcf85e207126760a147843959628753dd370c7c597ae81d676a48bd261bbc9d"
+  },
+  {
+   "package": "libsndfile1",
+   "version": "1.2.2-2+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/libs/libsndfile/libsndfile1_1.2.2-2+deb13u1_arm64.deb",
+   "file": "libsndfile1_1.2.2-2+deb13u1_arm64.deb",
+   "size": 185528,
+   "sha256": "6c94f17e1f02778f98b96bb9ae19ff30085662e96685898a018c26bfd4bfc3f2"
+  },
+  {
+   "package": "libssh2-1t64",
+   "version": "1.11.1-1+deb13u2",
+   "archive": "debian",
+   "pool": "pool/main/libs/libssh2/libssh2-1t64_1.11.1-1+deb13u2_arm64.deb",
+   "file": "libssh2-1t64_1.11.1-1+deb13u2_arm64.deb",
+   "size": 236268,
+   "sha256": "245565f4ce5493d67a3c54e26bc3d9cf28b1b70eeb912de7cda61af52268017d"
+  },
+  {
+   "package": "libstdc++-14-dev",
+   "version": "14.2.0-19",
+   "archive": "debian",
+   "pool": "pool/main/g/gcc-14/libstdc++-14-dev_14.2.0-19_arm64.deb",
+   "file": "libstdc++-14-dev_14.2.0-19_arm64.deb",
+   "size": 2294728,
+   "sha256": "8760122d044cd8eb8c69426311d6b5ce7bb8f0f76e9cda1944d153ae878138f8"
+  },
+  {
+   "package": "libsyn123-0t64",
+   "version": "1.32.10-1+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/m/mpg123/libsyn123-0t64_1.32.10-1+deb13u1_arm64.deb",
+   "file": "libsyn123-0t64_1.32.10-1+deb13u1_arm64.deb",
+   "size": 85300,
+   "sha256": "19ba551a528d50a8c4e18f78600b2d24a7e494192f5de9ff0951703cd7b42dc8"
+  },
+  {
+   "package": "libsysprof-capture-4-dev",
+   "version": "48.0-2",
+   "archive": "debian",
+   "pool": "pool/main/s/sysprof/libsysprof-capture-4-dev_48.0-2_arm64.deb",
+   "file": "libsysprof-capture-4-dev_48.0-2_arm64.deb",
+   "size": 49588,
+   "sha256": "73f30f2a5ff7b378f8d47f1a3e1fcfac74043a4612bf0661c3ea4b96e6e27f98"
+  },
+  {
+   "package": "libtasn1-6",
+   "version": "4.20.0-2+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb",
+   "file": "libtasn1-6_4.20.0-2+deb13u1_arm64.deb",
+   "size": 47304,
+   "sha256": "e421da949cd26245f24c594265d6a01900b5e060e80793f68b977f7bfaa009ef"
+  },
+  {
+   "package": "libunistring5",
+   "version": "1.3-2",
+   "archive": "debian",
+   "pool": "pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb",
+   "file": "libunistring5_1.3-2_arm64.deb",
+   "size": 452856,
+   "sha256": "4847467a0e47039837895e88f5a99a4a86a3d8266be40c3c896fc7c10d552dc7"
+  },
+  {
+   "package": "libuv1t64",
+   "version": "1.50.0-2",
+   "archive": "debian",
+   "pool": "pool/main/libu/libuv1/libuv1t64_1.50.0-2_arm64.deb",
+   "file": "libuv1t64_1.50.0-2_arm64.deb",
+   "size": 147988,
+   "sha256": "a9be0f24d7686ba94a6ef4f3c638079c6b39c4263306860d51046c4125d065f4"
+  },
+  {
+   "package": "libvorbis-dev",
+   "version": "1.3.7-3",
+   "archive": "debian",
+   "pool": "pool/main/libv/libvorbis/libvorbis-dev_1.3.7-3_arm64.deb",
+   "file": "libvorbis-dev_1.3.7-3_arm64.deb",
+   "size": 319896,
+   "sha256": "916f0e4abdda57d0c98ceecc3f32e53576ffde4d89909a0ba0e92a58349dc0c5"
+  },
+  {
+   "package": "libvorbis0a",
+   "version": "1.3.7-3",
+   "archive": "debian",
+   "pool": "pool/main/libv/libvorbis/libvorbis0a_1.3.7-3_arm64.deb",
+   "file": "libvorbis0a_1.3.7-3_arm64.deb",
+   "size": 83772,
+   "sha256": "6e8e64ebe692dd2d019af7f914f2e3b81bf13d4b1ce2516fb4248a0310ef7cf6"
+  },
+  {
+   "package": "libvorbisenc2",
+   "version": "1.3.7-3",
+   "archive": "debian",
+   "pool": "pool/main/libv/libvorbis/libvorbisenc2_1.3.7-3_arm64.deb",
+   "file": "libvorbisenc2_1.3.7-3_arm64.deb",
+   "size": 75532,
+   "sha256": "4a477b3ae19ba50a288f036c8176d61cd9f3836ba65472f88b95e3f6b3bf2dd3"
+  },
+  {
+   "package": "libvorbisfile3",
+   "version": "1.3.7-3",
+   "archive": "debian",
+   "pool": "pool/main/libv/libvorbis/libvorbisfile3_1.3.7-3_arm64.deb",
+   "file": "libvorbisfile3_1.3.7-3_arm64.deb",
+   "size": 20136,
+   "sha256": "6eea69ab6f851955736abe56002551e304eb36cffdc9e9a1a21fb578ca3632ff"
+  },
+  {
+   "package": "libxml2",
+   "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3",
+   "archive": "debian",
+   "pool": "pool/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u3_arm64.deb",
+   "file": "libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u3_arm64.deb",
+   "size": 631428,
+   "sha256": "a66b9c960acef8ed9653223cbd00b155a92ebb758ea13a788c41609246c23bc7"
+  },
+  {
+   "package": "make",
+   "version": "4.4.1-2",
+   "archive": "debian",
+   "pool": "pool/main/m/make-dfsg/make_4.4.1-2_arm64.deb",
+   "file": "make_4.4.1-2_arm64.deb",
+   "size": 452396,
+   "sha256": "043219839669c431def9bb410c4a827f115ee5bf377469d55c4ed905f81f73be"
+  },
+  {
+   "package": "media-types",
+   "version": "13.0.0",
+   "archive": "debian",
+   "pool": "pool/main/m/media-types/media-types_13.0.0_all.deb",
+   "file": "media-types_13.0.0_all.deb",
+   "size": 29336,
+   "sha256": "0788e4b0b72db1bcf74a19cb24c3511e7770ad0b341f0f30e361701c3072f53e"
+  },
+  {
+   "package": "native-architecture",
+   "version": "0.2.6",
+   "archive": "debian",
+   "pool": "pool/main/a/architecture-properties/native-architecture_0.2.6_all.deb",
+   "file": "native-architecture_0.2.6_all.deb",
+   "size": 2264,
+   "sha256": "cb065efb2dd0ad8de45ace298bdb959e4d66478ca8599312bde4fa543d8b7532"
+  },
+  {
+   "package": "netbase",
+   "version": "6.5",
+   "archive": "debian",
+   "pool": "pool/main/n/netbase/netbase_6.5_all.deb",
+   "file": "netbase_6.5_all.deb",
+   "size": 12436,
+   "sha256": "76bafa92947ebd37b0a6f9ec6570412041f56edebc1c66d323731216d318471e"
+  },
+  {
+   "package": "patch",
+   "version": "2.8-2",
+   "archive": "debian",
+   "pool": "pool/main/p/patch/patch_2.8-2_arm64.deb",
+   "file": "patch_2.8-2_arm64.deb",
+   "size": 128220,
+   "sha256": "182ad723623dcd02dfe5054f3515a26d8bf4a9cce717f03e3e514c02cb9e59e8"
+  },
+  {
+   "package": "pkgconf-bin",
+   "version": "1.8.1-4",
+   "archive": "debian",
+   "pool": "pool/main/p/pkgconf/pkgconf-bin_1.8.1-4_arm64.deb",
+   "file": "pkgconf-bin_1.8.1-4_arm64.deb",
+   "size": 29636,
+   "sha256": "bce0638102650b61224901da320c2f867a91cfc133532a5fb526d2ce05465fe6"
+  },
+  {
+   "package": "pkgconf",
+   "version": "1.8.1-4",
+   "archive": "debian",
+   "pool": "pool/main/p/pkgconf/pkgconf_1.8.1-4_arm64.deb",
+   "file": "pkgconf_1.8.1-4_arm64.deb",
+   "size": 26148,
+   "sha256": "aaf89947e9a5a6d980d14f43dfde8d0ad4e869b5cd33567321ca8baeb7ee7740"
+  },
+  {
+   "package": "procps",
+   "version": "2:4.0.4-9",
+   "archive": "debian",
+   "pool": "pool/main/p/procps/procps_4.0.4-9_arm64.deb",
+   "file": "procps_4.0.4-9_arm64.deb",
+   "size": 871348,
+   "sha256": "9afd4ad2e8da92322715114fb9555c63ce92f6c72bf72867e76ab2d6a7a3b541"
+  },
+  {
+   "package": "python3-minimal",
+   "version": "3.13.5-1",
+   "archive": "debian",
+   "pool": "pool/main/p/python3-defaults/python3-minimal_3.13.5-1_arm64.deb",
+   "file": "python3-minimal_3.13.5-1_arm64.deb",
+   "size": 27244,
+   "sha256": "b1dff61d3e68c83c747b03399356ba707d491bcaf6e495b575d46be3143cdec8"
+  },
+  {
+   "package": "python3-packaging",
+   "version": "25.0-1",
+   "archive": "debian",
+   "pool": "pool/main/p/python-packaging/python3-packaging_25.0-1_all.deb",
+   "file": "python3-packaging_25.0-1_all.deb",
+   "size": 56568,
+   "sha256": "d70c8469f6e9c6105e1ebcd3ebdc963f11dadbeddd89d2d1a2a3cb1c97d2ecbc"
+  },
+  {
+   "package": "python3.13-minimal",
+   "version": "3.13.5-2+deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/p/python3.13/python3.13-minimal_3.13.5-2+deb13u5_arm64.deb",
+   "file": "python3.13-minimal_3.13.5-2+deb13u5_arm64.deb",
+   "size": 2008016,
+   "sha256": "95237a3ad99bf9366308e16f7c79449c9371c4cff9c883772fb7c254652467eb"
+  },
+  {
+   "package": "python3.13",
+   "version": "3.13.5-2+deb13u5",
+   "archive": "debian",
+   "pool": "pool/main/p/python3.13/python3.13_3.13.5-2+deb13u5_arm64.deb",
+   "file": "python3.13_3.13.5-2+deb13u5_arm64.deb",
+   "size": 757492,
+   "sha256": "3d027394c6afd08a2663c3da588824aa9ee0c54e3c2b4382bb9f644584bc99a1"
+  },
+  {
+   "package": "python3",
+   "version": "3.13.5-1",
+   "archive": "debian",
+   "pool": "pool/main/p/python3-defaults/python3_3.13.5-1_arm64.deb",
+   "file": "python3_3.13.5-1_arm64.deb",
+   "size": 28244,
+   "sha256": "8d5be256bf3bb4f07afce1aa86f0595c6939e1a6c2ea939bdcb7b36351cbe021"
+  },
+  {
+   "package": "readline-common",
+   "version": "8.2-6",
+   "archive": "debian",
+   "pool": "pool/main/r/readline/readline-common_8.2-6_all.deb",
+   "file": "readline-common_8.2-6_all.deb",
+   "size": 69360,
+   "sha256": "f77e8aa0bf0de618f11cb0b21658a4ed60f177d63b3cf26d7fc3706b6d0eaaa9"
+  },
+  {
+   "package": "uuid-dev",
+   "version": "2.41.5-0+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/u/util-linux/uuid-dev_2.41.5-0+deb13u1_arm64.deb",
+   "file": "uuid-dev_2.41.5-0+deb13u1_arm64.deb",
+   "size": 49696,
+   "sha256": "eca5896d42fcc5daaf3f875a11a8766ef6673191d236d233b92d33f6b5fc0341"
+  },
+  {
+   "package": "xz-utils",
+   "version": "5.8.1-1+deb13u2",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/x/xz-utils/xz-utils_5.8.1-1+deb13u2_arm64.deb",
+   "file": "xz-utils_5.8.1-1+deb13u2_arm64.deb",
+   "size": 657952,
+   "sha256": "d2151cc127dfc9948255ed40c271ff0683d9cf9553933a8b94cb29068ab5e715"
+  },
+  {
+   "package": "zlib1g-dev",
+   "version": "1:1.3.dfsg+really1.3.1-1+b1",
+   "archive": "debian",
+   "pool": "pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1+b1_arm64.deb",
+   "file": "zlib1g-dev_1.3.dfsg+really1.3.1-1+b1_arm64.deb",
+   "size": 916612,
+   "sha256": "745ebcf1fa115e230af76216355d7290a24f1790fe3780249b519c0e4d30534f"
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "comment": "Every binary file committed under prebuilt/: the files with no source to build them from, with where they came from. tools/build_image.py --device a10mini-v4|r36s checks these hashes before each build, and tests/unit/test_repo.py checks that nothing is unlisted. Licences are in THIRD_PARTY.md. public_origin was checked by comparing bytes with the release image, SHA-256 7d44cdf190e282e964521500e2cc76545552cef453f4f5b14543951a3467b2cb, unpacked from the release's three .7z volumes, whose hashes matched GitHub's digests. What is not here: PaperPlane's programs and U-Boot are built from source into the build cache (tools/pkg.py, packages/<name>/package.json: ppsntp, ppxferd, ppgrow, dropbear, openssh-sftp, dosfstools, busybox (busybox-boot), u-boot-rockchip-bsp, wpa-supplicant), and downloads come from the download cache by their pins (tools/fetch.py: Debian's busybox-static, chips/<chip>/chip.json busybox; curl's CA bundle, tls.ca_bundle; linux-firmware's files, packages/linux-firmware).",
+ "files": {
+  "bootloader/idbloader.img": {
+   "sha256": "44300348ec207e4a3824a4a225b814b0ce549c4f5441f0931e28de611b089757",
+   "bytes": 176452,
+   "origin": "Sectors 64-408 of an ArkOS4Clone card, 176,452 bytes",
+   "public_origin": "Byte identical in ArkOS4Clone 20261008 (github.com/lcdyk0517/arkos4clone/releases/tag/20261008), sectors 64-408. Also uboot/idbloader.img in github.com/lcdyk0517/arkos4clone at 0e7d6060. Holds rk3326_ddr_333MHz_v2.12.bin at byte 2048 and rk3326_miniloader_v1.40.bin at byte 12288, both byte identical to rockchip-linux/rkbin at 3e288fe8, behind a 2048-byte header added by the build."
+  },
+  "bootloader/leftover-fat-sectors-2048-4566.bin": {
+   "sha256": "2137e9a868419626da80a20c5df8e6e5c80a17e43c3e19a68b36670030906550",
+   "bytes": 1289728,
+   "origin": "Sectors 2048-4566 of an ArkOS4Clone card: an empty FAT32 volume's boot sectors and first FAT. Eight non-zero sectors, no files, nothing known reads them. Kept so the range stays byte-identical to the card it came from.",
+   "public_origin": "Byte identical in ArkOS4Clone 20261008 (github.com/lcdyk0517/arkos4clone/releases/tag/20261008), sectors 2048-4566."
+  },
+  "bootloader/trust.img": {
+   "sha256": "7e5e7174134436f44eaa84dc2682b0fe7461a3a5f5ecc6b3b1b607ec799a64ea",
+   "bytes": 4194304,
+   "origin": "Sectors 24576-32767 of an ArkOS4Clone card",
+   "public_origin": "Byte identical in ArkOS4Clone 20261008 (github.com/lcdyk0517/arkos4clone/releases/tag/20261008), sectors 24576-32767. Also uboot/trust.img in github.com/lcdyk0517/arkos4clone at 0e7d6060. Holds the five load segments of rk3326_bl31_v1.34.elf (rkbin 11c6b64c) and all of rk3326_bl32_v2.19.bin (rkbin dbcd77f4), byte identical."
+  }
+ }
+}

@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline games tree (R36S): the SD at UHS (up to SDR104, 150 MHz) with the SD tuning cache, as
+ * on 4.4 (the p3uhs tree), the DDR rate scaling and the GPU's 520 MHz step (rk3326-pp-g3.dtsi), and Wi-Fi's USB host
+ * as on 4.4 (rk3326-pp-g6.dtsi). The base of the g7 tree.
+ */
+
+#include "rk3326-pp-r36s-p3uhs.dts"
+#include "rk3326-pp-g3.dtsi"
+#include "rk3326-pp-g6.dtsi"

@@ -1,0 +1,5 @@
+{
+  "comment": "PaperPlane's test words, one list for every device: the words of the kernel command line that the menu and system/'s scripts read only on a test image. image/common.py reads it (load_test_words, test_word_names), and each device's pins hold it, so the build id covers it. A test word is refused by name, whatever its value: the A10 Mini V4 (family rk3326-bootini) refuses one in a plain image's boot scripts and in its device data's boot.kernel_args; the RG SP (family h700-extlinux) refuses one on the plain image (--default), and every pp_ word of its manifest's frontend_args, entry_args and overlay_args and of its device data's boot section must be here (those lists say which words a test image's entry may carry, with their ranges, needs, why and evidence). words: the test words, each read by an image built from this tree.",
+  "format": 1,
+  "words": ["pp_testlog", "pp_hwtest", "pp_sleeploop", "pp_sleeploop_gap"]
+}

@@ -1,0 +1,442 @@
+{
+  "comment": "Chip-wide pinned inputs of the RK3326 image builder (image/boot/bootini.py, run by tools/build_image.py --device a10mini-v4|r36s): what every RK3326 device's image takes. Each device's own part (manifest/<device>-image-inputs.json, named by its devices/<device>/device.json) names this file as \"chip\"; the builder merges the two (common.load_pins_parts), a key in both refused. Linux 7.2 only: no other kernel, its modules or prebuilt libraries. PaperPlane's programs are built from source into the build cache (tools/pkg.py, packages/<name>/package.json): a pin naming package and output is that build's expected hash, checked by the builder at every use; the files with no source are in prebuilt/ (prebuilt/PREBUILT.json); licences in THIRD_PARTY.md.",
+  "format": 1,
+  "family": "rk3326-bootini",
+  "device_defaults": {
+    "input": {
+      "joypad": "GO-Super Gamepad",
+      "power_key": "rk805 pwrkey",
+      "select_code": 704,
+      "start_code": 705,
+      "x_code": 307,
+      "y_code": 308,
+      "gamepad": {
+        "comment": "The gamepad as SDL sees it (bus, vendor, product and version from the device trees' joypad properties) and each button by its printed label with the code it sends; image/ports.py gamepad_line makes gamecontrollerdb.txt from it.",
+        "bus": "0x0019",
+        "vendor": "0x484b",
+        "product": "0x1100",
+        "version": "0x0100",
+        "buttons": {
+          "a": 305,
+          "b": 304,
+          "x": 307,
+          "y": 308,
+          "leftshoulder": 310,
+          "rightshoulder": 311,
+          "lefttrigger": 312,
+          "righttrigger": 313,
+          "dpup": 544,
+          "dpdown": 545,
+          "dpleft": 546,
+          "dpright": 547,
+          "back": 704,
+          "start": 705,
+          "leftstick": 706,
+          "rightstick": 707,
+          "guide": 708
+        },
+        "axes": {
+          "leftx": 0,
+          "lefty": 1,
+          "rightx": 3,
+          "righty": 4
+        }
+      }
+    },
+    "display": {
+      "text_size": 1
+    },
+    "restart_word": "Rebooting",
+    "loader": {
+      "kind": "rk_slot_crc",
+      "slot_sector": 16384,
+      "read": "every_record"
+    },
+    "capabilities": {
+      "jack_speaker": false,
+      "sleep_on_charger": false,
+      "readahead": false,
+      "speaker_warmup": false,
+      "text_menu": false,
+      "sd_tuning_cache": true,
+      "reboot_test": true,
+      "lid": false
+    },
+    "wifi": {
+      "keep_lease": true,
+      "ask_address": true,
+      "channel_first": false
+    },
+    "gpu_modules": [
+      "panfrost",
+      "gpu_sched",
+      "drm_shmem_helper"
+    ],
+    "sleep_stub_regs": [],
+    "record": {
+      "devfreq": [
+        "dmc",
+        "ff400000.gpu"
+      ],
+      "mixer_libpath": [],
+      "nodes": [],
+      "mmc_glob": "*.dwmmc",
+      "regulators": [],
+      "supplies": [
+        "battery/capacity",
+        "battery/status",
+        "battery/voltage_avg",
+        "rk817-charger/online"
+      ],
+      "always": []
+    },
+    "boot": {
+      "kernel_format": "lz4",
+      "kernel_addr_c": "0x03e80000",
+      "u_boot": {
+        "variant": "D",
+        "slot_sha256": "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd",
+        "malloc_clear": false,
+        "sys_bootm_len": 67108864,
+        "sys_bootm_len_header": "u-boot/include/configs/px30_common.h",
+        "lz4": true,
+        "cmd_bootm": true,
+        "legacy_image": true
+      },
+      "soak": {
+        "status": "pending"
+      },
+      "reboot_sd_powercut": {
+        "host": "ff370000.dwmmc",
+        "driver": "dwmmc_rockchip",
+        "cut_ms": 300,
+        "regulator": "vcc_sd"
+      }
+    },
+    "wireless": {
+      "bus": "usb",
+      "usb_path": "1-1",
+      "host": "ff300000.usb",
+      "driver": "rtl8xxxu",
+      "bluetooth": false,
+      "interface": "wlan0",
+      "wpa_driver": "nl80211",
+      "modules": [
+        {
+          "name": "rfkill",
+          "path": "kernel/net/rfkill/rfkill.ko"
+        },
+        {
+          "name": "cfg80211",
+          "path": "kernel/net/wireless/cfg80211.ko"
+        },
+        {
+          "name": "libarc4",
+          "path": "kernel/lib/crypto/libarc4.ko"
+        },
+        {
+          "name": "mac80211",
+          "path": "kernel/net/mac80211/mac80211.ko"
+        },
+        {
+          "name": "usbcore",
+          "path": "kernel/drivers/usb/core/usbcore.ko"
+        },
+        {
+          "name": "udc_core",
+          "path": "kernel/drivers/usb/gadget/udc/udc-core.ko"
+        },
+        {
+          "name": "dwc2",
+          "path": "kernel/drivers/usb/dwc2/dwc2.ko"
+        },
+        {
+          "name": "rtl8xxxu",
+          "path": "kernel/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.ko"
+        }
+      ],
+      "module_parameters": {}
+    }
+  },
+  "system": "system",
+  "prebuilt": "prebuilt/PREBUILT.json",
+  "loader": {
+    "range_sectors": [
+      64,
+      32767
+    ],
+    "pieces": [
+      {
+        "path": "prebuilt/bootloader/idbloader.img",
+        "sector": 64
+      },
+      {
+        "path": "prebuilt/bootloader/leftover-fat-sectors-2048-4566.bin",
+        "sector": 2048
+      },
+      {
+        "package": "u-boot-rockchip-bsp",
+        "output": "uboot.img",
+        "sector": 16384
+      },
+      {
+        "path": "prebuilt/bootloader/trust.img",
+        "sector": 24576
+      }
+    ],
+    "range_note": "Sectors 64-32767 with U-Boot variant D in its slot, 16384-24575. Everything else in the range is byte identical to ArkOS4Clone 20261008. The builder puts the device's variant from u_boot.variants in its place (the boot section's u_boot.variant, device_defaults) and checks the range against that variant's loader_range_sha256; range_sha256 is D's."
+  },
+  "u_boot": {
+    "repo": "https://github.com/lcdyk0517/Clone-u-boot",
+    "ref": "refs/pull/3/head",
+    "commit": "dd9a5b954a772be15f5a970d182fd3ab6f67f1a4",
+    "source": {
+      "name": "Clone-u-boot",
+      "version": "dd9a5b9",
+      "file": "Clone-u-boot-dd9a5b9.tar.gz",
+      "url": "https://github.com/lcdyk0517/Clone-u-boot/archive/dd9a5b954a772be15f5a970d182fd3ab6f67f1a4.tar.gz",
+      "tree": "05c9a316cc169fc2fac5affddfe9a078b8c32e7d",
+      "sha256": "d17980c43407d3aa4f6f67257dd5360737c6c306b008cbe6f09c4f974652d651",
+      "size": 17896541,
+      "licence": "GPL-2.0+ (Licenses/README); tools/rk_tools/ has no licence",
+      "pin": "tree is the pin: the git tree of the archive's files (first path part dropped), the commit's tree. tools/pkg.py (packages/u-boot-rockchip-bsp) gets the archive with tools/fetch.py get_tree, which checks it every time. sha256 and size are the archive in the download cache, made from that tree: git archive --format=tar --prefix=Clone-u-boot-dd9a5b954a772be15f5a970d182fd3ab6f67f1a4/ --mtime=1791091503 05c9a316cc169fc2fac5affddfe9a078b8c32e7d, compressed by python3 gzip.compress(data, 9, mtime=0) (1791091503 is the commit's time). GitHub's archive of the commit (url) holds the same tree in other bytes (another archiver and compressor; not downloaded, so its SHA-256 is Unknown): without the cache entry, fetch.py takes it from url, keeps it only if its files are tree, and caches it under its own hash."
+    },
+    "note": "Variant D, the RK3326 boot loader of every device, is built from source (the archive above) into the build cache by tools/pkg.py (packages/u-boot-rockchip-bsp: the chip's series chips/rk3326/loader/patches/ and chips/rk3326/loader/u-boot.fragment); the image builder takes uboot.img from there. See rebuild and variants.",
+    "rebuild": {
+      "built_by": "tools/pkg.py build u-boot-rockchip-bsp (variant D)",
+      "fastboot_d_status": "Its .config (chips/rk3326/loader/fastboot-d.config) has CONFIG_ENV_IS_NOWHERE=y in place of CONFIG_ENV_IS_IN_MMC=y, CONFIG_ROCKCHIP_VENDOR_PARTITION off and no CONFIG_ENV_OFFSET. What it switches off, and what a device with internal eMMC would lose: the descriptions of patches 1004-1006 and the comments of chips/rk3326/loader/u-boot.fragment.",
+      "inputs_note": "inputs_sha256: variant D's series and fragment (packages/u-boot-rockchip-bsp, tools/pkg.py): patches 1001-1006, each with an Origin: line, and the fragment."
+    },
+    "variants": {
+      "D": {
+        "package": "u-boot-rockchip-bsp",
+        "output": "uboot.img",
+        "built_by": "tools/pkg.py (packages/u-boot-rockchip-bsp)",
+        "config": "chips/rk3326/loader/fastboot-d.config",
+        "malloc_clear": false,
+        "role": "Every RK3326 device's variant (the chip's boot section, device_defaults boot.u_boot), and the only one. See rebuild.fastboot_d_status."
+      }
+    },
+    "toolchain": {
+      "name": "gcc-linaro-6.3.1-2017.05-x86_64_aarch64-linux-gnu",
+      "repo": "https://github.com/christianhaitian/gcc-linaro-6.3.1-2017.05-x86_64_aarch64-linux-gnu",
+      "branch": "Linaro_6.3.1",
+      "commit": "cb13553920ca235b3bf568900779dc349e0ebce4",
+      "tree": "d6667a14cb6323bd07fba914a3596d656f5b5762",
+      "in_sdk": "sdk/uboot-legacy/sdk.json files.toolchain: the archive of this tree in the download cache, installed in the SDK at /opt/gcc-linaro-6.3.1"
+    },
+    "build_container": {
+      "sdk": "uboot-legacy",
+      "set": "u-boot",
+      "dockerfile": "sdk/uboot-legacy/Dockerfile",
+      "base_image": "mirror.gcr.io/library/debian@sha256:e5b6442dd2e9684cf5e87d8338b5968f3b348636fc0be6d7850a381e3731a2bd",
+      "debian_snapshot": "20260824T000000Z",
+      "image": "tools/sdk.py image uboot-legacy u-boot"
+    },
+    "build_container_note": "packages/u-boot-rockchip-bsp/build.sh builds U-Boot in the uboot-legacy SDK above, with the toolchain it carries (tools/sdk.py makes the image offline from the download cache when it is missing)."
+  },
+  "busybox": {
+    "package": "busybox-static",
+    "version": "1:1.37.0-6+b9",
+    "suite": "Debian 13.7 (trixie) main, arm64",
+    "url": "https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6+b9_arm64.deb",
+    "deb_sha256": "c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c",
+    "deb_member": "./usr/bin/busybox",
+    "binary_sha256": "7d93682be37cf6ed46699f6fff546b80bf133cf8ec342c2d04bc23387f78bc34",
+    "version_string": "BusyBox v1.37.0 (Debian 1:1.37.0-6+b9)",
+    "provenance": "SHA-256 matches the busybox-static stanza in the cached Packages.xz, whose hash matches the cached InRelease (its signature not checked)."
+  },
+  "busybox_boot": {
+    "comment": "The small start-up BusyBox, the H700's musl build (chips/h700/chip.json busybox_boot), installed as /bin/busybox-boot for the start-up scripts' #! lines.",
+    "package": "busybox",
+    "output": "busybox-boot",
+    "variant": "musl",
+    "pins_file": "packages/busybox/pins.json"
+  },
+  "kernel": {
+    "comment": "Linux 7.2, the g7 kernel, the only kernel on every RK3326 device, built by tools/build_kernel.sh rk3326 g7.",
+    "default_dir": "work/kernel-build/rk3326ml",
+    "built_by": "tools/build_kernel.sh rk3326 g7",
+    "build_pins": "work/kernel-build/rk3326ml/g7/pins.json",
+    "config": "chips/rk3326/kernel/linux.config",
+    "image": "g7/Image",
+    "uname_r": {
+      "g7/Image": "7.2.0-pp1-g7"
+    }
+  },
+  "games": {
+    "comment": "The games root: the pinned Debian trixie libraries, glvnd and Mesa (the same pins as chips/h700/chip.json games) and the g7 build's module sets, which the menu loads after its first frame.",
+    "libs": {
+      "manifest": "packages/debian-sets/games-libs.json",
+      "default_dir": "work/h700-libs/root"
+    },
+    "glvnd": {
+      "manifest": "packages/debian-sets/games-glvnd.json",
+      "default_dir": "work/h700-glvnd/root",
+      "why": "glvnd's run-time libraries (libGLdispatch, libEGL, libGLESv2), staged with the games set: Mesa is built with glvnd."
+    },
+    "mesa": {
+      "manifest": "packages/mesa/pins.json",
+      "default_dir": "work/mesa-build/h700/install",
+      "device_files": [
+        "usr/lib/aarch64-linux-gnu/libgallium-26.2.4.so",
+        "usr/lib/aarch64-linux-gnu/libEGL_mesa.so.0.0.0",
+        "usr/lib/aarch64-linux-gnu/libgbm.so.1.0.0",
+        "usr/lib/aarch64-linux-gnu/gbm/dri_gbm.so",
+        "usr/share/glvnd/egl_vendor.d/50_mesa.json"
+      ],
+      "why": "Run-time files only; Mesa is built with glvnd, whose libEGL.so.1 finds libEGL_mesa.so.0 by usr/share/glvnd/egl_vendor.d/50_mesa.json."
+    },
+    "modules": {
+      "g7": {
+        "archive": "g7/modules.tgz",
+        "kernel_raw": "g7/Image",
+        "uname_r": "7.2.0-pp1-g7",
+        "vermagic": "7.2.0-pp1-g7 SMP preempt pp1 mod_unload modversions aarch64",
+        "load": "panfrost",
+        "sets": {
+          "sound": {
+            "load": [
+              "snd_soc_rockchip_i2s",
+              "snd_soc_rk817",
+              "snd_soc_simple_card"
+            ],
+            "why": "The RK817's sound (I2S, the codec, simple-card), loaded by the menu's worker after the first frame."
+          },
+          "dmc": {
+            "load": [
+              "rockchip_dfi",
+              "px30_dmc"
+            ],
+            "why": "The DDR rate driver (DFI first: px30_dmc defers without it), loaded by the menu after a launch is let go."
+          }
+        },
+        "evidence": "Read from the g7 build's modules.tgz (archive_sha256): each hash the archive's, the closures by its modules.dep."
+      }
+    }
+  },
+  "wireless": {
+    "bus": "usb",
+    "bus_evidence": "Every device of this chip has its Wi-Fi chip on this bus (the PX30's USB host, dwc2, rtl8xxxu); image/wireless.py load_record refuses a wireless section on another.",
+    "comment": "Wi-Fi: each kernel build's Wi-Fi set (rtl8xxxu and dwc2), the static Wi-Fi, time, transfer and SSH programs from the build cache, and the TLS roots; ppwifi loads the set when asked.",
+    "tools": {
+      "comment": "The root's static Wi-Fi, time, transfer and SSH programs, each from the build cache (wpa_supplicant and wpa_cli: packages/wpa-supplicant).",
+      "binaries": {
+        "wpa_supplicant": {
+          "package": "wpa-supplicant",
+          "output": "wpa_supplicant"
+        },
+        "wpa_cli": {
+          "package": "wpa-supplicant",
+          "output": "wpa_cli"
+        },
+        "ppsntp": {
+          "package": "ppsntp",
+          "output": "ppsntp"
+        },
+        "ppxferd": {
+          "package": "ppxferd",
+          "output": "ppxferd"
+        },
+        "dropbear": {
+          "package": "dropbear",
+          "output": "dropbear"
+        },
+        "sftp-server": {
+          "package": "openssh-sftp",
+          "output": "sftp-server"
+        }
+      }
+    },
+    "ca_bundle": {
+      "installed_as": "/etc/ssl/certs/ca-certificates.crt",
+      "in_images": "With Wi-Fi (the device data's wireless section)",
+      "sha256": "427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285",
+      "bytes": 200116,
+      "certificates": 118,
+      "mozilla_as_of": "2026-11-05",
+      "url": "https://curl.se/ca/cacert-2026-11-05.pem",
+      "published_sha256": "https://curl.se/ca/cacert-2026-11-05.pem.sha256",
+      "downloaded": "2026-11-10",
+      "refresh": "With tls.ca_bundle here and chips/h700/chip.json wireless.ca_bundle: curl's newest dated bundle and its .sha256, its roots counted by image/common.py parse_ca_bundle (80 to 400)."
+    }
+  },
+  "time_sync": {
+    "comment": "The clock's SNTP client: ppsntp, built from source into the build cache (packages/ppsntp).",
+    "binaries": {
+      "ppsntp": {
+        "package": "ppsntp",
+        "output": "ppsntp"
+      }
+    }
+  },
+  "file_transfer": {
+    "comment": "Wi-Fi file transfer: ppxferd from the build cache (packages/ppxferd); fileops are the file rules the menu keeps a byte-identical copy of (src/features/fileops.pin), checked by tests/behaviour/test_xfer.py.",
+    "binaries": {
+      "ppxferd": {
+        "package": "ppxferd",
+        "output": "ppxferd"
+      }
+    }
+  },
+  "ssh": {
+    "comment": "The SSH server: Dropbear and OpenSSH's sftp-server, static musl, built from the upstream tarballs of Debian trixie's source packages (packages/dropbear, packages/openssh-sftp).",
+    "binaries": {
+      "dropbear": {
+        "package": "dropbear",
+        "output": "dropbear"
+      },
+      "sftp-server": {
+        "package": "openssh-sftp",
+        "output": "sftp-server"
+      }
+    }
+  },
+  "games_setup": {
+    "comment": "The first boot's GAMES helper: ppgrow, built from source into the build cache (packages/ppgrow).",
+    "binaries": {
+      "ppgrow": {
+        "package": "ppgrow",
+        "output": "ppgrow"
+      }
+    }
+  },
+  "fat_repair": {
+    "comment": "The start-up FAT repair: fsck.fat from dosfstools 4.2, static musl, run by boot.sh and logger.sh only on a volume marked not properly unmounted.",
+    "binaries": {
+      "fsck_fat": {
+        "package": "dosfstools",
+        "output": "fsck.fat"
+      }
+    }
+  },
+  "tls": {
+    "ca_bundle": {
+      "installed_as": "/etc/ssl/certs/ca-certificates.crt",
+      "in_images": "With Wi-Fi (the device data's wireless section)",
+      "sha256": "427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285",
+      "bytes": 200116,
+      "certificates": 118,
+      "mozilla_as_of": "2026-11-05",
+      "url": "https://curl.se/ca/cacert-2026-11-05.pem",
+      "published_sha256": "https://curl.se/ca/cacert-2026-11-05.pem.sha256",
+      "downloaded": "2026-11-10",
+      "refresh": "With wireless.ca_bundle here and chips/h700/chip.json wireless.ca_bundle: curl's newest dated bundle and its .sha256, its roots counted by image/common.py parse_ca_bundle (80 to 400)."
+    }
+  },
+  "ports": {
+    "comment": "PortMaster: what the builder stages when the frontend asks for Ports, the same trees and links as the H700's (chips/h700/chip.json ports; image/ports.py): Debian's bash, Python and tools, the SDL2 build, the extra port libraries and the loop and squashfs modules, which the menu loads before the first port.",
+    "libs": {
+      "manifest": "packages/debian-sets/ports-libs.json",
+      "default_dir": "work/h700-ports-libs/root"
+    },
+    "build": {
+      "manifest": "manifest/ports-build.json",
+      "default_dir": "work/ports-build/aarch64/install"
+    },
+    "extra": {
+      "manifest": "manifest/portlibs-build.json",
+      "default_dir": "work/portlibs-build/h700/install"
+    }
+  }
+}

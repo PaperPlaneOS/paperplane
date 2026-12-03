@@ -1,0 +1,25 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] rockchip display: show_bmp() returns an error when the lcd isn't set up
+
+show_bmp() decodes into lcd->drm_fb_mem. With the logo skipped (0001) nothing has
+called lcd_init(), so lcd is NULL, and rockchip_display_fixup() still calls show_bmp()
+for the kernel DTB at booti. That would read a pointer from near address 0 and decode a
+bitmap to wherever it points.
+
+Returning -ENODEV makes the fixup return early, which is what it already did when the
+logo file was missing and the decode failed: no drm-logo reservation, as on every
+logged boot ("failed to get logo,offset" in the kernel log).
+
+
+--- a/drivers/video/drm/rockchip_display_cmds.c
++++ b/drivers/video/drm/rockchip_display_cmds.c
+@@ -150,6 +150,9 @@
+ {
+ 	struct bmp_header *header;
+ 
++	if (lcd == NULL)
++		return -ENODEV;
++
+ 	header = (struct bmp_header *)bmp_mem;
+ 
+ 	if (bmpdecoder((void *)bmp_mem,

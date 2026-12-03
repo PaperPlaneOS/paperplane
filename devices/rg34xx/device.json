@@ -1,0 +1,26 @@
+{
+  "format": 2,
+  "chip": "h700",
+  "name": "Anbernic RG34XX",
+  "title": "RG34XX",
+  "pins": "manifest/rg34xx-image-inputs.json",
+  "memory": {
+    "type": "lpddr4",
+    "vdd_dram_mv": 1100
+  },
+  "display": {
+    "backlight_fallback": 80,
+    "panels": [
+      {
+        "name": "old",
+        "table": "firmware/panels/anbernic,rg34xx-panel.panel",
+        "tree": "rg34xx-hdmi-wifi-gpu.dtb"
+      },
+      {
+        "name": "boe",
+        "table": "firmware/panels/anbernic,rg34xx-boe-panel.panel",
+        "tree": "rg34xx-boe-hdmi-wifi-gpu.dtb"
+      }
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "format": 2,
+  "default": {
+    "loader": {
+      "variant": "D",
+      "slot_sha256": "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd",
+      "loader_range_sha256": "dd2bece44ad940b6ea7b4a87caf961680c1e2eee447c779ba4e4553b83a1bbc5",
+      "evidence": "Hardware verified"
+    },
+    "kernel": {
+      "release": "7.2.0-pp1-g7",
+      "image_sha256": "3b038e757568b0727e9aaacad5c43cc4f01858ab4e395c32635ad4c3529ac66d",
+      "config": "chips/rk3326/kernel/linux.config",
+      "pins": "chips/rk3326/chip.json kernel (g7/Image)",
+      "format": "lz4",
+      "evidence": "Hardware verified"
+    },
+    "device_tree": {
+      "file": "rk3326-pp-a10mini-v4-g7.dtb",
+      "sha256": "cc3819d707beaa581447be51b90e569de65a3efbdb7448797d2850afa079fa18",
+      "evidence": "Hardware verified"
+    },
+    "u_boot_tree": {
+      "file": "rk3326-a10mini-v4-60hz-30m.dtb",
+      "sha256": "c1350824f700ca7dbcee33b377cb94e0fb4042bd3938a67e0b39fe6f99818ff6",
+      "evidence": "Hardware verified"
+    }
+  },
+  "candidate": null
+}

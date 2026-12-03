@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline, SD tree "ml-uhs": the boot card as on 4.4 (UHS up to SDR104 at 150 MHz, 1.8 V
+ * signalling, tuned at every boot unless the kernel has patch 1010's tuning cache).
+ */
+
+#include "rk3326-pp-r36s.dtsi"

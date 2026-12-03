@@ -1,0 +1,304 @@
+#!/bin/sh
+# ppssh: PaperPlane's SSH server (Dropbear), for every frontend.
+#
+#   ppssh on | off     save the choice on GAMES (PaperPlane/ssh/enabled: 1 or 0), then follow
+#   ppssh follow       Dropbear started when the choice is on and Wi-Fi is on, stopped otherwise (ppwifi runs it
+#                      once Wi-Fi is on, only when the saved choice is 1)
+#   ppssh stop [WHY]   Dropbear and its sessions: TERM, KILL after T_STOP; the choice stays. From ppwifi before
+#                      every off, suspend and shutdown, and from shutdown.sh
+#   ppssh status       key=value lines, from files only: enabled=0|1, state=on|off|failed, pid=, error=
+#
+# Off by default and never on the boot path. Port 22 on every address. Login: root with the password in
+# /etc/shadow, or a key from GAMES/PaperPlane/ssh/authorized_keys, copied to the tmpfs home at each start (Dropbear
+# refuses a key file others can write, and FAT has no owners). The host key is kept on GAMES
+# (PaperPlane/ssh/hostkey_ed25519), so it stays the same. Each start and stop is one line in run/paperplane/ssh.log.
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+
+DROPBEAR=${PPSSH_DROPBEAR:-$PAPERPLANE_ROOT/usr/sbin/dropbear}
+KEYGEN=${PPSSH_KEYGEN:-$PAPERPLANE_ROOT/usr/sbin/dropbearkey}
+PIDPROC=${PPSSH_PIDPROC:-/proc}
+R=${PPSSH_RUN:-$PAPERPLANE_ROOT/run/ppssh}
+WIFI_RUN=${PPWIFI_RUN:-$PAPERPLANE_ROOT/run/ppwifi}
+GAMES_DIR=$GAMES_MNT/PaperPlane/ssh
+ENABLED=$GAMES_DIR/enabled
+HOSTKEY=$GAMES_DIR/hostkey_ed25519
+KEYS=$GAMES_DIR/authorized_keys
+# root's home in /etc/passwd: the tmpfs the frontend's HOME is.
+HOME_DIR=${PPSSH_HOME:-$PAPERPLANE_ROOT/run/user/0}
+LOG=$RUN_DIR/ssh.log
+ERR=$RUN_DIR/ppssh.err
+PORT=${PPSSH_PORT:-22}
+# Tenths of a second: TERM, then KILL; and how long a start waits to see the server stay up.
+T_STOP=${PPSSH_T_STOP:-10}
+T_START=${PPSSH_T_START:-5}
+
+now_ms() {
+    local s i f
+    s=
+    read -r s _ <"$PIDPROC/uptime" 2>/dev/null || :
+    i=${s%%.*}
+    f=${s#*.}
+    f=${f#0}
+    is_uint "$i" || i=0
+    is_uint "$f" || f=0
+    NOW_MS=$(( i * 1000 + f * 10 ))
+}
+
+slog() {
+    now_ms
+    printf '%s %s\n' "$NOW_MS" "$*" >>"$LOG" 2>/dev/null
+}
+
+put() {
+    printf '%s\n' "$2" >"$1.tmp.$$" 2>/dev/null && mv -f "$1.tmp.$$" "$1"
+}
+
+# PPID_OF and COMM_OF for pid $1 from /proc/PID/stat ("pid (comm) S ppid ..."); false when it is
+# gone or a zombie.
+proc_of() {
+    local line st rest
+    is_uint "$1" || return 1
+    line=
+    IFS= read -r line 2>/dev/null <"$PIDPROC/$1/stat" || [ -n "$line" ] || return 1
+    COMM_OF=${line#*(}
+    COMM_OF=${COMM_OF%)*}
+    rest=${line##*) }
+    st=${rest%% *}
+    rest=${rest#* }
+    PPID_OF=${rest%% *}
+    [ "$st" != Z ] && [ "$st" != X ]
+}
+
+# True while pid $1 is Dropbear (or the tests' stand-in, by PPSSH_COMM).
+running_pid() {
+    proc_of "$1" && [ "$COMM_OF" = "${PPSSH_COMM:-dropbear}" ]
+}
+
+server_pid() {
+    read_first_line "$R/pid"
+    PID=
+    running_pid "$LINE" && PID=$LINE
+    return 0
+}
+
+# TREE: pid $1 and every process below it (its connections, their shells and what those run), by
+# parent links, a few passes over /proc. Only at a stop, and only while it runs.
+tree_of() {
+    local p pass more
+    TREE=" $1 "
+    pass=0
+    more=1
+    while [ "$more" = 1 ] && [ "$pass" -lt 8 ]; do
+        more=0
+        pass=$(( pass + 1 ))
+        for p in "$PIDPROC"/[0-9]*; do
+            p=${p##*/}
+            case $TREE in *" $p "*) continue ;; esac
+            proc_of "$p" || continue
+            case $TREE in *" $PPID_OF "*) TREE="$TREE$p "; more=1 ;; esac
+        done
+    done
+}
+
+# TREE less this process and its parents: a power-off typed in an SSH session runs shutdown.sh, and
+# so this, under the server; that chain is left alone (the power goes off anyway), or the
+# power-off would end itself.
+leave_callers() {
+    local p n keep t
+    keep=" "
+    p=$$
+    n=0
+    while is_uint "$p" && [ "$p" -gt 1 ] && [ "$n" -lt 64 ]; do
+        keep="$keep$p "
+        proc_of "$p" || break
+        p=$PPID_OF
+        n=$(( n + 1 ))
+    done
+    t=
+    for p in $TREE; do
+        case $keep in *" $p "*) CALLER=1 ;; *) t="$t$p " ;; esac
+    done
+    TREE=$t
+}
+
+wifi_on() {
+    read_first_line "$WIFI_RUN/state"
+    [ "$LINE" = on ]
+}
+
+held_off() {
+    if [ -e "$WIFI_RUN/shutdown" ] || [ -e "$RUN_DIR/shutting_down" ]; then WHY=shutting_down; return 0; fi
+    if [ -e "$WIFI_RUN/asleep" ]; then WHY=asleep; return 0; fi
+    return 1
+}
+
+saved_on() {
+    read_first_line "$ENABLED"
+    [ "$LINE" = 1 ]
+}
+
+failed() {
+    put "$R/error" "$1"
+    put "$R/state" failed
+    slog "start failed why=$1"
+    return 1
+}
+
+# The host key, made once on GAMES; a copy kept in tmpfs for this boot if GAMES can't take it.
+host_key() {
+    HOSTKEY_USE=$HOSTKEY
+    [ -s "$HOSTKEY" ] && return 0
+    rm -f "$R/hostkey.new"
+    "$KEYGEN" -t ed25519 -f "$R/hostkey.new" </dev/null >/dev/null 2>>"$ERR" || return 1
+    mkdir -p "$GAMES_DIR" 2>/dev/null
+    if cp "$R/hostkey.new" "$HOSTKEY.tmp" 2>/dev/null && mv -f "$HOSTKEY.tmp" "$HOSTKEY"; then
+        rm -f "$R/hostkey.new"
+        sync
+        slog "host key made"
+        return 0
+    fi
+    rm -f "$HOSTKEY.tmp"
+    HOSTKEY_USE=$R/hostkey.new
+    slog "host key made, not saved on GAMES: a new one next boot"
+    return 0
+}
+
+# GAMES/PaperPlane/ssh/authorized_keys into root's home (0700 folder, 0600 file), or none.
+copy_keys() {
+    local d
+    d=$HOME_DIR/.ssh
+    rm -f "$d/authorized_keys"
+    [ -s "$KEYS" ] || return 0
+    mkdir -p "$d" && chmod 700 "$d" && cp "$KEYS" "$d/authorized_keys" && chmod 600 "$d/authorized_keys"
+}
+
+# Pseudo-terminals for interactive logins: devpts, mounted once, at the first start.
+ptys() {
+    is_mounted /dev/pts && return 0
+    mkdir -p "$DEV/pts" 2>/dev/null
+    mount -t devpts -o mode=620,ptmxmode=666 devpts "$DEV/pts" 2>>"$ERR"
+}
+
+cmd_start() {
+    local n t0
+    mkdir -p "$R" 2>/dev/null
+    server_pid
+    [ -n "$PID" ] && return 0
+    rm -f "$R/error"
+    [ -x "$DROPBEAR" ] || { failed unavailable; return 1; }
+    held_off && { failed "$WHY"; return 1; }
+    is_mounted /mnt/games || { failed no_games; return 1; }
+    now_ms; t0=$NOW_MS
+    host_key || { failed no_host_key; return 1; }
+    copy_keys || slog "authorized_keys not copied"
+    ptys || slog "devpts not mounted: no interactive terminal"
+    # -F: in the foreground of its own session, so $! is the server; -p: port 22, every address.
+    setsid "$DROPBEAR" -F -p "$PORT" -r "$HOSTKEY_USE" -P "$R/dropbear.pid" </dev/null >/dev/null 2>>"$ERR" &
+    put "$R/pid" "$!"
+    # Half a second for it to fail at the start (a bad host key, the port taken); until setsid has
+    # exec'd it the name is setsid's, so this waits on the pid alone.
+    n=0
+    while [ "$n" -lt "$T_START" ] && proc_of "$!"; do
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    if ! running_pid "$!"; then
+        rm -f "$R/pid"
+        failed exited
+        return 1
+    fi
+    put "$R/state" on
+    now_ms
+    slog "start port=$PORT pid=$! ms=$(( NOW_MS - t0 )) keys=$([ -s "$HOME_DIR/.ssh/authorized_keys" ] && echo yes || echo no)"
+    return 0
+}
+
+cmd_stop() {
+    local why n t0 killed p
+    why=${1:-request}
+    server_pid
+    if [ -z "$PID" ]; then
+        rm -f "$R/pid"
+        [ -e "$R/state" ] && put "$R/state" off
+        return 0
+    fi
+    now_ms; t0=$NOW_MS
+    CALLER=0
+    tree_of "$PID"
+    leave_callers
+    [ -n "$TREE" ] && kill -TERM $TREE 2>/dev/null
+    n=0
+    while [ "$CALLER" = 0 ] && running_pid "$PID" && [ "$n" -lt "$T_STOP" ]; do
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    killed=0
+    for p in $TREE; do
+        proc_of "$p" || continue
+        kill -KILL "$p" 2>/dev/null
+        killed=1
+    done
+    # Run from a session: the server stays until the power goes (its pid file too, for the record).
+    if [ "$CALLER" = 0 ]; then
+        rm -f "$R/pid" "$R/dropbear.pid"
+        put "$R/state" off
+    fi
+    now_ms
+    slog "stop why=$why ms=$(( NOW_MS - t0 )) killed=$killed from_session=$CALLER"
+}
+
+cmd_follow() {
+    if saved_on && wifi_on && ! held_off; then
+        cmd_start
+    else
+        cmd_stop "${1:-follow}"
+    fi
+}
+
+cmd_save() {
+    local v
+    v=0
+    [ "$1" = on ] && v=1
+    mkdir -p "$R" 2>/dev/null
+    is_mounted /mnt/games || { slog "save failed games=not-mounted value=$v"; return 1; }
+    mkdir -p "$GAMES_DIR" 2>/dev/null
+    if put "$ENABLED" "$v"; then
+        sync
+        slog "saved enabled=$v"
+    else
+        slog "save failed value=$v"
+        return 1
+    fi
+    cmd_follow "$1"
+}
+
+cmd_status() {
+    local state
+    saved_on && printf 'enabled=1\n' || printf 'enabled=0\n'
+    server_pid
+    read_first_line "$R/state"
+    state=${LINE:-off}
+    [ -z "$PID" ] && [ "$state" = on ] && state=off
+    printf 'state=%s\n' "$state"
+    [ -n "$PID" ] && printf 'pid=%s\n' "$PID"
+    read_first_line "$R/error"
+    [ -n "$LINE" ] && printf 'error=%s\n' "$LINE"
+    return 0
+}
+
+# tests source the functions alone.
+[ "${PPSSH_SOURCE_ONLY:-}" = 1 ] && return 0
+
+umask 022
+cmd=${1:-status}
+[ "$#" -gt 0 ] && shift
+case $cmd in
+    on|off) cmd_save "$cmd" ;;
+    follow) cmd_follow "${1:-follow}" ;;
+    stop) cmd_stop "${1:-request}" ;;
+    status) cmd_status ;;
+    *) printf 'unknown command %s\n' "$cmd" >&2; exit 2 ;;
+esac
+exit 0

@@ -1,0 +1,996 @@
+#!/bin/sh
+# reboottest: the unattended warm-reboot loop, for measuring a rare hang with and without Wi-Fi.
+#
+#   reboottest boot       from boot.sh's settled timer, only when GAMES/PaperPlane/reboot-test.txt
+#                         exists: runs this boot's cycle. Exit 0: the test decided Wi-Fi for this
+#                         boot. Exit 1: no test (file broken, or the test has just finished), so
+#                         the caller does the usual Wi-Fi start.
+#   reboottest early      from boot.sh's timer half a second in, in the background, only when the
+#                         file exists: with reboot_after_s, plans this boot and reboots
+#                         reboot_after_s after T3; once per boot. Nothing otherwise.
+#   reboottest poweroff   from shutdown.sh before GAMES is unmounted, in test mode only: a
+#                         power-off ends the test.
+#   reboottest __watch    internal: the button watcher, in its own session.
+#
+# One cycle: Wi-Fi on (wait for a lease, at most RT_WIFI_WAIT) or not started; the frontend leaves for the text
+# menu, which shows the countdown; settle_s after the boot settled or Wi-Fi connected, shutdown.sh reboot. Any button
+# press ends the test. Every wait is bounded. The password is written nowhere but ppwifi's network list.
+# A device without PP_CAP_REBOOT_TEST gets only a note and exit 1 ("no test"); the device's own reads are its hooks
+# (devices/<name>/hooks.sh): pp_dev_reset_reason and pp_dev_pmic_source.
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+# The device's facts and hooks: the capability, read_reset_reason, read_pmic.
+device_facts
+if [ "${PP_CAP_REBOOT_TEST:-0}" != 1 ]; then
+    note "reboot test: not on this device"
+    exit 1
+fi
+# The device's SD power cut (sdcut_conf), the default for sd_powercut_ms.
+. "$LIB/sdcut.sh"
+
+SELF=${REBOOTTEST_SELF:-$LIB/reboottest}
+RT_TEST=$GAMES_MNT/PaperPlane/reboot-test.txt
+RT_DONE=$GAMES_MNT/PaperPlane/reboot-test-done.txt
+RT_DIR=$GAMES_MNT/PaperPlane/reboot-test
+RT_STATE=$RT_DIR/state
+RT_ATTEMPTS=$RT_DIR/attempts.txt
+PSTORE=$SYS/fs/pstore
+WIFI_SUMMARY=${PPWIFI_RUN:-$PAPERPLANE_ROOT/run/ppwifi}/summary
+WIFI_ENABLED=$GAMES_MNT/PaperPlane/wifi/enabled
+# tmpfs: the boot record's "reboot test" section, the text menu's status line, the button
+# watcher's result, and the markers that the test runs (shutdown.sh) and has ended.
+RT_LOG=$RUN_DIR/reboot_test
+RT_STATUS=$RUN_DIR/reboot_test_status
+RT_STOP=$RUN_DIR/reboottest.stop
+RT_ACTIVE=$RUN_DIR/reboottest.active
+RT_FINISH=$RUN_DIR/reboottest.finish
+RT_FINISHED=$RUN_DIR/reboottest.finished
+RT_ERR=$RUN_DIR/reboottest.err
+
+# Limits, in tenths of a second. Wi-Fi: from the request to a lease. The frontend's exit: the
+# custom menu's own exit is about 1.5 s (pp_worker_finish), plus 5 s for a game (KILL_AFTER_MS).
+RT_WIFI_WAIT=${REBOOTTEST_WIFI_WAIT:-400}
+RT_SWITCH_WAIT=${REBOOTTEST_SWITCH_WAIT:-80}
+RT_SYNC_WAIT=${REBOOTTEST_SYNC_WAIT:-50}
+RT_RECORD_WAIT=${REBOOTTEST_RECORD_WAIT:-30}
+RT_FINISH_WAIT=${REBOOTTEST_FINISH_WAIT:-30}
+# Test boots in a row that never reached their reboot before the test gives up.
+RT_MAX_INTERRUPTS=3
+PSK_REMOVED='(removed after reading)'
+
+# ------------------------------------------------------------------ helpers
+
+rt_log() {
+    uptime_now
+    printf '%s %s\n' "$UPTIME_NOW" "$*" >>"$RUN_DIR/reboot_test" 2>/dev/null
+}
+
+# The text menu's status line (menu.sh, row 8), replaced whole.
+rt_status() {
+    printf '%s\n' "$1" >"$RUN_DIR/reboot_test_status.tmp" 2>/dev/null \
+        && mv -f "$RUN_DIR/reboot_test_status.tmp" "$RT_STATUS"
+}
+
+now_utc() {
+    NOW_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)
+    NOW_EPOCH=$(date -u +%s 2>/dev/null)
+    is_uint "$NOW_EPOCH" || NOW_EPOCH=
+}
+
+stopped() {
+    [ -e "$RT_STOP" ] || [ -d "$RT_FINISH" ]
+}
+
+# GAMES to the card, bounded: the sync runs in the background and leaves a marker.
+sync_games() {
+    local n
+    rm -f "$RUN_DIR/reboottest.synced"
+    ( sync; : >"$RUN_DIR/reboottest.synced" ) </dev/null >/dev/null 2>&1 &
+    n=0
+    while [ ! -e "$RUN_DIR/reboottest.synced" ] && [ "$n" -lt "$RT_SYNC_WAIT" ]; do
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    [ -e "$RUN_DIR/reboottest.synced" ] || { rt_log "sync still running after $n tenths"; return 1; }
+    return 0
+}
+
+# kind_of N: sets KIND_OF to on or off for cycle N. alternate: odd cycles on, even off.
+kind_of() {
+    case $RT_MODE in
+        wifi_on) KIND_OF=on ;;
+        wifi_off) KIND_OF=off ;;
+        # The saved choice, as the boot would use it.
+        normal) read_first_line "$WIFI_ENABLED"; if [ "$LINE" = 1 ]; then KIND_OF=on; else KIND_OF=off; fi ;;
+        *) if [ $(( $1 % 2 )) -eq 1 ]; then KIND_OF=on; else KIND_OF=off; fi ;;
+    esac
+}
+
+# cut_of N: sets CUT_OF, the SD power cut in ms for cycle N: RT_CUT (sd_powercut_ms, or the
+# device's own without it), except every control_every-th cycle (a control reboot, no cut).
+cut_of() {
+    CUT_OF=$RT_CUT
+    [ "$RT_CUT" -gt 0 ] && [ -n "$RT_CONTROL" ] && [ $(( $1 % RT_CONTROL )) -eq 0 ] && CUT_OF=0
+    return 0
+}
+
+# A number in 0..MAX with at most WIDTH digits and no leading zero (ash reads one as octal).
+num_ok() {
+    case $1 in 0) return 0 ;; ''|0*|*[!0-9]*) return 1 ;; esac
+    [ "${#1}" -le "$2" ] && [ "$1" -le "$3" ]
+}
+
+# The kernel log's own clock of a line "[  273.628816] ...", in ms. Sets TS_MS, empty if none.
+line_ts_ms() {
+    local t
+    TS_MS=
+    t=${1#*\[}
+    t=${t%%\]*}
+    set -- $t
+    [ -n "${1:-}" ] || return 0
+    to_ms "$1"
+    TS_MS=$MS
+}
+
+# ------------------------------------------------------------------ the file
+
+# Sets RT_CYCLES RT_MODE RT_SETTLE RT_SSID RT_PSK RT_PSK_STATE (set, none or removed), or
+# RT_BAD with the reason. Lines: key=value, # comments, blank lines. Anything else is broken,
+# so a typo can't run a test with values nobody chose.
+parse_file() {
+    local line k v n cr
+    cr=$(printf '\r')
+    RT_CYCLES=30; RT_MODE=; RT_SETTLE=20; RT_AFTER=; RT_CUT=; RT_CONTROL=; RT_SSID=; RT_PSK=; RT_PSK_STATE=none; RT_BAD=
+    RT_CUT_FROM=
+    [ -r "$RT_TEST" ] || { RT_BAD='cannot read the file'; return 1; }
+    n=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        n=$(( n + 1 ))
+        if [ "$n" -gt 64 ]; then RT_BAD='more than 64 lines'; return 1; fi
+        line=${line%"$cr"}
+        case $line in
+            ''|'#'*) continue ;;
+            *=*) ;;
+            *) RT_BAD="line $n is not key=value"; return 1 ;;
+        esac
+        k=${line%%=*}
+        v=${line#*=}
+        case $k in
+            cycles)
+                if is_uint "$v" && [ "${#v}" -le 3 ] && [ "$v" -ge 1 ] && [ "$v" -le 100 ]; then RT_CYCLES=$v
+                else RT_BAD="cycles must be 1 to 100 (line $n)"; return 1; fi ;;
+            mode)
+                case $v in
+                    alternate|wifi_on|wifi_off|normal) RT_MODE=$v ;;
+                    *) RT_BAD="mode must be alternate, wifi_on, wifi_off or normal (line $n)"; return 1 ;;
+                esac ;;
+            settle_s)
+                if is_uint "$v" && [ "${#v}" -le 3 ] && [ "$v" -le 600 ]; then RT_SETTLE=$v
+                else RT_BAD="settle_s must be 0 to 600 (line $n)"; return 1; fi ;;
+            sd_powercut_ms)
+                if num_ok "$v" 4 5000; then RT_CUT=$v; RT_CUT_FROM=file
+                else RT_BAD="sd_powercut_ms must be 0 to 5000 (line $n)"; return 1; fi ;;
+            control_every)
+                if num_ok "$v" 3 100; then RT_CONTROL=$v
+                else RT_BAD="control_every must be 0 to 100 (line $n)"; return 1; fi ;;
+            reboot_after_s)
+                if is_uint "$v" && [ "${#v}" -le 3 ] && [ "$v" -le 600 ]; then RT_AFTER=$v
+                else RT_BAD="reboot_after_s must be 0 to 600 (line $n)"; return 1; fi ;;
+            ssid)
+                if [ "${#v}" -le 32 ]; then RT_SSID=$v
+                else RT_BAD="ssid is longer than 32 characters (line $n)"; return 1; fi ;;
+            psk|password)
+                case $v in
+                    '') RT_PSK=; RT_PSK_STATE=none ;;
+                    "$PSK_REMOVED") RT_PSK=; RT_PSK_STATE=removed ;;
+                    *[![:print:]]*) RT_BAD="the password has a character that is not printable (line $n)"; return 1 ;;
+                    *)
+                        if [ "${#v}" -lt 8 ] || [ "${#v}" -gt 64 ]; then
+                            RT_BAD="the password must be 8 to 63 characters (line $n)"; return 1
+                        fi
+                        RT_PSK=$v; RT_PSK_STATE=set ;;
+                esac ;;
+            *) RT_BAD="unknown key on line $n"; return 1 ;;
+        esac
+    done <"$RT_TEST"
+    # The cut: the device's own (shutdown.sh does it on every reboot) unless the file names a
+    # length; 0 makes every reboot a control. Only an image with the cut can cut at all.
+    sdcut_conf
+    if [ -z "$RT_CUT" ]; then
+        RT_CUT=${SDCUT_MS:-0}
+        if [ -n "$SDCUT_MS" ]; then RT_CUT_FROM=device; else RT_CUT_FROM=none; fi
+    elif [ "$RT_CUT" != 0 ] && [ -z "$SDCUT_MS" ]; then
+        RT_BAD="sd_powercut_ms needs an image with the SD power cut, and this one has none${SDCUT_BAD:+ ($SDCUT_BAD)}"
+        return 1
+    fi
+    # control_every=0, or no key: no control reboots.
+    [ "$RT_CONTROL" = 0 ] && RT_CONTROL=
+    if [ -n "$RT_CONTROL" ] && [ "$RT_CUT" = 0 ]; then
+        RT_BAD='control_every needs a power cut: sd_powercut_ms above 0, or the device default'; return 1
+    fi
+    # Without mode=: alternate, or with reboot_after_s the boot's own Wi-Fi (normal).
+    if [ -z "$RT_MODE" ]; then
+        if [ -n "$RT_AFTER" ]; then RT_MODE=normal; else RT_MODE=alternate; fi
+    fi
+    return 0
+}
+
+# The file is on FAT. Once read, the password line says it was removed; the network list that
+# ppwifi keeps is the only copy left.
+retire_password() {
+    local line k
+    [ "$RT_PSK_STATE" = set ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        k=${line%%=*}
+        case $k in
+            psk|password) printf '%s=%s\n' "$k" "$PSK_REMOVED" ;;
+            *) printf '%s\n' "$line" ;;
+        esac
+    done <"$RT_TEST" >"$RT_TEST.tmp" && mv -f "$RT_TEST.tmp" "$RT_TEST"
+    rm -f "$RT_TEST.tmp"
+    rt_log "password removed from the file"
+}
+
+# ----------------------------------------------------------------- the state
+
+read_state() {
+    local k v
+    ST_RUN=; ST_CYCLE=; ST_PHASE=; ST_KIND=; ST_WIFI=; ST_TOKEN=; ST_AT=; ST_EPOCH=; ST_UP=
+    ST_PREV_KIND=; ST_PREV_WIFI=; ST_INTERRUPTS=0; ST_RECORD=; ST_AT_MS=; ST_CUT=0; ST_STREAK=0
+    [ -r "$RT_STATE" ] || return 1
+    while IFS='=' read -r k v; do
+        case $k in
+            run) ST_RUN=$v ;;
+            cycle) ST_CYCLE=$v ;;
+            phase) ST_PHASE=$v ;;
+            kind) ST_KIND=$v ;;
+            wifi) ST_WIFI=$v ;;
+            token) ST_TOKEN=$v ;;
+            reboot_at) ST_AT=$v ;;
+            reboot_epoch) ST_EPOCH=$v ;;
+            reboot_up) ST_UP=$v ;;
+            prev_kind) ST_PREV_KIND=$v ;;
+            prev_wifi) ST_PREV_WIFI=$v ;;
+            interrupts) ST_INTERRUPTS=$v ;;
+            record) ST_RECORD=$v ;;
+            at_ms) ST_AT_MS=$v ;;
+            cut_ms) ST_CUT=$v ;;
+            cut_hung_streak) ST_STREAK=$v ;;
+        esac
+    done <"$RT_STATE"
+    is_uint "$ST_INTERRUPTS" && [ "${#ST_INTERRUPTS}" -le 3 ] || ST_INTERRUPTS=0
+    is_uint "$ST_CUT" && [ "${#ST_CUT}" -le 4 ] || ST_CUT=0
+    is_uint "$ST_STREAK" && [ "${#ST_STREAK}" -le 3 ] || ST_STREAK=0
+    is_uint "$ST_CYCLE" && [ "${#ST_CYCLE}" -le 3 ] && [ "$ST_CYCLE" -ge 1 ] || return 2
+    case $ST_PHASE in running|rebooting) ;; *) return 2 ;; esac
+    case $ST_KIND in on|off) ;; *) return 2 ;; esac
+    return 0
+}
+
+# write_state PHASE: this boot's plan and progress, written whole.
+write_state() {
+    {
+        printf 'run=%s\ncycle=%s\nphase=%s\nkind=%s\nnext_kind=%s\nwifi=%s\n' \
+            "$RUN_ID" "$CYCLE" "$1" "$KIND" "$NEXT_KIND" "${WIFI_RESULT:-pending}"
+        printf 'token=%s\nreboot_at=%s\nreboot_epoch=%s\nreboot_up=%s\n' \
+            "${TOKEN:-}" "${REBOOT_AT:-}" "${REBOOT_EPOCH:-}" "${REBOOT_UP:-}"
+        printf 'prev_kind=%s\nprev_wifi=%s\ninterrupts=%s\nrecord=%s\nat_ms=%s\nsettled_timer=%s\n' \
+            "$PREV_KIND" "$PREV_WIFI" "$INTERRUPTS" "${RECORD:-}" "${AT_MS:-}" "${SETTLED:-}"
+        printf 'cut_ms=%s\nnext_cut_ms=%s\ncut_hung_streak=%s\n' "${CUT:-0}" "${NEXT_CUT:-0}" "${CUT_STREAK:-0}"
+        uptime_now
+        printf 'written_up=%s\n' "$UPTIME_NOW"
+    } >"$RT_STATE.tmp" 2>/dev/null && mv -f "$RT_STATE.tmp" "$RT_STATE"
+}
+
+# This boot's card log name, once the logger has picked it (up to RT_RECORD_WAIT).
+this_record() {
+    local n
+    n=0
+    RECORD=
+    while [ ! -r "$RUN_DIR/boot_no" ] && [ "$n" -lt "$RT_RECORD_WAIT" ]; do
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    read_first_line "$RUN_DIR/boot_no"
+    is_uint "$LINE" && RECORD=$(printf 'boot-%05d' "$LINE")
+}
+
+# ------------------------------------------------------------ hang detection
+
+# The previous boot's console, kept by ramoops when RAM survived (a warm reboot), and nothing
+# after a power cut. Sets PS_FILES (names) and PS_CONSOLE (the console file, if not empty).
+read_pstore() {
+    local f
+    PS_FILES=; PS_CONSOLE=
+    [ -d "$PSTORE" ] || return 0
+    is_mounted /sys/fs/pstore || mount -t pstore pstore "$PSTORE" 2>/dev/null
+    for f in "$PSTORE"/*; do
+        [ -f "$f" ] || continue
+        PS_FILES="$PS_FILES,${f##*/}"
+        case ${f##*/} in console-ramoops*) [ -s "$f" ] && PS_CONSOLE=$f ;; esac
+    done
+    PS_FILES=${PS_FILES#,}
+}
+
+# The PMIC's on and off sources as this boot's kernel printed them, from the device's hook
+# (devices/<name>/hooks.sh pp_dev_pmic_source: on the V4 the rk808 driver's line); ? without one.
+# Recorded only, not decoded.
+read_pmic() {
+    PMIC=
+    command -v pp_dev_pmic_source >/dev/null 2>&1 && pp_dev_pmic_source
+    return 0
+}
+
+# How this boot started, from the kernel itself: BOOT_MODE (warm or cold) and GLB_RST_ST (the reset
+# source), from the device's hook (devices/<name>/hooks.sh pp_dev_reset_reason: on the V4
+# /sys/kernel/boot_mode and the CRU's GLB_RST_ST by devmem); both ? without one.
+read_reset_reason() {
+    BOOT_MODE=?
+    GLB_RST_ST=?
+    command -v pp_dev_reset_reason >/dev/null 2>&1 && pp_dev_reset_reason
+    return 0
+}
+
+# The last line holding $2 in file $1: sets HIT_N (line number) and HIT (the line).
+last_hit() {
+    local out
+    HIT_N=; HIT=
+    out=$(grep -n -F -- "$2" "$1" 2>/dev/null | tail -n 1)
+    [ -n "$out" ] || return 1
+    HIT_N=${out%%:*}
+    HIT=${out#*:}
+    is_uint "$HIT_N" || { HIT_N=; return 1; }
+}
+
+# How attempt ST_CYCLE ended, from this boot's pstore: RESULT ok or hung, HOW, and the times
+# that the previous kernel logged (TIMES).
+classify() {
+    local tok_n rst_n tok_ms fin_ms rst_ms start_ms d
+    TIMES=; PS_RECORD=
+    read_pstore
+    read_reset_reason
+    if [ -z "$PS_CONSOLE" ]; then
+        RESULT=hung; HOW=cold
+        [ "$BOOT_MODE" = normal ] && TIMES="sources_disagree=1"
+        return 0
+    fi
+    tok_n=; rst_n=; tok_ms=; fin_ms=; rst_ms=; start_ms=
+    if last_hit "$PS_CONSOLE" "pp_reboot_test: attempt=$ST_CYCLE token=$ST_TOKEN"; then
+        tok_n=$HIT_N; line_ts_ms "$HIT"; tok_ms=$TS_MS
+    fi
+    if last_hit "$PS_CONSOLE" 'reboot: Restarting system'; then
+        rst_n=$HIT_N; line_ts_ms "$HIT"; rst_ms=$TS_MS
+    fi
+    if last_hit "$PS_CONSOLE" 'pp_shutdown: reboot start'; then line_ts_ms "$HIT"; start_ms=$TS_MS; fi
+    if last_hit "$PS_CONSOLE" 'pp_shutdown: reboot -f now'; then
+        line_ts_ms "$HIT"; fin_ms=$TS_MS
+        d=${HIT##*record_to_now_ms=}
+        d=${d%% *}
+        is_uint "$d" && TIMES="$TIMES record_to_reboot_f_ms=$d"
+        case $HIT in *' settled='*) d=${HIT##* settled=}; TIMES="$TIMES settled_in_shutdown=${d%% *}" ;; esac
+        case $HIT in *' record=boot-'*) d=${HIT##* record=}; PS_RECORD=${d%% *} ;; esac
+    fi
+    if [ -n "$tok_n" ] && [ -n "$rst_n" ] && [ "$rst_n" -gt "$tok_n" ]; then
+        RESULT=ok; HOW=warm
+    elif [ -n "$tok_n" ]; then
+        RESULT=hung; HOW=no_restart
+    else
+        RESULT=hung; HOW=other_log
+    fi
+    [ -n "$start_ms" ] && [ -n "$fin_ms" ] && TIMES="$TIMES shutdown_ms=$(( fin_ms - start_ms ))"
+    [ -n "$fin_ms" ] && [ -n "$rst_ms" ] && [ "$RESULT" = ok ] && TIMES="$TIMES reboot_f_to_restart_ms=$(( rst_ms - fin_ms ))"
+    [ -n "$tok_ms" ] && [ -n "$rst_ms" ] && [ "$RESULT" = ok ] && TIMES="$TIMES token_to_restart_ms=$(( rst_ms - tok_ms ))"
+    # The power cut's own lines (powercut.sh), when this attempt had one.
+    if last_hit "$PS_CONSOLE" 'pp_powercut: before unbind'; then
+        d=${HIT##*users=}; TIMES="$TIMES cut_vcc_sd_users=${d%% *}"
+    fi
+    if last_hit "$PS_CONSOLE" 'pp_powercut: unbind rc='; then
+        d=${HIT##*unbind rc=}; TIMES="$TIMES unbind_rc=${d%% *}"
+    fi
+    if last_hit "$PS_CONSOLE" 'pp_powercut: after ms='; then
+        d=${HIT##*vcc_sd state=}; TIMES="$TIMES cut_vcc_sd_after=${d%% *}"
+    fi
+    # The two sources should agree: say so when they don't.
+    case "$RESULT:$BOOT_MODE" in ok:coldboot|hung:normal) TIMES="$TIMES sources_disagree=1" ;; esac
+    TIMES=${TIMES# }
+    return 0
+}
+
+# ------------------------------------------------------------------ summary
+
+# From attempts.txt: SUMMARY, one line of counts.
+summarise() {
+    local line w kind result cut a ok hung on on_h off off_h intr c c_h nc nc_h vals e v va vh found
+    a=0; ok=0; hung=0; on=0; on_h=0; off=0; off_h=0; intr=0; c=0; c_h=0; nc=0; nc_h=0; vals=
+    if [ -r "$RT_ATTEMPTS" ]; then
+        while IFS= read -r line; do
+            case $line in
+                attempt=*) ;;
+                interrupted*) intr=$(( intr + 1 )); continue ;;
+                *) continue ;;
+            esac
+            kind=; result=; cut=0
+            for w in $line; do
+                case $w in
+                    kind=*) kind=${w#kind=} ;;
+                    result=*) result=${w#result=} ;;
+                    cut_ms=*) cut=${w#cut_ms=} ;;
+                esac
+            done
+            is_uint "$cut" && [ "${#cut}" -le 4 ] || cut=0
+            a=$(( a + 1 ))
+            [ "$result" = ok ] && ok=$(( ok + 1 ))
+            [ "$result" = hung ] && hung=$(( hung + 1 ))
+            if [ "$kind" = on ]; then
+                on=$(( on + 1 )); [ "$result" = hung ] && on_h=$(( on_h + 1 ))
+            elif [ "$kind" = off ]; then
+                off=$(( off + 1 )); [ "$result" = hung ] && off_h=$(( off_h + 1 ))
+            fi
+            if [ "$cut" -gt 0 ]; then
+                c=$(( c + 1 )); [ "$result" = hung ] && c_h=$(( c_h + 1 ))
+                # Per cut length: "ms:attempts:hung" entries.
+                found=0; e=
+                for v in $vals; do
+                    va=${v#*:}; vh=${va#*:}; va=${va%%:*}
+                    if [ "${v%%:*}" = "$cut" ]; then
+                        found=1; va=$(( va + 1 )); [ "$result" = hung ] && vh=$(( vh + 1 ))
+                    fi
+                    e="$e ${v%%:*}:$va:$vh"
+                done
+                if [ "$found" = 0 ]; then
+                    vh=0; [ "$result" = hung ] && vh=1
+                    e="$e $cut:1:$vh"
+                fi
+                vals=${e# }
+            else
+                nc=$(( nc + 1 )); [ "$result" = hung ] && nc_h=$(( nc_h + 1 ))
+            fi
+        done <"$RT_ATTEMPTS"
+    fi
+    SUM_ATTEMPTS=$a
+    SUM_HUNG=$hung
+    SUMMARY="attempts=$a ok=$ok hung=$hung wifi_on_attempts=$on wifi_on_hung=$on_h wifi_off_attempts=$off wifi_off_hung=$off_h interrupted=$intr"
+    SUMMARY="$SUMMARY cut_attempts=$c cut_hung=$c_h nocut_attempts=$nc nocut_hung=$nc_h"
+    e=
+    for v in $vals; do e="$e,$v"; done
+    SUMMARY="$SUMMARY by_cut_ms(ms:attempts:hung)=${e#,}"
+    [ -n "$e" ] || SUMMARY="${SUMMARY}none"
+}
+
+# finish_test WHY: the test ends. reboot-test.txt becomes reboot-test-done.txt: its settings
+# (password still removed), each attempt and the summary, all as # lines, so renaming it back
+# runs the same test again. Only one caller does it (a mkdir lock); RT_FINISHED says it's done.
+finish_test() {
+    local why line
+    why=$1
+    mkdir "$RT_FINISH" 2>/dev/null || return 0
+    summarise
+    now_utc
+    {
+        printf '# PaperPlane reboot test, ended %s: %s\n' "${NOW_UTC:-?}" "$why"
+        printf '# summary: %s\n' "$SUMMARY"
+        printf '# To run it again: rename this file to reboot-test.txt (and put the password back,\n'
+        printf '# if the network is not saved yet). Each boot record is BOOT/logs/boot-NNNNN.txt.\n'
+        if [ -r "$RT_TEST" ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+                case $line in '#'*) ;; *) printf '%s\n' "$line" ;; esac
+            done <"$RT_TEST"
+        fi
+        printf '#\n'
+        if [ -r "$RT_ATTEMPTS" ]; then
+            while IFS= read -r line || [ -n "$line" ]; do printf '# %s\n' "$line"; done <"$RT_ATTEMPTS"
+        fi
+    } >"$RT_DONE.tmp" 2>/dev/null && mv -f "$RT_DONE.tmp" "$RT_DONE" && rm -f "$RT_TEST"
+    # The test must end even if that could not be written.
+    if [ -e "$RT_TEST" ]; then
+        mv -f "$RT_TEST" "$RT_DONE" 2>/dev/null || rm -f "$RT_TEST"
+        rt_log "could not write the summary file; the test file was renamed as it was"
+    fi
+    rm -f "$RT_DONE.tmp"
+    rm -rf "$RT_DIR"
+    sync_games
+    rt_log "ended why=\"$why\" $SUMMARY"
+    case $why in
+        done*) rt_status "Reboot test done: $SUM_ATTEMPTS reboots, $SUM_HUNG hung. See GAMES/PaperPlane/reboot-test-done.txt" ;;
+        *) rt_status "Reboot test stopped: $SUM_ATTEMPTS reboots, $SUM_HUNG hung. See GAMES/PaperPlane/reboot-test-done.txt" ;;
+    esac
+    rm -f "$RT_ACTIVE"
+    : >"$RUN_DIR/reboottest.finished"
+    wake_logger reboot-test
+}
+
+# ----------------------------------------------------------------- the watcher
+
+# Ends the test on the first button press of any input device: EV_KEY with value 1. Up to 20
+# events per read, so a stick that moves costs one dd and one od per 20 events, not per event.
+watch_device() {
+    local node code
+    node=$1
+    exec 3<"$DEV/input/$node" || exit 1
+    while :; do
+        set -- $(dd bs=480 count=1 <&3 2>/dev/null | od -A n -v -t u1)
+        [ "$#" -ge 24 ] || exit 1
+        while [ "$#" -ge 24 ]; do
+            if [ "${17}" = 1 ] && [ "${18}" = 0 ] && [ "${21}" = 1 ] && [ "${22}" = 0 ] \
+                && [ "${23}" = 0 ] && [ "${24}" = 0 ]; then
+                code=$(( ${19} | (${20} << 8) ))
+                printf 'code=%s node=%s\n' "$code" "$node" >"$RUN_DIR/reboottest.stop"
+                exit 0
+            fi
+            shift 24
+        done
+    done
+}
+
+job_watch() {
+    local node name n
+    cat "$PROC/bus/input/devices" >"$RUN_DIR/reboottest.inputs.raw" 2>/dev/null || exit 1
+    parse_input_devices <"$RUN_DIR/reboottest.inputs.raw" >"$RUN_DIR/reboottest.inputs"
+    n=0
+    while IFS="$TAB" read -r node name; do
+        [ -e "$DEV/input/$node" ] || continue
+        ( watch_device "$node" ) </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err" &
+        n=$(( n + 1 ))
+    done <"$RUN_DIR/reboottest.inputs"
+    printf '%s\n' "$n" >"$RUN_DIR/reboottest.readers"
+    wait
+}
+
+# In its own session (setsid execs without forking here, as for inputd), so one KILL to the
+# group ends every reader and its dd.
+start_watch() {
+    rm -f "$RT_STOP"
+    setsid "$SELF" __watch </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err" &
+    WATCH_SID=$!
+}
+
+stop_watch() {
+    is_uint "${WATCH_SID:-}" || return 0
+    kill -KILL "-$WATCH_SID" 2>/dev/null
+    kill -KILL "$WATCH_SID" 2>/dev/null
+    WATCH_SID=
+}
+
+# ------------------------------------------------------------------- Wi-Fi
+
+read_summary() {
+    local k v
+    SUM_WIFI=; SUM_LINK=; SUM_CONNECTED=0
+    [ -r "$WIFI_SUMMARY" ] || return 0
+    while IFS='=' read -r k v; do
+        case $k in
+            wifi) SUM_WIFI=$v ;;
+            link) SUM_LINK=$v ;;
+            connected) SUM_CONNECTED=$v ;;
+        esac
+    done <"$WIFI_SUMMARY"
+}
+
+# Wi-Fi on for this boot only (ppwifi's boot path, which never saves the choice), then up to
+# RT_WIFI_WAIT for a lease. With ssid= in the file and no saved network, one connect, as the
+# selftest does. Sets WIFI_RESULT and WIFI_UP (the uptime it connected, or gave up).
+wifi_on_cycle() {
+    local n asked list
+    WIFI_RESULT=
+    if [ ! -r "$WIFI_DEVICE_CONF" ]; then
+        WIFI_RESULT=unavailable
+        uptime_now; WIFI_UP=$UPTIME_NOW
+        return 0
+    fi
+    uptime_now; to_ms "$UPTIME_NOW"; WIFI_T0=$MS
+    if [ "$RT_MODE" = normal ]; then
+        "$LIB/ppwifi" boot </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err"
+        rt_log "wifi: the usual start (saved on)"
+    else
+        "$LIB/ppwifi" boot on </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err"
+        rt_log "wifi on requested (not saved)"
+    fi
+    n=0; asked=0
+    while [ "$n" -lt "$RT_WIFI_WAIT" ]; do
+        stopped && return 1
+        read_summary
+        if [ "$SUM_CONNECTED" = 1 ]; then
+            uptime_now; WIFI_UP=$UPTIME_NOW; to_ms "$UPTIME_NOW"
+            WIFI_RESULT="connected/$(( MS - WIFI_T0 ))ms"
+            rt_log "wifi $WIFI_RESULT"
+            return 0
+        fi
+        if [ "$asked" = 0 ] && [ "$SUM_WIFI" = on ] && [ -n "$RT_SSID" ] && [ "$RT_PSK_STATE" != removed ]; then
+            asked=1
+            list=$("$LIB/ppwifi" list 2>/dev/null)
+            if [ -z "$list" ]; then
+                "$LIB/ppwifi" connect "$RT_SSID" "$RT_PSK" </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err"
+                rt_log "wifi connect requested: no saved network, ssid from the file, psk=$([ -n "$RT_PSK" ] && echo set || echo none)"
+            fi
+        fi
+        [ "$SUM_WIFI" = stuck ] && break
+        sleep 0.5
+        n=$(( n + 5 ))
+    done
+    uptime_now; WIFI_UP=$UPTIME_NOW
+    WIFI_RESULT="not_connected/wifi=${SUM_WIFI:-none},link=${SUM_LINK:-none}"
+    rt_log "wifi $WIFI_RESULT after $n tenths"
+    return 0
+}
+
+# When the test ends in a boot: the saved choice for the rest of it.
+wifi_restore() {
+    [ -r "$WIFI_DEVICE_CONF" ] || return 0
+    [ -e "$RUN_DIR/shutting_down" ] && return 0
+    read_first_line "$WIFI_ENABLED"
+    if [ "$LINE" = 1 ]; then
+        "$LIB/ppwifi" boot </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err"
+        rt_log "wifi: the saved choice (on) for the rest of this boot"
+    elif [ "${KIND:-off}" = on ]; then
+        "$LIB/ppwifi" off </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err"
+        rt_log "wifi: off again, as saved"
+    fi
+}
+
+# ------------------------------------------------------------- the text menu
+
+# The frontend leaves for the text menu, as after F+Start: "menu" in the request file, then
+# SIGTERM to its program (the session leader's children; the leader itself if it has none), so
+# that a start.sh shell isn't ended first and pp-menu runs its own exit (src/core/main.c finish).
+to_text_menu() {
+    local leader kids f line n
+    read_first_line "$FRONTEND_PID_FILE"
+    leader=$LINE
+    is_uint "$leader" || { rt_log "text menu: no frontend running"; return 0; }
+    [ -e "$RUN_DIR/shutting_down" ] && return 1
+    printf 'menu\n' >"$REQUEST_FILE"
+    kids=
+    for f in "$PROC"/[0-9]*/stat; do
+        line=
+        IFS= read -r line <"$f" 2>/dev/null || [ -n "$line" ] || continue
+        set -- ${line##*) }
+        [ "${2:-}" = "$leader" ] && kids="$kids ${line%% *}"
+    done
+    [ -n "$kids" ] || kids=$leader
+    kill -TERM $kids 2>/dev/null
+    n=0
+    while kill -0 "$leader" 2>/dev/null && [ "$n" -lt "$RT_SWITCH_WAIT" ]; do
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    if kill -0 "$leader" 2>/dev/null; then
+        rt_log "text menu: the frontend did not leave in $n tenths (the reboot stops it)"
+    else
+        rt_log "text menu: the frontend left in $n tenths"
+    fi
+}
+
+# ------------------------------------------------------------------- a cycle
+
+kind_text() {
+    if [ "$KIND" = on ]; then
+        case $WIFI_RESULT in
+            connected*) KIND_TEXT='Wi-Fi on, connected' ;;
+            unavailable) KIND_TEXT='no Wi-Fi in this image' ;;
+            *) KIND_TEXT='Wi-Fi on, not connected' ;;
+        esac
+    else
+        KIND_TEXT='Wi-Fi off'
+    fi
+}
+
+stop_by_button() {
+    if [ -e "$RT_STOP" ]; then
+        read_first_line "$RT_STOP"
+        rt_log "stopped by a button: ${LINE:-?}"
+    fi
+    stop_watch
+    finish_test "stopped by a button at cycle $CYCLE"
+    # An early run stopped before the settled timer: that timer then does the usual start.
+    if [ -e "$RUN_DIR/reboottest.early" ] && [ ! -e "$RUN_DIR/t_settled" ]; then
+        printf 'wifi=normal\n' >"$RUN_DIR/reboottest.early"
+    else
+        wifi_restore
+    fi
+}
+
+# The next boot's classify reads the lines this reboot leaves in the kernel log (kmsg, the default
+# level): the token, shutdown.sh's pp_shutdown and powercut.sh's pp_powercut lines. pstore keeps
+# only what the kernel's consoles print. Linux 7.2 gives every console, pstore's too, only the lines
+# below the console level (kernel/printk/printk.c, printk_get_next_message), and boot.sh sets it to 1:
+# only KERN_EMERG, such as "reboot: Restarting system". So for the test's own reboots the level goes
+# to one above the default level, never lower: those lines and the kernel's warnings and errors reach
+# pstore, and also the screen, under shutdown.sh's text. Plain reboots and images without the test
+# keep level 1.
+# The file is read with cat, in one go: a sysctl file answers only a read at offset 0, later ones
+# get end of file (kernel/sysctl.c, do_proc_dointvec), and the shell's read builtin reads one byte
+# at a time, so it would see "1" alone. The level read back after the
+# write goes to the test's log (the boot record's "reboot test" section).
+console_to_pstore() {
+    local was now d
+    was=$(cat "$PROC/sys/kernel/printk" 2>/dev/null)
+    set -- $was
+    was=$*
+    if [ "$#" -ge 2 ] && is_uint "$1" && is_uint "$2" && [ "$1" -le "$2" ]; then
+        d=$2; shift 2
+        printf '%s %s %s\n' "$(( d + 1 ))" "$d" "$*" 2>/dev/null >"$PROC/sys/kernel/printk"
+    fi
+    now=$(cat "$PROC/sys/kernel/printk" 2>/dev/null)
+    set -- $now
+    rt_log "console level for pstore: ${was:-unreadable} -> ${*:-unreadable}"
+}
+
+# The reboot itself, the same for both timings: the state says "rebooting" on GAMES (synced),
+# the token goes to the kernel log, then shutdown.sh reboot, as the text menu's Reboot runs it.
+do_reboot() {
+    uptime_now; REBOOT_UP=$UPTIME_NOW
+    AT_MS=
+    read_first_line "$RUN_DIR/t3"
+    if [ -n "$LINE" ]; then
+        to_ms "$LINE"; t3=$MS
+        to_ms "$REBOOT_UP"
+        [ -n "$t3" ] && [ -n "$MS" ] && AT_MS=$(( MS - t3 ))
+    fi
+    read_first_line "$RUN_DIR/boot_no"
+    RECORD=
+    is_uint "$LINE" && RECORD=$(printf 'boot-%05d' "$LINE")
+    now_utc; REBOOT_AT=$NOW_UTC; REBOOT_EPOCH=$NOW_EPOCH
+    TOKEN="$CYCLE-${REBOOT_EPOCH:-0}-$$"
+    if [ -e "$RUN_DIR/t_settled" ]; then SETTLED=fired; else SETTLED=not_yet; fi
+    # Always written, 0 included: without it shutdown.sh would cut for the device's default.
+    printf '%s\n' "${CUT:-0}" >"$RUN_DIR/reboottest.powercut"
+    write_state rebooting
+    sync_games
+    stop_watch
+    rt_log "reboot attempt=$CYCLE kind=$KIND cut_ms=${CUT:-0} wifi=$WIFI_RESULT at_ms_after_t3=${AT_MS:-?} settled_timer=$SETTLED token=$TOKEN"
+    rt_status "Reboot test $CYCLE/$RT_CYCLES: rebooting now."
+    console_to_pstore
+    kmsg "pp_reboot_test: attempt=$CYCLE token=$TOKEN kind=$KIND cut_ms=${CUT:-0} wifi=$WIFI_RESULT at_ms=${AT_MS:-?} settled_timer=$SETTLED"
+    cd /
+    "$LIB/shutdown.sh" reboot </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err"
+    rt_log "shutdown.sh reboot returned rc=$?"
+    return 0
+}
+
+# settle_s: started by the settled timer. Wi-Fi as planned, the text menu, the countdown.
+run_cycle() {
+    local left end i max
+    start_watch
+    : >"$RUN_DIR/reboottest.active"
+    WIFI_RESULT=off
+    uptime_now; WIFI_UP=$UPTIME_NOW
+    if [ "$KIND" = on ]; then
+        rt_status "Reboot test $CYCLE/$RT_CYCLES: Wi-Fi on, connecting. Any button stops the test."
+        wifi_on_cycle || { stop_by_button; return 0; }
+    fi
+    write_state running
+    sync_games
+    stopped && { stop_by_button; return 0; }
+    kind_text
+    rt_status "Reboot test $CYCLE/$RT_CYCLES, $KIND_TEXT. Any button stops the test."
+    to_text_menu || return 0
+    # settle_s from the moment Wi-Fi connected or the boot settled, not from the switch.
+    # Also bounded by a count of 1 s steps, in case the clock can't be read.
+    to_ms "$WIFI_UP"; end=$(( ${MS:-0} + RT_SETTLE * 1000 ))
+    i=0
+    max=$(( RT_SETTLE + RT_SWITCH_WAIT / 10 + 2 ))
+    while [ "$i" -lt "$max" ]; do
+        stopped && { stop_by_button; return 0; }
+        uptime_now; to_ms "$UPTIME_NOW"
+        [ "${MS:-0}" -ge "$end" ] && break
+        left=$(( (end - ${MS:-0} + 999) / 1000 ))
+        rt_status "Reboot test $CYCLE/$RT_CYCLES, $KIND_TEXT. Reboot in $left s. Any button stops it."
+        sleep 1
+        i=$(( i + 1 ))
+    done
+    stopped && { stop_by_button; return 0; }
+    [ -e "$RUN_DIR/shutting_down" ] && return 0
+    do_reboot
+}
+
+# reboot_after_s: started by the early hook, half a second into boot.sh's timer. Only the
+# reboot is the test's: the frontend keeps running, and the settled timer does its usual work
+# at 10 s (the logger, and Wi-Fi as saved in mode normal, as planned otherwise) if the boot
+# lasts that long. The reboot comes reboot_after_s after T3, the frontend's start (its first
+# frame is about 0.04 s later), looked at every 0.1 s.
+run_early() {
+    local t3 due n max d
+    start_watch
+    : >"$RUN_DIR/reboottest.active"
+    case $RT_MODE in normal) d=normal ;; *) d=$KIND ;; esac
+    WIFI_RESULT="settled_timer:$d"
+    printf 'wifi=%s\n' "$d" >"$RUN_DIR/reboottest.early"
+    write_state running
+    sync_games
+    read_first_line "$RUN_DIR/t3"
+    to_ms "$LINE"; t3=$MS
+    if [ -z "$t3" ]; then uptime_now; to_ms "$UPTIME_NOW"; t3=${MS:-0}; rt_log "no T3 marker: timed from now"; fi
+    due=$(( t3 + RT_AFTER * 1000 ))
+    n=0
+    max=$(( RT_AFTER * 10 + 50 ))
+    rt_status "Reboot test $CYCLE/$RT_CYCLES: reboot ${RT_AFTER} s after the menu starts. Any button stops it."
+    while [ "$n" -lt "$max" ]; do
+        stopped && { stop_by_button; return 0; }
+        uptime_now; to_ms "$UPTIME_NOW"
+        [ "${MS:-0}" -ge "$due" ] && break
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    stopped && { stop_by_button; return 0; }
+    [ -e "$RUN_DIR/shutting_down" ] && return 0
+    do_reboot
+}
+
+# --------------------------------------------------------------------- boot
+
+# This boot's place in the run: the previous attempt classified, then the plan (CYCLE, KIND,
+# NEXT_KIND) written to GAMES. Returns 1 when the test has ended instead.
+plan_boot() {
+    local rc
+    mkdir -p "$RT_DIR" 2>/dev/null
+    rt_log "test file: cycles=$RT_CYCLES mode=$RT_MODE settle_s=$RT_SETTLE reboot_after_s=${RT_AFTER:-none} sd_powercut_ms=$RT_CUT cut_from=$RT_CUT_FROM control_every=${RT_CONTROL:-none} ssid=$([ -n "$RT_SSID" ] && echo set || echo none) psk=$RT_PSK_STATE"
+    retire_password
+    read_pmic
+
+    read_state
+    rc=$?
+    PREV_KIND=; PREV_WIFI=; INTERRUPTS=0; CUT_STREAK=0
+    now_utc
+    if [ "$rc" = 1 ]; then
+        RUN_ID=${NOW_UTC:-unknown}
+        rm -f "$RT_ATTEMPTS"
+        printf 'run=%s cycles=%s mode=%s settle_s=%s reboot_after_s=%s sd_powercut_ms=%s cut_from=%s control_every=%s\n' \
+            "$RUN_ID" "$RT_CYCLES" "$RT_MODE" "$RT_SETTLE" "${RT_AFTER:-none}" "$RT_CUT" "$RT_CUT_FROM" "${RT_CONTROL:-none}" >"$RT_ATTEMPTS"
+        rt_log "new run $RUN_ID"
+        CYCLE=1
+    elif [ "$rc" = 2 ]; then
+        RUN_ID=${NOW_UTC:-unknown}
+        printf 'state unreadable at %s: the run starts again at cycle 1\n' "$RUN_ID" >>"$RT_ATTEMPTS"
+        rt_log "state unreadable; starting again at cycle 1"
+        CYCLE=1
+    else
+        RUN_ID=$ST_RUN
+        # The logger picks this boot's record number at the settled timer; an early test boot
+        # doesn't wait for it.
+        if [ -n "$RT_AFTER" ]; then RECORD=; read_first_line "$RUN_DIR/boot_no"; is_uint "$LINE" && RECORD=$(printf 'boot-%05d' "$LINE")
+        else this_record; fi
+        if [ "$ST_PHASE" = rebooting ]; then
+            classify
+            uptime_now
+            gap=
+            is_uint "$ST_EPOCH" && is_uint "${NOW_EPOCH:-}" && gap=$(( NOW_EPOCH - ST_EPOCH ))
+            line="attempt=$ST_CYCLE kind=$ST_KIND cut_ms=$ST_CUT wifi=$ST_WIFI prev_kind=${ST_PREV_KIND:-none} prev_wifi=${ST_PREV_WIFI:-none} result=$RESULT how=$HOW"
+            line="$line at_ms_after_t3=${ST_AT_MS:-?} reboot_at=${ST_AT:-?} reboot_up=${ST_UP:-?} back_at=${NOW_UTC:-?} back_up=$UPTIME_NOW gap_s=${gap:-?}"
+            line="$line${TIMES:+ $TIMES} boot_mode=$BOOT_MODE glb_rst_st=$GLB_RST_ST pstore=${PS_FILES:-none} pmic=${PMIC:-?} record=${PS_RECORD:-${ST_RECORD:-?}} next_record=${RECORD:-?}"
+            printf '%s\n' "$line" >>"$RT_ATTEMPTS"
+            rt_log "$line"
+            PREV_KIND=$ST_KIND; PREV_WIFI=$ST_WIFI
+            CYCLE=$(( ST_CYCLE + 1 ))
+            # Power-cut reboots that hang, in a row (control reboots between them don't count
+            # either way): two, and the test stops, so a cut that doesn't help costs only two
+            # restarts by hand.
+            CUT_STREAK=$ST_STREAK
+            if [ "$ST_CUT" -gt 0 ]; then
+                if [ "$RESULT" = hung ]; then CUT_STREAK=$(( ST_STREAK + 1 )); else CUT_STREAK=0; fi
+            fi
+            if [ "$CUT_STREAK" -ge 2 ]; then
+                wake_logger reboot-test
+                finish_test "stopped: $CUT_STREAK power-cut reboots in a row hung"
+                return 1
+            fi
+        else
+            # The test boot never reached its reboot: a power cut, a crash, a hang before the
+            # countdown ended. Not an attempt; the same cycle runs again.
+            read_pstore
+            read_reset_reason
+            INTERRUPTS=$(( ST_INTERRUPTS + 1 ))
+            line="interrupted cycle=$ST_CYCLE kind=$ST_KIND wifi=$ST_WIFI back_at=${NOW_UTC:-?} boot_mode=$BOOT_MODE glb_rst_st=$GLB_RST_ST pstore=${PS_FILES:-none} pmic=${PMIC:-?} record=${ST_RECORD:-?} next_record=${RECORD:-?}"
+            printf '%s\n' "$line" >>"$RT_ATTEMPTS"
+            rt_log "$line"
+            PREV_KIND=$ST_PREV_KIND; PREV_WIFI=$ST_PREV_WIFI
+            CYCLE=$ST_CYCLE
+            CUT_STREAK=$ST_STREAK
+            if [ "$INTERRUPTS" -ge "$RT_MAX_INTERRUPTS" ]; then
+                finish_test "stopped: $INTERRUPTS test boots in a row ended before their reboot"
+                return 1
+            fi
+        fi
+    fi
+    wake_logger reboot-test
+
+    if [ "$CYCLE" -gt "$RT_CYCLES" ]; then
+        finish_test "done after $RT_CYCLES cycles"
+        return 1
+    fi
+    kind_of "$CYCLE"; KIND=$KIND_OF
+    kind_of $(( CYCLE + 1 )); NEXT_KIND=$KIND_OF
+    cut_of "$CYCLE"; CUT=$CUT_OF
+    cut_of $(( CYCLE + 1 )); NEXT_CUT=$CUT_OF
+    TOKEN=; REBOOT_AT=; REBOOT_EPOCH=; REBOOT_UP=; AT_MS=; WIFI_RESULT=pending
+    write_state running
+    sync_games
+    rt_log "cycle=$CYCLE of $RT_CYCLES kind=$KIND next_kind=$NEXT_KIND cut_ms=$CUT next_cut_ms=$NEXT_CUT settle_s=$RT_SETTLE reboot_after_s=${RT_AFTER:-none}"
+    return 0
+}
+
+report_bad_file() {
+    rt_log "test file not used: $RT_BAD"
+    rt_status "Reboot test file not used: $RT_BAD"
+    wake_logger reboot-test
+}
+
+# The settled timer in reboot_after_s mode: the early runner has the boot; this only does the
+# usual Wi-Fi start (exit 1) or the planned one (exit 0). If the early hook never ran (GAMES was
+# not mounted yet), the runner starts now and reboots as soon as it is due.
+settled_in_early_mode() {
+    local n d
+    n=0
+    while [ ! -e "$RUN_DIR/reboottest.early" ] && [ "$n" -lt 30 ]; do sleep 0.1; n=$(( n + 1 )); done
+    if [ ! -e "$RUN_DIR/reboottest.early" ]; then
+        rt_log "settled timer: no early run yet; starting it now"
+        "$SELF" early </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err" &
+        n=0
+        while [ ! -e "$RUN_DIR/reboottest.early" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$(( n + 1 )); done
+    fi
+    read_first_line "$RUN_DIR/reboottest.early"
+    d=${LINE#wifi=}
+    uptime_now
+    rt_log "settled timer at uptime $UPTIME_NOW: wifi=${d:-none}$([ -e "$RUN_DIR/shutting_down" ] && echo ', during the shutdown')"
+    case $d in
+        on) "$LIB/ppwifi" boot on </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err"; return 0 ;;
+        off) return 0 ;;
+    esac
+    return 1
+}
+
+cmd_boot() {
+    [ -e "$RT_TEST" ] || return 1
+    if ! parse_file; then report_bad_file; return 1; fi
+    if [ -n "$RT_AFTER" ]; then
+        settled_in_early_mode
+        return $?
+    fi
+    plan_boot || return 1
+    run_cycle
+    return 0
+}
+
+# From boot.sh's early hook, in the background. Only for reboot_after_s, and once per boot.
+cmd_early() {
+    [ -e "$RT_TEST" ] || return 0
+    parse_file || return 0
+    [ -n "$RT_AFTER" ] || return 0
+    mkdir "$RUN_DIR/reboottest.early.lock" 2>/dev/null || return 0
+    if ! plan_boot; then
+        printf 'wifi=normal\n' >"$RUN_DIR/reboottest.early"
+        return 0
+    fi
+    run_early
+}
+
+# A power-off in test mode (the menu's, the kernel's at low battery): the test ends. Waits a
+# little for an end already under way, so shutdown.sh unmounts GAMES after it.
+cmd_poweroff() {
+    local n
+    if [ -d "$RT_FINISH" ]; then
+        n=0
+        while [ ! -e "$RT_FINISHED" ] && [ "$n" -lt "$RT_FINISH_WAIT" ]; do sleep 0.1; n=$(( n + 1 )); done
+        return 0
+    fi
+    [ -e "$RT_TEST" ] || return 0
+    parse_file
+    read_state
+    CYCLE=${ST_CYCLE:-?}
+    rt_log "power-off during the test"
+    finish_test "stopped by a power-off at cycle $CYCLE"
+}
+
+# ------------------------------------------------------------------- main
+
+# tests/behaviour/test_diag_shell.py sources the functions alone.
+[ "${REBOOTTEST_SOURCE_ONLY:-}" = 1 ] && return 0
+
+umask 077
+case ${1:-} in
+    boot) cmd_boot; exit $? ;;
+    early) cmd_early; exit 0 ;;
+    poweroff) cmd_poweroff; exit 0 ;;
+    __watch) job_watch; exit 0 ;;
+    *) printf 'usage: reboottest boot | early | poweroff\n' >&2; exit 2 ;;
+esac

@@ -1,0 +1,241 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] drm/bridge: dw-mipi-dsi: the RK3326 4.4 driver's D-PHY power-up order, and two boot lines
+
+PaperPlane, RK3326 mainline (R36S and A10 Mini V4).
+Without this patch, on Linux 7.2 the V4's screen sometimes stayed black
+with the system running and no kernel message that differs from a good
+boot. What 7.2 does here and the RK3326's 4.4 driver (the 4.4 BSP's
+drivers/gpu/drm/rockchip/dw-mipi-dsi.c, the one the V4 and R36S ship)
+does not:
+
+  1. 7.2 sets PHY_TXREQUESTCLKHS in command mode (dw_mipi_dsi_set_mode),
+     so the clock lane runs at high speed from before the external D-PHY
+     is powered, through the panel's power-up, reset and init sequence.
+     4.4 drops it for every low-power command and requests the high-speed
+     clock only in dw_mipi_dsi_enable, after the panel's prepare.
+  2. 7.2 waits for the PHY's lock and the clock lane's stop state before
+     it powers the external PHY (phy_ops->power_on comes last), so both
+     waits run out (10 ms each, DRM_DEBUG only), then sleeps two frames.
+     4.4 lets the PHY out of reset, powers the external PHY, then waits
+     (and logs a failure with dev_err), with no frame wait.
+
+With this patch the default is 4.4's order: the host lets the PHY out of
+reset and shutdown, waits 1.5-2 ms, powers the external PHY, waits for lock
+and the clock lane's stop state (dev_err if not), no two-frame wait, and in
+command mode the clock lane is in high speed only while a high-speed command
+goes out (LPCLK 0 otherwise). Video mode is unchanged (high-speed clock on,
+AUTO_CLKLANE_CTRL with MIPI_DSI_CLOCK_NON_CONTINUOUS). The boolean
+"paperplane,dsi-mainline-order" on the DSI node keeps 7.2's code path, for
+a comparison tree. No clock rate, lane rate, voltage or timing value
+changes.
+
+Two lines for the boot record:
+  pp_boot: dsi host ms=N order=4.4|7.2 lane_mbps=N lanes=N lock=L stop=S phy_status=0x..
+     (L, S: 1 the wait succeeded, 0 it ran out, -1 not waited separately: 7.2's order)
+  pp_boot: dsi check phy_status=0x.. int_st0=0x.. int_st1=0x.. lpclk=0x.. mode_cfg=0x..
+     (a second after the video starts; cancelled before the host is switched off)
+
+
+--- a/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
++++ b/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
+@@ -13,12 +13,15 @@
+ #include <linux/debugfs.h>
+ #include <linux/export.h>
+ #include <linux/iopoll.h>
++#include <linux/ktime.h>
+ #include <linux/math64.h>
+ #include <linux/media-bus-format.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/reset.h>
++#include <linux/workqueue.h>
+ 
+ #include <video/mipi_display.h>
+ 
+@@ -271,6 +274,11 @@
+ 
+ 	struct drm_display_mode mode;
+ 	const struct dw_mipi_dsi_plat_data *plat_data;
++
++	/* PaperPlane: 4.4's power-up order unless the tree asks for 7.2's (pp_mainline_order) */
++	bool pp_mainline_order;
++	bool pp_video;
++	struct delayed_work pp_check;
+ };
+ 
+ /*
+@@ -397,6 +405,14 @@
+ 
+ 	dsi_write(dsi, DSI_CMD_MODE_CFG, val);
+ 
++	/*
++	 * PaperPlane, 4.4's order: in command mode the clock lane runs at high
++	 * speed only while a high-speed command goes out, so a panel is reset
++	 * and set up with every lane in low power (stop state), as on 4.4.
++	 */
++	if (!dsi->pp_mainline_order && !dsi->pp_video)
++		dsi_write(dsi, DSI_LPCLK_CTRL, lpm ? 0 : PHY_TXREQUESTCLKHS);
++
+ 	val = dsi_read(dsi, DSI_VID_MODE_CFG);
+ 	if (lpm)
+ 		val |= ENABLE_LOW_POWER_CMD;
+@@ -646,6 +662,10 @@
+ 	val = PHY_TXREQUESTCLKHS;
+ 	if (dsi->mode_flags & MIPI_DSI_CLOCK_NON_CONTINUOUS)
+ 		val |= AUTO_CLKLANE_CTRL;
++	dsi->pp_video = mode_flags & MIPI_DSI_MODE_VIDEO;
++	/* PaperPlane, 4.4's order: the high-speed clock starts with the video (4.4's dw_mipi_dsi_enable) */
++	if (!dsi->pp_mainline_order && !dsi->pp_video)
++		val = 0;
+ 	dsi_write(dsi, DSI_LPCLK_CTRL, val);
+ 
+ 	dsi_write(dsi, DSI_PWR_UP, POWERUP);
+@@ -928,8 +948,60 @@
+ 				 PHY_STATUS_TIMEOUT_US);
+ 	if (ret)
+ 		DRM_DEBUG_DRIVER("failed to wait phy clk lane stop state\n");
++}
++
++/*
++ * PaperPlane: the D-PHY's power-up in the order of the RK3326's 4.4 driver
++ * (drivers/gpu/drm/rockchip/dw-mipi-dsi.c mipi_dphy_power_on): the host lets
++ * the PHY out of reset and shutdown, the external PHY is powered (its PLL and
++ * lanes), and only then the host waits for the PHY's lock and the clock lane's
++ * stop state. 7.2 waits first and powers the external PHY last, so both waits
++ * run out (10 ms each) with the PHY still off. Returns which wait succeeded.
++ */
++static void dw_mipi_dsi_pp44_dphy_enable(struct dw_mipi_dsi *dsi, int *lock_ok,
++					 int *stop_ok)
++{
++	const struct dw_mipi_dsi_phy_ops *phy_ops = dsi->plat_data->phy_ops;
++	u32 val;
++
++	dsi_write(dsi, DSI_PHY_RSTZ, PHY_ENFORCEPLL | PHY_ENABLECLK |
++		  PHY_UNRSTZ | PHY_UNSHUTDOWNZ);
++	usleep_range(1500, 2000);
++
++	if (phy_ops->power_on)
++		phy_ops->power_on(dsi->plat_data->priv_data);
++
++	*lock_ok = !readl_poll_timeout(dsi->base + DSI_PHY_STATUS, val,
++				       val & PHY_LOCK, 1000,
++				       PHY_STATUS_TIMEOUT_US);
++	if (!*lock_ok)
++		dev_err(dsi->dev, "PHY is not locked\n");
++	usleep_range(100, 200);
++
++	*stop_ok = !readl_poll_timeout(dsi->base + DSI_PHY_STATUS, val,
++				       val & PHY_STOP_STATE_CLK_LANE, 1000,
++				       PHY_STATUS_TIMEOUT_US);
++	if (!*stop_ok)
++		dev_err(dsi->dev, "clock lane is not in stop state\n");
++	udelay(10);
+ }
+ 
++/*
++ * PaperPlane: one line a second after the video starts, for the boot record:
++ * the PHY's status and the host's error bits since the PHY came up (the INT_ST
++ * registers clear on read; dw_mipi_dsi_clear_err read them at power-up).
++ */
++static void dw_mipi_dsi_pp_check(struct work_struct *work)
++{
++	struct dw_mipi_dsi *dsi = container_of(to_delayed_work(work),
++					       struct dw_mipi_dsi, pp_check);
++
++	pr_info("pp_boot: dsi check phy_status=0x%x int_st0=0x%x int_st1=0x%x lpclk=0x%x mode_cfg=0x%x\n",
++		dsi_read(dsi, DSI_PHY_STATUS), dsi_read(dsi, DSI_INT_ST0),
++		dsi_read(dsi, DSI_INT_ST1), dsi_read(dsi, DSI_LPCLK_CTRL),
++		dsi_read(dsi, DSI_MODE_CFG));
++}
++
+ static void dw_mipi_dsi_clear_err(struct dw_mipi_dsi *dsi)
+ {
+ 	dsi_read(dsi, DSI_INT_ST0);
+@@ -944,6 +1016,9 @@
+ 	struct dw_mipi_dsi *dsi = bridge_to_dsi(bridge);
+ 	const struct dw_mipi_dsi_phy_ops *phy_ops = dsi->plat_data->phy_ops;
+ 
++	/* PaperPlane: the check reads the host's registers; never with its clock off */
++	cancel_delayed_work_sync(&dsi->pp_check);
++
+ 	/*
+ 	 * Switch to command mode before panel-bridge post_disable &
+ 	 * panel unprepare.
+@@ -987,6 +1062,8 @@
+ 	void *priv_data = dsi->plat_data->priv_data;
+ 	int ret;
+ 	u32 lanes = dw_mipi_dsi_get_lanes(dsi);
++	ktime_t pp_start = ktime_get();
++	int pp_lock = -1, pp_stop = -1;
+ 
+ 	clk_prepare_enable(dsi->pclk);
+ 
+@@ -1015,15 +1092,30 @@
+ 	if (ret)
+ 		DRM_DEBUG_DRIVER("Phy init() failed\n");
+ 
+-	dw_mipi_dsi_dphy_enable(dsi);
+-
+-	dw_mipi_dsi_wait_for_two_frames(adjusted_mode);
+-
+-	/* Switch to cmd mode for panel-bridge pre_enable & panel prepare */
+-	dw_mipi_dsi_set_mode(dsi, 0);
++	if (!dsi->pp_mainline_order) {
++		/*
++		 * PaperPlane, 4.4's order (pp44_dphy_enable above); no two-frame
++		 * wait (4.4 has none: the host sends no frames in command mode),
++		 * and the clock lane stays in low power (set_mode) until the video.
++		 */
++		dw_mipi_dsi_pp44_dphy_enable(dsi, &pp_lock, &pp_stop);
++		dw_mipi_dsi_set_mode(dsi, 0);
++	} else {
++		dw_mipi_dsi_dphy_enable(dsi);
+ 
+-	if (phy_ops->power_on)
+-		phy_ops->power_on(dsi->plat_data->priv_data);
++		dw_mipi_dsi_wait_for_two_frames(adjusted_mode);
++
++		/* Switch to cmd mode for panel-bridge pre_enable & panel prepare */
++		dw_mipi_dsi_set_mode(dsi, 0);
++
++		if (phy_ops->power_on)
++			phy_ops->power_on(dsi->plat_data->priv_data);
++	}
++
++	pr_info("pp_boot: dsi host ms=%lld order=%s lane_mbps=%u lanes=%u lock=%d stop=%d phy_status=0x%x\n",
++		ktime_ms_delta(ktime_get(), pp_start),
++		dsi->pp_mainline_order ? "7.2" : "4.4", dsi->lane_mbps, lanes,
++		pp_lock, pp_stop, dsi_read(dsi, DSI_PHY_STATUS));
+ }
+ 
+ static void dw_mipi_dsi_bridge_atomic_pre_enable(struct drm_bridge *bridge,
+@@ -1056,6 +1148,8 @@
+ 	dw_mipi_dsi_set_mode(dsi, MIPI_DSI_MODE_VIDEO);
+ 	if (dsi->slave)
+ 		dw_mipi_dsi_set_mode(dsi->slave, MIPI_DSI_MODE_VIDEO);
++
++	schedule_delayed_work(&dsi->pp_check, msecs_to_jiffies(1000));
+ }
+ 
+ static enum drm_mode_status
+@@ -1206,6 +1300,10 @@
+ 
+ 	dsi->dev = dev;
+ 	dsi->plat_data = plat_data;
++	/* PaperPlane: the comparison tree's switch back to 7.2's power-up order (test trees only) */
++	dsi->pp_mainline_order = of_property_read_bool(dev->of_node,
++						       "paperplane,dsi-mainline-order");
++	INIT_DELAYED_WORK(&dsi->pp_check, dw_mipi_dsi_pp_check);
+ 
+ 	if (!plat_data->phy_ops->init || !plat_data->phy_ops->get_lane_mbps ||
+ 	    !plat_data->phy_ops->get_timing) {
+@@ -1278,6 +1376,7 @@
+ 
+ static void __dw_mipi_dsi_remove(struct dw_mipi_dsi *dsi)
+ {
++	cancel_delayed_work_sync(&dsi->pp_check);
+ 	mipi_dsi_host_unregister(&dsi->dsi_host);
+ 
+ 	pm_runtime_disable(dsi->dev);

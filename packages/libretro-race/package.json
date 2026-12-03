@@ -1,0 +1,40 @@
+{
+  "comment": "RACE, a libretro core of the custom menu (race_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-race:rk3326, libretro-race:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-race",
+  "version": "c7810dd7f172",
+  "licence": "GPL-2.0-or-later (license.txt; file headers)",
+  "source": {
+    "name": "race",
+    "repo": "https://github.com/libretro/race",
+    "commit": "c7810dd7f172827bfa2004813bc000b13786636b",
+    "file": "race-c7810dd7f172827bfa2004813bc000b13786636b.tar.gz",
+    "url": "https://codeload.github.com/libretro/race/tar.gz/c7810dd7f172827bfa2004813bc000b13786636b",
+    "sha256": "9a7c2e4041753c8235f403bfa48f93b6049509f857d45e42e0657efffbebd898",
+    "licence": "GPL-2.0-or-later (license.txt; file headers)"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-race/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "race_libretro.so"
+    ]
+  }
+}

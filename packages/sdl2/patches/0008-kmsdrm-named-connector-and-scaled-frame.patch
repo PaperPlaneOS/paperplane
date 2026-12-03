@@ -1,0 +1,868 @@
+Origin: ours (PaperPlane).
+KMSDRM: one named connector, and the frame scaled to its mode (SDL_KMSDRM_CONNECTOR, SDL_KMSDRM_SCALE_FROM)
+
+PaperPlane, for SDL2 2.32.10 (the Ports SDL2 build, tools/build_ports.sh). On a
+device with HDMI (the RG SP) the menu's picture can be on a TV. SDL's KMSDRM
+driver makes one display per connected connector, in the card's order, and a
+window goes on the first: the panel (card0-Unknown-1), whose CRTC the menu has
+turned off. Unpatched, a port opens on the dark panel, the TV keeps the menu's
+last frame, and at the exit SDL cannot put the panel's CRTC back (it has no
+buffer): "ERROR: Could not restore CRTC".
+
+SDL_KMSDRM_CONNECTOR=<name> (a hint, or the environment; the menu sets it for a
+port while its picture is on the TV): only that connector is a display, named
+as Linux names it (HDMI-A-1: drm_connector.c's type names, "-", the type's
+number), when it is connected and has modes; otherwise every connector is one,
+as before (logged once).
+
+SDL_KMSDRM_SCALE_FROM=WxH (the same way; the menu gives the panel's size): the
+display is W x H for programs (its mode, the one mode listed, the window's
+surfaces; the refresh rate is the connector's mode's), and each frame is scaled
+to the mode the CRTC runs (the menu's TV mode, left lit at the launch), filtered,
+with the aspect ratio kept and black around it. So a port sees the device's size
+(as PortMaster does) and the TV keeps its mode: no mode change on the TV at a
+port's start or end. How, in SDL_kmsdrmopengles.c: the window's surface is
+swapped as before but never shown; its new front buffer is an EGL image of the
+GBM buffer itself (EGL_NATIVE_PIXMAP_KHR, which Mesa's platform_drm.c takes as
+a gbm_bo: no copy, no dma-buf export; one image per buffer, kept), drawn once by
+a GLES 2 context of SDL's own onto a second surface at the CRTC's mode, whose
+buffers are the ones flipped. One textured draw a frame. The program's context
+and GL state are never touched; its buffer is given back a frame later, after
+the draw that read it. SDL_KMSDRM_ROTATION=180 turns the picture in the same
+draw. If the scaling cannot start it is given up (logged once) and the CRTC
+gets the connector's own W x H mode when it has one. At the exit the CRTC goes
+back to the mode it ran with its old buffer (the menu's). The mouse cursor's
+place is mapped onto the scaled picture (its image is not scaled).
+
+SDL_KMSDRM_STATS=1 (the menu sets it for a port on a test boot only): a line
+"PP_SDL frames ..." on stderr every 600 frames and at the end (the time between
+swaps; on a scaled display also the scaling's CPU time, and from one frame in
+30 its draw alone up to glFinish, after the program's own work was finished:
+those frames are serialised, a test cost only), and "PP_SDL scale ..." once
+with the sizes. Without the three hints nothing changes: the panel's path is
+the same calls in the same order, plus three hint lookups (two at the start,
+one at a window's first frame) and two tests of a flag a frame.
+
+Upstream: SDL 2.32.10 and SDL 3 have no connector choice or scaling in KMSDRM;
+ROCKNIX's SDL2 2.32.10 has only Batocera's /var/run/drmMode mode pick and shows
+ports through its compositor. Nothing of either is copied here.
+
+--- a/src/video/kmsdrm/SDL_kmsdrmmouse.c
++++ b/src/video/kmsdrm/SDL_kmsdrmmouse.c
+@@ -222,6 +222,7 @@
+         SDL_Mouse *mouse = SDL_GetMouse();
+         int x = mouse ? mouse->x : 0, y = mouse ? mouse->y : 0;
+         KMSDRM_TurnedCursorPlace(dispdata, curdata, &x, &y);
++        KMSDRM_ScalePoint(dispdata, &x, &y);
+         ret = KMSDRM_drmModeSetCursor(viddata->drm_fd, dispdata->crtc->crtc_id,
+                                       bo_handle, dispdata->cursor_w, dispdata->cursor_h);
+         if (!ret) {
+@@ -427,6 +428,8 @@
+                 /* PaperPlane: the place mirrored for the turned picture (above). */
+                 KMSDRM_TurnedCursorPlace(dispdata, (KMSDRM_CursorData *)mouse->cur_cursor->driverdata, &x, &y);
+             }
++            /* PaperPlane: on a scaled display, the place on the CRTC's mode (SDL_kmsdrmvideo.h). */
++            KMSDRM_ScalePoint(dispdata, &x, &y);
+             ret = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc->crtc_id, x, y);
+ 
+             if (ret) {
+@@ -491,7 +494,13 @@
+             /* PaperPlane: the place mirrored for the turned picture (above). */
+             int x = mouse->x, y = mouse->y;
+             KMSDRM_TurnedCursorPlace(dispdata, (KMSDRM_CursorData *)mouse->cur_cursor->driverdata, &x, &y);
++            KMSDRM_ScalePoint(dispdata, &x, &y);
+             ret = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc->crtc_id, x, y);
++        } else if (dispdata->scaled) {
++            /* PaperPlane: on a scaled display, the place on the CRTC's mode (SDL_kmsdrmvideo.h). */
++            int x = mouse->x, y = mouse->y;
++            KMSDRM_ScalePoint(dispdata, &x, &y);
++            ret = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc->crtc_id, x, y);
+         } else {
+             ret = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc->crtc_id, mouse->x, mouse->y);
+         }
+--- a/src/video/kmsdrm/SDL_kmsdrmopengles.c
++++ b/src/video/kmsdrm/SDL_kmsdrmopengles.c
+@@ -259,9 +259,468 @@
+     }
+     r->Viewport(0, 0, width, height);
+     r->DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++    return SDL_TRUE;
++}
++
++/* PaperPlane: the frame scaled to the connector's mode, on a scaled display (SDL_KMSDRM_SCALE_FROM,
++   SDL_kmsdrmvideo.c KMSDRM_AddDisplay; PaperPlane's menu sets it, with SDL_KMSDRM_CONNECTOR, for a
++   port while the menu's picture is on a TV: the port keeps the device's size and the TV its mode).
++   The program draws into the window's surface at its own size, as on the device. At each swap that
++   surface is swapped (nothing is shown from it), its new front buffer becomes a texture (an EGL
++   image of the GBM buffer itself, EGL_NATIVE_PIXMAP_KHR: Mesa's platform_drm.c takes a gbm_bo, no
++   copy and no dma-buf export; one image and texture per buffer, kept), and a GLES 2 context of
++   SDL's own draws it once, filtered, onto a second surface at the connector's mode, inside
++   scale_x, scale_y, scale_w x scale_h (the aspect ratio kept) with black around it; that surface's
++   buffers are the ones shown (windata->scan_gs). One textured draw a frame is the whole cost. The
++   program's context and GL state are never touched; its buffer is given back one frame later, after
++   the draw that read it. With SDL_KMSDRM_ROTATION=180 the same draw turns the picture (no second
++   pass). If the context, the surface or an image cannot be made the scaling is given up (logged
++   once) and the CRTC gets the connector's own mode of the program's size, when it has one. */
++#ifndef EGL_NATIVE_PIXMAP_KHR
++#define EGL_NATIVE_PIXMAP_KHR 0x30B0
++#endif
++#define KMSDRM_SCALE_IMAGES 4
++typedef struct KMSDRM_Scale
++{
++    EGLContext context;
++    EGLSurface surface;
++    GLuint program;
++    struct
++    {
++        struct gbm_bo *bo;
++        void *image;
++        GLuint texture;
++    } image[KMSDRM_SCALE_IMAGES];
++    int next_image;
++    struct gbm_bo *held; /* the program's buffer the last draw read: given back at the next */
++    void *(EGLAPIENTRY *CreateImage)(EGLDisplay, EGLContext, EGLenum, EGLClientBuffer, const EGLint *);
++    EGLBoolean (EGLAPIENTRY *DestroyImage)(EGLDisplay, void *);
++    void (GL_APIENTRYP ImageTargetTexture2D)(GLenum, void *);
++    void (GL_APIENTRYP GenTextures)(GLsizei, GLuint *);
++    void (GL_APIENTRYP TexParameteri)(GLenum, GLenum, GLint);
++    void (GL_APIENTRYP BindTexture)(GLenum, GLuint);
++    void (GL_APIENTRYP Viewport)(GLint, GLint, GLsizei, GLsizei);
++    void (GL_APIENTRYP ClearColor)(GLfloat, GLfloat, GLfloat, GLfloat);
++    void (GL_APIENTRYP Clear)(GLbitfield);
++    void (GL_APIENTRYP DrawArrays)(GLenum, GLint, GLsizei);
++    void (GL_APIENTRYP Finish)(void);
++} KMSDRM_Scale;
++
++/* t: the texture's place for the quad's corner p. A GBM buffer's first row is the picture's top
++   (window surfaces are drawn with y = 0 at the top, Mesa's st_atom_framebuffer.c), and the top of
++   the scaling's surface is y = +1, so t.y runs against p.y; f = (-1, 1) turns it 180 degrees. */
++static const char scale_vertex[] =
++    "attribute vec2 p;\n"
++    "uniform vec2 f;\n"
++    "varying highp vec2 t;\n"
++    "void main() { t = vec2(0.5) + vec2(f.x * p.x, -f.y * p.y) * 0.5; gl_Position = vec4(p, 0.0, 1.0); }\n";
++
++/* The frame log (SDL_KMSDRM_STATS=1, a hint or the environment; PaperPlane's menu sets it for a
++   port on a test boot only): every 600 frames and at the end a line on stderr, "PP_SDL frames",
++   with the time between swaps (avg, max), how long the scaling took on the CPU (make current, draw,
++   swap, back: avg, max) and, from one frame in 30, the scaling's draw alone up to its glFinish
++   after the program's own work was finished first (so those frames are serialised: a test cost
++   only). On a display that is not scaled only the time between swaps. */
++typedef struct KMSDRM_Stats
++{
++    Uint32 frames, total, scaled, samples;
++    Uint64 last, gap_sum, gap_max, cpu_sum, cpu_max, gpu_sum, gpu_max, t_start;
++    void (GL_APIENTRYP Finish)(void);
++} KMSDRM_Stats;
++
++static double KMSDRM_StatsMs(Uint64 ticks)
++{
++    return (double)ticks * 1000.0 / (double)SDL_GetPerformanceFrequency();
++}
++
++static void KMSDRM_StatsLine(KMSDRM_Stats *st, const char *why)
++{
++    if (!st->frames) {
++        return;
++    }
++    fprintf(stderr, "PP_SDL frames why=%s n=%u total=%u gap_avg_ms=%.2f gap_max_ms=%.2f", why, (unsigned)st->frames,
++            (unsigned)st->total, KMSDRM_StatsMs(st->gap_sum) / (st->frames > 1 ? st->frames - 1 : 1),
++            KMSDRM_StatsMs(st->gap_max));
++    if (st->scaled) {
++        fprintf(stderr, " scale_cpu_avg_ms=%.3f scale_cpu_max_ms=%.3f", KMSDRM_StatsMs(st->cpu_sum) / st->scaled,
++                KMSDRM_StatsMs(st->cpu_max));
++    }
++    if (st->samples) {
++        fprintf(stderr, " scale_gpu_samples=%u scale_gpu_avg_ms=%.3f scale_gpu_max_ms=%.3f", (unsigned)st->samples,
++                KMSDRM_StatsMs(st->gpu_sum) / st->samples, KMSDRM_StatsMs(st->gpu_max));
++    }
++    fprintf(stderr, "\n");
++    fflush(stderr);
++    st->frames = st->scaled = st->samples = 0;
++    st->gap_sum = st->gap_max = st->cpu_sum = st->cpu_max = st->gpu_sum = st->gpu_max = 0;
++}
++
++void KMSDRM_GLES_StatsDestroy(SDL_WindowData *windata)
++{
++    KMSDRM_Stats *st = (KMSDRM_Stats *)windata->stats_data;
++    if (!st) {
++        return;
++    }
++    KMSDRM_StatsLine(st, "end");
++    SDL_free(st);
++    windata->stats_data = NULL;
++    windata->stats = 0;
++}
++
++/* The frame log's data, made at the first swap when asked for; NULL without it. */
++static KMSDRM_Stats *KMSDRM_GLES_Stats(SDL_WindowData *windata)
++{
++    if (windata->stats == 0) {
++        windata->stats = SDL_GetHintBoolean("SDL_KMSDRM_STATS", SDL_FALSE) ? 1 : -1;
++        if (windata->stats > 0) {
++            KMSDRM_Stats *st = (KMSDRM_Stats *)SDL_calloc(1, sizeof(*st));
++            if (st) {
++                st->Finish = SDL_GL_GetProcAddress("glFinish");
++            }
++            windata->stats_data = st;
++            if (!st) {
++                windata->stats = -1;
++            }
++        }
++    }
++    return (KMSDRM_Stats *)windata->stats_data;
++}
++
++static void KMSDRM_GLES_StatsSwap(KMSDRM_Stats *st)
++{
++    Uint64 now = SDL_GetPerformanceCounter();
++    if (st->last) {
++        Uint64 gap = now - st->last;
++        st->gap_sum += gap;
++        if (gap > st->gap_max) {
++            st->gap_max = gap;
++        }
++    }
++    st->last = now;
++    st->total++;
++    if (++st->frames >= 600) {
++        KMSDRM_StatsLine(st, "600");
++    }
++}
++
++void KMSDRM_GLES_ScaleDestroy(_THIS, SDL_WindowData *windata)
++{
++    KMSDRM_Scale *sc = (KMSDRM_Scale *)windata->scale_data;
++    int i;
++
++    if (sc) {
++        EGLDisplay display = _this->egl_data ? _this->egl_data->egl_display : EGL_NO_DISPLAY;
++        for (i = 0; i < KMSDRM_SCALE_IMAGES; i++) {
++            if (sc->image[i].image && display != EGL_NO_DISPLAY) {
++                sc->DestroyImage(display, sc->image[i].image);
++            }
++        }
++        if (sc->held) {
++            KMSDRM_gbm_surface_release_buffer(windata->gs, sc->held);
++        }
++        if (display != EGL_NO_DISPLAY) {
++            if (sc->context != EGL_NO_CONTEXT) {
++                _this->egl_data->eglDestroyContext(display, sc->context);
++            }
++            if (sc->surface != EGL_NO_SURFACE) {
++                _this->egl_data->eglDestroySurface(display, sc->surface);
++            }
++        }
++        SDL_free(sc);
++        windata->scale_data = NULL;
++    }
++    if (windata->scan_gs) {
++        KMSDRM_gbm_surface_destroy(windata->scan_gs);
++        windata->scan_gs = NULL;
++    }
++    if (windata->scale > 0) {
++        windata->scale = 0; /* made again with the next surfaces */
++    }
++}
++
++/* With sc->context current on its surface: the program and the GL entry points. */
++static SDL_bool KMSDRM_GLES_ScaleInitGL(KMSDRM_Scale *sc, SDL_bool turned)
++{
++    GLuint (GL_APIENTRYP CreateShader)(GLenum) = SDL_GL_GetProcAddress("glCreateShader");
++    void (GL_APIENTRYP ShaderSource)(GLuint, GLsizei, const GLchar *const *, const GLint *) = SDL_GL_GetProcAddress("glShaderSource");
++    void (GL_APIENTRYP CompileShader)(GLuint) = SDL_GL_GetProcAddress("glCompileShader");
++    GLuint (GL_APIENTRYP CreateProgram)(void) = SDL_GL_GetProcAddress("glCreateProgram");
++    void (GL_APIENTRYP AttachShader)(GLuint, GLuint) = SDL_GL_GetProcAddress("glAttachShader");
++    void (GL_APIENTRYP BindAttribLocation)(GLuint, GLuint, const GLchar *) = SDL_GL_GetProcAddress("glBindAttribLocation");
++    void (GL_APIENTRYP LinkProgram)(GLuint) = SDL_GL_GetProcAddress("glLinkProgram");
++    void (GL_APIENTRYP GetProgramiv)(GLuint, GLenum, GLint *) = SDL_GL_GetProcAddress("glGetProgramiv");
++    GLint (GL_APIENTRYP GetUniformLocation)(GLuint, const GLchar *) = SDL_GL_GetProcAddress("glGetUniformLocation");
++    void (GL_APIENTRYP Uniform1i)(GLint, GLint) = SDL_GL_GetProcAddress("glUniform1i");
++    void (GL_APIENTRYP Uniform2f)(GLint, GLfloat, GLfloat) = SDL_GL_GetProcAddress("glUniform2f");
++    void (GL_APIENTRYP UseProgram)(GLuint) = SDL_GL_GetProcAddress("glUseProgram");
++    void (GL_APIENTRYP VertexAttribPointer)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void *) = SDL_GL_GetProcAddress("glVertexAttribPointer");
++    void (GL_APIENTRYP EnableVertexAttribArray)(GLuint) = SDL_GL_GetProcAddress("glEnableVertexAttribArray");
++    GLuint vs, fs;
++    GLint linked = 0;
++    const GLchar *src;
++
++    sc->ImageTargetTexture2D = SDL_GL_GetProcAddress("glEGLImageTargetTexture2DOES");
++    sc->GenTextures = SDL_GL_GetProcAddress("glGenTextures");
++    sc->TexParameteri = SDL_GL_GetProcAddress("glTexParameteri");
++    sc->BindTexture = SDL_GL_GetProcAddress("glBindTexture");
++    sc->Viewport = SDL_GL_GetProcAddress("glViewport");
++    sc->ClearColor = SDL_GL_GetProcAddress("glClearColor");
++    sc->Clear = SDL_GL_GetProcAddress("glClear");
++    sc->DrawArrays = SDL_GL_GetProcAddress("glDrawArrays");
++    sc->Finish = SDL_GL_GetProcAddress("glFinish");
++    if (!CreateShader || !ShaderSource || !CompileShader || !CreateProgram || !AttachShader || !BindAttribLocation ||
++        !LinkProgram || !GetProgramiv || !GetUniformLocation || !Uniform1i || !Uniform2f || !UseProgram ||
++        !VertexAttribPointer || !EnableVertexAttribArray || !sc->ImageTargetTexture2D || !sc->GenTextures ||
++        !sc->TexParameteri || !sc->BindTexture || !sc->Viewport || !sc->ClearColor || !sc->Clear ||
++        !sc->DrawArrays || !sc->Finish) {
++        return SDL_FALSE;
++    }
++    vs = CreateShader(GL_VERTEX_SHADER);
++    src = scale_vertex;
++    ShaderSource(vs, 1, &src, NULL);
++    CompileShader(vs);
++    fs = CreateShader(GL_FRAGMENT_SHADER);
++    src = rot180_fragment; /* the same: the texture's colour, opaque */
++    ShaderSource(fs, 1, &src, NULL);
++    CompileShader(fs);
++    sc->program = CreateProgram();
++    AttachShader(sc->program, vs);
++    AttachShader(sc->program, fs);
++    BindAttribLocation(sc->program, 0, "p");
++    LinkProgram(sc->program);
++    GetProgramiv(sc->program, GL_LINK_STATUS, &linked);
++    if (!linked) {
++        return SDL_FALSE;
++    }
++    UseProgram(sc->program);
++    Uniform1i(GetUniformLocation(sc->program, "s"), 0);
++    Uniform2f(GetUniformLocation(sc->program, "f"), turned ? -1.0f : 1.0f, turned ? -1.0f : 1.0f);
++    VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, rot180_quad);
++    EnableVertexAttribArray(0);
++    sc->ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++    /* Blending, depth, stencil, scissor and culling are off in a new context. */
++    return SDL_TRUE;
++}
++
++/* The connector's own mode of the program's size, for a scaling given up: the refresh rate nearest
++   the mode the CRTC ran, never interlaced or double-scanned. SDL_FALSE when it has none. */
++static SDL_bool KMSDRM_GLES_ScaleFallback(SDL_DisplayData *dispdata)
++{
++    drmModeConnector *conn = dispdata->connector;
++    int i, best = -1;
++    unsigned best_d = 0;
++
++    for (i = 0; i < conn->count_modes; i++) {
++        const drmModeModeInfo *m = &conn->modes[i];
++        unsigned d = m->vrefresh > dispdata->scan_mode.vrefresh ? m->vrefresh - dispdata->scan_mode.vrefresh
++                                                                : dispdata->scan_mode.vrefresh - m->vrefresh;
++        if (m->hdisplay != dispdata->mode.hdisplay || m->vdisplay != dispdata->mode.vdisplay ||
++            (m->flags & (DRM_MODE_FLAG_INTERLACE | DRM_MODE_FLAG_DBLSCAN))) {
++            continue;
++        }
++        if (best < 0 || d < best_d) {
++            best = i;
++            best_d = d;
++        }
++    }
++    if (best < 0) {
++        return SDL_FALSE;
++    }
++    dispdata->scan_mode = conn->modes[best];
++    dispdata->scale_x = dispdata->scale_y = 0;
++    dispdata->scale_w = dispdata->mode.hdisplay;
++    dispdata->scale_h = dispdata->mode.vdisplay;
+     return SDL_TRUE;
++}
++
++/* The first swap of a scaled display's surfaces: the scaling's surface at the connector's mode,
++   its context and program. SDL_TRUE when on; SDL_FALSE given up (logged, the fallback mode set when
++   there is one). The program's context is current again either way. */
++static SDL_bool KMSDRM_GLES_ScaleInit(_THIS, SDL_WindowData *windata, SDL_DisplayData *dispdata)
++{
++    SDL_VideoData *viddata = ((SDL_VideoData *)_this->driverdata);
++    EGLDisplay display = _this->egl_data->egl_display;
++    static const EGLint attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
++    const char *hint = SDL_GetHint("SDL_KMSDRM_ROTATION");
++    SDL_bool turned = (hint && SDL_strcmp(hint, "180") == 0) ? SDL_TRUE : SDL_FALSE;
++    KMSDRM_Scale *sc = (KMSDRM_Scale *)SDL_calloc(1, sizeof(*sc));
++    EGLenum api = _this->egl_data->eglQueryAPI();
++    const char *why = NULL;
++
++    windata->scale = 1;
++    windata->scale_data = sc;
++    if (!sc) {
++        why = "out of memory";
++        goto fail;
++    }
++    sc->context = EGL_NO_CONTEXT;
++    sc->surface = EGL_NO_SURFACE;
++    sc->CreateImage = _this->egl_data->eglGetProcAddress("eglCreateImageKHR");
++    sc->DestroyImage = _this->egl_data->eglGetProcAddress("eglDestroyImageKHR");
++    if (!sc->CreateImage || !sc->DestroyImage) {
++        why = "no EGL images";
++        goto fail;
++    }
++    windata->scan_gs = KMSDRM_gbm_surface_create(viddata->gbm_dev, dispdata->scan_mode.hdisplay,
++                                                 dispdata->scan_mode.vdisplay, GBM_FORMAT_ARGB8888,
++                                                 GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
++    if (!windata->scan_gs) {
++        why = "no GBM surface";
++        goto fail;
++    }
++    /* The window's config, without SDL's surface attributes (an sRGB surface would encode the
++       picture a second time). */
++    sc->surface = _this->egl_data->eglCreateWindowSurface(display, _this->egl_data->egl_config,
++                                                          (NativeWindowType)windata->scan_gs, NULL);
++    if (sc->surface == EGL_NO_SURFACE) {
++        why = "no EGL surface";
++        goto fail;
++    }
++    _this->egl_data->eglBindAPI(EGL_OPENGL_ES_API);
++    sc->context = _this->egl_data->eglCreateContext(display, _this->egl_data->egl_config, EGL_NO_CONTEXT, attribs);
++    _this->egl_data->eglBindAPI(api);
++    if (sc->context == EGL_NO_CONTEXT || !_this->egl_data->eglMakeCurrent(display, sc->surface, sc->surface, sc->context)) {
++        why = "no GLES 2 context";
++        goto fail;
++    }
++    if (!KMSDRM_GLES_ScaleInitGL(sc, turned)) {
++        why = "no GL program";
++        goto fail;
++    }
++    SDL_EGL_MakeCurrent(_this, windata->egl_surface, SDL_GL_GetCurrentContext());
++    if (windata->stats > 0) {
++        fprintf(stderr, "PP_SDL scale from=%dx%d to=%dx%d at=%d,%d mode=%dx%d@%u turned=%d\n", dispdata->mode.hdisplay,
++                dispdata->mode.vdisplay, dispdata->scale_w, dispdata->scale_h, dispdata->scale_x, dispdata->scale_y,
++                dispdata->scan_mode.hdisplay, dispdata->scan_mode.vdisplay, (unsigned)dispdata->scan_mode.vrefresh, turned);
++    }
++    return SDL_TRUE;
++
++fail:
++    SDL_EGL_MakeCurrent(_this, windata->egl_surface, SDL_GL_GetCurrentContext());
++    {
++        EGLint err = _this->egl_data->eglGetError();
++        KMSDRM_GLES_ScaleDestroy(_this, windata);
++        windata->scale = -1;
++        if (KMSDRM_GLES_ScaleFallback(dispdata)) {
++            SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: scaling given up (%s, EGL 0x%x): mode %dx%d@%u", why,
++                         (unsigned)err, dispdata->scan_mode.hdisplay, dispdata->scan_mode.vdisplay,
++                         (unsigned)dispdata->scan_mode.vrefresh);
++        } else {
++            SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: scaling given up (%s, EGL 0x%x), no %dx%d mode", why,
++                         (unsigned)err, dispdata->mode.hdisplay, dispdata->mode.vdisplay);
++        }
++    }
++    return SDL_FALSE;
++}
++
++/* The program's buffer's image and texture, made the first time it is seen. 0 when it cannot be. */
++static GLuint KMSDRM_GLES_ScaleTexture(_THIS, KMSDRM_Scale *sc, struct gbm_bo *bo)
++{
++    int i, k;
++    for (i = 0; i < KMSDRM_SCALE_IMAGES; i++) {
++        if (sc->image[i].bo == bo) {
++            return sc->image[i].texture;
++        }
++    }
++    k = sc->next_image;
++    sc->next_image = (k + 1) % KMSDRM_SCALE_IMAGES;
++    if (sc->image[k].image) { /* more buffers than places: the oldest goes (not seen with Mesa's GBM) */
++        sc->DestroyImage(_this->egl_data->egl_display, sc->image[k].image);
++        sc->image[k].image = NULL;
++        sc->image[k].bo = NULL;
++    }
++    sc->image[k].image = sc->CreateImage(_this->egl_data->egl_display, EGL_NO_CONTEXT, EGL_NATIVE_PIXMAP_KHR,
++                                         (EGLClientBuffer)bo, NULL);
++    if (!sc->image[k].image) {
++        return 0;
++    }
++    if (!sc->image[k].texture) {
++        sc->GenTextures(1, &sc->image[k].texture);
++    }
++    sc->BindTexture(GL_TEXTURE_2D, sc->image[k].texture);
++    sc->ImageTargetTexture2D(GL_TEXTURE_2D, sc->image[k].image);
++    sc->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++    sc->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++    sc->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++    sc->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++    sc->image[k].bo = bo;
++    return sc->image[k].texture;
+ }
+ 
++/* One frame of a scaled display: the program's frame swapped, drawn scaled onto the scaling's
++   surface, that one swapped. Its new front buffer (locked), or NULL (logged; nothing to show). */
++static struct gbm_bo *KMSDRM_GLES_ScaleFrame(_THIS, SDL_WindowData *windata, SDL_DisplayData *dispdata,
++                                             KMSDRM_Stats *st)
++{
++    KMSDRM_Scale *sc = (KMSDRM_Scale *)windata->scale_data;
++    EGLDisplay display = _this->egl_data->egl_display;
++    SDL_bool sample = st && st->Finish && (st->total % 30) == 0;
++    Uint64 t0, t1 = 0, t2 = 0;
++    struct gbm_bo *bo;
++    GLuint texture;
++    SDL_bool swapped;
++
++    if (sample) {
++        st->Finish(); /* the program's own work, first: the sample below is the scaling's alone */
++    }
++    if (!_this->egl_data->eglSwapBuffers(display, windata->egl_surface)) {
++        SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "eglSwapBuffers failed");
++        return NULL;
++    }
++    bo = KMSDRM_gbm_surface_lock_front_buffer(windata->gs);
++    if (!bo) {
++        SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Could not lock front buffer on GBM surface");
++        return NULL;
++    }
++    t0 = st ? SDL_GetPerformanceCounter() : 0;
++    if (!_this->egl_data->eglMakeCurrent(display, sc->surface, sc->surface, sc->context)) {
++        KMSDRM_gbm_surface_release_buffer(windata->gs, bo);
++        SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: scaling: eglMakeCurrent failed");
++        return NULL;
++    }
++    texture = KMSDRM_GLES_ScaleTexture(_this, sc, bo);
++    if (texture) {
++        if (sample) {
++            t1 = SDL_GetPerformanceCounter();
++        }
++        sc->Clear(GL_COLOR_BUFFER_BIT);
++        sc->BindTexture(GL_TEXTURE_2D, texture);
++        sc->Viewport(dispdata->scale_x, dispdata->scale_y, dispdata->scale_w, dispdata->scale_h);
++        sc->DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++        if (sample) {
++            sc->Finish();
++            t2 = SDL_GetPerformanceCounter();
++        }
++    }
++    swapped = texture && _this->egl_data->eglSwapBuffers(display, sc->surface) ? SDL_TRUE : SDL_FALSE;
++    SDL_EGL_MakeCurrent(_this, windata->egl_surface, SDL_GL_GetCurrentContext());
++    if (!swapped) {
++        KMSDRM_gbm_surface_release_buffer(windata->gs, bo);
++        SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: scaling: %s", texture ? "eglSwapBuffers failed" : "no EGL image");
++        return NULL;
++    }
++    if (sc->held) {
++        KMSDRM_gbm_surface_release_buffer(windata->gs, sc->held);
++    }
++    sc->held = bo;
++    if (st) {
++        Uint64 cpu = SDL_GetPerformanceCounter() - t0;
++        st->scaled++;
++        st->cpu_sum += cpu;
++        if (cpu > st->cpu_max) {
++            st->cpu_max = cpu;
++        }
++        if (sample && t2) {
++            st->samples++;
++            st->gpu_sum += t2 - t1;
++            if (t2 - t1 > st->gpu_max) {
++                st->gpu_max = t2 - t1;
++            }
++        }
++    }
++    return KMSDRM_gbm_surface_lock_front_buffer(windata->scan_gs);
++}
++
+ int KMSDRM_GLES_SwapWindow(_THIS, SDL_Window *window)
+ {
+     SDL_WindowData *windata = ((SDL_WindowData *)window->driverdata);
+@@ -270,6 +729,7 @@
+     KMSDRM_FBInfo *fb_info;
+     int ret = 0;
+     SDL_bool turned, swapped;
++    KMSDRM_Stats *st;
+ 
+     /* Always wait for the previous issued flip before issuing a new one,
+        even if you do async flips. */
+@@ -294,14 +754,27 @@
+         return 0;
+     }
+ 
+-    /* Release the previous front buffer */
++    /* Release the previous front buffer (PaperPlane: the scaling's surface's on a scaled display) */
+     if (windata->bo) {
+-        KMSDRM_gbm_surface_release_buffer(windata->gs, windata->bo);
++        KMSDRM_gbm_surface_release_buffer(windata->scan_gs ? windata->scan_gs : windata->gs, windata->bo);
+         windata->bo = NULL;
+     }
+ 
+     windata->bo = windata->next_bo;
+ 
++    /* PaperPlane: the frame log when asked for (above; NULL without it). */
++    st = windata->stats < 0 ? NULL : windata->stats > 0 ? (KMSDRM_Stats *)windata->stats_data
++                            : KMSDRM_GLES_Stats(windata);
++
++    /* PaperPlane: on a scaled display, the frame scaled to the connector's mode (above). */
++    if (dispdata->scaled && windata->scale >= 0 && (windata->scale > 0 || KMSDRM_GLES_ScaleInit(_this, windata, dispdata))) {
++        windata->next_bo = KMSDRM_GLES_ScaleFrame(_this, windata, dispdata, st);
++        if (!windata->next_bo) {
++            return 0;
++        }
++        goto shown;
++    }
++
+     /* PaperPlane: the picture turned 180 degrees when asked (above). */
+     turned = KMSDRM_GLES_Rot180Draw(_this, windata, dispdata->mode.hdisplay, dispdata->mode.vdisplay);
+ 
+@@ -325,6 +798,11 @@
+         return 0;
+     }
+ 
++shown:
++    if (st) {
++        KMSDRM_GLES_StatsSwap(st);
++    }
++
+     /* Get an actual usable fb for the next front buffer. */
+     fb_info = KMSDRM_FBFromBO(_this, windata->next_bo);
+     if (!fb_info) {
+@@ -344,7 +822,7 @@
+         KMSDRM_drmSetMaster(viddata->drm_fd);
+         ret = KMSDRM_drmModeSetCrtc(viddata->drm_fd,
+                                     dispdata->crtc->crtc_id, fb_info->fb_id, 0, 0,
+-                                    &dispdata->connector->connector_id, 1, &dispdata->mode);
++                                    &dispdata->connector->connector_id, 1, KMSDRM_SCAN_MODE(dispdata));
+ 
+         if (ret) {
+             if (windata->crtc_waits++ == 0) {
+--- a/src/video/kmsdrm/SDL_kmsdrmopengles.h
++++ b/src/video/kmsdrm/SDL_kmsdrmopengles.h
+@@ -41,6 +41,10 @@
+ extern int KMSDRM_GLES_SwapWindow(_THIS, SDL_Window *window);
+ /* PaperPlane: frees the 180-degree turn's context, if any (SDL_kmsdrmopengles.c). */
+ extern void KMSDRM_GLES_Rot180Destroy(_THIS, SDL_WindowData *windata);
++/* PaperPlane: frees the scaling of a scaled display and ends the frame log, if any
++   (SDL_kmsdrmopengles.c); after bo and next_bo are released, before gs is destroyed. */
++extern void KMSDRM_GLES_ScaleDestroy(_THIS, SDL_WindowData *windata);
++extern void KMSDRM_GLES_StatsDestroy(SDL_WindowData *windata);
+ extern int KMSDRM_GLES_MakeCurrent(_THIS, SDL_Window *window, SDL_GLContext context);
+ 
+ #endif /* SDL_VIDEO_DRIVER_KMSDRM */
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.c
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c
+@@ -522,6 +522,11 @@
+     target.refresh_rate = refresh_rate;
+     target.driverdata = 0; /* Initialize to 0 */
+ 
++    /* PaperPlane: a scaled display has one mode, the program's size (KMSDRM_AddDisplay). */
++    if (dispdata->scaled) {
++        return &dispdata->original_mode;
++    }
++
+     if (!SDL_GetClosestDisplayMode(SDL_atoi(display->name), &target, &closest)) {
+         return NULL;
+     } else {
+@@ -874,6 +879,35 @@
+     if (dispdata->mode.hdisplay == 0 || dispdata->mode.vdisplay == 0) {
+         ret = SDL_SetError("Couldn't get a valid connector videomode.");
+         goto cleanup;
++    }
++
++    /* PaperPlane: SDL_KMSDRM_SCALE_FROM=WxH (a hint or the environment; PaperPlane's menu sets
++       it for a port while its picture is on a TV): the display is W x H for programs and every
++       frame is scaled to the mode the CRTC runs, the aspect ratio kept (SDL_kmsdrmopengles.c).
++       W x H keeps the connector's timing otherwise (its refresh rate). Nothing changes without
++       the hint, with a malformed one, or when the CRTC's mode is already W x H. */
++    {
++        const char *hint = SDL_GetHint("SDL_KMSDRM_SCALE_FROM");
++        int w = 0, h = 0;
++        if (hint && SDL_sscanf(hint, "%dx%d", &w, &h) == 2 && w > 0 && h > 0 && w <= 8192 && h <= 8192 &&
++            (w != dispdata->mode.hdisplay || h != dispdata->mode.vdisplay)) {
++            const int mw = dispdata->mode.hdisplay, mh = dispdata->mode.vdisplay;
++            dispdata->scaled = SDL_TRUE;
++            dispdata->scan_mode = dispdata->mode;
++            if (mw * h >= mh * w) { /* bars left and right */
++                dispdata->scale_h = mh;
++                dispdata->scale_w = (int)(((Sint64)mh * w + h / 2) / h);
++            } else { /* bars above and below */
++                dispdata->scale_w = mw;
++                dispdata->scale_h = (int)(((Sint64)mw * h + w / 2) / w);
++            }
++            dispdata->scale_x = (mw - dispdata->scale_w) / 2;
++            dispdata->scale_y = (mh - dispdata->scale_h) / 2;
++            dispdata->mode.hdisplay = (uint16_t)w;
++            dispdata->mode.vdisplay = (uint16_t)h;
++            dispdata->original_mode = dispdata->mode;
++            dispdata->fullscreen_mode = dispdata->mode;
++        }
+     }
+ 
+     /* Store the connector and crtc for this display. */
+@@ -934,6 +968,51 @@
+     }
+ } /* NOLINT(clang-analyzer-unix.Malloc): If no error `dispdata` is saved in the display */
+ 
++/* PaperPlane: the connector's name as Linux gives it (drm_connector.c drm_connector_enum_list,
++   then "-" and the connector's type id: HDMI-A-1, as in /sys/class/drm/card0-HDMI-A-1). */
++static void KMSDRM_ConnectorName(const drmModeConnector *connector, char *out, size_t len)
++{
++    static const char *const types[] = {
++        "Unknown", "VGA", "DVI-I", "DVI-D", "DVI-A", "Composite", "SVIDEO", "LVDS", "Component",
++        "DIN", "DP", "HDMI-A", "HDMI-B", "TV", "eDP", "Virtual", "DSI", "DPI", "Writeback", "SPI", "USB"
++    };
++    const char *type = connector->connector_type < SDL_arraysize(types) ? types[connector->connector_type] : "Unknown";
++    (void)SDL_snprintf(out, len, "%s-%u", type, (unsigned)connector->connector_type_id);
++}
++
++/* PaperPlane: SDL_KMSDRM_CONNECTOR=<name> (a hint or the environment; PaperPlane's menu sets it
++   for a port while its picture is on a TV): that connector is the only display, when it is
++   connected and has modes. Otherwise every connected connector is one, as before. 1 if added. */
++static int KMSDRM_AddNamedDisplay(_THIS, drmModeRes *resources)
++{
++    SDL_VideoData *viddata = ((SDL_VideoData *)_this->driverdata);
++    const char *want = SDL_GetHint("SDL_KMSDRM_CONNECTOR");
++    char name[32];
++    int i;
++
++    if (!want || !*want) {
++        return 0;
++    }
++    for (i = 0; i < resources->count_connectors; i++) {
++        drmModeConnector *connector = KMSDRM_drmModeGetConnector(viddata->drm_fd, resources->connectors[i]);
++
++        if (!connector) {
++            continue;
++        }
++        KMSDRM_ConnectorName(connector, name, sizeof(name));
++        if (SDL_strcmp(name, want) == 0 && connector->connection == DRM_MODE_CONNECTED && connector->count_modes) {
++            KMSDRM_AddDisplay(_this, connector, resources);
++            if (SDL_GetNumVideoDisplays()) {
++                return 1;
++            }
++        } else {
++            KMSDRM_drmModeFreeConnector(connector);
++        }
++    }
++    SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: SDL_KMSDRM_CONNECTOR=%s not connected, every connector used", want);
++    return 0;
++}
++
+ /* Initializes the list of SDL displays: we build a new display for each
+    connecter connector we find.
+    This is to be called early, in VideoInit(), because it gets us
+@@ -970,8 +1049,9 @@
+     }
+ 
+     /* Iterate on the available connectors. For every connected connector,
+-       we create an SDL_Display and add it to the list of SDL Displays. */
+-    for (i = 0; i < resources->count_connectors; i++) {
++       we create an SDL_Display and add it to the list of SDL Displays.
++       PaperPlane: only the one SDL_KMSDRM_CONNECTOR names, when it is there (above). */
++    for (i = KMSDRM_AddNamedDisplay(_this, resources) ? resources->count_connectors : 0; i < resources->count_connectors; i++) {
+         drmModeConnector *connector = KMSDRM_drmModeGetConnector(viddata->drm_fd,
+                                                                  resources->connectors[i]);
+ 
+@@ -1103,15 +1183,16 @@
+     /* original video mode and make it point to the original TTY buffer.   */
+     /***********************************************************************/
+ 
++    /* PaperPlane: a scaled display's CRTC goes back to the mode it ran (scan_mode). */
+     ret = KMSDRM_drmModeSetCrtc(viddata->drm_fd, dispdata->crtc->crtc_id,
+                                 dispdata->crtc->buffer_id, 0, 0, &dispdata->connector->connector_id, 1,
+-                                &dispdata->original_mode);
++                                dispdata->scaled ? &dispdata->scan_mode : &dispdata->original_mode);
+ 
+     /* If we failed to set the original mode, try to set the connector prefered mode. */
+     if (ret && (dispdata->crtc->mode_valid == 0)) {
+         ret = KMSDRM_drmModeSetCrtc(viddata->drm_fd, dispdata->crtc->crtc_id,
+                                     dispdata->crtc->buffer_id, 0, 0, &dispdata->connector->connector_id, 1,
+-                                    &dispdata->original_mode);
++                                    dispdata->scaled ? &dispdata->scan_mode : &dispdata->original_mode);
+     }
+ 
+     if (ret) {
+@@ -1137,16 +1218,22 @@
+     /* Destroy the GBM buffers */
+     /***************************/
+ 
++    /* PaperPlane: on a scaled display they are the scaling's surface's (scan_gs). */
+     if (windata->bo) {
+-        KMSDRM_gbm_surface_release_buffer(windata->gs, windata->bo);
++        KMSDRM_gbm_surface_release_buffer(windata->scan_gs ? windata->scan_gs : windata->gs, windata->bo);
+         windata->bo = NULL;
+     }
+ 
+     if (windata->next_bo) {
+-        KMSDRM_gbm_surface_release_buffer(windata->gs, windata->next_bo);
++        KMSDRM_gbm_surface_release_buffer(windata->scan_gs ? windata->scan_gs : windata->gs, windata->next_bo);
+         windata->next_bo = NULL;
+     }
+ 
++    /* PaperPlane: the scaling's context, surface and images go with the window's surface (made
++       again at the next swap), and the frame log is written out. */
++    KMSDRM_GLES_ScaleDestroy(_this, windata);
++    KMSDRM_GLES_StatsDestroy(windata);
++
+     /* PaperPlane: the next surfaces' first frame sets the CRTC again. */
+     windata->crtc_ready = SDL_FALSE;
+ 
+@@ -1369,6 +1456,24 @@
+     SDL_DisplayMode mode;
+     int i;
+ 
++    /* PaperPlane: a scaled display lists its one mode, the program's size (KMSDRM_AddDisplay). */
++    if (dispdata->scaled) {
++        SDL_DisplayModeData *modedata = SDL_calloc(1, sizeof(SDL_DisplayModeData));
++        SDL_DisplayMode *desktop = &display->desktop_mode;
++        if (modedata) {
++            modedata->mode_index = desktop->driverdata ? ((SDL_DisplayModeData *)desktop->driverdata)->mode_index : 0;
++        }
++        mode.w = dispdata->original_mode.hdisplay;
++        mode.h = dispdata->original_mode.vdisplay;
++        mode.refresh_rate = dispdata->original_mode.vrefresh;
++        mode.format = SDL_PIXELFORMAT_ARGB8888;
++        mode.driverdata = modedata;
++        if (!SDL_AddDisplayMode(display, &mode)) {
++            SDL_free(modedata);
++        }
++        return;
++    }
++
+     for (i = 0; i < conn->count_modes; i++) {
+         SDL_DisplayModeData *modedata = SDL_calloc(1, sizeof(SDL_DisplayModeData));
+ 
+@@ -1409,8 +1514,8 @@
+     }
+ 
+     /* Take note of the new mode to be set, and leave the CRTC modeset pending
+-       so it's done in SwapWindow. */
+-    dispdata->fullscreen_mode = conn->modes[modedata->mode_index];
++       so it's done in SwapWindow. PaperPlane: a scaled display keeps its one mode. */
++    dispdata->fullscreen_mode = dispdata->scaled ? dispdata->original_mode : conn->modes[modedata->mode_index];
+ 
+     for (i = 0; i < viddata->num_windows; i++) {
+         KMSDRM_DirtySurfaces(viddata->windows[i]);
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.h
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.h
+@@ -119,8 +119,29 @@
+     uint64_t cursor_w, cursor_h;
+ 
+     SDL_bool default_cursor_init;
++
++    /* PaperPlane: SDL_KMSDRM_SCALE_FROM=WxH (KMSDRM_AddDisplay). Programs see the display at
++       W x H: mode, original_mode, fullscreen_mode and the one mode listed are that size (the
++       connector's timing otherwise), and each frame is scaled to scan_mode, the mode the CRTC
++       runs, with the aspect ratio kept, at scale_x, scale_y, scale_w x scale_h on it
++       (SDL_kmsdrmopengles.c). Without the hint scaled is SDL_FALSE and nothing here is used. */
++    SDL_bool scaled;
++    drmModeModeInfo scan_mode;
++    int scale_x, scale_y, scale_w, scale_h;
+ } SDL_DisplayData;
+ 
++/* PaperPlane: the mode for the CRTC: scan_mode on a scaled display, else mode as before. */
++#define KMSDRM_SCAN_MODE(dispdata) ((dispdata)->scaled ? &(dispdata)->scan_mode : &(dispdata)->mode)
++
++/* PaperPlane: a point of the program's picture on the CRTC's mode (the mouse cursor's place). */
++static SDL_INLINE void KMSDRM_ScalePoint(const SDL_DisplayData *dispdata, int *x, int *y)
++{
++    if (dispdata->scaled && dispdata->mode.hdisplay && dispdata->mode.vdisplay) {
++        *x = dispdata->scale_x + *x * dispdata->scale_w / (int)dispdata->mode.hdisplay;
++        *y = dispdata->scale_y + *y * dispdata->scale_h / (int)dispdata->mode.vdisplay;
++    }
++}
++
+ typedef struct SDL_WindowData
+ {
+     SDL_VideoData *viddata;
+@@ -148,6 +169,16 @@
+        given up), and the turn's own GLES context and objects. */
+     int rot180;
+     void *rot180_data;
++
++    /* PaperPlane: the scaling of a scaled display (SDL_kmsdrmopengles.c): 0 not started, 1 on,
++       -1 given up; its own context and objects; scan_gs, the surface of the connector's mode
++       whose buffers bo and next_bo then are (NULL: they are gs's, as before). stats: the frame
++       log of SDL_KMSDRM_STATS=1 (0 not looked at yet, 1 on, -1 off) and its data. */
++    int scale;
++    void *scale_data;
++    struct gbm_surface *scan_gs;
++    int stats;
++    void *stats_data;
+ } SDL_WindowData;
+ 
+ typedef struct KMSDRM_FBInfo

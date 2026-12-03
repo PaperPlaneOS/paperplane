@@ -1,0 +1,455 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] mmc: dw_mmc-rockchip: the SD tuning cache, short timeout and wake phase of the RK3326 4.4 kernel
+
+PaperPlane, RK3326 mainline (R36S and A10 Mini V4).
+The RK3326 4.4 kernel's patches 0012 (try the cached tuning phase first),
+0013 (short data timeout for the first tuning) and 0014 (short timeout and
+the phase in use on a wake), on 7.2's dw_mmc-rockchip, after patch 1007.
+
+Why (A10 Mini V4): the UHS boot card's tuning took about 250 ms on every
+boot, the root mount waiting for it: the time is the bad phases' lost
+blocks, each waiting for the data timeout (mmc_send_tuning's 150 ms, capped
+by TMOUT at about 112 ms, plus the DTO timer's 10 ms), not the good ones.
+On 4.4, 0013's short timeout shortens it and the tuning cache skips it.
+
+The same record and command line as 4.4 (patch 0012), so the image's
+boot.ini lines (BOOT/sdtune.bin -> pp_sdtune=<q0>,<q1>,<q2>) and logger.sh
+(which copies /sys/devices/platform/<host>/pp_sdtune to BOOT after the first
+frame) work unchanged. 7.2 marks its record's clock with bit 15: its phase
+numbers differ from 4.4's for the same card (4.4 50, 7.2 239 degrees), so a
+card that boots both kernels never tries the other kernel's phase.
+
+  - every tuning that is not a retune (the card's init at boot and on a
+    wake) runs with a 10 ms data timeout (a set_data_timeout hook with
+    dw_mmc.c's own arithmetic), and first tries a known phase: at boot
+    pp_sdtune='s, on a wake the phase in use before; same card (CID, which
+    the core now hands the host while execute_tuning runs, as 4.4's 0012)
+    and clock; the phase and every 10 degrees to 30 on both sides must pass
+    one tuning command each;
+  - otherwise 7.2's full scan, unchanged; if nothing passed with the short
+    timeout, the scan runs again with the normal one;
+  - a retune after errors: 7.2's scan with the normal timeout, as before.
+
+Lines: pp_boot: mmc tuning ms= good= bad=0 cached=P|wake=P host=  (known phase)
+       pp_sdtune: no cached phase | card differs | clock | ... failed at ..., full scan
+       pp_sdtune: scan bad_ms= slow_bad= short= phases=   (after each scan)
+No clock, voltage or mode changes: only which phase is tried first and how long
+a lost tuning block is waited for.
+
+
+diff --color -ru a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -945,7 +945,9 @@
+ 	else
+ 		opcode = MMC_SEND_TUNING_BLOCK;
+ 
++	host->tuning_cid = card->raw_cid;	/* PaperPlane: the SD tuning cache's card */
+ 	err = host->ops->execute_tuning(host, opcode);
++	host->tuning_cid = NULL;
+ 	if (!err) {
+ 		mmc_retune_clear(host);
+ 		mmc_retune_enable(host);
+diff --color -ru a/drivers/mmc/host/dw_mmc-rockchip.c b/drivers/mmc/host/dw_mmc-rockchip.c
+--- a/drivers/mmc/host/dw_mmc-rockchip.c
++++ b/drivers/mmc/host/dw_mmc-rockchip.c
+@@ -13,6 +13,10 @@
+ #include <linux/mmc/slot-gpio.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/slab.h>
++#include <linux/spinlock.h>
++#include <linux/string.h>
++#include <linux/sysfs.h>
++#include <linux/unaligned.h>
+ 
+ #include "dw_mmc.h"
+ #include "dw_mmc-pltfm.h"
+@@ -39,6 +43,16 @@
+ 	bool			internal_phase;
+ 	int                     sample_phase;
+ 	int                     drv_phase;
++	/* PaperPlane SD tuning cache (p3/pp-0012) */
++	bool			pp_tuned_once;
++	bool			pp_short;	/* tuning data timeout PP_SDTUNE_SHORT_NS */
++	bool			pp_last_valid;	/* the phase in use, for the next init (wake) */
++	int			pp_last_phase;
++	unsigned int		pp_last_mhz;
++	u32			pp_last_cid[4];
++	spinlock_t		pp_lock;
++	unsigned int		pp_record_len;
++	u8			pp_record[24];
+ };
+ 
+ /*
+@@ -294,10 +308,262 @@
+ #define TUNING_ITERATION_TO_PHASE(i, num_phases) \
+ 		(DIV_ROUND_UP((i) * 360, num_phases))
+ 
++/*
++ * PaperPlane SD tuning cache. The record, from pp_sdtune= (boot.ini, from
++ * BOOT/sdtune.bin) and in /sys/devices/platform/<host>/pp_sdtune (24 bytes,
++ * little endian):
++ *   0  u32 magic "PPST"      4  u16 phase (degrees)      6  u16 card clock, MHz
++ *   8  u32 cid[0..3], the CID as /sys/block/mmcblkN/device/cid prints it
++ * The clock carries PP_SDTUNE_ML (bit 15), so a record with the 4.4 BSP
++ * kernel's phase numbers is never taken.
++ *
++ * A tuning that is not a retune (the card's init at boot or on a wake) runs
++ * with a 10 ms data timeout and first tries a known phase: at boot the cached
++ * one, on a wake the one in use before (same card and clock). The phase and
++ * every 10 degrees up to 30 on both sides must pass one tuning command each;
++ * else the full scan, run again with the normal timeout if no phase passed.
++ * A retune (after errors) is unchanged.
++ */
++#define PP_SDTUNE_MAGIC		0x54535050	/* "PPST" */
++#define PP_SDTUNE_BYTES		24
++#define PP_SDTUNE_SPAN		30
++#define PP_SDTUNE_STEP		10
++#define PP_SDTUNE_SLOW_MS	50
++#define PP_SDTUNE_SHORT_NS	(10 * NSEC_PER_MSEC)
++#define PP_SDTUNE_ML		0x8000
++
++static struct {
++	bool	valid;
++	int	phase;
++	unsigned int mhz;
++	u32	cid[4];
++} pp_sdtune_cache;
++
++static unsigned int pp_sdtune_mhz(struct mmc_host *mmc)
++{
++	return min(mmc->ios.clock / 1000000, 0x7fffU) | PP_SDTUNE_ML;
++}
++
++static int __init pp_sdtune_setup(char *str)
++{
++	u8 rec[PP_SDTUNE_BYTES];
++	char word[20];	/* U-Boot's setexpr gives "0x" and up to 16 digits */
++	u64 q;
++	int i, phase;
++	size_t len;
++
++	for (i = 0; i < 3; i++) {
++		len = strcspn(str, ",");
++		if (len == 0 || len >= sizeof(word))
++			goto bad;
++		memcpy(word, str, len);
++		word[len] = '\0';
++		if (kstrtou64(word, 16, &q))
++			goto bad;
++		put_unaligned_le64(q, rec + 8 * i);
++		str += len;
++		if (i < 2) {
++			if (*str != ',')
++				goto bad;
++			str++;
++		}
++	}
++	if (*str)
++		goto bad;
++
++	phase = get_unaligned_le16(rec + 4);
++	if (get_unaligned_le32(rec) != PP_SDTUNE_MAGIC || phase >= 360)
++		goto bad;
++	pp_sdtune_cache.mhz = get_unaligned_le16(rec + 6);
++	for (i = 0; i < 4; i++)
++		pp_sdtune_cache.cid[i] = get_unaligned_le32(rec + 8 + 4 * i);
++	if (!(pp_sdtune_cache.cid[0] | pp_sdtune_cache.cid[1] |
++	      pp_sdtune_cache.cid[2] | pp_sdtune_cache.cid[3]))
++		goto bad;
++	pp_sdtune_cache.phase = phase;
++	pp_sdtune_cache.valid = true;
++	return 1;
++bad:
++	pr_info("pp_sdtune: cached value not valid, ignored\n");
++	return 1;
++}
++__setup("pp_sdtune=", pp_sdtune_setup);
++
++/* The phase now in use: the sysfs record and the wake's known phase. */
++static void pp_sdtune_set_record(struct dw_mci_rockchip_priv_data *priv,
++				 struct mmc_host *mmc, int phase)
++{
++	unsigned long flags;
++	int i;
++
++	spin_lock_irqsave(&priv->pp_lock, flags);
++	if (mmc->tuning_cid) {
++		u8 *rec = priv->pp_record;
++
++		put_unaligned_le32(PP_SDTUNE_MAGIC, rec);
++		put_unaligned_le16(phase, rec + 4);
++		put_unaligned_le16(pp_sdtune_mhz(mmc), rec + 6);
++		for (i = 0; i < 4; i++)
++			put_unaligned_le32(mmc->tuning_cid[i], rec + 8 + 4 * i);
++		priv->pp_record_len = PP_SDTUNE_BYTES;
++		priv->pp_last_valid = true;
++		priv->pp_last_phase = phase;
++		priv->pp_last_mhz = pp_sdtune_mhz(mmc);
++		memcpy(priv->pp_last_cid, mmc->tuning_cid, sizeof(priv->pp_last_cid));
++	} else {
++		priv->pp_record_len = 0;
++		priv->pp_last_valid = false;
++	}
++	spin_unlock_irqrestore(&priv->pp_lock, flags);
++}
++
++/* Returns 0 if a known phase is now set and verified. */
++static int pp_sdtune_try(struct dw_mci *host,
++			 struct dw_mci_rockchip_priv_data *priv,
++			 struct mmc_host *mmc, u32 opcode)
++{
++	ktime_t start = ktime_get();
++	const char *what = priv->pp_tuned_once ? "wake" : "cached";
++	int base, k, off, phase;
++	unsigned int mhz, checks = 0;
++	const u32 *cid;
++
++	if (!priv->pp_tuned_once) {
++		priv->pp_tuned_once = true;
++		if (!pp_sdtune_cache.valid) {
++			pr_info("pp_sdtune: no cached phase, full scan\n");
++			return -ENOENT;
++		}
++		base = pp_sdtune_cache.phase;
++		mhz = pp_sdtune_cache.mhz;
++		cid = pp_sdtune_cache.cid;
++	} else {
++		if (!priv->pp_last_valid)
++			return -ENOENT;
++		base = priv->pp_last_phase;
++		mhz = priv->pp_last_mhz;
++		cid = priv->pp_last_cid;
++	}
++	if (!mmc->tuning_cid || memcmp(mmc->tuning_cid, cid, 4 * sizeof(u32))) {
++		pr_info("pp_sdtune: card differs from the %s one, full scan\n", what);
++		return -ENODEV;
++	}
++	if (pp_sdtune_mhz(mmc) != mhz) {
++		pr_info("pp_sdtune: clock 0x%x, %s for 0x%x, full scan\n",
++			pp_sdtune_mhz(mmc), what, mhz);
++		return -ENODEV;
++	}
++
++	/* 0, +10, -10, +20, -20, +30, -30 degrees around the known phase */
++	for (k = 0; k <= 2 * (PP_SDTUNE_SPAN / PP_SDTUNE_STEP); k++) {
++		off = ((k + 1) / 2) * PP_SDTUNE_STEP;
++		if (!(k & 1))
++			off = -off;
++		phase = (base + off + 360) % 360;
++		rockchip_mmc_set_phase(host, true, phase);
++		checks++;
++		if (mmc_send_tuning(mmc, opcode, NULL)) {
++			pr_info("pp_sdtune: %s phase %d failed at %d after %u checks, ms=%lld, full scan\n",
++				what, base, phase, checks,
++				ktime_ms_delta(ktime_get(), start));
++			return -EIO;
++		}
++	}
++
++	rockchip_mmc_set_phase(host, true, base);
++	pr_info("pp_boot: mmc tuning ms=%lld good=%u bad=0 %s=%d host=%s\n",
++		ktime_ms_delta(ktime_get(), start), checks, what, base,
++		dev_name(host->dev));
++	dev_info(host->dev, "Successfully tuned phase to %d\n", base);
++	pp_sdtune_set_record(priv, mmc, base);
++	return 0;
++}
++
++static ssize_t pp_sdtune_read(struct file *filp, struct kobject *kobj,
++			      const struct bin_attribute *attr, char *buf,
++			      loff_t off, size_t count)
++{
++	struct dw_mci *host = dev_get_drvdata(kobj_to_dev(kobj));
++	struct dw_mci_rockchip_priv_data *priv = host ? host->priv : NULL;
++	u8 rec[PP_SDTUNE_BYTES];
++	unsigned int len;
++	unsigned long flags;
++
++	if (!priv)
++		return 0;
++	spin_lock_irqsave(&priv->pp_lock, flags);
++	len = priv->pp_record_len;
++	memcpy(rec, priv->pp_record, len);
++	spin_unlock_irqrestore(&priv->pp_lock, flags);
++	return memory_read_from_buffer(buf, count, &off, rec, len);
++}
++static BIN_ATTR(pp_sdtune, 0444, pp_sdtune_read, NULL, PP_SDTUNE_BYTES);
++
++/*
++ * The data timeout, as dw_mmc.c's own dw_mci_set_data_timeout computes it,
++ * shortened to PP_SDTUNE_SHORT_NS while a short-timeout tuning runs.
++ */
++static void dw_mci_rk3288_set_data_timeout(struct dw_mci *host,
++					   unsigned int timeout_ns)
++{
++	struct dw_mci_rockchip_priv_data *priv = host->priv;
++	u32 clk_div, tmout;
++	u64 tmp;
++
++	if (priv && priv->pp_short && timeout_ns > PP_SDTUNE_SHORT_NS)
++		timeout_ns = PP_SDTUNE_SHORT_NS;
++
++	clk_div = (mci_readl(host, CLKDIV) & 0xFF) * 2;
++	if (clk_div == 0)
++		clk_div = 1;
++
++	tmp = DIV_ROUND_UP_ULL((u64)timeout_ns * host->bus_hz, NSEC_PER_SEC);
++	tmp = DIV_ROUND_UP_ULL(tmp, clk_div);
++
++	tmout = 0xFF;
++	if (!tmp || tmp > 0xFFFFFF)
++		tmout |= (0xFFFFFF << 8);
++	else
++		tmout |= (tmp & 0xFFFFFF) << 8;
++
++	mci_writel(host, TMOUT, tmout);
++}
++
++static int dw_mci_rk3288_scan(struct dw_mci *host, u32 opcode);
++
+ static int dw_mci_rk3288_execute_tuning(struct dw_mci *host, u32 opcode)
+ {
+ 	struct dw_mci_rockchip_priv_data *priv = host->priv;
+ 	struct mmc_host *mmc = host->mmc;
++	int ret;
++
++	if (IS_ERR(priv->sample_clk)) {
++		dev_err(host->dev, "Tuning clock (sample_clk) not defined.\n");
++		return -EIO;
++	}
++
++	/* A retune after errors: 7.2's full scan, normal timeout */
++	if (mmc_doing_retune(mmc))
++		return dw_mci_rk3288_scan(host, opcode);
++
++	priv->pp_short = true;
++	if (!pp_sdtune_try(host, priv, mmc, opcode)) {
++		priv->pp_short = false;
++		return 0;
++	}
++	ret = dw_mci_rk3288_scan(host, opcode);
++	priv->pp_short = false;
++	if (ret == -EIO) {
++		pr_info("pp_sdtune: no phase passed with the short timeout, scan again\n");
++		ret = dw_mci_rk3288_scan(host, opcode);
++	}
++	return ret;
++}
++
++static int dw_mci_rk3288_scan(struct dw_mci *host, u32 opcode)
++{
++	struct dw_mci_rockchip_priv_data *priv = host->priv;
++	struct mmc_host *mmc = host->mmc;
+ 	int ret = 0;
+ 	int i;
+ 	bool v, prev_v = 0, first_v;
+@@ -313,12 +579,10 @@
+ 	int phase;
+ 	ktime_t pp_start = ktime_get();
+ 	unsigned int pp_good = 0, pp_bad = 0;
++	ktime_t pp_cmd;
++	s64 pp_ms, pp_bad_ms = 0;
++	unsigned int pp_slow = 0;
+ 
+-	if (IS_ERR(priv->sample_clk)) {
+-		dev_err(host->dev, "Tuning clock (sample_clk) not defined.\n");
+-		return -EIO;
+-	}
+-
+ 	ranges = kmalloc_objs(*ranges, priv->num_phases / 2 + 1);
+ 	if (!ranges)
+ 		return -ENOMEM;
+@@ -330,12 +594,18 @@
+ 						i,
+ 						priv->num_phases));
+ 
++		pp_cmd = ktime_get();
+ 		v = !mmc_send_tuning(mmc, opcode, NULL);
+ 
+-		if (v)
++		if (v) {
+ 			pp_good++;
+-		else
++		} else {
+ 			pp_bad++;
++			pp_ms = ktime_ms_delta(ktime_get(), pp_cmd);
++			pp_bad_ms += pp_ms;
++			if (pp_ms >= PP_SDTUNE_SLOW_MS)
++				pp_slow++;
++		}
+ 
+ 		if (i == 0)
+ 			first_v = v;
+@@ -368,6 +638,8 @@
+ 
+ 	pr_info("pp_boot: mmc tuning ms=%lld good=%u bad=%u host=%s\n",
+ 		ktime_ms_delta(ktime_get(), pp_start), pp_good, pp_bad, dev_name(host->dev));
++	pr_info("pp_sdtune: scan bad_ms=%lld slow_bad=%u short=%d phases=%d\n",
++		pp_bad_ms, pp_slow, priv->pp_short, priv->num_phases);
+ 
+ 	if (range_count == 0) {
+ 		dev_warn(host->dev, "All phases bad!");
+@@ -386,6 +658,7 @@
+ 
+ 		dev_info(host->dev, "All phases work, using default phase %d.",
+ 			 priv->default_sample_phase);
++		pp_sdtune_set_record(priv, mmc, priv->default_sample_phase);
+ 		goto free;
+ 	}
+ 
+@@ -424,6 +697,7 @@
+ 	dev_info(host->dev, "Successfully tuned phase to %d\n", phase);
+ 
+ 	rockchip_mmc_set_phase(host, true, phase);
++	pp_sdtune_set_record(priv, mmc, phase);
+ 
+ free:
+ 	kfree(ranges);
+@@ -438,6 +712,7 @@
+ 	priv = devm_kzalloc(host->dev, sizeof(*priv), GFP_KERNEL);
+ 	if (!priv)
+ 		return -ENOMEM;
++	spin_lock_init(&priv->pp_lock);
+ 
+ 	if (of_property_read_u32(np, "rockchip,desired-num-phases",
+ 				 &priv->num_phases))
+@@ -548,6 +823,7 @@
+ 	.common_caps		= MMC_CAP_CMD23,
+ 	.set_ios		= dw_mci_rk3288_set_ios,
+ 	.execute_tuning		= dw_mci_rk3288_execute_tuning,
++	.set_data_timeout	= dw_mci_rk3288_set_data_timeout,
+ 	.parse_dt		= dw_mci_rk3288_parse_dt,
+ 	.init			= dw_mci_rockchip_init,
+ };
+@@ -599,11 +875,17 @@
+ 
+ 	pm_runtime_put_autosuspend(&pdev->dev);
+ 
++	/* PaperPlane: only hosts with the rk3288 tuning have a record to show */
++	if (drv_data == &rk3288_drv_data &&
++	    device_create_bin_file(&pdev->dev, &bin_attr_pp_sdtune))
++		dev_warn(&pdev->dev, "pp_sdtune: no sysfs record\n");
++
+ 	return 0;
+ }
+ 
+ static void dw_mci_rockchip_remove(struct platform_device *pdev)
+ {
++	device_remove_bin_file(&pdev->dev, &bin_attr_pp_sdtune);
+ 	pm_runtime_get_sync(&pdev->dev);
+ 	pm_runtime_disable(&pdev->dev);
+ 	pm_runtime_put_noidle(&pdev->dev);
+diff --color -ru a/include/linux/mmc/host.h b/include/linux/mmc/host.h
+--- a/include/linux/mmc/host.h
++++ b/include/linux/mmc/host.h
+@@ -578,6 +578,9 @@
+ 
+ 	u32			err_stats[MMC_ERR_MAX];
+ 	u32			max_sd_hs_hz;
++	/* PaperPlane: CID of the card being tuned, set only while execute_tuning runs */
++	const u32		*tuning_cid;
++
+ 	unsigned long		private[] ____cacheline_aligned;
+ };
+ 

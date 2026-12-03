@@ -1,0 +1,264 @@
+#!/bin/sh
+# ppxfer: PaperPlane's Wi-Fi file transfer, for every frontend.
+#
+#   ppxfer start     ppxferd on the Wi-Fi address, port 80, GAMES only, with a new password and QR login token
+#                    (kept on a restart after a new address). Returns at once; then poll status. Refused with
+#                    exit 1 and error= in status: unavailable, no_wifi, no_games, asleep, shutting_down.
+#   ppxfer stop      TERM, then KILL after T_STOP; returns when it is gone (about 1.2 s at most). On TERM ppxferd
+#                    removes what uploads under way had written.
+#   ppxfer status    key=value lines, from files only; returns at once. Never the password or token.
+#   ppxfer lease     from ppwifi-dhcp.sh: a new address restarts it there, no address stops it.
+#
+# Only a frontend's screen starts it; ppwifi stops it before suspend, off and shutdown. The password and the login
+# token (http://ADDRESS/?k=TOKEN logs a browser in) are in run/ppxfer/pass and token (tmpfs, mode 0600) for the
+# screen, never in a log.
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+
+XFERD=${PPXFER_XFERD:-$PAPERPLANE_ROOT/usr/sbin/ppxferd}
+PIDPROC=${PPXFER_PIDPROC:-/proc}
+R=${PPXFER_RUN:-$PAPERPLANE_ROOT/run/ppxfer}
+WIFI_RUN=${PPWIFI_RUN:-$PAPERPLANE_ROOT/run/ppwifi}
+# The image's GAMES skeleton (as gamessetup.sh): its Roms/ folders are the system folders the server
+# keeps (ppxferd --systems), the frontend's list for the device's chip.
+SKEL=${PAPERPLANE_GAMES_SKEL:-$PAPERPLANE_ROOT/usr/share/paperplane/games}
+LOG=$RUN_DIR/xfer.log
+ERR=$RUN_DIR/ppxfer.err
+USER_NAME=paperplane
+PORT=${PPXFER_PORT:-80}
+# Tenths of a second: TERM, then KILL.
+T_STOP=${PPXFER_T_STOP:-10}
+T_START=${PPXFER_T_START:-30}
+
+now_ms() {
+    local s i f
+    s=
+    read -r s _ <"$PIDPROC/uptime" 2>/dev/null || :
+    i=${s%%.*}
+    f=${s#*.}
+    f=${f#0}
+    is_uint "$i" || i=0
+    is_uint "$f" || f=0
+    NOW_MS=$(( i * 1000 + f * 10 ))
+}
+
+xlog() {
+    now_ms
+    printf '%s %s\n' "$NOW_MS" "$*" >>"$LOG" 2>/dev/null
+}
+
+put() {
+    printf '%s\n' "$2" >"$1.tmp.$$" 2>/dev/null && mv -f "$1.tmp.$$" "$1"
+}
+
+# True while pid $1 is ppxferd (or the tests' stand-in, by PPXFER_COMM) and has not exited.
+running_pid() {
+    local line comm st
+    is_uint "$1" || return 1
+    line=
+    IFS= read -r line 2>/dev/null <"$PIDPROC/$1/stat" || [ -n "$line" ] || return 1
+    comm=${line#*(}
+    comm=${comm%%)*}
+    [ "$comm" = "${PPXFER_COMM:-ppxferd}" ] || return 1
+    st=${line##*) }
+    st=${st%% *}
+    [ "$st" != Z ] && [ "$st" != X ]
+}
+
+# PID: the server's (the one started, or the one its summary names), or empty.
+server_pid() {
+    local k v
+    read_first_line "$R/pid"
+    PID=
+    running_pid "$LINE" && { PID=$LINE; return 0; }
+    [ -r "$R/summary" ] || return 0
+    while IFS='=' read -r k v; do
+        [ "$k" = pid ] && running_pid "$v" && PID=$v
+    done <"$R/summary"
+    return 0
+}
+
+# IP: the Wi-Fi address with a lease now (from ppwifi's summary), or empty.
+wifi_ip() {
+    local k v conn
+    IP=
+    conn=0
+    [ -r "$WIFI_RUN/summary" ] || return 0
+    while IFS='=' read -r k v; do
+        case $k in
+            connected) conn=$v ;;
+            ip) IP=${v%%/*} ;;
+        esac
+    done <"$WIFI_RUN/summary"
+    [ "$conn" = 1 ] || IP=
+    case $IP in
+        *[!0-9.]*|'') IP= ;;
+    esac
+    return 0
+}
+
+held_off() {
+    if [ -e "$WIFI_RUN/shutdown" ] || [ -e "$RUN_DIR/shutting_down" ]; then WHY=shutting_down; return 0; fi
+    if [ -e "$WIFI_RUN/asleep" ]; then WHY=asleep; return 0; fi
+    return 1
+}
+
+refuse() {
+    put "$R/error" "$1"
+    put "$R/summary" "state=off
+error=$1"
+    xlog "start refused why=$1"
+    exit 1
+}
+
+# SYM: $1 symbols from Crockford's 32 (no i, l, o or u), from /dev/urandom (each byte's low 5
+# bits: 256 is a multiple of 32, so every symbol is as likely), with a hyphen after the $2th when
+# $2 is given.
+crockford() {
+    local b n
+    set -- "$1" "${2:-0}" 0 1 2 3 4 5 6 7 8 9 a b c d e f g h j k m n p q r s t v w x y z
+    SYM=
+    n=0
+    for b in $(od -An -N"$1" -tu1 /dev/urandom); do
+        is_uint "$b" || return 1
+        eval "SYM=\$SYM\${$(( (b % 32) + 3 ))}"
+        n=$(( n + 1 ))
+        [ "$n" = "$2" ] && SYM=$SYM-
+    done
+    return 0
+}
+
+# $2 into run/ppxfer/$1, mode 0600, replaced whole.
+put_secret() {
+    ( umask 077; printf '%s\n' "$2" >"$R/$1.tmp" ) && mv -f "$R/$1.tmp" "$R/$1"
+}
+
+# A new password in run/ppxfer/pass, shown and typed as xxxxx-xxxxx (50 bits), and a new login
+# token in run/ppxfer/token, 16 symbols (80 bits), only ever in the screen's QR code.
+new_password() {
+    crockford 10 5 || return 1
+    [ "${#SYM}" = 11 ] || return 1
+    put_secret pass "$SYM" || return 1
+    crockford 16 || return 1
+    [ "${#SYM}" = 16 ] || return 1
+    put_secret token "$SYM"
+}
+
+cmd_start() {
+    local keep t sys
+    keep=${1:-}
+    mkdir -p "$R" 2>/dev/null
+    [ -x "$XFERD" ] || refuse unavailable
+    held_off && refuse "$WHY"
+    wifi_ip
+    [ -n "$IP" ] || refuse no_wifi
+    is_mounted /mnt/games || refuse no_games
+    server_pid
+    if [ -n "$PID" ]; then
+        read_first_line "$R/ip"
+        [ "$LINE" = "$IP" ] && return 0
+        cmd_stop restart
+    fi
+    rm -f "$R/error"
+    if [ "$keep" != keep ] || [ ! -s "$R/pass" ] || [ ! -s "$R/token" ]; then
+        new_password || refuse no_random
+    fi
+    put "$R/summary" "state=starting"
+    put "$R/ip" "$IP"
+    now_ms; t=$NOW_MS
+    sys=
+    [ -d "$SKEL/Roms" ] && sys=$SKEL/Roms
+    setsid "$XFERD" --root "$GAMES_MNT" --bind "$IP" --port "$PORT" --user "$USER_NAME" --pass-file "$R/pass" \
+        --token-file "$R/token" --status "$R/summary" --log "$LOG" ${sys:+--systems "$sys"} \
+        </dev/null >/dev/null 2>>"$ERR" &
+    put "$R/pid" "$!"
+    xlog "start ip=${IP:+set} port=$PORT pid=$!${keep:+ new_address=1}"
+    # Its own lines follow in the log; the screen polls the summary for state=on or failed.
+    return 0
+}
+
+cmd_stop() {
+    local why n t0 killed
+    why=${1:-request}
+    server_pid
+    if [ -z "$PID" ]; then
+        rm -f "$R/pid"
+        [ "$why" = restart ] || rm -f "$R/pass" "$R/token" "$R/ip"
+        return 0
+    fi
+    now_ms; t0=$NOW_MS
+    kill -TERM "$PID" 2>/dev/null
+    n=0
+    while running_pid "$PID" && [ "$n" -lt "$T_STOP" ]; do
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    killed=0
+    if running_pid "$PID"; then
+        kill -KILL "$PID" 2>/dev/null
+        killed=1
+        n=0
+        while running_pid "$PID" && [ "$n" -lt 5 ]; do sleep 0.05; n=$(( n + 1 )); done
+    fi
+    rm -f "$R/pid"
+    [ "$why" = restart ] || rm -f "$R/pass" "$R/token" "$R/ip"
+    # KILLed, it had no time to say so itself.
+    [ "$killed" = 1 ] && put "$R/summary" "state=off"
+    now_ms
+    xlog "stop why=$why ms=$(( NOW_MS - t0 )) killed=$killed"
+}
+
+cmd_lease() {
+    server_pid
+    [ -n "$PID" ] || return 0
+    wifi_ip
+    read_first_line "$R/ip"
+    [ "$LINE" = "$IP" ] && return 0
+    if [ -z "$IP" ]; then
+        cmd_stop no_lease
+        put "$R/error" no_wifi
+        put "$R/summary" "state=off
+error=no_wifi"
+        return 0
+    fi
+    cmd_stop restart
+    cmd_start keep
+}
+
+cmd_status() {
+    local k v state
+    if [ -x "$XFERD" ]; then printf 'available=1\n'; else printf 'available=0\n'; fi
+    server_pid
+    state=off
+    if [ -r "$R/summary" ]; then
+        while IFS='=' read -r k v; do
+            case $k in
+                state) state=$v ;;
+                url|clients|uploading|uploads|uploaded_bytes) printf '%s=%s\n' "$k" "$v" ;;
+            esac
+        done <"$R/summary"
+    fi
+    # A summary left by a server that is gone (KILLed, or crashed) says nothing now.
+    [ -z "$PID" ] && [ "$state" != failed ] && state=off
+    printf 'state=%s\n' "$state"
+    [ -n "$PID" ] && printf 'pid=%s\n' "$PID"
+    read_first_line "$R/error"
+    [ -n "$LINE" ] && printf 'error=%s\n' "$LINE"
+    return 0
+}
+
+# tests source the functions alone.
+[ "${PPXFER_SOURCE_ONLY:-}" = 1 ] && return 0
+
+umask 022
+cmd=${1:-status}
+[ "$#" -gt 0 ] && shift
+case $cmd in
+    start) cmd_start ;;
+    stop) cmd_stop "${1:-request}" ;;
+    status) cmd_status ;;
+    lease) mkdir -p "$R" 2>/dev/null; cmd_lease ;;
+    *) printf 'unknown command %s\n' "$cmd" >&2; exit 2 ;;
+esac
+exit 0

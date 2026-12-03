@@ -1,0 +1,409 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, every chip (the H700 handhelds, the A10 Mini V4 and the R36S): RetroArch's threaded ALSA
+driver (audio_driver "alsathread", Dreamcast games, the menu's src/core/systems.c) never waits without a limit.
+
+What: audio/drivers/alsathread.c, playback only (the microphone code is as upstream). The PCM is
+opened non-blocking; the worker thread writes each period with snd_pcm_writei() and, when there
+is no room, snd_pcm_wait() with a limit of about 4 periods (the limit of
+0002-alsa-recover.patch, from 20 ms to 1 s), with XRUN, SUSPENDED and DISCONNECTED checked
+before each write and recovered (-ESTRPIPE: snd_pcm_resume() at most 5 times 20 ms apart, then
+snd_pcm_prepare(); -EPIPE: snd_pcm_recover()); after 3 recoveries and timeouts together it drops
+the rest of the period and is "stalled" until a period goes through again. It checks thread_dead
+before each write and wait, so alsa_thread_free() ends it within one limit. The writer,
+alsa_thread_write() with audio sync on, waits at most one limit at a time; it drops the rest of
+its samples at once while the worker is stalled, or after 3 waits that ran out with no read by
+the worker, so the emulation thread goes on (silent). The worker counts and signals its FIFO
+reads with cond_lock held (upstream signals with fifo_lock only, so a writer about to wait could
+miss a read). Lines, at most one a second per thread (stalled and sound back: always):
+  [ALSA] PaperPlane: thread wait limit <ms> ms (...)            (once, at init)
+  [ALSA] PaperPlane: thread recover where=<state|wait|write> state=<before> err=<error> did=<steps> rc=<n> now=<after> n=<count> skipped=<count>
+  [ALSA] PaperPlane: thread wait timeout ms=<limit> state=<state> n=<count> skipped=<count>
+  [ALSA] PaperPlane: thread gave up dropped=<frames> state=<state> n=<count> skipped=<count>
+  [ALSA] PaperPlane: thread stalled|thread sound back n=<count> skipped=<count>
+  [ALSA] PaperPlane: write dropped=<bytes> why=<stalled|timeout> n=<count> skipped=<count>
+While the device takes samples, nothing differs from upstream but one snd_pcm_state() read
+before each write, and the wait for room in snd_pcm_wait() in place of the one inside a blocking
+snd_pcm_writei().
+
+Why: upstream's worker writes with a blocking snd_pcm_writei(), which with alsa-lib 1.2.14 does
+not return while the PCM stays RUNNING without taking samples (its poll times out after a period
+plus 200 ms, then the state is checked and the poll starts again; EINTR is retried), and
+upstream's writer waits on the condition variable without a limit. A sound device that stops
+taking samples (as the RG SP's sound DMA has done) therefore froze the game, the quit key and
+SIGTERM did nothing, and a free waited for ever in sthread_join(). Tests:
+tests/run_h700_ra_alsa_sleep.sh, thread-* cases.
+
+Applied after 0003-resume-into-game.patch by every chip's build (packages/retroarch/build.sh,
+in number order), under the same patch.log rule: Dreamcast plays through alsathread on both chips.
+Against RetroArch v1.22.2 (69a4f0ea), whose alsathread.c no other PaperPlane patch changes.
+
+--- a/audio/drivers/alsathread.c
++++ b/audio/drivers/alsathread.c
+@@ -16,6 +16,8 @@
+  */
+ 
+ #include <stdlib.h>
++#include <poll.h> /* PaperPlane */
++#include <time.h> /* PaperPlane */
+ #include <boolean.h>
+ 
+ #include <alsa/asoundlib.h>
+@@ -40,6 +42,10 @@
+    slock_t *cond_lock;
+    alsa_stream_info_t stream_info;
+    volatile bool thread_dead;
++   /* PaperPlane: playback only, see pp_thread_write_period() */
++   int pp_wait_ms;            /* limit of each snd_pcm_wait() and of each wait of the writer */
++   unsigned pp_reads;         /* the worker's FIFO reads; changed with fifo_lock and cond_lock held */
++   volatile bool pp_stalled;  /* the worker gave up its last period; changed with cond_lock held */
+ } alsa_thread_info_t;
+ 
+ static void alsa_thread_free_info_members(alsa_thread_info_t *info)
+@@ -434,13 +440,206 @@
+ };
+ #endif
+ 
++/* PaperPlane: a worker and a writer that never wait without a limit.
++ *
++ * Upstream's worker writes with a blocking snd_pcm_writei(), which in alsa-lib 1.2.x never returns
++ * while the PCM stays RUNNING without taking samples (it polls again after each timeout and on
++ * EINTR), and the writer waits for the worker on the condition variable without a limit. So a sound
++ * device that stops taking samples freezes the game, the quit key and SIGTERM do nothing, and
++ * alsa_thread_free() waits for ever in sthread_join().
++ *
++ * Here, as 0002-alsa-recover.patch does for audio/drivers/alsa.c: the PCM is opened non-blocking;
++ * the worker waits in snd_pcm_wait() with a limit of about PP_ALSA_WAIT_PERIODS periods, recovers
++ * XRUN, SUSPENDED and DISCONNECTED before each write (pp_thread_recover()), and after
++ * PP_ALSA_MAX_TRIES recoveries and timeouts drops the rest of the period and is "stalled". It checks
++ * thread_dead before each write and wait, so a free ends it within one limit. The writer waits at
++ * most pp_wait_ms at a time and drops its samples while the worker is stalled or after
++ * PP_ALSA_MAX_TRIES waits with no read; the worker signals its reads with cond_lock held, so none is
++ * missed. Each event logs one "[ALSA] PaperPlane: ..." line, at most one a second per thread.
++ * While the device takes samples, the only differences from upstream are one snd_pcm_state() read
++ * before each write and the wait in snd_pcm_wait() in place of the one inside snd_pcm_writei(). */
++#define PP_ALSA_WAIT_PERIODS 4
++#define PP_ALSA_WAIT_MIN_MS  20
++#define PP_ALSA_WAIT_MAX_MS  1000
++#define PP_ALSA_MAX_TRIES    3
++#define PP_ALSA_RESUME_TRIES 5    /* snd_pcm_resume() returning -EAGAIN, 20 ms apart */
++#define PP_ALSA_LOG_GAP_MS   1000
++
++typedef struct pp_alsa_log
++{
++   unsigned events;   /* recoveries, timeouts, give-ups and drops so far */
++   unsigned skipped;  /* of those, not logged since the last line */
++   long long last_ms; /* CLOCK_MONOTONIC time of the last line, -1: none yet */
++} pp_alsa_log_t;
++
+ typedef struct alsa_thread
+ {
+    alsa_thread_info_t info;
+    bool nonblock;
+    bool is_paused;
++   pp_alsa_log_t pp_worker_log; /* PaperPlane: the worker's lines */
++   pp_alsa_log_t pp_writer_log; /* PaperPlane: alsa_thread_write()'s lines */
+ } alsa_thread_t;
++
++static long long pp_alsa_now_ms(void)
++{
++   struct timespec ts;
++   if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
++      return 0;
++   return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++}
++
++/* Counts one event; true if its line may be printed now. */
++static bool pp_alsa_log_ok(pp_alsa_log_t *log)
++{
++   long long now = pp_alsa_now_ms();
++   log->events++;
++   if (log->last_ms >= 0 && now - log->last_ms < PP_ALSA_LOG_GAP_MS)
++   {
++      log->skipped++;
++      return false;
++   }
++   log->last_ms = now;
++   return true;
++}
++
++static int pp_alsa_state_error(snd_pcm_state_t state)
++{
++   switch (state)
++   {
++      case SND_PCM_STATE_XRUN:
++         return -EPIPE;
++      case SND_PCM_STATE_SUSPENDED:
++         return -ESTRPIPE;
++      case SND_PCM_STATE_DISCONNECTED:
++         return -ENODEV;
++      default:
++         break;
++   }
++   return 0;
++}
++
++/* The worker's recovery, as alsa.c's pp_alsa_recover(): -ESTRPIPE: snd_pcm_resume() while it
++ * returns -EAGAIN (at most PP_ALSA_RESUME_TRIES times), then snd_pcm_prepare() if it failed;
++ * -EPIPE: snd_pcm_recover(), which prepares. Anything else (-ENODEV) is returned as it is.
++ * Returns 0 or a negative error code. */
++static int pp_thread_recover(alsa_thread_t *alsa, int err, const char *where)
++{
++   snd_pcm_t *pcm         = alsa->info.pcm;
++   snd_pcm_state_t before = snd_pcm_state(pcm);
++   const char *did        = "none";
++   int rc                 = err;
++
++   if (err == -ESTRPIPE)
++   {
++      unsigned tries = 1;
++      did            = "resume";
++      while (     (rc = snd_pcm_resume(pcm)) == -EAGAIN
++              && tries++ < PP_ALSA_RESUME_TRIES)
++         poll(NULL, 0, 20);
++      if (rc < 0)
++      {
++         did = "resume,prepare";
++         rc  = snd_pcm_prepare(pcm);
++      }
++   }
++   else if (err == -EPIPE)
++   {
++      did = "prepare";
++      rc  = snd_pcm_recover(pcm, err, 1);
++   }
++
++   if (pp_alsa_log_ok(&alsa->pp_worker_log))
++   {
++      RARCH_WARN("[ALSA] PaperPlane: thread recover where=%s state=%s err=%s did=%s rc=%d now=%s n=%u skipped=%u\n",
++            where, snd_pcm_state_name(before), snd_strerror(err), did, rc,
++            snd_pcm_state_name(snd_pcm_state(pcm)),
++            alsa->pp_worker_log.events, alsa->pp_worker_log.skipped);
++      alsa->pp_worker_log.skipped = 0;
++   }
++   return rc;
++}
++
++/* Writes the worker's period (buf) to the non-blocking PCM. Returns 1 when all of it was
++ * written; 0 when the worker gave up after PP_ALSA_MAX_TRIES recoveries and timed-out waits
++ * together (the rest is dropped) or was told to end; a negative error code for an error with
++ * no recovery (the worker ends, as upstream's). */
++static int pp_thread_write_period(alsa_thread_t *alsa, const uint8_t *buf)
++{
++   snd_pcm_t *pcm         = alsa->info.pcm;
++   snd_pcm_uframes_t left = alsa->info.stream_info.period_frames;
++   unsigned tries         = 0;
++
++   while (left)
++   {
++      snd_pcm_sframes_t frames;
++      int rc;
++
++      if (alsa->info.thread_dead)
++         return 0;
++      if (tries >= PP_ALSA_MAX_TRIES)
++      {
++         if (pp_alsa_log_ok(&alsa->pp_worker_log))
++         {
++            RARCH_WARN("[ALSA] PaperPlane: thread gave up dropped=%lu state=%s n=%u skipped=%u\n",
++                  (unsigned long)left, snd_pcm_state_name(snd_pcm_state(pcm)),
++                  alsa->pp_worker_log.events, alsa->pp_worker_log.skipped);
++            alsa->pp_worker_log.skipped = 0;
++         }
++         return 0;
++      }
++      if ((rc = pp_alsa_state_error(snd_pcm_state(pcm))) != 0)
++      {
++         tries++;
++         if ((rc = pp_thread_recover(alsa, rc, "state")) < 0)
++            return rc;
++         continue;
++      }
+ 
++      frames = snd_pcm_writei(pcm, buf, left);
++
++      if (frames == -EAGAIN)
++      {
++         rc = snd_pcm_wait(pcm, alsa->info.pp_wait_ms);
++         if (rc == 0)
++         {
++            tries++;
++            if (pp_alsa_log_ok(&alsa->pp_worker_log))
++            {
++               RARCH_WARN("[ALSA] PaperPlane: thread wait timeout ms=%d state=%s n=%u skipped=%u\n",
++                     alsa->info.pp_wait_ms, snd_pcm_state_name(snd_pcm_state(pcm)),
++                     alsa->pp_worker_log.events, alsa->pp_worker_log.skipped);
++               alsa->pp_worker_log.skipped = 0;
++            }
++         }
++         else if (rc == -EPIPE || rc == -ESTRPIPE)
++         {
++            tries++;
++            if ((rc = pp_thread_recover(alsa, rc, "wait")) < 0)
++               return rc;
++         }
++         else if (rc < 0 && rc != -EINTR)
++            return rc;
++         continue;
++      }
++      if (frames == -EPIPE || frames == -ESTRPIPE)
++      {
++         tries++;
++         if ((rc = pp_thread_recover(alsa, (int)frames, "write")) < 0)
++            return rc;
++         continue;
++      }
++      if (frames == -EINTR)
++         continue;
++      if (frames < 0)
++         return (int)frames;
++
++      buf  += snd_pcm_frames_to_bytes(pcm, frames);
++      left -= frames;
++   }
++   return 1;
++}
++
+ static void alsa_worker_thread(void *data)
+ {
+    alsa_thread_t *alsa = (alsa_thread_t*)data;
+@@ -458,40 +657,41 @@
+    {
+       size_t avail;
+       size_t fifo_size;
+-      snd_pcm_sframes_t frames;
++      int pp;
+       slock_lock(alsa->info.fifo_lock);
+       avail     = FIFO_READ_AVAIL(alsa->info.buffer);
+       fifo_size = MIN(alsa->info.stream_info.period_size, avail);
+       fifo_read(alsa->info.buffer, buf, fifo_size);
++      /* PaperPlane: counted and signalled with cond_lock held (see pp_thread_write_period()) */
++      slock_lock(alsa->info.cond_lock);
++      alsa->info.pp_reads++;
+       scond_signal(alsa->info.cond);
++      slock_unlock(alsa->info.cond_lock);
+       slock_unlock(alsa->info.fifo_lock);
+ 
+       /* If underrun, fill rest with silence. */
+       memset(buf + fifo_size, 0, alsa->info.stream_info.period_size - fifo_size);
+-
+-      frames = snd_pcm_writei(alsa->info.pcm, buf, alsa->info.stream_info.period_frames);
+-
+-      if (     frames == -EPIPE
+-            || frames == -EINTR
+-            || frames == -ESTRPIPE)
+-      {
+-         if (snd_pcm_recover(alsa->info.pcm, frames, false) < 0)
+-         {
+-            RARCH_ERR("[ALSA] [playback thread %u] Failed to recover from error: %s.\n",
+-               thread_id,
+-               snd_strerror(frames));
+-            break;
+-         }
+ 
+-         continue;
+-      }
+-      else if (frames < 0)
++      /* PaperPlane: in place of a blocking snd_pcm_writei() and snd_pcm_recover() */
++      if ((pp = pp_thread_write_period(alsa, buf)) < 0)
+       {
+          RARCH_ERR("[ALSA] [playback thread %u] Error writing audio to device: %s.\n",
+             thread_id,
+-            snd_strerror(frames));
++            snd_strerror(pp));
+          break;
+       }
++      if (!alsa->info.thread_dead && (pp == 0) != alsa->info.pp_stalled)
++      {
++         slock_lock(alsa->info.cond_lock);
++         alsa->info.pp_stalled = (pp == 0);
++         scond_signal(alsa->info.cond);
++         slock_unlock(alsa->info.cond_lock);
++         /* a change of state: always logged */
++         alsa->pp_worker_log.events++;
++         RARCH_WARN("[ALSA] PaperPlane: %s n=%u skipped=%u\n",
++               alsa->info.pp_stalled ? "thread stalled" : "thread sound back",
++               alsa->pp_worker_log.events, alsa->pp_worker_log.skipped);
++      }
+    }
+ 
+ end:
+@@ -535,10 +735,30 @@
+ 
+    RARCH_LOG("[ALSA] Using ALSA version %s.\n", snd_asoundlib_version());
+ 
++   /* PaperPlane: non-blocking, see pp_thread_write_period() */
+    if (alsa_init_pcm(&alsa->info.pcm, device, SND_PCM_STREAM_PLAYBACK, rate,
+-            latency, 2, &alsa->info.stream_info, new_rate, 0) < 0)
++            latency, 2, &alsa->info.stream_info, new_rate, SND_PCM_NONBLOCK) < 0)
+       goto error;
+ 
++   /* PaperPlane: the limit of each wait, about PP_ALSA_WAIT_PERIODS periods */
++   {
++      unsigned hz      = (new_rate && *new_rate) ? *new_rate : rate;
++      unsigned long ms = hz
++         ? (PP_ALSA_WAIT_PERIODS * (unsigned long)alsa->info.stream_info.period_frames * 1000UL
++            + hz - 1) / hz
++         : PP_ALSA_WAIT_MAX_MS;
++      if (ms < PP_ALSA_WAIT_MIN_MS)
++         ms = PP_ALSA_WAIT_MIN_MS;
++      if (ms > PP_ALSA_WAIT_MAX_MS)
++         ms = PP_ALSA_WAIT_MAX_MS;
++      alsa->info.pp_wait_ms        = (int)ms;
++      alsa->pp_worker_log.last_ms  = -1;
++      alsa->pp_writer_log.last_ms  = -1;
++      RARCH_LOG("[ALSA] PaperPlane: thread wait limit %d ms (%d periods of %lu frames at %u Hz).\n",
++            alsa->info.pp_wait_ms, PP_ALSA_WAIT_PERIODS,
++            (unsigned long)alsa->info.stream_info.period_frames, hz);
++   }
++
+    alsa->info.fifo_lock = slock_new();
+    alsa->info.cond_lock = slock_new();
+    alsa->info.cond      = scond_new();
+@@ -584,6 +804,8 @@
+    }
+    else
+    {
++      unsigned pp_waits = 0; /* PaperPlane: waits in this call that ran out with no read */
++
+       while (_len < (ssize_t)len && !alsa->info.thread_dead)
+       {
+          size_t avail;
+@@ -592,11 +814,35 @@
+ 
+          if (avail == 0)
+          {
++            /* PaperPlane: a wait with a limit, and a give-up (see pp_thread_write_period()).
++             * pp_reads changes with both locks held, so it may be read with either. */
++            unsigned pp_seen = alsa->info.pp_reads;
++            const char *pp_why = NULL;
+             slock_unlock(alsa->info.fifo_lock);
+             slock_lock(alsa->info.cond_lock);
+-            if (!alsa->info.thread_dead)
+-               scond_wait(alsa->info.cond, alsa->info.cond_lock);
++            if (alsa->info.pp_stalled)
++               pp_why = "stalled";
++            else if (pp_waits >= PP_ALSA_MAX_TRIES)
++               pp_why = "timeout";
++            else if (!alsa->info.thread_dead && alsa->info.pp_reads == pp_seen)
++            {
++               if (     !scond_wait_timeout(alsa->info.cond, alsa->info.cond_lock,
++                           (int64_t)alsa->info.pp_wait_ms * 1000)
++                     && alsa->info.pp_reads == pp_seen)
++                  pp_waits++;
++            }
+             slock_unlock(alsa->info.cond_lock);
++            if (pp_why)
++            {
++               if (pp_alsa_log_ok(&alsa->pp_writer_log))
++               {
++                  RARCH_WARN("[ALSA] PaperPlane: write dropped=%lu why=%s n=%u skipped=%u\n",
++                        (unsigned long)(len - _len), pp_why,
++                        alsa->pp_writer_log.events, alsa->pp_writer_log.skipped);
++                  alsa->pp_writer_log.skipped = 0;
++               }
++               break;
++            }
+          }
+          else
+          {

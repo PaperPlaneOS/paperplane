@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline games settings (R36S and A10 Mini V4): the DDR rate raised in games to 666 MHz, as the
+ * 4.4 BSP did, and the GPU's 520 MHz step. The DMC driver: patches 1012-1013 (ROCKNIX's 036/037); the NPLL and GPU
+ * clock: patch 1014.
+ *
+ * - dfi, dmc and the DMC's operating points: ROCKNIX's rk3326.dtsi (ROCKNIX/distribution
+ *   1d806accd02e9bbfeca03cb5497179e77c7c18d8, (GPL-2.0+ OR MIT), Copyright (c) 2020 Fuzhou Rockchip Electronics Co.,
+ *   Ltd), unchanged; its voltages are the 4.4 BSP's px30.dtsi dmc-opp-table. The BSP's disabled
+ *   786 MHz step is not taken.
+ * - center-supply = vdd_logic, as both 4.4 trees' &dmc; vdd_logic's range stays 950-1150 mV.
+ * - GPU 520 MHz at 1150 mV: the 4.4 tree's opp-520000000 in its highest (L0) column, as mainline's px30.dtsi takes for
+ *   the other GPU steps.
+ * - NPLL 1040 MHz, set when the clock controller registers: 520 MHz is half of it, as on the 4.4 BSP. Patch 1014
+ *   lets the GPU source pick NPLL for 520 MHz only. U-Boot sets NPLL to 1188 MHz and puts the panel's clock on CPLL
+ *   (clk_px30.c px30_clk_init).
+ */
+
+/ {
+	dfi: dfi@ff610000 {
+		compatible = "rockchip,px30-dfi";
+		reg = <0x0 0xff610000 0x0 0x400>;
+		rockchip,pmu = <&pmugrf>;
+	};
+
+	dmc: dmc {
+		compatible = "rockchip,px30-dmc";
+		interrupts = <GIC_SPI 105 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "complete";
+		devfreq-events = <&dfi>;
+		operating-points-v2 = <&dmc_opp_table>;
+		center-supply = <&vdd_logic>;
+		status = "okay";
+	};
+
+	dmc_opp_table: opp-table-dmc {
+		compatible = "operating-points-v2";
+
+		opp-194000000 {
+			opp-hz = /bits/ 64 <194000000>;
+			opp-microvolt = <950000>;
+		};
+
+		opp-328000000 {
+			opp-hz = /bits/ 64 <328000000>;
+			opp-microvolt = <950000>;
+		};
+
+		opp-450000000 {
+			opp-hz = /bits/ 64 <450000000>;
+			opp-microvolt = <950000>;
+		};
+
+		opp-528000000 {
+			opp-hz = /bits/ 64 <528000000>;
+			opp-microvolt = <975000>;
+		};
+
+		opp-666000000 {
+			opp-hz = /bits/ 64 <666000000>;
+			opp-microvolt = <1050000>;
+		};
+	};
+};
+
+&gpu_opp_table {
+	opp-520000000 {
+		opp-hz = /bits/ 64 <520000000>;
+		opp-microvolt = <1150000>;
+	};
+};
+
+&cru {
+	assigned-clocks = <&cru PLL_NPLL>;
+	assigned-clock-rates = <1040000000>;
+};

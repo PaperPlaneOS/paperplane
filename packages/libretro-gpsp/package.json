@@ -1,0 +1,40 @@
+{
+  "comment": "gpSP, a libretro core of the custom menu (gpsp_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-gpsp:rk3326, libretro-gpsp:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-gpsp",
+  "version": "5819380c2ffb",
+  "licence": "GPL-2.0-or-later",
+  "source": {
+    "name": "gpsp",
+    "repo": "https://github.com/libretro/gpsp",
+    "commit": "5819380c2ffb0900219d700a382ee68c464ebb99",
+    "file": "gpsp-5819380c2ffb0900219d700a382ee68c464ebb99.tar.gz",
+    "url": "https://codeload.github.com/libretro/gpsp/tar.gz/5819380c2ffb0900219d700a382ee68c464ebb99",
+    "sha256": "1dfc919966cd58ce1d8f2580041d9bffe2e313d9442260c713ed0286a048a733",
+    "licence": "GPL-2.0-or-later"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-gpsp/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "gpsp_libretro.so"
+    ]
+  }
+}

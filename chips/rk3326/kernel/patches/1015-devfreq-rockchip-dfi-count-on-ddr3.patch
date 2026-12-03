@@ -1,0 +1,36 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] PM / devfreq: rockchip-dfi: count on DDR3 too
+
+The PX30's DFI read DDR type 3 (DDR3) on the A10 Mini V4 and refused it
+("unsupported memory type 0x3", -EOPNOTSUPP), so px30_dmc's probe failed
+with -95 at devfreq_event_enable_edev and the DDR stayed at 333 MHz.
+Rockchip's 4.4 BSP counts on DDR3 with no type bit set in DDRMON_CTRL
+(rockchip-dfi.c rockchip_dfi_start_hardware_counter: CLR_DDRMON_CTRL,
+then LPDDR2_3_EN, LPDDR4_EN or DDR4_EN only for those types) and takes
+burst length 8 for every type but LPDDR4. Do the same.
+
+--- a/drivers/devfreq/event/rockchip-dfi.c
++++ b/drivers/devfreq/event/rockchip-dfi.c
+@@ -124,6 +124,13 @@
+ 	u32 ddrmon_ver;
+ 
+ 	switch (dfi->ddr_type) {
++	case ROCKCHIP_DDRTYPE_DDR3:
++		/* No type bit for DDR3, as Rockchip's 4.4 BSP (PX30 DDR3 boards) */
++		*ctrl = FIELD_PREP_WM16(DDRMON_CTRL_LPDDR23, 0) |
++			FIELD_PREP_WM16(DDRMON_CTRL_LPDDR4, 0) |
++			FIELD_PREP_WM16(DDRMON_CTRL_DDR4, 0) |
++			FIELD_PREP_WM16(DDRMON_CTRL_LPDDR5, 0);
++		break;
+ 	case ROCKCHIP_DDRTYPE_LPDDR2:
+ 	case ROCKCHIP_DDRTYPE_LPDDR3:
+ 		*ctrl = FIELD_PREP_WM16(DDRMON_CTRL_LPDDR23, 1) |
+@@ -684,6 +691,7 @@
+ 	hrtimer_setup(&dfi->timer, rockchip_dfi_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 
+ 	switch (dfi->ddr_type) {
++	case ROCKCHIP_DDRTYPE_DDR3:
+ 	case ROCKCHIP_DDRTYPE_LPDDR2:
+ 	case ROCKCHIP_DDRTYPE_LPDDR3:
+ 		dfi->burst_len = 8;

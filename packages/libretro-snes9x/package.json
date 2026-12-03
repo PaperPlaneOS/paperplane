@@ -1,0 +1,40 @@
+{
+  "comment": "Snes9x, a libretro core of the custom menu (snes9x_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-snes9x:rk3326, libretro-snes9x:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-snes9x",
+  "version": "fae2fea08f74",
+  "licence": "Snes9x licence: non-commercial only (LICENSE)",
+  "source": {
+    "name": "snes9x",
+    "repo": "https://github.com/libretro/snes9x",
+    "commit": "fae2fea08f74180759ef540ee94259213f503480",
+    "file": "snes9x-fae2fea08f74180759ef540ee94259213f503480.tar.gz",
+    "url": "https://codeload.github.com/libretro/snes9x/tar.gz/fae2fea08f74180759ef540ee94259213f503480",
+    "sha256": "0d4b0c4181d66668ec0040eb17f90a559f7b7fa6cbd9198593c3bdbe79acd029",
+    "licence": "Snes9x licence: non-commercial only (LICENSE)"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-snes9x/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "snes9x_libretro.so"
+    ]
+  }
+}

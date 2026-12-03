@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * PaperPlane's boot SD slot timing for the Allwinner H700 (mmc0): a chip-level default, included by every H700
+ * device's tree after its board tree. A device whose stock firmware differs deletes the property after this include
+ * or overrides &mmc0_pins.
+ *
+ * paperplane,hs-phase-180 (kernel patch 2013) sets the 180 degree output and sample phases the stock firmware uses at
+ * 50 MHz high speed; the pins (&mmc0_pins) stay at sun50i-h616.dtsi's 30 mA with pull-up. With mainline's phases an
+ * RG34XX with a Lexar card gave recovered write errors and slow writes during Wi-Fi uploads, and these phases none;
+ * 40 mA (the stock pin level) also stopped the errors but slowed Wi-Fi.
+ */
+
+&mmc0 {
+	paperplane,hs-phase-180;
+};

@@ -1,0 +1,28 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] odroidgoa: silence the console by default
+
+The console writes every character to a 115200 baud UART with no FIFO, polled, about
+87 us per character, and to the video console, with nothing connected to the UART; the
+kernel's console costs the same.
+
+With CONFIG_SILENT_CONSOLE (u-boot.fragment) the env variable silent sets
+GD_FLG_SILENT in console_init_f(), right after serial_init(). CONFIG_SILENT_U_BOOT_ONLY
+keeps fixup_silent_linux() out, so the kernel's bootargs are not changed.
+
+To get the console back for a UART session: "setenv silent" at the top of boot.ini
+takes effect immediately (SILENT_CONSOLE_UPDATE_ON_SET), for everything after it.
+
+Not affected: lcd_printf() and the error and low-battery screens draw to the panel
+directly, and error.log is written from a string, not from console output.
+
+
+--- a/include/configs/odroidgoa.h
++++ b/include/configs/odroidgoa.h
+@@ -69,6 +69,7 @@
+ 
+ #undef CONFIG_EXTRA_ENV_SETTINGS
+ #define CONFIG_EXTRA_ENV_SETTINGS	\
++	"silent=1\0" \
+ 	"fdt_addr_r=0x01f00000\0" \
+ 	"loadaddr=0x100000\0" \
+ 	ENV_DEV_TYPE \

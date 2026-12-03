@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline: the A10 Mini V4 panel for ROCKNIX's generic-dsi driver.
+ * Written by tools/rk3326ml_panel.py from the device's 4.4 device tree,
+ * rk3326-a10mini-v4-60hz-30m.dtb (SHA-256 c1350824f700ca7dbcee33b377cb94e0fb4042bd3938a67e0b39fe6f99818ff6), node /dsi@ff450000/panel@0:
+ * 19 init commands as 4.4 sends them, waits after command(s) 17 (120 ms), 18 (10 ms);
+ * timing 'original' (native-mode), 30000000 Hz, 59.98 Hz refresh; 2 lanes; flags 0xa03;
+ * waits prepare/reset/init/enable 10/10/20/17 ms. Waits in I lines are hex (the driver's parse).
+ * What the driver does that 4.4's panel-simple did not (panel-generic-dsi.c): after the
+ * sequence it sends display on (0x29) and exit sleep (0x11) itself, then sleeps the enable wait inside
+ * prepare; at unprepare it sends display off and enter sleep with no waits (4.4: the exit sequence with
+ * 20 and 10 ms). display-timings: 4.4's native timing, value for value, as data only: generic-dsi reads
+ * panel_description alone.
+ * Do not edit: rerun the tool; the kernel build checks this file against the DTB.
+ */
+
+&internal_display {
+	compatible = "rocknix,generic-dsi";
+	panel_description =
+		"G size=43,57 delays=10,10,20,17,0 format=rgb888 lanes=2 flags=0xa03",
+		"M clock=30000 horizontal=720,32,40,32 vertical=540,10,20,37 default=1",
+		"I seq=ffaa55a580",
+		"I seq=f055aa520800",
+		"I seq=3600",
+		"I seq=b16827",
+		"I seq=b50f",
+		"I seq=b60c",
+		"I seq=b801020802",
+		"I seq=ba02",
+		"I seq=bb2424",
+		"I seq=bc0000",
+		"I seq=bd0268202000",
+		"I seq=be0268202000",
+		"I seq=cc413687000000",
+		"I seq=ce101010101010",
+		"I seq=f055aa520806",
+		"I seq=b02e2e",
+		"I seq=c21711",
+		"I seq=11 wait=78",
+		"I seq=29 wait=a";
+
+	display-timings {
+		native-mode = <&pp_native_timing>;
+
+		pp_native_timing: original {
+			clock-frequency = <30000000>;
+			hactive = <720>;
+			vactive = <540>;
+			hfront-porch = <32>;
+			hback-porch = <32>;
+			hsync-len = <40>;
+			vfront-porch = <10>;
+			vback-porch = <37>;
+			vsync-len = <20>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			de-active = <0>;
+			pixelclk-active = <0>;
+		};
+	};
+};

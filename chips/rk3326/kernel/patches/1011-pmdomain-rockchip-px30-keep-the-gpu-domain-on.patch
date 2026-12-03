@@ -1,0 +1,105 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] pmdomain: rockchip: keep the PX30 GPU domain on
+
+PaperPlane, RK3326 mainline (R36S and A10 Mini V4).
+The PX30/RK3326 GPU power domain is powered once at the power controller's
+probe and never powered off again (genpd's GENPD_FLAG_ALWAYS_ON). Panfrost's
+runtime PM is unchanged: an idle GPU still powers its own shader, tiler and
+L2 off (panfrost_gpu_power_off) and genpd still gates its clock reference.
+
+Why (A10 Mini V4): without this patch a 7.2 boot that started a game
+logged "rockchip-pm-domain ...: failed to get ack on domain 'gpu',
+val=0x45644564" at the game's first GPU power-up: the domain's power came
+on, but its bus interface never left idle (idle/ack offset 0x6c, GPU's ack
+bit 2 and idle bit 18 both still set). The failed runtime resume is sticky
+(drivers/base/power/runtime.c: power.runtime_error), so the GPU ran no job
+for the rest of the boot: no picture, and Panfrost's interrupt counts
+stayed at 0. The poll that fails (readx_poll_timeout_atomic with no delay:
+its 10 ms are counted as 10^7 loops, include/linux/iopoll.h) is also the
+likely cause of a seconds-long first-launch display hand-over in the menu
+(closing a Panfrost file resumes the GPU, panfrost_perfcnt_close, and the
+menu's card scan opens it).
+
+The same idea as Rockchip's BSP commit 41f9bdf3cf40 ("soc: rockchip:
+power-domain: keep pd_gpu always on for px30s") and ROCKNIX's RK3326 patch
+024-px30s-gpu-power-domain-workaround.patch (ROCKNIX/distribution
+1d806accd02e9bbfeca03cb5497179e77c7c18d8, GPL-2.0), which skip the power-off
+for PX30S only; here for the PX30 table (this kernel runs on RK3326 units
+only), with genpd's own always-on flag so that genpd's state matches the
+hardware's. Written for PaperPlane; no code copied.
+
+If the domain is off or idle at the probe it is powered and taken out of
+idle first; if that fails the domain is left to genpd as before. One line
+at the probe: "pp: domain 'gpu' kept on=<0|1> was_on= was_idle= rc=".
+
+
+--- a/drivers/pmdomain/rockchip/pm-domains.c
++++ b/drivers/pmdomain/rockchip/pm-domains.c
+@@ -59,6 +59,7 @@
+ 	u32 pwr_offset;
+ 	u32 mem_offset;
+ 	u32 req_offset;
++	bool keep_on;
+ };
+ 
+ struct rockchip_pmu_info {
+@@ -216,6 +217,21 @@
+ 
+ #define DOMAIN_PX30(name, pwr, status, req, wakeup)		\
+ 	DOMAIN_M(name, pwr, status, req, (req) << 16, req, wakeup)
++
++/* DOMAIN_PX30, and the domain is powered once and never powered off (keep_on). */
++#define DOMAIN_PX30_KEEP_ON(_name, pwr, status, req, wakeup)	\
++{							\
++	.name = _name,					\
++	.pwr_w_mask = (pwr) << 16,			\
++	.pwr_mask = (pwr),				\
++	.status_mask = (status),			\
++	.req_w_mask = (req) << 16,			\
++	.req_mask = (req),				\
++	.idle_mask = (req) << 16,			\
++	.ack_mask = (req),				\
++	.active_wakeup = wakeup,			\
++	.keep_on = true,				\
++}
+ 
+ #define DOMAIN_RV1126(name, pwr, req, idle, wakeup)		\
+ 	DOMAIN_M(name, pwr, pwr, req, idle, idle, wakeup)
+@@ -895,6 +911,28 @@
+ 	pd->genpd.flags = GENPD_FLAG_PM_CLK | GENPD_FLAG_NO_STAY_ON;
+ 	if (pd_info->active_wakeup)
+ 		pd->genpd.flags |= GENPD_FLAG_ACTIVE_WAKEUP;
++	if (pd_info->keep_on) {
++		/*
++		 * Powered (and out of idle) now, then genpd's always-on: no
++		 * power-off, so no power-on later. If that fails the domain
++		 * is left to genpd as any other.
++		 */
++		bool was_on = rockchip_pmu_domain_is_on(pd);
++		bool was_idle = rockchip_pmu_domain_is_idle(pd);
++		int ret = 0;
++
++		if (!was_on)
++			ret = rockchip_pd_power(pd, true);
++		else if (was_idle)
++			ret = rockchip_pmu_set_idle_request(pd, false);
++		if (!ret && rockchip_pmu_domain_is_on(pd) &&
++		    !rockchip_pmu_domain_is_idle(pd))
++			pd->genpd.flags |= GENPD_FLAG_ALWAYS_ON;
++		else if (!ret)
++			ret = -EIO;
++		dev_info(pmu->dev, "pp: domain '%s' kept on=%d was_on=%d was_idle=%d rc=%d\n",
++			 pd->genpd.name, ret == 0, was_on, was_idle, ret);
++	}
+ 	pm_genpd_init(&pd->genpd, NULL,
+ 		      !rockchip_pmu_domain_is_on(pd) ||
+ 		      (pd->info->mem_status_mask && !rockchip_pmu_domain_is_mem_on(pd)));
+@@ -1117,7 +1155,7 @@
+ 	[PX30_PD_VPU]		= DOMAIN_PX30("vpu",      BIT(12), BIT(12), BIT(14), false),
+ 	[PX30_PD_VO]		= DOMAIN_PX30("vo",       BIT(13), BIT(13), BIT(7),  false),
+ 	[PX30_PD_VI]		= DOMAIN_PX30("vi",       BIT(14), BIT(14), BIT(8),  false),
+-	[PX30_PD_GPU]		= DOMAIN_PX30("gpu",      BIT(15), BIT(15), BIT(2),  false),
++	[PX30_PD_GPU]		= DOMAIN_PX30_KEEP_ON("gpu", BIT(15), BIT(15), BIT(2), false),
+ };
+ 
+ static const struct rockchip_domain_info rv1126_pm_domains[] = {

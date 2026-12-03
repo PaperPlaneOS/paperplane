@@ -1,0 +1,142 @@
+#!/bin/sh
+# The start-up FAT repair. common.sh's fat_marked_dirty (builtins only, every start) may say a partition could be
+# dirty; only then this script decides exactly and repairs it with fsck.fat -a before anything mounts it. Whatever
+# happens, the caller then mounts the partition as before. boot.sh runs it for GAMES before the frontend starts,
+# logger.sh for BOOT before its first mount; once per partition per boot.
+#
+# fsck.fat -a (dosfstools 4.2) writes nothing until the check has finished, so a stop part way leaves the partition
+# unchanged; lost cluster chains become FSCKnnnn.REC files in the root. Its exit code is 1 both for a repair and for
+# giving up, so the flag, read again afterwards, says whether it was repaired.
+#
+# Usage: fatrepair.sh GAMES|BOOT       repair p3 or p1 of the card if its flag is set
+#        fatrepair.sh check FILE       exit 0 if FILE's flag is set (the exact rule; for tests)
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+
+FSCK=${PAPERPLANE_FSCK_FAT:-$PAPERPLANE_ROOT/usr/sbin/fsck.fat}
+# fsck.fat is stopped after this many seconds. It reads both FATs and every folder: a 128 GB GAMES has
+# two 16 MB FATs, about 41 MB read with 20,000 files (host test); a 2 TB card about 25 s at 24 MB/s. A
+# card that stops answering must not hold the start for ever.
+LIMIT_S=${PAPERPLANE_FAT_REPAIR_LIMIT_S:-60}
+# What a stopped fsck.fat gets to end (ticks of TICK s) before the start goes on without it.
+KILL_WAIT_TICKS=40
+TICK=0.05
+# The line on the screen while GAMES is repaired.
+REPAIR_TEXT='Checking card...'
+
+# flag_set DEV: the kernel's rule exactly (fs/fat/inode.c fat_read_bpb, fat_fill_super; Linux 7.2):
+# FAT32 when bytes 22-23 (16-bit sectors per FAT) are 0 and bytes 36-39 are not; the state byte is then
+# 65 (fat32.state), else 37 (fat16.state); FAT_STATE_DIRTY is bit 0. Byte by byte: BusyBox's `read -n 1
+# -d ''` takes exactly one byte, empty only for 0 (shell_common.c); the code of a non-0 state byte comes
+# from printf "'c". False when DEV cannot be read to byte 65.
+flag_set() {
+    local IFS= i c f l s16 s32
+    [ -r "$1" ] || return 1
+    i=0; f=; l=; s16=; s32=
+    while [ "$i" -lt 66 ]; do
+        read -r -n 1 -d '' c || return 1
+        case $i in
+            22|23) f=$f$c ;;
+            36|38|39) l=$l$c ;;
+            37) l=$l$c; s16=$c ;;
+            65) s32=$c ;;
+        esac
+        i=$(( i + 1 ))
+    done <"$1"
+    if [ -z "$f" ] && [ -n "$l" ]; then c=$s32; else c=$s16; fi
+    [ -n "$c" ] || return 1
+    printf '%d\n' "'$c" >"$RUN_DIR/fat_state" || return 1
+    read_first_line "$RUN_DIR/fat_state"
+    is_uint "$LINE" || return 1
+    [ $(( LINE % 2 )) -eq 1 ]
+}
+
+if [ "${1:-}" = check ]; then
+    flag_set "${2:-}"
+    exit
+fi
+
+NAME=${1:-}
+case $NAME in
+    GAMES) card_partition 3 ;;
+    BOOT) card_partition 1 ;;
+    *) echo "usage: fatrepair.sh GAMES|BOOT" >&2; exit 2 ;;
+esac
+DEVICE=$PART_DEV
+exec </dev/null >/dev/null 2>>"$RUN_DIR/fat_repair.err"
+mkdir "$RUN_DIR/fat_repair_$NAME.done" 2>/dev/null || exit 0
+flag_set "$DEVICE" || exit 0
+
+LOG=$RUN_DIR/fat_repair_$NAME.log
+RC_FILE=$RUN_DIR/fat_repair_$NAME.rc
+PID_FILE=$RUN_DIR/fat_repair_$NAME.pid
+
+now_ms() {
+    uptime_now
+    to_ms "$UPTIME_NOW"
+    NOW_MS=${MS:-0}
+}
+
+# wait_rc TICKS: until fsck.fat's exit code is in RC_FILE, or TICKS ticks have gone by.
+wait_rc() {
+    local n
+    n=0
+    while [ ! -e "$RC_FILE" ] && [ "$n" -lt "$1" ]; do
+        sleep "$TICK"
+        n=$(( n + 1 ))
+    done
+    [ -e "$RC_FILE" ]
+}
+
+case $LIMIT_S in ''|0*|*[!0-9]*) LIMIT_S=60 ;; esac
+if [ "$NAME" = GAMES ]; then
+    printf 'fat-repair\n' >"$RUN_DIR/stage"
+    printf '\033[0m\033[r\033[2J\033[H\n %s\n' "$REPAIR_TEXT" >>"$TTY"
+fi
+now_ms; T0=$NOW_MS
+rc=
+if [ ! -x "$FSCK" ]; then
+    result=no_tool
+else
+    rm -f "$RC_FILE" "$RC_FILE.tmp" "$PID_FILE"
+    # The subshell keeps fsck.fat's exit code; the PID file says what to stop.
+    (
+        "$FSCK" -a "$DEVICE" </dev/null >"$RUN_DIR/fat_repair_$NAME.log" 2>&1 &
+        printf '%s\n' "$!" >"$RUN_DIR/fat_repair_$NAME.pid"
+        wait "$!"
+        printf '%s\n' "$?" >"$RUN_DIR/fat_repair_$NAME.rc.tmp"
+        mv -f "$RC_FILE.tmp" "$RC_FILE"
+    ) &
+    if wait_rc $(( LIMIT_S * 20 )); then
+        result=done
+    else
+        result=stopped
+        read_first_line "$PID_FILE"
+        is_uint "$LINE" && kill -KILL "$LINE" 2>/dev/null
+        wait_rc "$KILL_WAIT_TICKS" || note "fat repair ($NAME): fsck.fat had not ended $KILL_WAIT_TICKS ticks after SIGKILL; the start goes on"
+    fi
+    read_first_line "$RC_FILE"
+    rc=$LINE
+fi
+if [ "$result" = done ]; then
+    if flag_set "$DEVICE"; then
+        result=failed
+    else
+        case $rc in 0|1) result=repaired ;; *) result=failed ;; esac
+    fi
+fi
+now_ms
+ms=$(( NOW_MS - T0 ))
+# fsck.fat's last line: "DEVICE: N files, used/total clusters", or why it gave up.
+LAST=$(tail -n 1 "$LOG" 2>/dev/null)
+printf 'name=%s device=%s result=%s rc=%s ms=%s limit_s=%s last=%s\n' \
+    "$NAME" "$DEVICE" "$result" "${rc:-none}" "$ms" "$LIMIT_S" "$LAST" >>"$RUN_DIR/fat_repair"
+# The boot record carries the notes: the result, then fsck.fat's own lines (the last 40).
+note "fat repair ($NAME): $result in $ms ms (fsck.fat rc=${rc:-none}, limit ${LIMIT_S} s)"
+[ -r "$LOG" ] && tail -n 40 "$LOG" | while IFS= read -r line; do note "  fsck.fat: $line"; done
+kmsg "pp_fat: $NAME $result in $ms ms rc=${rc:-none}"
+# The boot record is written on this boot, whatever the result (common.sh failure_mark).
+failure_mark "fat-repair-$NAME-$result"
+[ "$NAME" = GAMES ] && printf '\033[0m\033[r\033[2J\033[H' >>"$TTY"
+case $result in repaired) exit 0 ;; *) exit 1 ;; esac

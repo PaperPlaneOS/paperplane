@@ -1,0 +1,50 @@
+{
+  "comment": "busybox-boot, a small BusyBox that runs only the three start-up scripts by their #! line; /bin/busybox, /bin/sh and every applet link stay Debian's full busybox-static.",
+  "format": 1,
+  "name": "busybox",
+  "version": "1.37.0",
+  "licence": "GPL-2.0 (LICENSE)",
+  "sources": [
+    {
+      "name": "BusyBox 1.37.0",
+      "file": "busybox_1.37.0.orig.tar.bz2",
+      "sha256": "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4",
+      "bytes": 2565764,
+      "upstream": "https://busybox.net/downloads/busybox-1.37.0.tar.bz2",
+      "checked_against": "busybox.net's published busybox-1.37.0.tar.bz2.sha256 and the Checksums-Sha256 of Debian's busybox_1.37.0-6.dsc (the .dsc's signature was not checked)",
+      "licence": "GPL-2.0 (LICENSE)"
+    },
+    {
+      "name": "Debian packaging busybox 1:1.37.0-6 (patch series and configs)",
+      "file": "busybox_1.37.0-6.debian.tar.xz",
+      "sha256": "10b2cd64b41c26ae134e1cd6135b68575bbe79356c20985f35e32f32a1746c34",
+      "bytes": 65032,
+      "upstream": "https://deb.debian.org/debian/pool/main/b/busybox/busybox_1.37.0-6.debian.tar.xz",
+      "checked_against": "the Checksums-Sha256 of Debian's busybox_1.37.0-6.dsc",
+      "licence": "GPL-2.0 (debian/copyright)"
+    }
+  ],
+  "build": {
+    "sdk": "glibc",
+    "set": "busybox",
+    "script": "packages/busybox/build.sh",
+    "shell": "bash",
+    "inputs": [
+      "packages/busybox/boot.config"
+    ],
+    "env": {
+      "VARIANT": "musl",
+      "MODE": "build",
+      "SOURCE_DATE_EPOCH": "1794441600",
+      "KCONFIG_NOTIMESTAMP": "1",
+      "LC_ALL": "C.UTF-8",
+      "TZ": "UTC",
+      "USER": "paperplane",
+      "HOSTNAME": "docker"
+    },
+    "outputs": [
+      "busybox-boot",
+      ".config"
+    ]
+  }
+}

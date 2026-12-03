@@ -1,0 +1,58 @@
+{
+  "comment": "SDL2 for the Ports set and the RK3326's and H700's games roots: the source and PaperPlane's patches (packages/sdl2/patches, applied in number order with patch -p1; no 0004 or 0006: the built-in pads' mappings are in the image's gamecontrollerdb.txt, image/ports.py gamepad_line). Built by tools/build_ports.sh (the Ports build, with SDL2_image, SDL2_ttf and SDL2_mixer: packages/sdl2-image, sdl2-ttf, sdl2-mixer), which reads its source pin here; the build's record is manifest/ports-build.json. Each patch's origin is in its entry and its first line (Origin:).",
+  "format": 1,
+  "name": "sdl2",
+  "version": "2.32.10",
+  "licence": "Zlib (LICENSE.txt)",
+  "source": {
+    "name": "SDL2",
+    "version": "2.32.10",
+    "url": "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz",
+    "sha256": "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165",
+    "sha256_published_by": "GitHub's release API, the asset's digest field (2026-11-19)"
+  },
+  "patches": [
+    {
+      "file": "0001-kmsdrm-drm-master-at-the-first-frame.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "0002-joystick-buttons-only-gamepad-without-udev.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "0003-evdev-find-devices-without-udev.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "0005-egl-lower-gles3-minor-version-when-refused.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "0007-kmsdrm-turn-the-picture-180-degrees-on-request.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "0008-kmsdrm-named-connector-and-scaled-frame.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "comment": "OpenSSH's sftp-server, the SSH server's file access: the upstream tarball of Debian trixie's openssh 1:10.0p1-7+deb13u4 from the snapshot of the trixie libraries (its SHA-256 the one in that snapshot's Sources index, as packages/dropbear's), without Debian's patches.",
+  "format": 1,
+  "name": "openssh-sftp",
+  "version": "10.0p1",
+  "licence": "BSD (LICENCE: BSD-2-Clause and BSD-3-Clause parts and public-domain parts)",
+  "source": {
+    "name": "openssh",
+    "version": "10.0p1",
+    "debian_source": "openssh 1:10.0p1-7+deb13u4 (trixie main)",
+    "file": "openssh_10.0p1.orig.tar.gz",
+    "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/o/openssh/openssh_10.0p1.orig.tar.gz",
+    "sha256": "021a2e709a0edf4250b1256bd5a9e500411a90dddabea830ed59cef90eb9d85c",
+    "bytes": 1972675
+  },
+  "build": {
+    "sdk": "musl",
+    "set": "ssh",
+    "script": "packages/openssh-sftp/build.sh",
+    "outputs": ["sftp-server"],
+    "toolchain": "Alpine 3.20 gcc 13.2.1_git20240309-r1, musl-dev 1.2.5-r4, binutils 2.42-r1, make 4.4.1-r2 (sdk/musl, set ssh)"
+  }
+}

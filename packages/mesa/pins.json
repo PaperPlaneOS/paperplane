@@ -1,0 +1,159 @@
+{
+  "note": "Written by tools/build_mesa.sh. The install tree is work/mesa-build/h700/install/ (not in git).",
+  "source": {
+    "name": "Mesa 26.2.4",
+    "url": "https://archive.mesa3d.org/mesa-26.2.4.tar.xz",
+    "sha256": "bce5f7fbebb934373b86c999a064d52fb5065878dc57f287f95346648ec832e9",
+    "sha256_published_by": "https://docs.mesa3d.org/relnotes/26.2.4.html (SHA checksums)",
+    "file": "work/src/mesa-26.2.4/mesa-26.2.4.tar.xz",
+    "licence": "MIT (most files), with other per-file terms: docs/license.rst and licenses/ in the tarball",
+    "cross_check": {
+      "url": "https://gitlab.freedesktop.org/mesa/mesa/-/archive/mesa-26.2.4/mesa-mesa-26.2.4.tar.gz",
+      "sha256": "89d4c3bf09fac8968f4198d00a6328e5e0df02f18d4b17b8eedc6b1a5773ae6b",
+      "pinned_by": "ROCKNIX projects/ROCKNIX/packages/graphics/mesa/package.mk at 182cb1a618d4",
+      "file": "work/src/mesa-26.2.4/gitlab-mesa-mesa-26.2.4.tar.gz",
+      "result": "not run: tools/build_mesa.sh compare-sources"
+    },
+    "signature": {
+      "url": "https://archive.mesa3d.org/mesa-26.2.4.tar.xz.sig",
+      "sha256": "cdf1c4f7e66d0cd878a093fc8b770284fb3c6bd36060c907299f70fca3ec1598",
+      "key_fingerprint": "57551DE15B968F6341C248F68D8E31AFC32428A6",
+      "result": "tools/build_mesa.sh compare-sources (first line of cross_check.result)"
+    }
+  },
+  "container": {
+    "sdk": "glibc",
+    "set": "sdk/glibc/sets/games.json",
+    "dockerfile": "sdk/glibc/Dockerfile",
+    "dockerfile_sha256": "0f2c803d08cff677222a6b2cf1961d5c4cbe124876d4bf68dcd771ced77cd08d",
+    "base_image": "debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2",
+    "debian_snapshot": "20261101T000000Z",
+    "image_tag": "pp-sdk-glibc-games:a073c733b878",
+    "image_id": "sha256:db13837f5f146b1d1ff2606ed4c928137f5323e29c6fa40dcc35332fb802d2ee",
+    "platform": "linux/arm64 (native on an arm64 host)"
+  },
+  "toolchain": {
+    "gcc": "gcc (Debian 14.2.0-19) 14.2.0",
+    "ld": "GNU ld (GNU Binutils for Debian) 2.44",
+    "meson": "1.7.0",
+    "ninja": "1.12.1",
+    "python": "Python 3.13.5",
+    "llvm_config": "19.1.7"
+  },
+  "build_env": {
+    "SOURCE_DATE_EPOCH": 1794441600,
+    "build_path": "/build/mesa-26.2.4",
+    "cpu_flags": "-O2 -mcpu=cortex-a53",
+    "network": "none"
+  },
+  "options": {
+    "host_tools": [
+      "--prefix=/opt/mesa-host",
+      "--buildtype=release",
+      "--wrap-mode=nodownload",
+      "-Dgallium-drivers=",
+      "-Dvulkan-drivers=",
+      "-Dplatforms=",
+      "-Dglx=disabled",
+      "-Degl=disabled",
+      "-Dgbm=disabled",
+      "-Dopengl=false",
+      "-Dgles1=disabled",
+      "-Dgles2=disabled",
+      "-Dtools=panfrost",
+      "-Dmesa-clc=enabled",
+      "-Dprecomp-compiler=enabled",
+      "-Dinstall-mesa-clc=true",
+      "-Dinstall-precomp-compiler=true",
+      "-Dllvm=enabled",
+      "-Dshared-llvm=enabled",
+      "-Dspirv-tools=enabled",
+      "-Dxmlconfig=disabled",
+      "-Dexpat=disabled",
+      "-Dzstd=disabled",
+      "-Dvalgrind=disabled",
+      "-Dlibunwind=disabled",
+      "-Dlmsensors=disabled",
+      "-Ddisplay-info=disabled",
+      "-Dglvnd=disabled",
+      "-Dallow-fallback-for="
+    ],
+    "target": [
+      "--prefix=/usr",
+      "--libdir=lib/aarch64-linux-gnu",
+      "--buildtype=plain",
+      "-Db_ndebug=true",
+      "--wrap-mode=nodownload",
+      "-Dc_args=-O2 -mcpu=cortex-a53",
+      "-Dcpp_args=-O2 -mcpu=cortex-a53",
+      "-Dgallium-drivers=panfrost",
+      "-Dvulkan-drivers=",
+      "-Dplatforms=",
+      "-Degl=enabled",
+      "-Dgbm=enabled",
+      "-Dgles2=enabled",
+      "-Dgles1=enabled",
+      "-Dopengl=true",
+      "-Dglx=disabled",
+      "-Dglvnd=enabled",
+      "-Dllvm=disabled",
+      "-Dmesa-clc=system",
+      "-Dprecomp-compiler=system",
+      "-Dspirv-tools=disabled",
+      "-Dtools=",
+      "-Dgallium-va=disabled",
+      "-Dgallium-rusticl=false",
+      "-Dteflon=false",
+      "-Dperfetto=false",
+      "-Dpanfrost-rust=false",
+      "-Dxmlconfig=disabled",
+      "-Dexpat=disabled",
+      "-Dzstd=disabled",
+      "-Dzlib=enabled",
+      "-Dshader-cache=enabled",
+      "-Dvalgrind=disabled",
+      "-Dlibunwind=disabled",
+      "-Dlmsensors=disabled",
+      "-Ddisplay-info=disabled",
+      "-Dbuild-tests=false",
+      "-Dhtml-docs=disabled",
+      "-Dallow-fallback-for="
+    ]
+  },
+  "patches": [
+    {
+      "file": "packages/mesa/patches/0001-panfrost-keepmap.patch",
+      "sha256": "38f1cf6e7fbbf209277880fbf9f209d77aa56f46b2873cc769d17bd96f0c49ff",
+      "applied": "exactly (no offset, no fuzz), before stage 1; logs/patches.txt"
+    }
+  ],
+  "host_tools_sha256": [
+    "04147e8140841f81a8157edd96c612a8e2d55ef1d6f04254202931722b477811  ./bin/mesa_clc",
+    "2d29c8ee04232b37ff1c4b9368044814ca2b3ce435f7910abb06b9e18df9b273  ./bin/panfrost_compile",
+    "00a743c8ff7e9081094962af68cfa53537d8750224c87c42fe2730fe8c41af20  ./bin/panfrost_texfeatures",
+    "af23e7d596cfc9b7c8eea1989e627e43f05cf02f1a2d2facb3bf286c0c5dede1  ./bin/panfrostdump",
+    "ee26045960a1074705421fa2221167d89730910b05c5df28a50803919f70ee93  ./bin/vtn_bindgen2"
+  ],
+  "runtime": {
+    "label": "From Mesa 26.2.4's source and strings of the built files; nothing run on the device",
+    "gbm_backend": "libgbm.so.1 dlopens dri_gbm.so from $GBM_BACKENDS_PATH (colon list), else from the compiled-in /usr/lib/aarch64-linux-gnu/gbm (src/gbm/main/backend.c); $GBM_BACKEND names another backend; the env vars are ignored for setuid programs",
+    "egl_and_gles": "glvnd: libEGL_mesa.so.0 links libgallium-26.2.4.so directly (DT_NEEDED); glvnd's libEGL.so.1 (Debian's, the games set) finds it by share/glvnd/egl_vendor.d/50_mesa.json; GLES 1/2/3 and desktop GL reach libgallium through glvnd's libGLdispatch.so.0; no *_dri.so files are built or looked for",
+    "library_lookup": "the dynamic linker finds libgallium, libgbm, libdrm etc. as usual: default paths, or LD_LIBRARY_PATH / an rpath if installed elsewhere",
+    "display": "EGL platform drm (GBM) and surfaceless; on a display-only platform DRM device (sun4i-drm) the gallium loader falls back to kmsro, which renders on the panfrost render node (src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c)",
+    "driconf": "xmlconfig disabled: no drirc files are read; built-in defaults and environment only",
+    "shader_cache": "built in and on by default (zlib); directory $MESA_SHADER_CACHE_DIR, else $XDG_CACHE_HOME/mesa_shader_cache, else $HOME/.cache/...; MESA_SHADER_CACHE_DISABLE=true turns it off"
+  },
+  "build_seconds": {
+    "stage1": 20,
+    "stage2": 28,
+    "total": 49
+  },
+  "built_twice_identical": true,
+  "second_build": {
+    "files": true,
+    "links": true,
+    "mesa-install.tar.gz": true,
+    "host_tools": true,
+    "differing_files": []
+  }
+}

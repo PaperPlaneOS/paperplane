@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline: the boot slot's node named as on 4.4, dwmmc@ff370000, so
+ * its platform device is ff370000.dwmmc on 7.2 too. The image's restart SD power cut (/etc/paperplane-sd-powercut,
+ * from the boot section's reboot_sd_powercut: host ff370000.dwmmc, driver dwmmc_rockchip) unbinds the host by
+ * that name; with 7.2's name (ff370000.mmc) it finds nothing and the card keeps its power across a restart.
+ * A node cannot be renamed in place: px30.dtsi's mmc@ff370000 is deleted and made again under the same label, with
+ * every property the merged tree had (px30.dtsi, ROCKNIX's r3xs, rk3326-pp-common.dtsi: compared property by
+ * property against the tree without this file by the build's check). The trees that include this file then change
+ * it by the label as before (the hs tree deletes the four sd-uhs-* properties).
+ */
+
+/delete-node/ &sdmmc;
+
+/ {
+	aliases {
+		mmc0 = &sdmmc;
+	};
+
+	sdmmc: dwmmc@ff370000 {
+		compatible = "rockchip,px30-dw-mshc", "rockchip,rk3288-dw-mshc";
+		reg = <0x0 0xff370000 0x0 0x4000>;
+		interrupts = <GIC_SPI 54 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&cru HCLK_SDMMC>, <&cru SCLK_SDMMC>,
+			 <&cru SCLK_SDMMC_DRV>, <&cru SCLK_SDMMC_SAMPLE>;
+		clock-names = "biu", "ciu", "ciu-drive", "ciu-sample";
+		bus-width = <4>;
+		fifo-depth = <0x100>;
+		max-frequency = <150000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&sdmmc_clk &sdmmc_cmd &sdmmc_det &sdmmc_bus4>;
+		power-domains = <&power PX30_PD_SDCARD>;
+		status = "okay";
+		cap-sd-highspeed;
+		card-detect-delay = <800>;
+		cd-gpios = <&gpio0 RK_PA3 GPIO_ACTIVE_LOW>;
+		disable-wp;
+		sd-uhs-sdr12;
+		sd-uhs-sdr25;
+		sd-uhs-sdr50;
+		sd-uhs-sdr104;
+		vmmc-supply = <&vcc_sd>;
+		vqmmc-supply = <&vccio_sd>;
+		cap-mmc-highspeed;
+		no-sdio;
+		no-mmc;
+	};
+};

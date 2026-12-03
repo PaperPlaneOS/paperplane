@@ -1,0 +1,15 @@
+{
+  "comment": "ppxferd, PaperPlane's file transfer server. Its source stays in tools/xfer/: the menu keeps byte-identical copies of fileops.c and fileops.h pinned to a PaperPlane commit, so moving them is a change in both repositories.",
+  "format": 1,
+  "name": "ppxferd",
+  "version": "1",
+  "licence": "GPL-2.0-only",
+  "build": {
+    "sdk": "musl",
+    "script": "packages/ppxferd/build.sh",
+    "inputs": ["tools/xfer/ppxferd.c", "tools/xfer/fileops.c", "tools/xfer/fileops.h", "tools/xfer/page.html",
+               "tools/xfer/page.css", "tools/xfer/page.js", "tools/xfer/embed.sh"],
+    "outputs": ["ppxferd"],
+    "toolchain": "Alpine 3.20 gcc 13.2.1_git20240309-r1, musl-dev 1.2.5-r4, binutils 2.42-r1 (sdk/musl)"
+  }
+}

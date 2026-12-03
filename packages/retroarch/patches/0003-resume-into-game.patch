@@ -1,0 +1,872 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, every device (A10 Mini V4, R36S, RG SP): resume into game. RetroArch saves a
+resume state at the quit the menu asks for, and loads it at
+the next start, with nothing on screen until the restored game is.
+
+What:
+- Quit (retroarch.c retroarch_main_quit, before the auto save state): if
+  $PAPERPLANE_RUN/resume-request exists (written by the menu just before its one SIGTERM; one
+  line, the state's path), it is read and removed; the in-game saves are written
+  (CMD_EVENT_SAVE_FILES), then, unless there is no game (RetroArch's own menu: "none"), hardcore
+  is active ("fresh") or the core cannot save states ("unsupported"), the game's last frame and
+  the state. The state is written at once to "<path>.tmp" (no task, no undo buffer, no
+  thumbnail; compressed as savestate_file_compression says), fsync'd, renamed to the path, and
+  the folder fsync'd. The result, one line, goes to $PAPERPLANE_RUN/resume-result (written to
+  .tmp, renamed) and to the log: "PP_RESUME save=ok bytes=<file> raw=<state> ms=<from the
+  request> screen=<bytes> screen_ms=<ms> screen_from=core|gpu|none|<step>",
+  "PP_RESUME save=fresh|unsupported|none", or "PP_RESUME save=failed why=<step>" (the .tmp
+  removed). The in-game saves are written again at RetroArch's exit, as always.
+- The last frame, for the menu's Resuming screen ("screen" in the state's folder; an old one
+  removed first; a failed capture writes nothing, a failed state removes it; never in
+  Screenshots): a software-rendered core's own last frame at its own size when the core does
+  not rotate it; otherwise (N64, Dreamcast: rendered on the GPU; a rotated core) the frame as
+  shown, read back as RetroArch's GPU screenshots are (its menu texture off for that frame), at
+  half size (2x2 means), turned back half a turn with video_rotation 2 (the V4's upside-down
+  panel), none with a quarter turn. Raw: a 24-byte header, little-endian ("PPSC", u16 version 2,
+  u16 format 1 = RGB565, u16 width, u16 height, u32 pixel bytes, u16 shown width, u16 shown
+  height = the game's viewport, u16 screen width, u16 screen height = the video size it is in),
+  then the pixels top down; .tmp, fsync'd, renamed.
+- Start (runloop.c, at the entry-state point): if PP_RESUME_LOAD names a file, it is read into
+  memory there (RZIP or plain) and takes the place of the entry and auto states for this run;
+  after each core_run() the state is given to the core, until the core takes it or 10 frames
+  have run (ParaLLEl N64 refuses a state before its first frame, Flycast with threaded
+  rendering waits for its first frame): "PP_RESUME load=ok bytes=<n> frames=<n> ms=<n>". A file
+  that cannot be read, a core without states, or a state refused 10 times: "PP_RESUME
+  load=failed why=<read|unsupported|state>" and _exit(75), before anything of the run is
+  written, so the menu shows its own screen. In hardcore (the settings at the start, or active
+  at the load): "PP_RESUME load=hardcore", no load, the game starts fresh.
+- The hold (gfx/drivers_context/drm_ctx.c, the KMS context): with PP_RESUME_LOAD set, no SETCRTC
+  at the video mode's set-up and no page flip; each frame is rendered and its GBM buffer handed
+  back as if shown, so the menu's own buffer (its Resuming screen) stays on the CRTC. Once the
+  state is loaded, the first frame that is not one flat colour inside the game's viewport (five
+  rows read back before its swap: cores that render on the GPU draw empty frames after a load),
+  or the first frame 1.5 s after the load, goes up by that SETCRTC; page flips from the next one
+  on. No load (hardcore): the first frame. At the latest the first frame 10 s after the hold's
+  start. Frames run as without it; only the held frames' vblank wait is not there.
+- PP_RESUME_TESTLOG=1 (the menu's test boots): the load's parts ("PP_RESUME timing file= raw=
+  read_ms= decompress_ms= to_frame_ms= unserialize_ms=") and the hold's end ("PP_RESUME present
+  after_load_ms= held_frames= after_load_frames= why=content|cap|noload|limit sample_us_avg=
+  sample_us_max=") in the log.
+- Without the request or PP_RESUME_LOAD: one open() of a missing file in tmpfs at quit and two
+  getenv() at the start, nothing else.
+
+Why: RetroArch 1.22.2 can save a state only to the current slot (no command for a path),
+--entryslot moves the user's slot, and the auto state lives in States/; the resume state is a
+file of its own, GAMES/PaperPlane/resume/game.state, so the user's slots and .auto are
+untouched. Without the hold, RetroArch's first frames (black, then the game's fresh start) would
+show between the menu's screen and the restored game.
+
+Applied after 0001-paperplane-settings-display-and-logs.patch and 0002-alsa-recover.patch by both builds, under
+the same patch.log rule: packages/retroarch/build.sh (RK3326 and H700).
+Against RetroArch v1.22.2 (69a4f0ea) with the two patches before it.
+
+--- a/content.h
++++ b/content.h
+@@ -141,6 +141,20 @@
+  * specific content file types */
+ bool content_file_override_set(const struct retro_system_content_info_override *overrides);
+ 
++/* PaperPlane: resume into game (retroarch-resume.patch). */
++/* At quit: if $PAPERPLANE_RUN/resume-request exists, the in-game saves, then the state to the path it names. */
++void pp_resume_quit(void);
++/* At the entry-state point: reads PP_RESUME_LOAD's state into memory. Returns true when a resume load is
++ * pending (no entry or auto state then); exits with PP_RESUME_EXIT_FAILED when the file cannot be read. */
++bool pp_resume_entry(bool hardcore);
++/* After each core_run() while a resume load is pending: the state, once the core takes it. */
++void pp_resume_after_frame(void);
++extern bool pp_resume_pending;
++/* For the KMS context's hold (gfx/drivers_context/drm_ctx.c): true once the resume state is loaded
++ * (pp_resume_loaded_at: its CLOCK_MONOTONIC ms) or no load will happen (hardcore: 0). */
++extern volatile bool pp_resume_show;
++extern long long pp_resume_loaded_at;
++
+ RETRO_END_DECLS
+ 
+ #endif
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -51,6 +51,16 @@
+ 
+ #include "../common/gl_common.h"
+ 
++/* PaperPlane: for the resume hold (retroarch-resume.patch, below). */
++#include <stdio.h>
++#include <stdlib.h>
++#include <time.h>
++#include "../../content.h"
++#include "../video_driver.h"
++#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
++#include <glsym/glsym.h>
++#endif
++
+ #ifdef HAVE_OPENGLES
+ 
+ #ifndef EGL_OPENGL_ES3_BIT_KHR
+@@ -551,6 +561,162 @@
+    return false;
+ }
+ 
++/* PaperPlane: resume into game (retroarch-resume.patch), the hold. On a resume launch
++ * (PP_RESUME_LOAD set) nothing goes on screen until the restored game does, so that the menu's
++ * own buffer (its Resuming screen) stays on the CRTC until then: no SETCRTC at the video mode's
++ * set-up and no page flip; each frame is rendered as always and its GBM buffer handed back at
++ * once, as if shown. The first frame that may be shown ends it, and goes up by the SETCRTC the
++ * set-up would have done; page flips from the next one on. That is, once the state is loaded
++ * (pp_resume_show), a frame that is not one flat colour inside the game's viewport (a core that
++ * renders on the GPU draws empty frames after a load), or the first one PP_HOLD_CAP_MS after the
++ * load; when no load will happen (hardcore), the first frame; whatever happens, the first frame
++ * PP_HOLD_LIMIT_MS after the hold's start. The core runs every frame as without the hold; only the
++ * held frames' vblank wait is not there. With PP_RESUME_TESTLOG=1: "PP_RESUME present
++ * after_load_ms= held_frames= after_load_frames= why=content|cap|noload|limit sample_us_avg=
++ * sample_us_max=" at its end. */
++#define PP_HOLD_CAP_MS   1500
++#define PP_HOLD_LIMIT_MS 10000
++static struct
++{
++   int on;                  /* -1 not decided yet, 1 holding, 0 not or over */
++   long long t0;            /* CLOCK_MONOTONIC ms of its start */
++   unsigned held, after;    /* frames held; of them, frames after the load */
++   unsigned samples;
++   long long sample_us_sum, sample_us_max;
++   const char *why;
++} pp_hold = { -1 };
++
++static long long pp_hold_us(void)
++{
++   struct timespec ts;
++   clock_gettime(CLOCK_MONOTONIC, &ts);
++   return (long long)ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
++}
++
++static long long pp_hold_ms(void)
++{
++   return pp_hold_us() / 1000;
++}
++
++/* At the video mode's set-up: whether the hold is on (decided at the first). */
++static bool pp_hold_on(void)
++{
++   if (pp_hold.on < 0)
++   {
++      const char *p = getenv("PP_RESUME_LOAD");
++      pp_hold.on    = (p && *p && !pp_resume_show) ? 1 : 0;
++      pp_hold.t0    = pp_hold_ms();
++   }
++   return pp_hold.on == 1;
++}
++
++/* Whether the frame about to be swapped is one flat colour: five rows (1/6 .. 5/6 of the height)
++ * across the game's viewport (the rectangle the GL driver draws the game's frame into; the whole
++ * frame when it is not known), so that black bars around the picture do not count; read from the
++ * default framebuffer (RetroArch's own context is current at the swap, gl2.c), stopping at the
++ * first pixel that differs. 1 flat, 0 not, -1 not read. */
++static int pp_frame_flat(gfx_ctx_drm_data_t *drm)
++{
++#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
++   static uint8_t row[4096 * 4];
++   struct video_viewport vp;
++   GLint fbo      = 0;
++   unsigned w     = drm->fb_width, h = drm->fb_height, k, x;
++   int x0         = 0, y0 = 0;
++   uint32_t first = 0, px;
++   bool flat      = true;
++   long long t0, us;
++   if (drm_api != GFX_CTX_OPENGL_API && drm_api != GFX_CTX_OPENGL_ES_API)
++      return -1;
++   memset(&vp, 0, sizeof(vp));
++   if (     video_driver_get_viewport_info(&vp)
++         && vp.width && vp.height && vp.x >= 0 && vp.y >= 0
++         && (unsigned)vp.x + vp.width  <= drm->fb_width
++         && (unsigned)vp.y + vp.height <= drm->fb_height)
++   {
++      /* viewport_info's y counts from the top (gl2_viewport_info), glReadPixels' from the bottom */
++      x0 = vp.x;
++      y0 = (int)(drm->fb_height - (unsigned)vp.y - vp.height);
++      w  = vp.width;
++      h  = vp.height;
++   }
++   if (!w || !h || w > 4096)
++      return -1;
++   t0 = pp_hold_us();
++   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
++   if (fbo)
++      glBindFramebuffer(GL_FRAMEBUFFER, 0);
++   for (k = 1; k <= 5 && flat; k++)
++   {
++      glReadPixels(x0, (GLint)(y0 + (int)(h * k / 6)), (GLsizei)w, 1, GL_RGBA, GL_UNSIGNED_BYTE, row);
++      for (x = 0; x < w; x++)
++      {
++         px = (uint32_t)row[x * 4] | (uint32_t)row[x * 4 + 1] << 8 | (uint32_t)row[x * 4 + 2] << 16;
++         if (k == 1 && x == 0)
++            first = px;
++         else if (px != first)
++         {
++            flat = false;
++            break;
++         }
++      }
++   }
++   if (fbo)
++      glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fbo);
++   us = pp_hold_us() - t0;
++   pp_hold.samples++;
++   pp_hold.sample_us_sum += us;
++   if (us > pp_hold.sample_us_max)
++      pp_hold.sample_us_max = us;
++   return flat ? 1 : 0;
++#else
++   return -1;
++#endif
++}
++
++/* Before the swap of a held frame: whether it is the one that ends the hold. */
++static bool pp_hold_ends(gfx_ctx_drm_data_t *drm)
++{
++   long long now = pp_hold_ms();
++   if (now - pp_hold.t0 >= PP_HOLD_LIMIT_MS)
++      pp_hold.why = "limit";
++   else if (!pp_resume_show)
++      return false;
++   else if (!pp_resume_loaded_at)
++      pp_hold.why = "noload";
++   else
++   {
++      pp_hold.after++;
++      if (now - pp_resume_loaded_at >= PP_HOLD_CAP_MS)
++         pp_hold.why = "cap";
++      else if (pp_frame_flat(drm) == 1)
++         return false;
++      else
++         pp_hold.why = "content";
++   }
++   return true;
++}
++
++/* After that frame's swap: it goes up. */
++static void pp_hold_end(gfx_ctx_drm_data_t *drm)
++{
++   const char *testlog = getenv("PP_RESUME_TESTLOG");
++   struct drm_fb *fb   = drm->bo ? (struct drm_fb*)gbm_bo_get_user_data(drm->bo) : NULL;
++   pp_hold.on          = 0;
++   if (drm->bo && !fb)
++      fb = (struct drm_fb*)drm_fb_get_from_bo(drm->bo);
++   if (!fb || drmModeSetCrtc(g_drm_fd, g_crtc_id, fb->fb_id, 0, 0, &g_connector_id, 1, g_drm_mode) < 0)
++      RARCH_ERR("[KMS] PaperPlane: SETCRTC at the resume hold's end failed.\n");
++   if (testlog && *testlog == '1')
++   {
++      fprintf(stderr, "PP_RESUME present after_load_ms=%lld held_frames=%u after_load_frames=%u why=%s "
++            "sample_us_avg=%lld sample_us_max=%lld\n",
++            pp_resume_loaded_at ? pp_hold_ms() - pp_resume_loaded_at : -1LL, pp_hold.held, pp_hold.after,
++            pp_hold.why, pp_hold.samples ? pp_hold.sample_us_sum / pp_hold.samples : 0LL, pp_hold.sample_us_max);
++      fflush(stderr);
++   }
++}
++
+ static void gfx_ctx_drm_swap_buffers(void *data)
+ {
+    gfx_ctx_drm_data_t        *drm = (gfx_ctx_drm_data_t*)data;
+@@ -587,10 +753,31 @@
+       egl_bind_hw_render(&drm->egl, true);
+    }
+ 
++   /* PaperPlane: the resume hold (above): decided before the swap, which leaves the back buffer undefined. */
++   bool pp_ends = pp_hold.on == 1 && pp_hold_ends(drm);
++
+ #ifdef HAVE_EGL
+    egl_swap_buffers(&drm->egl);
+ #endif
+ 
++   /* PaperPlane: the resume hold (above): this frame's buffer taken and the last one handed back,
++    * nothing flipped; the frame that ends it goes up. */
++   if (pp_hold.on == 1)
++   {
++      struct gbm_bo *nb = gbm_surface_lock_front_buffer(drm->gbm_surface);
++      if (nb)
++      {
++         if (drm->bo)
++            gbm_surface_release_buffer(drm->gbm_surface, drm->bo);
++         drm->bo = nb;
++      }
++      if (pp_ends)
++         pp_hold_end(drm);
++      else
++         pp_hold.held++;
++      return;
++   }
++
+    /* I guess we have to wait for flip to have taken
+     * place before another flip can be queued up.
+     *
+@@ -932,6 +1119,10 @@
+    if (!(fb = (struct drm_fb*)gbm_bo_get_user_data(drm->bo)))
+       fb     = drm_fb_get_from_bo(drm->bo);
+ 
++   /* PaperPlane: on a resume launch, not now (the hold, above). */
++   if (pp_hold_on())
++      return true;
++
+    if ((ret  = drmModeSetCrtc(g_drm_fd,
+          g_crtc_id, fb->fb_id, 0, 0, &g_connector_id, 1, g_drm_mode)) < 0)
+       goto error;
+--- a/retroarch.c
++++ b/retroarch.c
+@@ -8630,6 +8630,9 @@
+ 
+    if (!(runloop_st->flags & RUNLOOP_FLAG_SHUTDOWN_INITIATED))
+    {
++      /* PaperPlane: the resume state the menu asked for (retroarch-resume.patch). */
++      pp_resume_quit();
++
+       if (   settings->bools.savestate_auto_save
+           && runloop_st->current_core_type != CORE_TYPE_DUMMY)
+          command_event_save_auto_state();
+--- a/runloop.c
++++ b/runloop.c
+@@ -4330,6 +4330,15 @@
+          configuration_set_int(settings, settings->ints.state_slot, runloop_st->entry_state_slot);
+    }
+ 
++   /* PaperPlane: a resume state (PP_RESUME_LOAD) takes the place of the entry and auto
++    * states, refused in hardcore as they are (retroarch-resume.patch). */
++#ifdef HAVE_CHEEVOS
++   if (pp_resume_entry(cheevos_enable && cheevos_hardcore_mode_enable))
++#else
++   if (pp_resume_entry(false))
++#endif
++      { }
++   else
+    /*
+     * Since the operations are asynchronous we can't
+     * guarantee users will not use auto_load_state to cheat on
+@@ -7404,6 +7413,10 @@
+ #endif
+          core_run();
+    }
++
++   /* PaperPlane: a resume state, once the core has run (retroarch-resume.patch). */
++   if (pp_resume_pending)
++      pp_resume_after_frame();
+ 
+    /* Increment runtime tick counter after each call to
+     * core_run() or run_ahead() */
+--- a/tasks/task_save.c
++++ b/tasks/task_save.c
+@@ -1826,4 +1826,517 @@
+ void set_save_state_in_background(bool state)
+ {
+    save_state_in_background = state;
++}
++
++/* PaperPlane: resume into game (retroarch-resume.patch). The menu asks for a resume state by
++ * writing $PAPERPLANE_RUN/resume-request (one line: the state's path) before its SIGTERM; the
++ * result goes to $PAPERPLANE_RUN/resume-result and a "PP_RESUME save=" line to the log. A launch
++ * with PP_RESUME_LOAD=<path> loads that state after the core's first frame ("PP_RESUME load=");
++ * with PP_RESUME_TESTLOG=1 (the menu's test boots) the load's parts go to the log too. Without
++ * either, nothing here runs but one open() of a missing file at quit and one getenv() at the
++ * start. */
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#include "../command.h"
++
++#define PP_RESUME_EXIT_FAILED 75 /* the menu's PP_RESUME_LOAD_FAILED */
++#define PP_RESUME_TRIES 10       /* frames a core may refuse the state before it is ready */
++#define PP_SCREEN_MAX 4096
++#define PP_SCREEN_HEAD 24
++
++bool pp_resume_pending          = false;
++volatile bool pp_resume_show    = false;
++long long pp_resume_loaded_at   = 0;
++static void *pp_resume_buf      = NULL;
++static int64_t pp_resume_len    = 0;
++static int pp_resume_frames     = 0;
++static long long pp_resume_t0   = 0;
++/* The load's parts (PP_RESUME_TESTLOG): the file read (the read's wall time less the thread's CPU
++ * time), the decompression (that CPU time), the wait to the end of the first frame, the core's
++ * unserialize (every try). */
++static struct
++{
++   long long file_bytes, read_wall_us, read_cpu_us, read_end_ms, to_frame_ms, unserialize_us;
++} pp_load;
++
++static long long pp_resume_us(clockid_t clk)
++{
++   struct timespec ts;
++   clock_gettime(clk, &ts);
++   return (long long)ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
++}
++
++static long long pp_resume_ms(void)
++{
++   return pp_resume_us(CLOCK_MONOTONIC) / 1000;
++}
++
++static void pp_resume_result(const char *run, const char *text)
++{
++   char path[PATH_MAX_LENGTH], tmp[PATH_MAX_LENGTH];
++   FILE *f;
++   snprintf(path, sizeof(path), "%s/resume-result", run);
++   snprintf(tmp, sizeof(tmp), "%s/resume-result.tmp", run);
++   if ((f = fopen(tmp, "w")))
++   {
++      fprintf(f, "%s\n", text);
++      if (fclose(f) == 0)
++         rename(tmp, path);
++   }
++   fprintf(stderr, "PP_RESUME save=%s\n", text);
++   fflush(stderr);
++}
++
++/* The state, at once, to path (rzip when compress): no task, no undo buffer, no thumbnail. The
++ * file's size on the card after fsync, or -1 with why. */
++static long long pp_resume_write(const char *path, bool compress, size_t *raw, const char **why)
++{
++   size_t _len    = 0;
++   int64_t w;
++   int c, fd;
++   struct stat st;
++   intfstream_t *f;
++   void *data     = content_get_serialized_data(&_len);
++   if (!data)
++   {
++      *why = "serialize";
++      return -1;
++   }
++   *raw = _len;
++#if defined(HAVE_ZLIB)
++   if (compress)
++      f = intfstream_open_rzip_file(path, RETRO_VFS_FILE_ACCESS_WRITE);
++   else
++#endif
++      f = intfstream_open_file(path, RETRO_VFS_FILE_ACCESS_WRITE,
++            RETRO_VFS_FILE_ACCESS_HINT_NONE);
++   if (!f)
++   {
++      free(data);
++      *why = errno == ENOSPC ? "nospace" : "open";
++      return -1;
++   }
++   errno = 0;
++   w     = intfstream_write(f, data, _len);
++   c     = intfstream_close(f);
++   free(f);
++   free(data);
++   if (w != (int64_t)_len || c != 0)
++   {
++      *why = errno == ENOSPC ? "nospace" : "write";
++      return -1;
++   }
++   if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0)
++   {
++      *why = "reopen";
++      return -1;
++   }
++   if (fsync(fd) != 0 || fstat(fd, &st) != 0 || st.st_size <= 0)
++   {
++      close(fd);
++      *why = "sync";
++      return -1;
++   }
++   close(fd);
++   return (long long)st.st_size;
++}
++
++static void pp_resume_sync_dir(const char *path)
++{
++   char dir[PATH_MAX_LENGTH];
++   char *slash;
++   int fd;
++   strlcpy(dir, path, sizeof(dir));
++   if (!(slash = strrchr(dir, '/')))
++      return;
++   *slash = '\0';
++   if ((fd = open(dir[0] ? dir : "/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)) >= 0)
++   {
++      fsync(fd);
++      close(fd);
++   }
+ }
++
++static uint16_t pp_rgb565(unsigned r, unsigned g, unsigned b)
++{
++   return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
++}
++
++/* The game's last frame for the menu's Resuming screen, RGB565, top down; shown[] = the game's
++ * viewport (the size it is shown at) and the video size it is in, 0 when not known. A software
++ * core whose frame is not rotated: its own last frame at its own size (NES 256x240: 120 KiB).
++ * Otherwise (a GPU-rendered core: N64, Dreamcast; a rotated core) the frame as shown, read back
++ * from the GPU as RetroArch's own GPU screenshots are (its menu texture off for that frame, as
++ * take_screenshot does), at half size: each pixel the mean of a 2x2 block. The read-back is the
++ * framebuffer as scanned out; with video_rotation 2 (a panel mounted upside down: the A10 Mini
++ * V4) that is the shown picture turned half a turn, so it is turned back; with a quarter turn
++ * (no PaperPlane device) there is no picture. NULL when there is none. */
++static uint16_t *pp_resume_grab(unsigned *w_out, unsigned *h_out, unsigned shown[4], const char **how)
++{
++   video_driver_state_t *video_st = video_state_get_ptr();
++   runloop_state_t *runloop_st    = runloop_state_get_ptr();
++   settings_t *settings           = config_get_ptr();
++   unsigned turn                  = settings ? settings->uints.video_rotation % 4 : 0;
++   struct video_viewport vp;
++   uint16_t *out = NULL;
++   unsigned x, y, w = 0, h = 0;
++   bool have_vp;
++   memset(&vp, 0, sizeof(vp));
++   *how      = "none";
++   shown[0]  = shown[1] = shown[2] = shown[3] = 0;
++   have_vp   =     video_st->current_video
++               && video_st->current_video->viewport_info
++               && video_st->data
++               && video_driver_get_viewport_info(&vp)
++               && vp.width  && vp.width  <= PP_SCREEN_MAX
++               && vp.height && vp.height <= PP_SCREEN_MAX;
++   if (have_vp)
++   {
++      shown[0] = vp.width;
++      shown[1] = vp.height;
++      shown[2] = vp.full_width  <= 0xFFFF ? vp.full_width  : 0;
++      shown[3] = vp.full_height <= 0xFFFF ? vp.full_height : 0;
++   }
++   if (     video_st->frame_cache_data
++         && video_st->frame_cache_data != RETRO_HW_FRAME_BUFFER_VALID
++         && (runloop_st->system.rotation % 4) == 0
++         && video_st->frame_cache_width  && video_st->frame_cache_width  <= PP_SCREEN_MAX
++         && video_st->frame_cache_height && video_st->frame_cache_height <= PP_SCREEN_MAX)
++   {
++      w = video_st->frame_cache_width;
++      h = video_st->frame_cache_height;
++      if ((out = (uint16_t*)malloc((size_t)w * h * 2)))
++      {
++         for (y = 0; y < h; y++)
++         {
++            const uint8_t *row = (const uint8_t*)video_st->frame_cache_data
++               + (size_t)y * video_st->frame_cache_pitch;
++            uint16_t *d        = out + (size_t)y * w;
++            if (video_st->pix_fmt == RETRO_PIXEL_FORMAT_RGB565)
++               memcpy(d, row, (size_t)w * 2);
++            else
++               for (x = 0; x < w; x++)
++               {
++                  if (video_st->pix_fmt == RETRO_PIXEL_FORMAT_XRGB8888)
++                  {
++                     uint32_t p = ((const uint32_t*)row)[x];
++                     d[x] = pp_rgb565((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
++                  }
++                  else /* 0RGB1555 */
++                  {
++                     uint16_t p = ((const uint16_t*)row)[x];
++                     unsigned g = (p >> 5) & 0x1F;
++                     d[x] = (uint16_t)((((p >> 10) & 0x1F) << 11) | (((g << 1) | (g >> 4)) << 5) | (p & 0x1F));
++                  }
++               }
++         }
++         *how = "core";
++      }
++   }
++   if (     !out && have_vp && (turn == 0 || turn == 2)
++         && video_st->current_video->read_viewport)
++   {
++      uint8_t *bgr = (uint8_t*)malloc((size_t)vp.width * vp.height * 3);
++      w = h = 0;
++      if (bgr)
++      {
++         if (video_st->poke && video_st->poke->set_texture_enable)
++            video_st->poke->set_texture_enable(video_st->data, false, false);
++         /* is_idle false: the cached frame is drawn again and read back before its swap */
++         if (video_st->current_video->read_viewport(video_st->data, bgr, false))
++         {
++            unsigned fw = vp.width, fh = vp.height, sx, sy;
++            if (video_st->width && fw > video_st->width)
++               fw = video_st->width;
++            if (video_st->height && fh > video_st->height)
++               fh = video_st->height;
++            sx = fw >= 2 ? 2 : 1;
++            sy = fh >= 2 ? 2 : 1;
++            w  = fw / sx;
++            h  = fh / sy;
++            if ((out = (uint16_t*)malloc((size_t)w * h * 2)))
++            {
++               /* BGR24, bottom up, vp.width a row */
++               for (y = 0; y < h; y++)
++               {
++                  const uint8_t *r0 = bgr + (size_t)(vp.height - 1 - y * sy) * vp.width * 3;
++                  const uint8_t *r1 = bgr + (size_t)(vp.height - sy - y * sy) * vp.width * 3;
++                  uint16_t *d       = turn == 2 ? out + (size_t)(h - 1 - y) * w : out + (size_t)y * w;
++                  for (x = 0; x < w; x++)
++                  {
++                     const uint8_t *a = r0 + (size_t)x * sx * 3, *b = r1 + (size_t)x * sx * 3;
++                     const uint8_t *c = a + (sx - 1) * 3, *e = b + (sx - 1) * 3;
++                     d[turn == 2 ? w - 1 - x : x] = pp_rgb565((a[2] + c[2] + b[2] + e[2]) / 4,
++                           (a[1] + c[1] + b[1] + e[1]) / 4, (a[0] + c[0] + b[0] + e[0]) / 4);
++                  }
++               }
++               shown[0] = fw;
++               shown[1] = fh;
++               *how     = "gpu";
++            }
++         }
++         free(bgr);
++      }
++   }
++   *w_out = w;
++   *h_out = h;
++   return out;
++}
++
++static void pp_le16(uint8_t *b, unsigned v)
++{
++   b[0] = (uint8_t)(v & 0xFF);
++   b[1] = (uint8_t)((v >> 8) & 0xFF);
++}
++
++/* Before the state: the frame to "<folder of target>/screen", one name, replaced each time, never
++ * in Screenshots. Raw, a 24-byte header, little-endian: "PPSC", u16 version 2, u16 format 1
++ * (RGB565), u16 width, u16 height, u32 pixel bytes, u16 shown width, u16 shown height, u16 screen
++ * width, u16 screen height (pp_resume_grab's shown[]); then the pixels. .tmp, fsync'd, renamed (the
++ * folder is fsync'd with the state's); an old one is removed first, so that none outlives this
++ * power-off. A failed capture writes nothing and the state goes on. Appends " screen=<bytes>
++ * screen_ms=<ms> screen_from=core|gpu|none|open|write|path" to res. */
++static void pp_resume_screen(const char *target, char *res, size_t len)
++{
++   char path[PATH_MAX_LENGTH], tmp[PATH_MAX_LENGTH + 8];
++   uint8_t head[PP_SCREEN_HEAD];
++   unsigned w = 0, h = 0, shown[4];
++   const char *how  = "none";
++   long long t0     = pp_resume_ms(), bytes = 0;
++   uint16_t *px;
++   char *slash;
++   int fd;
++   size_t n;
++   strlcpy(path, target, sizeof(path));
++   if (!(slash = strrchr(path, '/')) || (size_t)(slash - path) + 8 >= sizeof(path))
++   {
++      snprintf(res, len, " screen=0 screen_ms=0 screen_from=path");
++      return;
++   }
++   strlcpy(slash + 1, "screen", sizeof(path) - (size_t)(slash + 1 - path));
++   snprintf(tmp, sizeof(tmp), "%s.tmp", path);
++   unlink(path);
++   unlink(tmp);
++   if ((px = pp_resume_grab(&w, &h, shown, &how)))
++   {
++      n = (size_t)w * h * 2;
++      memcpy(head, "PPSC", 4);
++      pp_le16(head + 4, 2);                      /* version */
++      pp_le16(head + 6, 1);                      /* RGB565 */
++      pp_le16(head + 8, w);
++      pp_le16(head + 10, h);
++      pp_le16(head + 12, (unsigned)(n & 0xFFFF));
++      pp_le16(head + 14, (unsigned)(n >> 16));
++      pp_le16(head + 16, shown[0]);
++      pp_le16(head + 18, shown[1]);
++      pp_le16(head + 20, shown[2]);
++      pp_le16(head + 22, shown[3]);
++      if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)) < 0)
++         how = "open";
++      else
++      {
++         /* the pixels as they are in memory: little-endian on every PaperPlane device */
++         bool ok = write(fd, head, sizeof(head)) == (ssize_t)sizeof(head);
++         size_t done = 0;
++         while (ok && done < n)
++         {
++            ssize_t r = write(fd, (const uint8_t*)px + done, n - done);
++            if (r < 0 && errno == EINTR)
++               continue;
++            if (r <= 0)
++               ok = false;
++            else
++               done += (size_t)r;
++         }
++         ok = ok && fsync(fd) == 0;
++         if (close(fd) != 0)
++            ok = false;
++         if (ok && rename(tmp, path) == 0)
++            bytes = (long long)(sizeof(head) + n);
++         else
++         {
++            unlink(tmp);
++            how = "write";
++         }
++      }
++      free(px);
++   }
++   snprintf(res, len, " screen=%lld screen_ms=%lld screen_from=%s", bytes,
++         pp_resume_ms() - t0, how);
++}
++
++void pp_resume_quit(void)
++{
++   char req[PATH_MAX_LENGTH], target[PATH_MAX_LENGTH], tmp[PATH_MAX_LENGTH + 8], text[240], screen[80] = "";
++   const char *slash;
++   const char *run  = getenv("PAPERPLANE_RUN");
++   const char *why  = "";
++   runloop_state_t *runloop_st = runloop_state_get_ptr();
++   settings_t *settings        = config_get_ptr();
++   long long t0, size;
++   size_t raw       = 0;
++   ssize_t n;
++   int fd;
++
++   if (!run || !*run)
++      run = "/run/paperplane";
++   snprintf(req, sizeof(req), "%s/resume-request", run);
++   if ((fd = open(req, O_RDONLY | O_CLOEXEC)) < 0)
++      return; /* a normal quit */
++   n = read(fd, target, sizeof(target) - 1);
++   close(fd);
++   unlink(req);
++   if (n <= 0)
++   {
++      pp_resume_result(run, "failed why=request");
++      return;
++   }
++   target[n] = '\0';
++   target[strcspn(target, "\r\n")] = '\0';
++   if (target[0] != '/')
++   {
++      pp_resume_result(run, "failed why=request");
++      return;
++   }
++
++   /* The in-game saves first, so they are on the card before the long write. RetroArch
++    * writes them again at its exit, as always. */
++   t0 = pp_resume_ms();
++   command_event(CMD_EVENT_SAVE_FILES, NULL);
++
++   if (runloop_st->current_core_type == CORE_TYPE_DUMMY)
++   {
++      pp_resume_result(run, "none");
++      return;
++   }
++#ifdef HAVE_CHEEVOS
++   if (rcheevos_hardcore_active())
++   {
++      pp_resume_result(run, "fresh");
++      return;
++   }
++#endif
++   if (!core_info_current_supports_savestate() || core_serialize_size() == 0)
++   {
++      pp_resume_result(run, "unsupported");
++      return;
++   }
++   /* The screen first: the frame shown before the state is taken */
++   pp_resume_screen(target, screen, sizeof(screen));
++   snprintf(tmp, sizeof(tmp), "%s.tmp", target);
++   unlink(tmp);
++   size = pp_resume_write(tmp,
++#if defined(HAVE_ZLIB)
++         settings->bools.savestate_file_compression,
++#else
++         false,
++#endif
++         &raw, &why);
++   if (size < 0 || rename(tmp, target) != 0)
++   {
++      unlink(tmp);
++      /* no state: no screen either */
++      if ((slash = strrchr(target, '/')))
++      {
++         snprintf(tmp, sizeof(tmp), "%.*s/screen", (int)(slash - target), target);
++         unlink(tmp);
++      }
++      snprintf(text, sizeof(text), "failed why=%s", size < 0 ? why : "rename");
++      pp_resume_result(run, text);
++      return;
++   }
++   pp_resume_sync_dir(target);
++   snprintf(text, sizeof(text), "ok bytes=%lld raw=%llu ms=%lld%s", size,
++         (unsigned long long)raw, pp_resume_ms() - t0, screen);
++   pp_resume_result(run, text);
++}
++
++static void pp_resume_fail(const char *why)
++{
++   fprintf(stderr, "PP_RESUME load=failed why=%s\n", why);
++   fflush(stderr);
++   _exit(PP_RESUME_EXIT_FAILED); /* nothing of this run is written: the menu shows its own screen */
++}
++
++bool pp_resume_entry(bool hardcore)
++{
++   const char *path = getenv("PP_RESUME_LOAD");
++   struct stat st;
++   long long c0;
++   bool ok;
++   if (!path || !*path)
++      return false;
++   if (hardcore)
++   {
++      fprintf(stderr, "PP_RESUME load=hardcore\n");
++      pp_resume_show = true; /* no load: shown from the first frame */
++      return false;
++   }
++   pp_resume_t0 = pp_resume_ms();
++   if (!core_info_current_supports_savestate())
++      pp_resume_fail("unsupported");
++   pp_load.file_bytes = stat(path, &st) == 0 ? (long long)st.st_size : -1;
++   c0                 = pp_resume_us(CLOCK_THREAD_CPUTIME_ID);
++#if defined(HAVE_ZLIB)
++   /* RZIP or plain, as RetroArch's own load reads it */
++   ok = rzipstream_read_file(path, &pp_resume_buf, &pp_resume_len) && pp_resume_len > 0;
++#else
++   ok = filestream_read_file(path, &pp_resume_buf, &pp_resume_len) && pp_resume_len > 0;
++#endif
++   pp_load.read_cpu_us  = pp_resume_us(CLOCK_THREAD_CPUTIME_ID) - c0;
++   pp_load.read_end_ms  = pp_resume_ms();
++   pp_load.read_wall_us = (pp_load.read_end_ms - pp_resume_t0) * 1000;
++   pp_load.to_frame_ms  = -1;
++   if (!ok)
++      pp_resume_fail("read");
++   pp_resume_pending = true;
++   return true;
++}
++
++/* Some cores take a state only once they have run (ParaLLEl N64 before its first frame, Flycast
++ * with threaded rendering): so after the first frame, and again after the next ones a few times. */
++void pp_resume_after_frame(void)
++{
++   const char *testlog = getenv("PP_RESUME_TESTLOG");
++   long long u0;
++   bool loaded;
++   if (!pp_resume_pending)
++      return;
++   pp_resume_frames++;
++   if (pp_load.to_frame_ms < 0)
++      pp_load.to_frame_ms = pp_resume_ms() - pp_load.read_end_ms;
++#ifdef HAVE_CHEEVOS
++   if (rcheevos_hardcore_active())
++   {
++      fprintf(stderr, "PP_RESUME load=hardcore\n");
++      pp_resume_show = true; /* no load: shown at once */
++      goto done;
++   }
++#endif
++   u0     = pp_resume_us(CLOCK_MONOTONIC);
++   loaded = content_deserialize_state(pp_resume_buf, (size_t)pp_resume_len);
++   pp_load.unserialize_us += pp_resume_us(CLOCK_MONOTONIC) - u0;
++   if (!loaded)
++   {
++      if (pp_resume_frames < PP_RESUME_TRIES)
++         return;
++      pp_resume_fail("state");
++   }
++   pp_resume_loaded_at = pp_resume_ms();
++   pp_resume_show      = true;
++   fprintf(stderr, "PP_RESUME load=ok bytes=%lld frames=%d ms=%lld\n",
++         (long long)pp_resume_len, pp_resume_frames, pp_resume_loaded_at - pp_resume_t0);
++   if (testlog && *testlog == '1')
++      fprintf(stderr, "PP_RESUME timing file=%lld raw=%lld read_ms=%lld decompress_ms=%lld to_frame_ms=%lld "
++            "unserialize_ms=%lld\n", pp_load.file_bytes, (long long)pp_resume_len,
++            (pp_load.read_wall_us - pp_load.read_cpu_us) / 1000, pp_load.read_cpu_us / 1000,
++            pp_load.to_frame_ms, pp_load.unserialize_us / 1000);
++done:
++   fflush(stderr);
++   free(pp_resume_buf);
++   pp_resume_buf     = NULL;
++   pp_resume_pending = false;
++}

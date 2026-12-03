@@ -1,0 +1,40 @@
+{
+  "comment": "Beetle PCE Fast (Mednafen PC Engine), a libretro core of the custom menu (mednafen_pce_fast_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-beetle-pce-fast:rk3326, libretro-beetle-pce-fast:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-beetle-pce-fast",
+  "version": "2de1ce1c3f23",
+  "licence": "GPL-2.0-or-later (COPYING; file headers)",
+  "source": {
+    "name": "pce_fast",
+    "repo": "https://github.com/libretro/beetle-pce-fast-libretro",
+    "commit": "2de1ce1c3f237b161c126c54ba407990bb86d1e9",
+    "file": "pce_fast-2de1ce1c3f237b161c126c54ba407990bb86d1e9.tar.gz",
+    "url": "https://codeload.github.com/libretro/beetle-pce-fast-libretro/tar.gz/2de1ce1c3f237b161c126c54ba407990bb86d1e9",
+    "sha256": "6a6846f6d3b25d5883b23a80b78ea968127b306c36e21c9499a3b5be00f6831a",
+    "licence": "GPL-2.0-or-later (COPYING; file headers)"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-beetle-pce-fast/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "mednafen_pce_fast_libretro.so"
+    ]
+  }
+}

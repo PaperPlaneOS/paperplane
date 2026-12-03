@@ -1,0 +1,24 @@
+{
+  "comment": "Dropbear, the SSH server: the upstream tarball of Debian trixie's dropbear 2025.89-1~deb13u1 from the snapshot of the trixie libraries (its SHA-256 the one in that snapshot's Sources index, dists/trixie/main/source/Sources.xz 6002f81f463a2d976d84b34170367cc16da2d60bd0ba9ab9d868d6e1c1a935d9, listed in the InRelease signed by 04B54C3CDCA79751B16BC6B5225629DF75B188BD and 41587F7DB8C774BCCF131416762F67A0B2C39DE4, checked with sqv), without Debian's patches; PaperPlane's options are in localoptions.h.",
+  "format": 1,
+  "name": "dropbear",
+  "version": "2025.89",
+  "licence": "MIT (LICENSE), with parts under other permissive terms listed there (LibTomCrypt, LibTomMath, parts of OpenSSH and PuTTY; THIRD_PARTY.md); localoptions.h GPL-2.0-only (PaperPlane's)",
+  "source": {
+    "name": "dropbear",
+    "version": "2025.89",
+    "debian_source": "dropbear 2025.89-1~deb13u1 (trixie main)",
+    "file": "dropbear_2025.89.orig.tar.bz2",
+    "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/d/dropbear/dropbear_2025.89.orig.tar.bz2",
+    "sha256": "0d1f7ca711cfc336dc8a85e672cab9cfd8223a02fe2da0a4a7aeb58c9e113634",
+    "bytes": 2374006
+  },
+  "build": {
+    "sdk": "musl",
+    "set": "ssh",
+    "script": "packages/dropbear/build.sh",
+    "inputs": ["packages/dropbear/localoptions.h"],
+    "outputs": ["dropbear", "dbclient-test"],
+    "toolchain": "Alpine 3.20 gcc 13.2.1_git20240309-r1, musl-dev 1.2.5-r4, binutils 2.42-r1, make 4.4.1-r2 (sdk/musl, set ssh)"
+  }
+}

@@ -1,0 +1,55 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] mmc: dw_mmc-rockchip: log how long SD tuning takes
+
+PaperPlane's port of the A10 Mini V4 patch 0004 to Linux 7.2. The tuning is
+unchanged: this counts the tuning commands and prints one line after the
+phase scan, at boot and at every retune:
+
+  pp_boot: mmc tuning ms=N good=N bad=N host=<device>
+
+so a probe boot shows what SDR104 tuning costs on mainline (4.4 before the
+tuning cache: 0.13-0.82 s per boot; with it 0 ms). The host name says which
+slot tuned (ff370000.mmc is the boot card on the RK3326 boards).
+
+
+--- a/drivers/mmc/host/dw_mmc-rockchip.c
++++ b/drivers/mmc/host/dw_mmc-rockchip.c
+@@ -7,6 +7,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/clk.h>
+ #include <linux/hw_bitfield.h>
++#include <linux/ktime.h>
+ #include <linux/mmc/host.h>
+ #include <linux/of_address.h>
+ #include <linux/mmc/slot-gpio.h>
+@@ -310,6 +311,8 @@
+ 	int longest_range = -1;
+ 	int middle_phase;
+ 	int phase;
++	ktime_t pp_start = ktime_get();
++	unsigned int pp_good = 0, pp_bad = 0;
+ 
+ 	if (IS_ERR(priv->sample_clk)) {
+ 		dev_err(host->dev, "Tuning clock (sample_clk) not defined.\n");
+@@ -329,6 +332,11 @@
+ 
+ 		v = !mmc_send_tuning(mmc, opcode, NULL);
+ 
++		if (v)
++			pp_good++;
++		else
++			pp_bad++;
++
+ 		if (i == 0)
+ 			first_v = v;
+ 
+@@ -358,6 +366,9 @@
+ 		prev_v = v;
+ 	}
+ 
++	pr_info("pp_boot: mmc tuning ms=%lld good=%u bad=%u host=%s\n",
++		ktime_ms_delta(ktime_get(), pp_start), pp_good, pp_bad, dev_name(host->dev));
++
+ 	if (range_count == 0) {
+ 		dev_warn(host->dev, "All phases bad!");
+ 		ret = -EIO;

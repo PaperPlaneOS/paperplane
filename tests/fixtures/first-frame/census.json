@@ -1,0 +1,41 @@
+{
+ "comment": "The commands boot.sh and its processes run before the frontend's first frame, per device: boot.sh's own in order, the others as a set.",
+ "devices": {
+  "a10mini-v4": {
+   "boot.sh": [
+    "mount",
+    "mkdir",
+    "mount",
+    "mount",
+    "mkdir",
+    "mount",
+    "stty",
+    "mkfifo",
+    "rm",
+    "rm",
+    "setsid &"
+   ],
+   "other processes": [
+    "sleep"
+   ]
+  },
+  "rg-sp": {
+   "boot.sh": [
+    "mount",
+    "mkdir",
+    "mount",
+    "mount",
+    "mkdir",
+    "mount",
+    "stty",
+    "mkfifo",
+    "rm",
+    "rm",
+    "setsid &"
+   ],
+   "other processes": [
+    "sleep"
+   ]
+  }
+ }
+}

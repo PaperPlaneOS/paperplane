@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""The kernels' one recipe model: packages/linux/package.json (the source and the shared series) and
+chips/<chip>/kernel/kernels.json (each chip's series, values and kernels), read by tools/kernel_recipe.py for the one
+builder, tools/build_kernel.sh. g7 (the RK3326's) and h1 (the H700's); their pinned configs and keep lists; the trees
+they build and their pins; the 4.4 trees the RK3326's generated includes are made from. No Docker: the recipe reader
+runs on the tree and on copies.
+
+Run with: python3 -I tests/unit/test_kernels.py
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
+import needs  # noqa: E402  (a missing build output: a skip, or a failure in CI)
+import kernel_recipe as kr  # noqa: E402
+
+CHIPS = {"rk3326": "g7", "h700": "h1"}
+
+
+def read(*parts):
+    with open(os.path.join(ROOT, *parts)) as fh:
+        return fh.read()
+
+
+def load(*parts):
+    """A JSON file of the repository; a pins file with its lock (tools/locks.py)."""
+    return locks.merged(json.loads(read(*parts)), ROOT, "/".join(parts))
+
+
+def words(chip, kernel=None, root=ROOT):
+    return [line.split(" ") for line in kr.plan(chip, kernel or CHIPS[chip], root)]
+
+
+def family_devices(chip):
+    return kr.family_devices(ROOT, load("chips", chip, "kernel", "kernels.json")["chip"]["family"])
+
+
+def copy_tree(tmp):
+    """The recipe's inputs in a scratch root: packages/linux, chips/*/kernel, devices/*/{device.json,dts,firmware}."""
+    shutil.copytree(os.path.join(ROOT, "packages", "linux"), os.path.join(tmp, "packages", "linux"))
+    for chip in CHIPS:
+        shutil.copytree(os.path.join(ROOT, "chips", chip, "kernel"), os.path.join(tmp, "chips", chip, "kernel"))
+        # The chip's family (a device names its chip, chips/<chip>/chip.json the family), with its lock.
+        shutil.copy(os.path.join(ROOT, "chips", chip, "chip.json"), os.path.join(tmp, "chips", chip))
+        lock = locks.lock_path(f"chips/{chip}/chip.json")
+        os.makedirs(os.path.dirname(os.path.join(tmp, lock)), exist_ok=True)
+        shutil.copy(os.path.join(ROOT, lock), os.path.join(tmp, lock))
+    for dev in os.listdir(os.path.join(ROOT, "devices")):
+        src = os.path.join(ROOT, "devices", dev)
+        if not os.path.isfile(os.path.join(src, "device.json")):
+            continue
+        os.makedirs(os.path.join(tmp, "devices", dev))
+        shutil.copy(os.path.join(src, "device.json"), os.path.join(tmp, "devices", dev))
+        for sub in ("dts", "firmware"):
+            if os.path.isdir(os.path.join(src, sub)):
+                shutil.copytree(os.path.join(src, sub), os.path.join(tmp, "devices", dev, sub))
+
+
+class Recipes(unittest.TestCase):
+    def test_one_model_for_both_chips(self):
+        """Each chip: format 2, the same chip keys, one kernel, its resolved config chips/<chip>/kernel/linux.config
+        with the kernel's release name; the plan reads the one source pin."""
+        pkg = load("packages", "linux", "package.json")
+        for chip, kernel in CHIPS.items():
+            data = load("chips", chip, "kernel", "kernels.json")
+            self.assertEqual(data["format"], 2, chip)
+            self.assertEqual(set(data["chip"]), kr.CHIP_KEYS, chip)
+            self.assertEqual(list(data["kernels"]), [kernel], chip)
+            self.assertEqual(data["kernels"][kernel]["config"], f"chips/{chip}/kernel/linux.config", chip)
+            cfg = kr.config_values(os.path.join(ROOT, data["kernels"][kernel]["config"]))
+            self.assertEqual(cfg["CONFIG_LOCALVERSION"], f'"-pp1-{kernel}"', chip)
+            plan = words(chip)
+            self.assertIn(["set", "sha256", pkg["source"]["sha256"]], plan, chip)
+            self.assertIn(["set", "url", pkg["source"]["url"]], plan, chip)
+
+    def test_shared_patches_first_then_the_chips_in_number_order(self):
+        shared = [e["file"] for e in load("packages", "linux", "package.json")["patches"]]
+        self.assertEqual(shared, ["0001-init-log-arm-counter-at-kernel-start.patch", "0002-module-vermagic-pp1.patch",
+                                  "0003-video-logo-the-paperplane-logo-as-a-file.patch"])
+        for chip in CHIPS:
+            patches = [(x[1], x[3]) for x in words(chip) if x[0] == "patch"]
+            own = [e["file"] for e in load("chips", chip, "kernel", "kernels.json")["patches"]]
+            self.assertEqual(patches, [("shared", n) for n in shared] + [("chip", n) for n in own], chip)
+            self.assertEqual(own, sorted(own), chip)
+            first = {"rk3326": 1001, "h700": 2001}[chip]
+            self.assertTrue(all(first <= int(n[:4]) < first + 999 for n in own), chip)
+
+    def test_fuzz_only_for_imported_patches(self):
+        """PaperPlane's patches apply exactly; an imported patch applies as its project applies it (fuzz 2) or
+        exactly, and only the hunks the recipe lists may need fuzz (the old fuzz.expected files)."""
+        hunks = {}
+        for chip in CHIPS:
+            for e in load("chips", chip, "kernel", "kernels.json")["patches"]:
+                if e["origin"]["by"] == "ours":
+                    self.assertEqual(e["fuzz"], 0, e["file"])
+                if e.get("fuzzed_hunks"):
+                    hunks[e["file"]] = e["fuzzed_hunks"]
+        self.assertEqual(sorted(hunks), ["1003-input-add-input-polldev-driver.patch", "2001-rg35xx-enable-HDMI-LCD.patch",
+                                         "2004-rg35xx-enable-pwm-backlight.patch",
+                                         "2005-v2_20250226_kikuchan98_drm_panel_add_generic_mipi_panel_driver.patch"])
+        self.assertEqual(hunks["1003-input-add-input-polldev-driver.patch"],
+                         ["drivers/input/Makefile: Hunk #1 succeeded at 10 with fuzz 1."])
+
+    def test_the_kernel_build_runs_without_the_network(self):
+        """The one builder's container has no network, it names no chip (the chips' values are data), and it builds
+        from the recipe's plan."""
+        script = read("tools", "build_kernel.sh")
+        self.assertIn("--network none", script)
+        self.assertNotRegex(script, r"allwinner|rockchip|sun50i|rk3326-pp|1794441600|1795392000|merge_config|\.fragment")
+        self.assertIn('python3 -I "$ROOT/tools/kernel_recipe.py" plan "$CHIP" "$KERNEL" "$PLAN"', script)
+
+    def test_configs_keep_the_list(self):
+        for chip in CHIPS:
+            self.assertEqual(kr.keep_missing(os.path.join(ROOT, "chips", chip, "kernel", "linux.config"),
+                                             os.path.join(ROOT, "chips", chip, "kernel", "keep.list")), [], chip)
+        # The RK3326 build's logo lines are on its keep list.
+        keep = read("chips", "rk3326", "kernel", "keep.list").splitlines()
+        for line in ("CONFIG_LOGO=y", "# CONFIG_LOGO_LINUX_MONO is not set", "# CONFIG_LOGO_LINUX_VGA16 is not set",
+                     "CONFIG_LOGO_LINUX_CLUT224=y", 'CONFIG_LOGO_LINUX_CLUT224_FILE="drivers/video/logo/logo_paperplane_clut224.ppm"',
+                     "CONFIG_CONSOLE_LOGLEVEL_QUIET=2"):
+            self.assertIn(line, keep)
+
+    def test_g7s_config_is_the_pinned_one(self):
+        """The RK3326's resolved config is g7's, the one the image builder checks (chips/rk3326/chip.json)."""
+        kp = load("chips", "rk3326", "chip.json")["kernel"]
+        self.assertEqual(kp["config"], "chips/rk3326/kernel/linux.config")
+        self.assertEqual(hashlib.sha256(read("chips", "rk3326", "kernel", "linux.config").encode()).hexdigest(),
+                         kp["config_sha256"])
+        self.assertEqual(kp["built_by"], "tools/build_kernel.sh rk3326 g7")
+        self.assertEqual(kp["build_pins"], "work/kernel-build/rk3326ml/g7/pins.json")
+
+    def test_h1_has_every_panel_and_the_pad_and_tv_sound_modules(self):
+        h1 = kr.config_values(os.path.join(ROOT, "chips", "h700", "kernel", "linux.config"))
+        for sym in ("CONFIG_UHID", "CONFIG_HID_NINTENDO", "CONFIG_HID_MICROSOFT", "CONFIG_SND_SOC_SUNXI_AHUB",
+                    "CONFIG_SND_SOC_SUNXI_AHUB_DAM", "CONFIG_SND_SOC_SUNXI_MACH"):
+            self.assertEqual(h1.get(sym), "m", sym)
+        tables = sorted(f"panels/{f}" for d in family_devices("h700")
+                        for f in os.listdir(os.path.join(ROOT, "devices", d, "firmware", "panels")))
+        self.assertEqual(sorted(h1["CONFIG_EXTRA_FIRMWARE"].strip('"').split()), tables)
+        self.assertEqual([x[1] for x in words("h700") if x[0] == "firmware"], family_devices("h700"))
+        self.assertFalse([x for x in words("rk3326") if x[0] == "firmware"])
+
+    def test_trees_and_their_pins(self):
+        """Every tree a kernel builds is pinned under its name in a device's pins file, and every device's default
+        tree is one its chip's kernel builds; the builder's pin lookup finds every pinned output."""
+        for chip, kernel in CHIPS.items():
+            trees = [x[2] for x in words(chip) if x[0] == "tree"]
+            self.assertTrue(trees, chip)
+            pins = kr.pins_for(chip, kernel)
+            for t in trees:
+                self.assertRegex(pins.get(f"{t}.dtb", ("",))[0], r"^[0-9a-f]{64}$", (chip, t))
+            self.assertRegex(pins["Image"][0], r"^[0-9a-f]{64}$", chip)
+            self.assertRegex(pins["modules.tgz"][0], r"^[0-9a-f]{64}$", chip)
+            for dev in family_devices(chip):
+                slot = load("devices", dev, "default.json")["default"]
+                if chip == "h700":
+                    self.assertEqual(slot["kernel"]["name"], kernel, dev)
+                    self.assertIn(slot["device_tree"]["file"], {f"{kernel}/{t}.dtb" for t in trees}, dev)
+                else:   # the RK3326 defaults name the files by hash
+                    self.assertEqual(slot["kernel"]["image_sha256"], pins["Image"][0], dev)
+                    self.assertIn(slot["device_tree"]["sha256"], {pins[f"{t}.dtb"][0] for t in trees}, dev)
+                    self.assertEqual(slot["kernel"]["config"], f"chips/{chip}/kernel/linux.config", dev)
+        self.assertEqual(sorted(x[2] for x in words("h700") if x[0] == "tree"),
+                         ["rg-sp-hdmi-wifi-gpu", "rg34xx-boe-hdmi-wifi-gpu", "rg34xx-hdmi-wifi-gpu"])
+        self.assertEqual([x[1:] for x in words("rk3326") if x[0] == "tree"], [["chip", "r36s-g7"], ["chip", "a10mini-v4-g7"]])
+        self.assertEqual(kr.pins_for("rk3326", "g7")["Image"][0],
+                         "3b038e757568b0727e9aaacad5c43cc4f01858ab4e395c32635ad4c3529ac66d")
+
+    def test_h700_kernel_pins_have_one_place(self):
+        """h1, built for every device, is pinned once, in the chip-wide part every device part
+        names; each device's trees in its own part."""
+        parts = {d: load(load("devices", d, "device.json")["pins"]) for d in family_devices("h700")}
+        self.assertEqual({p["chip"] for p in parts.values()}, {"chips/h700/chip.json"})
+        chip = load("chips", "h700", "chip.json")
+        files = {f"h1/Image{x}" for x in ("", ".lz4", ".gz")}
+        self.assertEqual({f for f in files if f in chip["kernel"]["pins"]}, files)
+        for where, mf in sorted(parts.items()):
+            self.assertFalse({f for f in files if f in mf.get("kernel", {}).get("pins", {})}, where)
+            self.assertTrue([r for r in mf["kernel"]["pins"] if r.startswith("h1/") and r.endswith(".dtb")], where)
+        self.assertFalse([r for r in chip["kernel"]["pins"] if r.endswith(".dtb")], "trees are the devices'")
+
+    def test_a_new_device_needs_only_its_folder(self):
+        """A new H700 device (devices/<name>/ with a device.json naming the chip, its dts/ and firmware/): h1's plan builds
+        its trees and copies its panel tables with no change to the recipe or the builder."""
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_tree(tmp)
+            new = os.path.join(tmp, "devices", "rgnew")
+            os.makedirs(os.path.join(new, "dts"))
+            os.makedirs(os.path.join(new, "firmware", "panels"))
+            with open(os.path.join(new, "device.json"), "w") as fh:
+                json.dump({"chip": "h700", "pins": "manifest/rgnew-image-inputs.json"}, fh)
+            open(os.path.join(new, "dts", "sun50i-h700-pp-rgnew-hdmi-wifi-gpu.dts"), "w").close()
+            p = words("h700", root=tmp)
+            self.assertIn(["device", "rgnew"], p)
+            self.assertIn(["tree", "rgnew", "rgnew-hdmi-wifi-gpu"], p)
+            self.assertIn(["firmware", "rgnew"], p)
+
+    def test_the_recipe_reader_refuses(self):
+        def edit_json(rel, change):
+            def run(tmp):
+                path = os.path.join(tmp, rel)
+                with open(path) as fh:
+                    data = json.load(fh)
+                change(data)
+                with open(path, "w") as fh:
+                    json.dump(data, fh)
+            return run
+
+        def touch(rel, text="x\n"):
+            def run(tmp):
+                with open(os.path.join(tmp, rel), "w") as fh:
+                    fh.write(text)
+            return run
+
+        def drop_line(rel, prefix):
+            def run(tmp):
+                path = os.path.join(tmp, rel)
+                with open(path) as fh:
+                    lines = [l for l in fh if not l.startswith(prefix)]
+                with open(path, "w") as fh:
+                    fh.writelines(lines)
+            return run
+
+        H7, RK = "chips/h700/kernel/kernels.json", "chips/rk3326/kernel/kernels.json"
+        cases = (
+            ("h700", edit_json(H7, lambda d: d["patches"].append({"file": "2999-x.patch", "fuzz": 0, "origin": {"by": "ours"}})),
+             "that the list does not"),
+            ("h700", touch("chips/h700/kernel/patches/2998-stray.patch", "Origin: ours (PaperPlane).\n"), "that the list does not"),
+            ("h700", edit_json(H7, lambda d: d["patches"].reverse()), "number order"),
+            ("h700", edit_json(H7, lambda d: d["patches"][0].update(file="0002-rg35xx-enable-HDMI-LCD.patch")), "numbered 2001-2999"),
+            ("h700", edit_json(H7, lambda d: d["patches"][0].update(fuzz=1)), "fuzz must be 0 or 2"),
+            ("h700", edit_json(H7, lambda d: d["patches"][8].update(fuzzed_hunks=["x with fuzz 1."])), "fuzzed_hunks only for fuzz 2"),
+            ("h700", edit_json(H7, lambda d: d["patches"][0].update(origin={"by": "ROCKNIX"})), "origin must say"),
+            ("rk3326", edit_json(RK, lambda d: d["kernels"]["g7"].update(config="chips/rk3326/kernel/g7.config")), "config must be"),
+            ("rk3326", drop_line("chips/rk3326/kernel/linux.config", "CONFIG_LOGO_LINUX_CLUT224="), "keep list"),
+            ("rk3326", drop_line("chips/rk3326/kernel/linux.config", "CONFIG_LOCALVERSION="), "CONFIG_LOCALVERSION"),
+            ("rk3326", edit_json(RK, lambda d: d["kernels"]["g7"].update(trees=["nosuch-g7"])), "no chips/rk3326/kernel/dts/"),
+            ("rk3326", edit_json(RK, lambda d: d["kernels"]["g7"].update(devices="all")), "one"),
+            ("h700", edit_json(H7, lambda d: d["kernels"]["h1"].update(devices=["a10mini-v4"])), "devices must be"),
+            ("h700", edit_json(H7, lambda d: d["kernels"]["h1"].update(empty_includes=[])), "unknown keys"),
+            ("h700", edit_json(H7, lambda d: d["chip"].pop("dtb_report")), "chip must have exactly"),
+            ("h700", edit_json(H7, lambda d: d.update(format=1)), "not format 2"),
+            ("rk3326", edit_json("packages/linux/package.json", lambda d: d["patches"].pop()), "that the list does not"),
+            ("rk3326", touch("packages/linux/patches/0004-x.patch", "no origin\n"), "that the list does not"),
+        )
+        for chip, change, why in cases:
+            with self.subTest(why=why), tempfile.TemporaryDirectory() as tmp:
+                copy_tree(tmp)
+                change(tmp)
+                with self.assertRaisesRegex(kr.RecipeError, why):
+                    kr.plan(chip, CHIPS[chip], tmp)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_tree(tmp)
+            path = os.path.join(tmp, "packages/linux/patches/0001-init-log-arm-counter-at-kernel-start.patch")
+            with open(path) as fh:
+                text = fh.read()
+            with open(path, "w") as fh:
+                fh.write(text.split("\n", 1)[1])
+            with self.assertRaisesRegex(kr.RecipeError, "first line is not Origin:"):
+                kr.plan("h700", "h1", tmp)
+        for chip, kernel in (("h700", "sd2"), ("rk3326", "g6"), ("x700", "h1")):
+            with self.assertRaises(kr.RecipeError):
+                kr.plan(chip, kernel)
+
+    def test_the_command_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "plan.txt")
+            subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "kernel_recipe.py"), "plan", "rk3326", "g7",
+                            out], check=True)
+            with open(out) as fh:
+                self.assertEqual(fh.read(), "\n".join(kr.plan("rk3326", "g7")) + "\n")
+            r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "kernel_recipe.py"), "plan", "h700",
+                                "sd2", out], capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("no kernel 'sd2'", r.stderr)
+
+
+class DeviceTreeReport(unittest.TestCase):
+    """The chip's dtb_report (dtb-check-<tree>.txt), read with the recipe reader's own FDT walker."""
+
+    def built(self, chip, tree):
+        data = load("chips", chip, "kernel", "kernels.json")
+        kernel = CHIPS[chip]
+        path = os.path.join(ROOT, data["chip"]["out_dir"], kernel, f"{tree}.dtb")
+        if not os.path.isfile(path):
+            needs.missing(f"no {path}: tools/build_kernel.sh {chip} {kernel}")
+        with open(path, "rb") as fh:
+            blob = fh.read()
+        if hashlib.sha256(blob).hexdigest() != kr.pins_for(chip, kernel)[f"{tree}.dtb"][0]:
+            needs.missing(f"{path} is not the pinned build")
+        return data["chip"]["dtb_report"], blob
+
+    def test_the_rg34xx_tree(self):
+        spec, blob = self.built("h700", "rg34xx-hdmi-wifi-gpu")
+        text = kr.dtb_report(spec, blob)
+        for line in ("model: Anbernic RG34XX", "dcdc3 (vdd-dram) min uV: 1100000", "secmon reg: 0x0 0x40000000 0x0 0x40000",
+                     "lid: none (no node)", "  opp-696000000: hz=0x0 0x297c1e00 uV=960000", "audio hub: HDMI"):
+            self.assertIn(line + "\n", text)
+
+    def test_the_r36s_tree(self):
+        spec, blob = self.built("rk3326", "r36s-g7")
+        text = kr.dtb_report(spec, blob)
+        for line in ("model: GameConsole R36S", "panel compatible: rocknix,generic-dsi", "panel init commands: 153",
+                     "joypad amux-count: 4", "/dwmmc@ff370000 status: okay", "reserved-memory: ramoops@110000"):
+            self.assertIn(line + "\n", text)
+
+
+class Rk3326Includes(unittest.TestCase):
+    """The RK3326 trees' generated panel and board includes against the 4.4 DTBs boot.ini loads (the 4.4 DTBs made
+    from devices/<name>/ with the image builder's own edit code and the device data's u_boot_dtb). It checks sources,
+    so it is a test, not a step of the kernel build."""
+
+    @unittest.skipUnless(shutil.which(os.environ.get("FDTGET", "fdtget")), "needs fdtget (dtc: brew install dtc, "
+                         "apt install device-tree-compiler)")
+    def test_the_includes_match_the_4_4_trees(self):
+        from image.boot import bootini as rb
+        with tempfile.TemporaryDirectory() as tmp:
+            for dev, src, model, board, inc in (
+                    ("r36s", "rk3326-r36s-linux.dtb", "R36S V30 (panel 4)", "R36S V30", "r36s"),
+                    ("a10mini-v4", "rk3326-a10mini-v4-linux.dtb", "A10 Mini V4", "A10 Mini V4", "a10mini-v4")):
+                spec = rb.common.device_data(ROOT, dev)["data"][rb.DTB_SPEC_KEY]
+                with open(os.path.join(ROOT, "devices", dev, src), "rb") as fh:
+                    blob = rb.apply_dtb_edits(fh.read(), spec)
+                self.assertEqual(hashlib.sha256(blob).hexdigest(), spec["output"]["sha256"], dev)
+                path = os.path.join(tmp, spec["output"]["file"])
+                with open(path, "wb") as fh:
+                    fh.write(blob)
+                for tool, name, kind in (("rk3326ml_panel.py", model, "panel"), ("rk3326ml_board.py", board, "board")):
+                    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", tool), "check", path, name,
+                                        os.path.join(ROOT, "chips", "rk3326", "kernel", "dts", f"rk3326-pp-{inc}-{kind}.dtsi")],
+                                       capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 0, (dev, tool, r.stdout[-400:], r.stderr[-400:]))
+
+
+if __name__ == "__main__":
+    unittest.main()

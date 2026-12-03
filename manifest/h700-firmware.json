@@ -1,0 +1,71 @@
+{
+  "note": "Firmware for the H700 images from linux-firmware at the commit pinned in packages/linux-firmware/package.json, each with the licence its upstream names beside it; the builder checks sha256 and bytes (image/wireless.py load_firmware). The Bluetooth files go only into images with \"bluetooth\": true, and regulatory.db is left out on purpose.",
+  "source": {
+    "name": "linux-firmware",
+    "repository": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git",
+    "tag": "20261019",
+    "tag_object": "a4ce85e98a33fa1021c31d1887fc2dffed27e8dd",
+    "commit": "a2dcb924f0897368b0b4f305cbf9808cdda90ce0",
+    "commit_date": "2026-10-17T20:14:55Z",
+    "mirror": "https://gitlab.com/kernel-firmware/linux-firmware.git",
+    "checked": "Fetched from both repositories at the commit, byte identical; the tag's PGP signature is not checked.",
+    "whence_sha256": "0dd59e46f1e5d33d112236b17cb6de9d8f46fbf8fd09685cb474eb70a55f4da1"
+  },
+  "files": [
+    {
+      "name": "rtw88/rtw8821c_fw.bin",
+      "package": "linux-firmware",
+      "file": "rtw88/rtw8821c_fw.bin",
+      "image_path": "/lib/firmware/rtw88/rtw8821c_fw.bin",
+      "sha256": "2ef409bc418549fcf294061dd0cae1fc22fd9da79b60524950b25de18732f3f0",
+      "bytes": 139472,
+      "last_changed_by": "07338f9d33089aba6853cb7b3a1d9a8676c83580 (2022-04-07, 'rtw88: 8821c: Update normal firmware to v24.11.00')",
+      "version": "24.11.0, H2C format 12, built 2022-01-10 (its header, as rtw88 parses it: Linux 7.2 fw.h struct rtw_fw_hdr, main.c __update_firmware_info)",
+      "for": "rtw88_8821cs, the RTL8821CS Wi-Fi chip on SDIO. The only file the 8821c support requests (Linux 7.2 rtw8821c.c: fw_name and MODULE_FIRMWARE; no wow_fw_name)",
+      "licence": "LICENCE.rtlwifi_firmware.txt",
+      "whence": "Driver: rtw88; 'Licence: Redistributable. See LICENCE.rtlwifi_firmware.txt for details.'"
+    },
+    {
+      "name": "LICENSES/LICENCE.rtlwifi_firmware.txt",
+      "package": "linux-firmware",
+      "file": "LICENSES/LICENCE.rtlwifi_firmware.txt",
+      "image_path": "/lib/firmware/rtw88/LICENCE.rtlwifi_firmware.txt",
+      "sha256": "a61351665b4f264f6c631364f85b907d8f8f41f8b369533ef4021765f9f3b62e",
+      "bytes": 2115,
+      "for": "Realtek's terms for rtw8821c_fw.bin, whose first condition asks that a redistribution reproduce the notice and disclaimer; every image with the firmware carries it beside the file (image_path)."
+    },
+    {
+      "name": "rtl_bt/rtl8821cs_fw.bin",
+      "package": "linux-firmware",
+      "file": "rtl_bt/rtl8821cs_fw.bin",
+      "image_path": "/lib/firmware/rtl_bt/rtl8821cs_fw.bin",
+      "sha256": "3baa2eeaa43c959054687a67771e7435e73b2ff3e79dfb765121d8b7dc719391",
+      "bytes": 56648,
+      "for": "btrtl, the RTL8821CS's Bluetooth part on uart1 (hci_uart H5 + RTL), asks for rtl_bt/rtl8821cs_fw.bin and rtl_bt/rtl8821cs_config.bin (Linux 7.2 drivers/bluetooth/btrtl.c).",
+      "fetched": "From kernel.org and GitLab at the commit, byte identical.",
+      "licence": "rtl_bt/LICENCE.rtlwifi_firmware.txt",
+      "whence": "Driver: btrtl (rtl8821cs); 'Licence: Redistributable. See LICENCE.rtlwifi_firmware.txt for details.'"
+    },
+    {
+      "name": "rtl_bt/rtl8821cs_config.bin",
+      "package": "linux-firmware",
+      "file": "rtl_bt/rtl8761b_config.bin",
+      "image_path": "/lib/firmware/rtl_bt/rtl8821cs_config.bin",
+      "sha256": "6ddeb15f23588053e00cb08d25588bd7cf98d60fa93d9478efcef4ae8064a7ac",
+      "bytes": 25,
+      "for": "btrtl's configuration for the RTL8821CS: 1,500,000 baud and hardware flow control. In linux-firmware it is a WHENCE link to rtl_bt/rtl8761b_config.bin; the image holds the bytes under the name btrtl asks for.",
+      "fetched": "As rtl8821cs_fw.bin (the link's target, rtl8761b_config.bin).",
+      "licence": "rtl_bt/LICENCE.rtlwifi_firmware.txt",
+      "whence": "Link: rtl_bt/rtl8821cs_config.bin -> rtl8761b_config.bin"
+    },
+    {
+      "name": "rtl_bt/LICENCE.rtlwifi_firmware.txt",
+      "package": "linux-firmware",
+      "file": "LICENSES/LICENCE.rtlwifi_firmware.txt",
+      "image_path": "/lib/firmware/rtl_bt/LICENCE.rtlwifi_firmware.txt",
+      "sha256": "a61351665b4f264f6c631364f85b907d8f8f41f8b369533ef4021765f9f3b62e",
+      "bytes": 2115,
+      "for": "The same text as LICENSES/LICENCE.rtlwifi_firmware.txt above (Realtek's terms, which WHENCE names for the Bluetooth files too), kept beside the Bluetooth firmware as it is beside the Wi-Fi firmware."
+    }
+  ]
+}

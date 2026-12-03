@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline: Wi-Fi's USB host (dwc2, usb@ff300000) as
+ * on 4.4, without ROCKNIX's vbus-supply. ROCKNIX's base (rk3326-gameconsole-r3xs.dtsi, &usb20_otg) gives it otg_switch,
+ * the RK817's OTG boost switch, which Linux 7.2's dwc2 switches on with its host port (drivers/usb/dwc2/hcd.c, port
+ * power). Neither 4.4 DTB has a vbus-supply there and nothing uses OTG_SWITCH, and Wi-Fi works on 4.4 on both
+ * devices. dr_mode "otg" and the disabled OTG PHY port stay as 4.4's.
+ */
+
+&usb20_otg {
+	/delete-property/ vbus-supply;
+};

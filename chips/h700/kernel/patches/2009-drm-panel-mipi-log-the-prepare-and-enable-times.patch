@@ -1,0 +1,99 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] drm/panel: panel-mipi: log the prepare and enable times
+
+PaperPlane's port of the A10 Mini V4 patch 0015 (panel-simple) to the
+generic MIPI panel driver the RG SP uses (panel-mipi.c, added by ROCKNIX's
+0110). Prepare and enable run inside the DRM bind in the deferred probe,
+which the root mount waits for (wait_for_device_probe()), so the panel's
+waits are on the path to /init.
+
+One line each, on boot and on every resume:
+  pp_boot: panel prepare ms=N cmds_ms=N id_ms=N delays=R/I/S
+  pp_boot: panel enable ms=N delay=B
+cmds_ms is the init sequence with its own waits; id_ms is the two Display
+ID reads; delays are the panel table's reset, init and sleep-out waits in
+ms (reset 0 when there is no reset line), and delay is the wait before the
+backlight (0 when there is no backlight), so a log says which table ran.
+
+Measurement only: no wait is changed.
+
+
+--- a/drivers/gpu/drm/panel/panel-mipi.c
++++ b/drivers/gpu/drm/panel/panel-mipi.c
+@@ -20,6 +20,7 @@
+ #include <linux/device.h>
+ #include <linux/firmware.h>
+ #include <linux/gpio/consumer.h>
++#include <linux/ktime.h>
+ #include <linux/media-bus-format.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+@@ -524,6 +525,7 @@
+ static int panel_mipi_enable(struct drm_panel *panel)
+ {
+ 	struct panel_mipi *mipi = to_panel_mipi(panel);
++	ktime_t pp_start = ktime_get();
+ 	int err;
+ 
+ 	PANEL_MIPI_TRANSACTION(mipi, {
+@@ -537,6 +539,9 @@
+ 		msleep(mipi->backlight_delay);
+ 	}
+ 
++	pr_info("pp_boot: panel enable ms=%lld delay=%u\n",
++		ktime_ms_delta(ktime_get(), pp_start),
++		panel->backlight ? mipi->backlight_delay : 0);
+ 	return 0;
+ }
+ 
+@@ -555,6 +560,8 @@
+ static int panel_mipi_prepare(struct drm_panel *panel)
+ {
+ 	struct panel_mipi *mipi = to_panel_mipi(panel);
++	ktime_t pp_start = ktime_get(), pp_t;
++	s64 pp_cmds_ms = 0, pp_id_ms = 0;
+ 	int err, display_id;
+ 
+ 	err = regulator_bulk_enable(ARRAY_SIZE(mipi->supplies), mipi->supplies);
+@@ -572,7 +579,9 @@
+ 		msleep(mipi->init_delay);
+ 
+ 		/* Read the Display ID */
++		pp_t = ktime_get();
+ 		mipi->display_id = panel_mipi_read_display_id(mipi);
++		pp_id_ms += ktime_ms_delta(ktime_get(), pp_t);
+ 		if (mipi->display_id >= 0)
+ 			dev_info(panel->dev, "MIPI Display ID: %06x\n",
+ 				 mipi->display_id);
+@@ -580,8 +589,10 @@
+ 			dev_warn(panel->dev, "MIPI Display ID: Unknown\n");
+ 
+ 		/* Write the init-sequence */
++		pp_t = ktime_get();
+ 		err = panel_mipi_write_commands(mipi, mipi->commands.data,
+ 						mipi->commands.size);
++		pp_cmds_ms = ktime_ms_delta(ktime_get(), pp_t);
+ 		if (err)
+ 			break;
+ 
+@@ -595,7 +606,9 @@
+ 		 * Read the Display ID again,
+ 		 * because the init-sequence might have changed the ID.
+ 		 */
++		pp_t = ktime_get();
+ 		display_id = panel_mipi_read_display_id(mipi);
++		pp_id_ms += ktime_ms_delta(ktime_get(), pp_t);
+ 		if (display_id >= 0 && display_id != mipi->display_id)
+ 			dev_info(panel->dev, "MIPI Display ID changed: %06x\n",
+ 				 display_id);
+@@ -608,6 +621,10 @@
+ 		return err;
+ 	}
+ 
++	pr_info("pp_boot: panel prepare ms=%lld cmds_ms=%lld id_ms=%lld delays=%u/%u/%u\n",
++		ktime_ms_delta(ktime_get(), pp_start), pp_cmds_ms, pp_id_ms,
++		mipi->reset ? mipi->reset_delay : 0, mipi->init_delay,
++		mipi->sleep_delay);
+ 	return 0;
+ }
+ 

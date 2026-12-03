@@ -1,0 +1,344 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, both devices (A10 Mini V4 and RG SP): RetroArch's ALSA driver recovers from a
+suspended or broken PCM instead of waiting on it for ever.
+
+What: audio/drivers/alsa.c. alsa_write_avail() recovers on -EPIPE or -ESTRPIPE from
+snd_pcm_avail() and asks again; alsa_write() checks the PCM's state before each wait or write
+and recovers from XRUN or SUSPENDED there; snd_pcm_wait() gets a limit of about 4 periods
+(93 ms at 1024 frames and 44100 Hz) in place of -1, with the state checked again after a
+timeout; one alsa_write() call gives up after 3 recoveries and timeouts together and drops the
+rest of its samples. Recovery for -ESTRPIPE is alsa-lib's documented one (snd_pcm_resume while
+it returns -EAGAIN, at most 5 times 20 ms apart, then snd_pcm_prepare); -EPIPE goes through
+snd_pcm_recover(). Each recovery, timeout and give-up logs one line, at most one a second:
+  [ALSA] PaperPlane: recover where=<avail|wait|write> state=<before> err=<error> did=<steps> rc=<n> now=<after> n=<count> skipped=<count>
+  [ALSA] PaperPlane: wait timeout ms=<limit> state=<state> n=<count> skipped=<count>
+  [ALSA] PaperPlane: gave up dropped=<frames> state=<state> n=<count> skipped=<count>
+and alsa_init() logs the limit once: "[ALSA] PaperPlane: wait limit <ms> ms (...)".
+While the PCM stays RUNNING or PREPARED and each wait returns within its limit, the driver
+behaves as upstream (one extra snd_pcm_state() read per wait or write).
+
+Why: on the RG SP (Linux 7.2 with ROCKNIX's codec power-management patch), a system sleep inside
+a game suspends the codec's PCM. With alsa-lib 1.2.14's dmix (device "default" = plug -> dmix ->
+hw:0,0), RetroArch's next snd_pcm_avail() runs dmix's slave recovery, which stops and empties
+the timer dmix polls and returns -ESTRPIPE; upstream ignores that, then calls
+snd_pcm_wait(pcm, -1), which polls the stopped timer for ever and retries the poll on EINTR, so
+the game stays frozen and SIGTERM does not end RetroArch.
+On the A10 Mini V4 it is hardening: no freeze was seen there.
+
+Applied after 0001-paperplane-settings-display-and-logs.patch by every chip's build (packages/retroarch/build.sh,
+in number order), under the same patch.log rule.
+Against RetroArch v1.22.2 (69a4f0ea), which
+0001-paperplane-settings-display-and-logs.patch does not change in this file.
+
+--- a/audio/drivers/alsa.c
++++ b/audio/drivers/alsa.c
+@@ -16,6 +16,8 @@
+  */
+ 
+ #include <stdlib.h>
++#include <poll.h> /* PaperPlane */
++#include <time.h> /* PaperPlane */
+ 
+ #include <lists/string_list.h>
+ #include <string/stdstring.h>
+@@ -302,8 +304,147 @@
+    alsa_stream_info_t stream_info;
+    bool nonblock;
+    bool is_paused;
++   /* PaperPlane: see pp_alsa_recover() */
++   int pp_wait_ms;            /* limit of each snd_pcm_wait() in alsa_write() */
++   unsigned pp_events;        /* recoveries, timed-out waits and give-ups so far */
++   unsigned pp_skipped;       /* of those, not logged since the last line */
++   long long pp_last_log_ms;  /* CLOCK_MONOTONIC time of the last line, -1: none yet */
+ } alsa_t;
++
++/* PaperPlane: recovery from a suspended or broken PCM.
++ *
++ * With alsa-lib 1.2.x's dmix, a system sleep that suspends the PCM leaves upstream's alsa_write()
++ * waiting for ever: snd_pcm_avail() after the wake stops dmix's timer and returns -ESTRPIPE, which
++ * upstream ignores, and the next snd_pcm_wait(pcm, -1) polls that stopped timer, retrying on EINTR,
++ * so SIGTERM cannot end it either.
++ *
++ * Here an error from snd_pcm_avail(), or an XRUN or SUSPENDED state before a wait or write, is
++ * recovered at once (pp_alsa_recover()); each snd_pcm_wait() has a limit of about
++ * PP_ALSA_WAIT_PERIODS periods; one alsa_write() gives up after PP_ALSA_MAX_TRIES recoveries and
++ * timeouts together and drops the rest of its samples, so a dead device cannot hold up the main
++ * loop. Each event logs one line, at most one every PP_ALSA_LOG_GAP_MS. While the PCM runs normally,
++ * the only difference from upstream is one snd_pcm_state() read before each wait or write. */
++#define PP_ALSA_WAIT_PERIODS 4
++#define PP_ALSA_WAIT_MIN_MS  20
++#define PP_ALSA_WAIT_MAX_MS  1000
++#define PP_ALSA_MAX_TRIES    3
++#define PP_ALSA_RESUME_TRIES 5    /* snd_pcm_resume() returning -EAGAIN, 20 ms apart */
++#define PP_ALSA_LOG_GAP_MS   1000
+ 
++static long long pp_alsa_now_ms(void)
++{
++   struct timespec ts;
++   if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
++      return 0;
++   return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++}
++
++/* Counts one event; true if its line may be printed now. */
++static bool pp_alsa_log_ok(alsa_t *alsa)
++{
++   long long now = pp_alsa_now_ms();
++   alsa->pp_events++;
++   if (     alsa->pp_last_log_ms >= 0
++         && now - alsa->pp_last_log_ms < PP_ALSA_LOG_GAP_MS)
++   {
++      alsa->pp_skipped++;
++      return false;
++   }
++   alsa->pp_last_log_ms = now;
++   return true;
++}
++
++static int pp_alsa_state_error(snd_pcm_state_t state)
++{
++   switch (state)
++   {
++      case SND_PCM_STATE_XRUN:
++         return -EPIPE;
++      case SND_PCM_STATE_SUSPENDED:
++         return -ESTRPIPE;
++      case SND_PCM_STATE_DISCONNECTED:
++         return -ENODEV;
++      default:
++         break;
++   }
++   return 0;
++}
++
++/* Recovers the PCM from err as alsa-lib documents it: -ESTRPIPE (suspended):
++ * snd_pcm_resume() until it no longer returns -EAGAIN (here at most PP_ALSA_RESUME_TRIES
++ * times, not snd_pcm_recover()'s unbounded loop of 1 s sleeps), then snd_pcm_prepare() if
++ * the resume failed (dmix always answers -ENOSYS after its own slave recovery); -EPIPE
++ * (xrun): snd_pcm_recover(), which prepares. Anything else, such as -ENODEV (device gone),
++ * is not recoverable and is returned as it is. Returns 0 or a negative error code. */
++static int pp_alsa_recover(alsa_t *alsa, int err, const char *where)
++{
++   snd_pcm_state_t before = snd_pcm_state(alsa->pcm);
++   const char *did        = "none";
++   int rc                 = err;
++
++   if (err == -ESTRPIPE)
++   {
++      unsigned tries = 1;
++      did            = "resume";
++      while (     (rc = snd_pcm_resume(alsa->pcm)) == -EAGAIN
++              && tries++ < PP_ALSA_RESUME_TRIES)
++         poll(NULL, 0, 20);
++      if (rc < 0)
++      {
++         did = "resume,prepare";
++         rc  = snd_pcm_prepare(alsa->pcm);
++      }
++   }
++   else if (err == -EPIPE)
++   {
++      did = "prepare";
++      rc  = snd_pcm_recover(alsa->pcm, err, 1);
++   }
++
++   if (pp_alsa_log_ok(alsa))
++   {
++      RARCH_WARN("[ALSA] PaperPlane: recover where=%s state=%s err=%s did=%s rc=%d now=%s n=%u skipped=%u\n",
++            where, snd_pcm_state_name(before), snd_strerror(err), did, rc,
++            snd_pcm_state_name(snd_pcm_state(alsa->pcm)),
++            alsa->pp_events, alsa->pp_skipped);
++      alsa->pp_skipped = 0;
++   }
++   return rc;
++}
++
++/* Before a wait or a write: XRUN, SUSPENDED or DISCONNECTED found and handled as above.
++ * Returns 0 if nothing was found, 1 after a recovery, or a negative error code. */
++static int pp_alsa_check(alsa_t *alsa, const char *where)
++{
++   int err = pp_alsa_state_error(snd_pcm_state(alsa->pcm));
++   if (err == 0)
++      return 0;
++   err = pp_alsa_recover(alsa, err, where);
++   return err < 0 ? err : 1;
++}
++
++static void pp_alsa_log_timeout(alsa_t *alsa)
++{
++   if (pp_alsa_log_ok(alsa))
++   {
++      RARCH_WARN("[ALSA] PaperPlane: wait timeout ms=%d state=%s n=%u skipped=%u\n",
++            alsa->pp_wait_ms, snd_pcm_state_name(snd_pcm_state(alsa->pcm)),
++            alsa->pp_events, alsa->pp_skipped);
++      alsa->pp_skipped = 0;
++   }
++}
++
++static void pp_alsa_log_give_up(alsa_t *alsa, snd_pcm_sframes_t dropped)
++{
++   if (pp_alsa_log_ok(alsa))
++   {
++      RARCH_WARN("[ALSA] PaperPlane: gave up dropped=%ld state=%s n=%u skipped=%u\n",
++            (long)dropped, snd_pcm_state_name(snd_pcm_state(alsa->pcm)),
++            alsa->pp_events, alsa->pp_skipped);
++      alsa->pp_skipped = 0;
++   }
++}
++
+ static bool alsa_use_float(void *data)
+ {
+    alsa_t *alsa = (alsa_t*)data;
+@@ -329,6 +470,24 @@
+             latency, 2, &alsa->stream_info, new_rate, SND_PCM_NONBLOCK) < 0)
+       goto error;
+ 
++   /* PaperPlane: the limit of each snd_pcm_wait(), about PP_ALSA_WAIT_PERIODS periods */
++   {
++      unsigned hz  = (new_rate && *new_rate) ? *new_rate : rate;
++      unsigned long ms = hz
++         ? (PP_ALSA_WAIT_PERIODS * (unsigned long)alsa->stream_info.period_frames * 1000UL
++            + hz - 1) / hz
++         : PP_ALSA_WAIT_MAX_MS;
++      if (ms < PP_ALSA_WAIT_MIN_MS)
++         ms = PP_ALSA_WAIT_MIN_MS;
++      if (ms > PP_ALSA_WAIT_MAX_MS)
++         ms = PP_ALSA_WAIT_MAX_MS;
++      alsa->pp_wait_ms     = (int)ms;
++      alsa->pp_last_log_ms = -1;
++      RARCH_LOG("[ALSA] PaperPlane: wait limit %d ms (%d periods of %lu frames at %u Hz).\n",
++            alsa->pp_wait_ms, PP_ALSA_WAIT_PERIODS,
++            (unsigned long)alsa->stream_info.period_frames, hz);
++   }
++
+    return alsa;
+ 
+ error:
+@@ -372,6 +531,7 @@
+    const uint8_t *buf     = (const uint8_t*)buf_;
+    snd_pcm_sframes_t size = BYTES_TO_FRAMES(len, alsa->stream_info.frame_bits);
+    size_t frames_size     = alsa->stream_info.has_float ? sizeof(float) : sizeof(int16_t);
++   unsigned pp_tries      = 0; /* PaperPlane: recoveries and timed-out waits in this call */
+ 
+    /* Workaround buggy menu code.
+     * If a write happens while we're paused, we might never progress. */
+@@ -382,11 +542,34 @@
+    {
+       while (size)
+       {
+-         snd_pcm_sframes_t frames = snd_pcm_writei(alsa->pcm, buf, size);
++         snd_pcm_sframes_t frames;
++         int pp;
+ 
++         /* PaperPlane: see pp_alsa_recover() */
++         if (pp_tries >= PP_ALSA_MAX_TRIES)
++         {
++            pp_alsa_log_give_up(alsa, size);
++            break;
++         }
++         if ((pp = pp_alsa_check(alsa, "write")) < 0)
++            return -1;
++         if (pp > 0)
++         {
++            pp_tries++;
++            continue;
++         }
++
++         frames = snd_pcm_writei(alsa->pcm, buf, size);
++
+          if (frames == -EPIPE || frames == -EINTR || frames == -ESTRPIPE)
+          {
+-            if (snd_pcm_recover(alsa->pcm, frames, 1) < 0)
++            /* PaperPlane: -EPIPE and -ESTRPIPE through pp_alsa_recover() (logged) */
++            if (frames == -EINTR)
++            {
++               if (snd_pcm_recover(alsa->pcm, frames, 1) < 0)
++                  return -1;
++            }
++            else if (pp_alsa_recover(alsa, (int)frames, "write") < 0)
+                return -1;
+ 
+             break;
+@@ -408,12 +591,48 @@
+       while (size)
+       {
+          snd_pcm_sframes_t frames;
+-         int rc = snd_pcm_wait(alsa->pcm, -1);
++         int rc;
+ 
++         /* PaperPlane: see pp_alsa_recover(). Recover before waiting: a dmix PCM left
++          * SUSPENDED after its slave's recovery would be waited on for ever. */
++         if (pp_tries >= PP_ALSA_MAX_TRIES)
++         {
++            pp_alsa_log_give_up(alsa, size);
++            break;
++         }
++         if ((rc = pp_alsa_check(alsa, "wait")) < 0)
++            return -1;
++         if (rc > 0)
++         {
++            pp_tries++;
++            continue;
++         }
++
++         /* PaperPlane: a limit in place of -1 (for ever) */
++         rc = snd_pcm_wait(alsa->pcm, alsa->pp_wait_ms);
++
++         /* PaperPlane: timed out; the state is checked again above */
++         if (rc == 0)
++         {
++            pp_tries++;
++            pp_alsa_log_timeout(alsa);
++            continue;
++         }
++
+          if (rc == -EPIPE || rc == -ESTRPIPE || rc == -EINTR)
+          {
+-            if (snd_pcm_recover(alsa->pcm, rc, 1) < 0)
+-               return -1;
++            /* PaperPlane: -EPIPE and -ESTRPIPE through pp_alsa_recover() (logged) */
++            if (rc == -EINTR)
++            {
++               if (snd_pcm_recover(alsa->pcm, rc, 1) < 0)
++                  return -1;
++            }
++            else
++            {
++               pp_tries++;
++               if (pp_alsa_recover(alsa, rc, "wait") < 0)
++                  return -1;
++            }
+             continue;
+          }
+ 
+@@ -421,7 +640,13 @@
+ 
+          if (frames == -EPIPE || frames == -EINTR || frames == -ESTRPIPE)
+          {
+-            if (snd_pcm_recover(alsa->pcm, frames, 1) < 0)
++            /* PaperPlane: -EPIPE and -ESTRPIPE through pp_alsa_recover() (logged) */
++            if (frames == -EINTR)
++            {
++               if (snd_pcm_recover(alsa->pcm, frames, 1) < 0)
++                  return -1;
++            }
++            else if (pp_alsa_recover(alsa, (int)frames, "write") < 0)
+                return -1;
+ 
+             break;
+@@ -500,6 +725,14 @@
+    alsa_t *alsa            = (alsa_t*)data;
+    snd_pcm_sframes_t avail = snd_pcm_avail(alsa->pcm);
+ 
++   /* PaperPlane: recover here, then ask again (upstream returns the buffer size and leaves
++    * the PCM as it is, so the write that follows waits on it: see pp_alsa_recover()). */
++   if (avail == -EPIPE || avail == -ESTRPIPE)
++   {
++      if (pp_alsa_recover(alsa, (int)avail, "avail") == 0)
++         avail = snd_pcm_avail(alsa->pcm);
++   }
++
+    if (avail < 0)
+       return alsa->stream_info.buffer_size;
+ 

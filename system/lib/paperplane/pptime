@@ -1,0 +1,291 @@
+#!/bin/sh
+# pptime: PaperPlane's clock, for every frontend.
+#
+#   pptime sync [lease|now]   detached: one SNTP query (ppsntp); on an answer the clock is stepped and rtc0
+#                             written. "lease" (ppwifi-dhcp.sh, on every new lease) does nothing within RECENT_S of
+#                             the last good sync. A failed query (not a kiss-o'-death) is tried once more RETRY_S
+#                             later. Returns at once.
+#   pptime auto on|off        "Set time automatically", saved on GAMES (exit 1 without GAMES); on also syncs at
+#                             once when Wi-Fi has a lease.
+#   pptime status             key=value lines, from files only; returns at once.
+#
+# Not on the boot path. Each attempt is one line in run/paperplane/time.log. The clock is only stepped, never
+# slewed, and the kernel's own RTC update stays off (it needs adjtimex's synchronised state), so only this script
+# writes rtc0.
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+
+SELF=${PPTIME_SELF:-$LIB/pptime}
+SNTP=${PPTIME_SNTP:-$PAPERPLANE_ROOT/usr/sbin/ppsntp}
+HWCLOCK=${PPTIME_HWCLOCK:-hwclock}
+RTC_DEV=${PPTIME_RTC:-/dev/rtc0}
+PIDPROC=${PPTIME_PIDPROC:-/proc}
+R=${PPTIME_RUN:-$PAPERPLANE_ROOT/run/pptime}
+WIFI_RUN=${PPWIFI_RUN:-$PAPERPLANE_ROOT/run/ppwifi}
+LOG=$RUN_DIR/time.log
+ERR=$RUN_DIR/pptime.err
+LOCK=$R/lock
+TIME_DIR=$GAMES_MNT/PaperPlane/time
+AUTO_FILE=$TIME_DIR/auto
+SERVERS_FILE=$TIME_DIR/servers
+
+# Why these servers: both answer anyone, need no registration and are
+# anycast. pool.ntp.org asks software that ships with its name built in to request a vendor
+# zone.
+SERVERS=${PPTIME_SERVERS:-time.cloudflare.com time.google.com}
+# ppsntp's limits, in ms: the whole query (name lookups included), and each address's wait.
+T_TOTAL=${PPTIME_T_TOTAL:-6000}
+T_TRY=${PPTIME_T_TRY:-2000}
+# The outer limits, in s: ppsntp ends itself at T_TOTAL; these only catch a stuck program.
+T_SNTP_KILL=${PPTIME_T_SNTP_KILL:-9}
+T_RTC_KILL=${PPTIME_T_RTC_KILL:-3}
+# A new lease this soon after a good sync does nothing (every wake brings a new lease).
+RECENT_S=${PPTIME_RECENT_S:-3600}
+# After a failed query, one more try this many seconds later (why=retry); a retry is never retried.
+# It needs the lease still there and no good sync since. A lease's query can get no answer from
+# either server; without the retry nothing tries again until the next lease.
+RETRY_S=${PPTIME_RETRY_S:-60}
+NICE=10
+
+# Sets NOW_MS from /proc/uptime (time since boot, sleep included on this kernel). No fork.
+now_ms() {
+    local s i f
+    s=
+    read -r s _ <"$PIDPROC/uptime" 2>/dev/null || :
+    i=${s%%.*}
+    f=${s#*.}
+    f=${f#0}
+    is_uint "$i" || i=0
+    is_uint "$f" || f=0
+    NOW_MS=$(( i * 1000 + f * 10 ))
+}
+
+tlog() {
+    now_ms
+    printf '%s %s\n' "$NOW_MS" "$*" >>"$LOG" 2>/dev/null
+}
+
+put() {
+    printf '%s\n' "$2" >"$1.tmp.$$" 2>/dev/null && mv -f "$1.tmp.$$" "$1"
+}
+
+# "Set time automatically": on unless GAMES says 0. Without GAMES (the text menu as the frontend,
+# or a frontend that never mounts it) the default, on, applies.
+auto_on() {
+    read_first_line "$AUTO_FILE"
+    [ "$LINE" != 0 ]
+}
+
+# The servers: GAMES/PaperPlane/time/servers (one line, names or IPv4 addresses separated by
+# spaces) if it is there and holds only such words, else SERVERS.
+pick_servers() {
+    local w ok
+    USE_SERVERS=$SERVERS
+    read_first_line "$SERVERS_FILE"
+    [ -n "$LINE" ] || return 0
+    ok=0
+    for w in $LINE; do
+        case $w in
+            *[!A-Za-z0-9.-]*|-*|'') return 0 ;;
+        esac
+        ok=$(( ok + 1 ))
+    done
+    [ "$ok" -ge 1 ] && [ "$ok" -le 4 ] && USE_SERVERS=$LINE
+    return 0
+}
+
+alive() {
+    local line st
+    line=
+    IFS= read -r line 2>/dev/null <"$PIDPROC/$1/stat" || [ -n "$line" ] || return 1
+    st=${line##*) }
+    st=${st%% *}
+    [ "$st" != Z ] && [ "$st" != X ]
+}
+
+# One sync at a time: a mkdir lock with the holder's pid; a dead holder's lock is broken.
+take_lock() {
+    local holder
+    mkdir -p "$R" 2>/dev/null
+    if mkdir "$LOCK" 2>/dev/null; then
+        printf '%s\n' "$$" >"$LOCK/pid"
+        return 0
+    fi
+    read_first_line "$LOCK/pid"
+    holder=$LINE
+    if is_uint "$holder" && alive "$holder"; then
+        return 1
+    fi
+    rm -rf "$LOCK"
+    mkdir "$LOCK" 2>/dev/null || return 1
+    printf '%s\n' "$$" >"$LOCK/pid"
+}
+
+drop_lock() {
+    rm -rf "$LOCK"
+}
+
+# Sleep or power-off under way: no step and no RTC write. The menu sets its Auto power off alarm
+# in RTC time just before ppwifi suspend, so a write after that would move the alarm.
+held_off() {
+    [ -e "$WIFI_RUN/asleep" ] || [ -e "$WIFI_RUN/shutdown" ] || [ -e "$RUN_DIR/shutting_down" ]
+}
+
+# Wi-Fi has a lease now (ppwifi-dhcp.sh writes it on bound and renew, removes it on deconfig).
+have_lease() {
+    read_first_line "$WIFI_RUN/state"
+    [ "$LINE" = on ] && [ -e "$WIFI_RUN/lease" ]
+}
+
+# Key=value words of one line into K_<key> variables, only the keys listed.
+parse_words() {
+    local w k
+    K_result=; K_server=; K_addr=; K_stratum=; K_offset_ms=; K_delay_ms=; K_step=; K_ms=; K_tried=
+    for w in $1; do
+        k=${w%%=*}
+        case $k in
+            result|server|addr|stratum|offset_ms|delay_ms|step|ms|tried)
+                eval "K_$k=\${w#*=}" ;;
+        esac
+    done
+}
+
+job_sync() {
+    local why t0 out rc rtc total line retry
+    why=$1
+    RETRY_DUE=0
+    take_lock || return 0
+    trap 'drop_lock' EXIT
+    trap 'drop_lock; exit 143' TERM
+    if ! auto_on; then
+        tlog "sync skipped why=$why auto=off"
+        return 0
+    fi
+    if [ "$why" = retry ] && ! have_lease; then
+        tlog "sync skipped why=retry no_lease=1"
+        return 0
+    fi
+    if [ "$why" = lease ] || [ "$why" = retry ]; then
+        read_first_line "$R/ok_ms"
+        now_ms
+        if is_uint "$LINE" && [ "$NOW_MS" -ge "$LINE" ] && [ $(( NOW_MS - LINE )) -lt $(( RECENT_S * 1000 )) ]; then
+            tlog "sync skipped why=$why last_ok_s_ago=$(( (NOW_MS - LINE) / 1000 ))"
+            return 0
+        fi
+    fi
+    if held_off; then
+        tlog "sync skipped why=$why sleep_or_poweroff=1"
+        return 0
+    fi
+    pick_servers
+    now_ms
+    t0=$NOW_MS
+    out=$(timeout -s KILL "$T_SNTP_KILL" "$SNTP" -s -t "$T_TOTAL" -w "$T_TRY" -x "$WIFI_RUN/asleep" \
+        $USE_SERVERS </dev/null 2>>"$ERR")
+    rc=$?
+    line=
+    for w in $out; do line="$line $w"; done
+    parse_words "$line"
+    [ -n "$K_result" ] || K_result=failed
+    [ -z "$out" ] && [ "$rc" -ge 128 ] && K_result=killed
+    rtc=none
+    if [ "$K_result" = ok ] && [ "$K_step" != skipped ]; then
+        if held_off; then
+            rtc=skipped
+        elif timeout -s KILL "$T_RTC_KILL" "$HWCLOCK" -w -u -f "$RTC_DEV" </dev/null >/dev/null 2>>"$ERR"; then
+            rtc=ok
+        else
+            rtc=failed
+        fi
+    fi
+    now_ms
+    total=$(( NOW_MS - t0 ))
+    retry=
+    case $K_result in
+        ok|kod) ;;
+        *) if [ "$why" != retry ]; then RETRY_DUE=1; retry=" retry_in_s=$RETRY_S"; fi ;;
+    esac
+    if [ "$K_result" = ok ]; then
+        tlog "sync result=ok why=$why server=$K_server addr=${K_addr:+set} stratum=$K_stratum offset_ms=$K_offset_ms delay_ms=$K_delay_ms step=$K_step rtc=$rtc sntp_ms=$K_ms ms=$total"
+        put "$R/ok_ms" "$NOW_MS"
+    else
+        tlog "sync result=$K_result why=$why server=${K_server:-none} tried=${K_tried:-none} rc=$rc rtc=$rtc sntp_ms=${K_ms:-?} ms=$total$retry"
+    fi
+    put "$R/last" "result=$K_result at_ms=$NOW_MS why=$why server=${K_server:-none} offset_ms=${K_offset_ms:-} step=${K_step:-} rtc=$rtc ms=$total"
+    wake_logger time
+    return 0
+}
+
+cmd_status() {
+    local busy
+    if [ -x "$SNTP" ]; then printf 'available=1\n'; else printf 'available=0\n'; fi
+    if auto_on; then printf 'auto=1\n'; else printf 'auto=0\n'; fi
+    busy=0
+    if [ -d "$LOCK" ]; then
+        read_first_line "$LOCK/pid"
+        is_uint "$LINE" && alive "$LINE" && busy=1
+    fi
+    printf 'busy=%s\n' "$busy"
+    read_first_line "$R/last"
+    [ -n "$LINE" ] && printf 'last=%s\n' "$LINE"
+    read_first_line "$R/ok_ms"
+    [ -n "$LINE" ] && printf 'last_ok_ms=%s\n' "$LINE"
+    return 0
+}
+
+spawn() {
+    setsid "$SELF" __job "$@" </dev/null >/dev/null 2>>"$ERR" &
+}
+
+# tests source the functions alone.
+[ "${PPTIME_SOURCE_ONLY:-}" = 1 ] && return 0
+
+umask 022
+cmd=${1:-status}
+[ "$#" -gt 0 ] && shift
+
+case $cmd in
+    status) cmd_status; exit 0 ;;
+    __job)
+        renice -n "$NICE" -p "$$" >/dev/null 2>&1
+        ionice -c 2 -n 7 -p "$$" >/dev/null 2>&1
+        job_sync "${1:-now}"
+        # The one retry: the lock is let go for the wait (a lease or "now" may sync meanwhile),
+        # and the traps go first, as the lock may be someone else's by the time this ends.
+        if [ "$RETRY_DUE" = 1 ]; then
+            trap - EXIT TERM
+            drop_lock
+            sleep "$RETRY_S"
+            job_sync retry
+        fi
+        exit 0
+        ;;
+    sync)
+        # No SNTP client in this image (no Wi-Fi): nothing to do, quietly.
+        [ -x "$SNTP" ] || exit 0
+        case ${1:-now} in
+            lease|now) ;;
+            *) printf 'usage: pptime sync [lease|now]\n' >&2; exit 2 ;;
+        esac
+        mkdir -p "$R" 2>/dev/null
+        spawn "${1:-now}"
+        exit 0
+        ;;
+    auto)
+        case ${1:-} in
+            on) v=1 ;;
+            off) v=0 ;;
+            *) printf 'usage: pptime auto on|off\n' >&2; exit 2 ;;
+        esac
+        is_mounted /mnt/games || exit 1
+        mkdir -p "$TIME_DIR" 2>/dev/null && put "$AUTO_FILE" "$v" || exit 1
+        tlog "auto ${1}"
+        if [ "$v" = 1 ] && [ -x "$SNTP" ] && have_lease; then
+            mkdir -p "$R" 2>/dev/null
+            spawn now
+        fi
+        exit 0
+        ;;
+    *) printf 'unknown command %s\n' "$cmd" >&2; exit 2 ;;
+esac

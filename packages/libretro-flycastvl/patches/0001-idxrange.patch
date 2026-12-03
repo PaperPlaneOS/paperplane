@@ -1,0 +1,147 @@
+Origin: ours (PaperPlane).
+PaperPlane, every chip's Flycast VL: draw with glDrawRangeElements and each draw's exact index
+range ("idxrange").
+
+What: core/rend/gles/gldraw.cpp. The main index lists (DrawList, and the sorted translucent
+lists of DrawSorted) are drawn with glDrawRangeElements(mode, min, max, ...) in place of
+glDrawElements, min and max computed from the very index values that were uploaded (pvrrc.idx,
+or the sorted list, now kept in a static vector), read from cached CPU memory. Same draws, same
+index and vertex data: the GPU's work is unchanged. Only on a GLES 3 / GL 3 context with 32-bit
+indices and when glDrawRangeElements resolves (pp_idxrange_init(), called from gles.cpp after
+findGLVersion(); it logs "idxrange: glDrawRangeElements used|not found" once); otherwise, or for
+a range outside the CPU copy, glDrawElements as before.
+
+Why: without a range, Mesa's Panfrost finds each draw's min and max index by reading the index
+buffer back through an uncached mapping (src/gallium/drivers/panfrost/pan_helpers.c,
+panfrost_get_index_buffer_bounded), a few milliseconds per frame on RetroArch's GL thread in
+Crazy Taxi 2.
+
+Applied by packages/libretro-flycastvl/build.sh for every chip: the H700 and the RK3326 (the A10
+Mini V4, the R36S: the same Mesa and Panfrost on Linux 7.2). Fails on any offset, fuzz or reject
+(flycastvl-patch.log).
+Origin: this project (PaperPlane), 2026. Licence: GPL-2.0, as Flycast VL. Against libretro/flycast
+4a913e06 (packages/libretro-flycastvl/package.json).
+
+--- a/core/rend/gles/gldraw.cpp
++++ b/core/rend/gles/gldraw.cpp
+@@ -234,7 +234,55 @@
+ 			glcache.DepthMask(GL_TRUE);
+ 		else
+ 			glcache.DepthMask(!gp->isp.ZWriteDis);
++	}
++}
++
++/*
++ * PaperPlane idxrange: draw the main index lists with glDrawRangeElements and
++ * their exact vertex range, computed here from the very index values that were
++ * uploaded (pvrrc.idx, or the sorted list), in cached CPU memory. Without a
++ * range, Mesa's Panfrost reads every draw's indices back from the GPU buffer
++ * (an uncached mapping) to find the same min/max. Same draws, same values: the
++ * GPU work is unchanged. Used only on GLES 3 / GL 3 contexts with 32-bit
++ * indices, and only when glDrawRangeElements resolves; otherwise glDrawElements
++ * as before.
++ */
++typedef void (*pp_draw_range_elements_t)(GLenum mode, GLuint start, GLuint end,
++		GLsizei count, GLenum type, const GLvoid *indices);
++static pp_draw_range_elements_t pp_draw_range_elements;
++
++void pp_idxrange_init(void)
++{
++	pp_draw_range_elements = nullptr;
++	if (gl.gl_major < 3 || gl.index_type != GL_UNSIGNED_INT)
++		return;
++	glsm_ctx_proc_address_t proc = { nullptr };
++	if (!glsm_ctl(GLSM_CTL_PROC_ADDRESS_GET, &proc) || proc.addr == nullptr)
++		return;
++	pp_draw_range_elements = (pp_draw_range_elements_t)proc.addr("glDrawRangeElements");
++	NOTICE_LOG(RENDERER, "idxrange: glDrawRangeElements %s", pp_draw_range_elements ? "used" : "not found");
++}
++
++// indices = the CPU copy of the bound GL_ELEMENT_ARRAY_BUFFER, used = its length
++static void pp_draw_elements(GLenum mode, u32 first, u32 count, const u32 *indices, size_t used)
++{
++	const GLvoid *offset = (const GLvoid *)(gl.get_index_size() * first);
++	if (pp_draw_range_elements != nullptr && gl.index_type == GL_UNSIGNED_INT
++			&& count > 0 && (size_t)first + count <= used)
++	{
++		const u32 *p = indices + first;
++		const u32 *end = p + count;
++		u32 lo = *p, hi = *p;
++		for (p++; p < end; p++)
++		{
++			const u32 v = *p;
++			lo = v < lo ? v : lo;
++			hi = v > hi ? v : hi;
++		}
++		pp_draw_range_elements(mode, lo, hi, count, GL_UNSIGNED_INT, offset);
+ 	}
++	else
++		glDrawElements(mode, count, gl.index_type, offset);
+ }
+ 
+ template <u32 Type, bool SortingEnabled>
+@@ -256,8 +304,8 @@
+ 		if (params->count>2) /* this actually happens for some games. No idea why .. */
+ 		{
+ 			SetGPState<Type,SortingEnabled>(params);
+-			glDrawElements(GL_TRIANGLE_STRIP, params->count, gl.index_type,
+-						(GLvoid*)(gl.get_index_size() * params->first));
++			pp_draw_elements(GL_TRIANGLE_STRIP, params->first, params->count,
++						pvrrc.idx.head(), pvrrc.idx.used());
+ 		}
+ 
+ 		params++;
+@@ -265,10 +313,10 @@
+ }
+ 
+ static std::vector<SortTrigDrawParam> pidx_sort;
++static std::vector<u32> vidx_sort; // PaperPlane idxrange: kept for DrawSorted
+ 
+ static void SortTriangles(int first, int count)
+ {
+-	std::vector<u32> vidx_sort;
+ 	GenSorted(first, count, pidx_sort, vidx_sort);
+ 
+ 	//Upload to GPU if needed
+@@ -312,8 +360,8 @@
+ 				if (pidx_sort[p].count>2) //this actually happens for some games. No idea why ..
+ 				{
+ 					SetGPState<ListType_Translucent, true>(params);
+-					glDrawElements(GL_TRIANGLES, pidx_sort[p].count, gl.index_type,
+-						(GLvoid*)(gl.get_index_size() * pidx_sort[p].first));
++					pp_draw_elements(GL_TRIANGLES, pidx_sort[p].first, pidx_sort[p].count,
++						vidx_sort.data(), vidx_sort.size());
+ 				}
+ 				params++;
+ 			}
+@@ -342,8 +390,8 @@
+ 
+ 						SetCull(params->isp.CullMode ^ gcflip);
+ 
+-						glDrawElements(GL_TRIANGLES, pidx_sort[p].count, gl.index_type,
+-							(GLvoid*)(gl.get_index_size() * pidx_sort[p].first));
++						pp_draw_elements(GL_TRIANGLES, pidx_sort[p].first, pidx_sort[p].count,
++							vidx_sort.data(), vidx_sort.size());
+ 					}
+ 				}
+ 				glcache.StencilMask(0xFF);
+--- a/core/rend/gles/gles.cpp
++++ b/core/rend/gles/gles.cpp
+@@ -700,6 +700,7 @@
+ 	glGenBuffers(1, &gl.vbo.idxs2);
+ 
+    findGLVersion();
++   pp_idxrange_init();
+ 
+    char vshader[8192];
+    sprintf(vshader, VertexShaderSource, gl.glsl_version_header, gl.gl_version, 1);
+--- a/core/rend/gles/gles.h
++++ b/core/rend/gles/gles.h
+@@ -42,6 +42,7 @@
+ extern glm::mat4 ViewportMatrix;
+ 
+ void DrawStrips(void);
++void pp_idxrange_init(void);
+ 
+ struct PipelineShader
+ {

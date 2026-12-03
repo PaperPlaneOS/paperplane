@@ -1,0 +1,40 @@
+{
+  "comment": "FCEUmm, a libretro core of the custom menu (fceumm_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-fceumm:rk3326, libretro-fceumm:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-fceumm",
+  "version": "e0f3086a8104",
+  "licence": "GPL-2.0-or-later",
+  "source": {
+    "name": "fceumm",
+    "repo": "https://github.com/libretro/libretro-fceumm",
+    "commit": "e0f3086a8104f8fbbe49a2615b10401504a9533f",
+    "file": "fceumm-e0f3086a8104f8fbbe49a2615b10401504a9533f.tar.gz",
+    "url": "https://codeload.github.com/libretro/libretro-fceumm/tar.gz/e0f3086a8104f8fbbe49a2615b10401504a9533f",
+    "sha256": "7a81aa960e0424f736ceaf3221b93663f7ae0b0a68483ac17f8eb0c4afff28f7",
+    "licence": "GPL-2.0-or-later"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-fceumm/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "fceumm_libretro.so"
+    ]
+  }
+}

@@ -1,0 +1,208 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] sunxi: record SPL's boot-stage marks made before board_init_r
+
+PaperPlane, RG SP. On top of patch 2001.
+
+The marks patch 2001 makes in SPL's board_init_f() never reached the records:
+with SPL_STACK_R and SPL_SYS_MALLOC_SIMPLE, spl_init() leaves gd->malloc_limit
+at 0 (common/spl/spl.c, setup_malloc is false), so bootstage_init()'s malloc
+fails, gd->bootstage stays NULL and bootstage_add_record() drops every mark.
+spl_init() fails quietly (board_init_f ignores its result), runs again in
+board_init_r() with the DRAM pool, and records "reset" and "SPL" there: so the
+"SPL" mark is board_init_r's start, after DRAM, not SPL's start.
+
+Now board_init_f()'s marks (pp_spl_entry, pp_dram_start, pp_dram_done) are kept
+in .data and recorded by spl_board_bootstage_early(), called from board_init_r()
+once bootstage is up. New marks: pp_spl_reset (the counter at SPL's first
+AArch64 instruction, read by save_boot_params in pp_spl_reset.S) and
+pp_spl_fit_read (the whole FIT read from the card, before its images are
+copied to their load addresses). Marks only: no PMIC write, DRAM parameter,
+clock or voltage is changed. All of it compiles to nothing without
+CONFIG_SPL_BOOTSTAGE.
+
+---
+--- a/arch/arm/mach-sunxi/Makefile
++++ b/arch/arm/mach-sunxi/Makefile
+@@ -31,6 +31,10 @@
+ 
+ ifdef CONFIG_XPL_BUILD
+ obj-y				+= clock.o
++ifdef CONFIG_ARM64
++# PaperPlane: counter at SPL's first AArch64 instruction (boot-stage marks)
++obj-$(CONFIG_SPL_BOOTSTAGE)	+= pp_spl_reset.o
++endif
+ obj-$(CONFIG_MACH_SUNIV)	+= dram_suniv.o
+ obj-$(CONFIG_DRAM_SUN4I)	+= dram_sun4i.o
+ obj-$(CONFIG_DRAM_SUN6I)	+= dram_sun6i.o
+--- a/arch/arm/mach-sunxi/board.c
++++ b/arch/arm/mach-sunxi/board.c
+@@ -18,6 +18,7 @@
+ #include <serial.h>
+ #include <spl.h>
+ #include <sunxi_gpio.h>
++#include <time.h>
+ #include <asm/cache.h>
+ #include <asm/gpio.h>
+ #include <asm/io.h>
+@@ -473,6 +474,58 @@
+ #if CONFIG_IS_ENABLED(BOOTSTAGE)
+ /* PaperPlane: SPL entry on the counter's scale; .data, as BSS is in DRAM */
+ static ulong pp_spl_entry_us __section(".data");
++
++/*
++ * PaperPlane: SPL's bootstage cannot record anything in board_init_f() on this
++ * board: with SPL_STACK_R and SPL_SYS_MALLOC_SIMPLE, spl_init() leaves
++ * gd->malloc_limit at 0 (common/spl/spl.c, setup_malloc), so bootstage_init()'s
++ * malloc fails, gd->bootstage stays NULL and every mark is dropped
++ * (common/bootstage.c, bootstage_add_record()). spl_init() then runs again in
++ * board_init_r() with the DRAM pool. So the marks of board_init_f() are kept
++ * here, in .data, and recorded by spl_board_bootstage_early() once bootstage is
++ * up. Raw counter at the first AArch64 instruction: pp_spl_reset.S.
++ */
++u64 pp_spl_reset_cnt __section(".data");
++
++static struct {
++	const char *name;
++	ulong us;
++} pp_early[4] __section(".data");
++static int pp_early_count __section(".data");
++static int pp_early_done __section(".data");
++
++void pp_spl_early_mark(const char *name)
++{
++	ulong us = timer_get_boot_us();
++
++	if (pp_early_done) {
++		bootstage_add_record(0, name, BOOTSTAGEF_ALLOC, us);
++		return;
++	}
++	if (pp_early_count < ARRAY_SIZE(pp_early)) {
++		pp_early[pp_early_count].name = name;
++		pp_early[pp_early_count].us = us;
++		pp_early_count++;
++	}
++}
++
++/* Called by board_init_r() (common/spl/spl.c) once bootstage is set up */
++void spl_board_bootstage_early(void)
++{
++	int i;
++
++	if (pp_early_done)
++		return;
++	pp_early_done = 1;
++	if (pp_spl_reset_cnt)
++		bootstage_add_record(0, "pp_spl_reset", BOOTSTAGEF_ALLOC,
++				     pp_spl_reset_cnt * 1000000 / get_tbclk());
++	bootstage_add_record(0, "pp_spl_entry", BOOTSTAGEF_ALLOC,
++			     pp_spl_entry_us);
++	for (i = 0; i < pp_early_count; i++)
++		bootstage_add_record(0, pp_early[i].name, BOOTSTAGEF_ALLOC,
++				     pp_early[i].us);
++}
+ #endif
+ 
+ void board_init_f(ulong dummy)
+@@ -490,9 +543,6 @@
+ 	gpio_init();
+ 
+ 	spl_init();
+-#if CONFIG_IS_ENABLED(BOOTSTAGE)
+-	bootstage_add_record(0, "pp_spl_entry", BOOTSTAGEF_ALLOC, pp_spl_entry_us);
+-#endif
+ 	preloader_console_init();
+ 
+ #if CONFIG_IS_ENABLED(I2C) && CONFIG_IS_ENABLED(SYS_I2C_LEGACY)
+--- /dev/null
++++ b/arch/arm/mach-sunxi/pp_spl_reset.S
+@@ -0,0 +1,19 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * PaperPlane: the ARM counter at SPL's first AArch64 instruction.
++ *
++ * start.S branches here first thing after reset (save_boot_params, a weak
++ * routine there). Only x0 and x1 are used, which start.S sets again right after
++ * save_boot_params_ret. The raw count goes to pp_spl_reset_cnt, a u64 in .data
++ * (SRAM, 8-byte aligned: the MMU is off, so the store must be aligned);
++ * board_init_r() records it once bootstage is up.
++ */
++
++#include <linux/linkage.h>
++
++ENTRY(save_boot_params)
++	mrs	x0, cntpct_el0
++	adr	x1, pp_spl_reset_cnt
++	str	x0, [x1]
++	b	save_boot_params_ret
++ENDPROC(save_boot_params)
+--- a/board/sunxi/board.c
++++ b/board/sunxi/board.c
+@@ -539,6 +539,13 @@
+ 
+ #ifdef CONFIG_XPL_BUILD
+ 
++#if CONFIG_IS_ENABLED(BOOTSTAGE)
++/* PaperPlane: kept until bootstage is up (arch/arm/mach-sunxi/board.c) */
++void pp_spl_early_mark(const char *name);
++#else
++static inline void pp_spl_early_mark(const char *name) {}
++#endif
++
+ static void sunxi_spl_store_dram_size(phys_addr_t dram_size)
+ {
+ 	struct boot_file_head *spl = get_spl_header(SPL_DT_HEADER_VERSION);
+@@ -656,9 +663,9 @@
+ #endif
+ #endif	/* CONFIG_AXPxxx_POWER */
+ 	printf("DRAM:");
+-	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_dram_start");
++	pp_spl_early_mark("pp_dram_start");
+ 	gd->ram_size = sunxi_dram_init();
+-	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_dram_done");
++	pp_spl_early_mark("pp_dram_done");
+ 	printf(" %d MiB\n", (int)(gd->ram_size >> 20));
+ 	if (!gd->ram_size)
+ 		hang();
+--- a/common/spl/spl.c
++++ b/common/spl/spl.c
+@@ -125,6 +125,14 @@
+ {
+ }
+ 
++/*
++ * PaperPlane: called once bootstage is set up in board_init_r(), for marks a
++ * board kept from board_init_f(), where bootstage may not be up yet
++ */
++void __weak spl_board_bootstage_early(void)
++{
++}
++
+ /* Weak default function for board specific fixups to the spl_image_info */
+ void __weak spl_perform_board_fixups(struct spl_image_info *spl_image)
+ {
+@@ -712,6 +720,8 @@
+ 		if (spl_init())
+ 			hang();
+ 	}
++	if (CONFIG_IS_ENABLED(BOOTSTAGE))
++		spl_board_bootstage_early();
+ 	timer_init();
+ 	if (CONFIG_IS_ENABLED(BLOBLIST)) {
+ 		ret = bloblist_init();
+--- a/common/spl/spl_fit.c
++++ b/common/spl/spl_fit.c
+@@ -5,4 +5,5 @@
+  */
+ 
++#include <bootstage.h>
+ #include <errno.h>
+ #include <fpga.h>
+@@ -735,6 +736,7 @@
+ 	}
+ 
+ 	count = info->read(info, offset, size, buf);
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_spl_fit_read");
+ 	if (!count) {
+ 		/*
+ 		 * FIT could not be read. This means we should free the

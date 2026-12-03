@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline: what the R36S V30 and the A10 Mini V4 share, on top of ROCKNIX's
+ * rk3326-gameconsole-r3xs.dtsi (included first by each device's tree).
+ *
+ * Every board value here is the one of the 4.4 trees (devices/r36s/rk3326-r36s-linux.dtb and
+ * devices/a10mini-v4/rk3326-a10mini-v4-linux.dtb with the edits their device.json applies;
+ * decompiled and compared node by node). Where ROCKNIX's base differs, the 4.4 value is set here; where 7.2 has no
+ * such setting, the notes say so. No voltage, PMIC, DRAM or clock rate beyond what the 4.4 trees use; the two SD
+ * rail values are the V4's tested ones for both devices (vccio_sd and slot 2, below). Labels are ROCKNIX's (r3xs)
+ * and mainline's (px30.dtsi).
+ */
+
+/ {
+	/* The boot card is mmcblk0 (root=/dev/mmcblk0p2), as on 4.4. ROCKNIX's r3xs has mmc0 = &sdio. */
+	aliases {
+		mmc0 = &sdmmc;
+		mmc1 = &sdio;
+	};
+
+	/* U-Boot D reads /config bootdelay from the tree it loads for itself; boot.ini keeps that the 4.4 tree.
+	 * Here too, so this tree behaves the same if a loader ever reads it. */
+	config {
+		bootdelay = <0>;
+	};
+
+	/* ramoops at 4.4's place and sizes (/reserved-memory/region@110000, /ramoops), so a mainline console log
+	 * left in RAM can be read after a warm restart by either kernel. */
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		ramoops@110000 {
+			compatible = "ramoops";
+			reg = <0x0 0x110000 0x0 0xf0000>;
+			console-size = <0x80000>;
+			record-size = <0x20000>;
+			ftrace-size = <0x0>;
+			pmsg-size = <0x0>;
+		};
+	};
+
+	/* ROCKNIX's volume keys and LED are replaced by each device's board include (from its 4.4 tree):
+	 * the LED there is on another pin (gpio0 RK_PC1, heartbeat), the keys' node name and labels differ. */
+	/delete-node/ gpio-keys-vol;
+};
+
+/delete-node/ &leds;
+
+/* The DSI host's child address cells, which px30.dtsi and ROCKNIX's base leave out (dtc's reg_format warning for
+ * panel@0): one address cell, no size, as the DSI binding has it. No hardware value. */
+&dsi {
+	#address-cells = <1>;
+	#size-cells = <0>;
+};
+
+/* No clock rates from the kernel: every PLL and bus clock stays as the loader sets it. Linux 7.2's px30.dtsi
+ * (and ROCKNIX's r3xs) would set NPLL to 1188 MHz with the bus and GPU clocks; the 4.4 kernel's NPLL of 1040 MHz
+ * is not in 7.2's stock PX30 PLL table (clk-px30.c px30_pll_rates; patch 1014 adds it for the games trees,
+ * rk3326-pp-g3.dtsi). */
+&cru {
+	/delete-property/ assigned-clocks;
+	/delete-property/ assigned-clock-rates;
+};
+
+/* Regulators: 4.4's names, ranges, flags, modes and sleep states. regulator-initial-mode 2 is
+ * REGULATOR_MODE_NORMAL in both kernels' rk808 drivers (rk8xx_regulator_of_map_mode). */
+&vdd_logic {
+	regulator-initial-mode = <2>;
+};
+
+&vdd_arm {
+	regulator-initial-mode = <2>;
+};
+
+&vcc_ddr {
+	regulator-initial-mode = <2>;
+};
+
+&vcc_3v3 {
+	regulator-initial-mode = <2>;
+};
+
+&vcc_1v8 {
+	regulator-name = "vcc1v8_soc";
+};
+
+&vdd_1v0 {
+	regulator-name = "vcc1v0_soc";
+};
+
+/* vccio_sd, the SD IO rail (both slots' vqmmc in ROCKNIX's base, PX30 vccio1/vccio2): 1.8 to 3.0 V, the A10 Mini
+ * V4's tested Lexar edit (devices/a10mini-v4/device.json, LDO_REG5 regulator-max-microvolt), for both devices (the
+ * R36S gets the V4's tested values). 4.4 R36S: 1.8 to 1.8 V. */
+&vccio_sd {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <3000000>;
+};
+
+/* vcc_sd, the cards' supply: 4.4's 1.8 to 3.3 V (ROCKNIX: 1.8 to 3.0 V). */
+&vcc_sd {
+	regulator-max-microvolt = <3300000>;
+};
+
+&vcc_bl {
+	regulator-name = "vcc_backlight";
+};
+
+&usb_midu {
+	regulator-name = "boost";
+};
+
+&rk817 {
+	regulators {
+		/* 4.4 has it, ROCKNIX's base not: 1.0 V, not always on, off in suspend. */
+		LDO_REG1 {
+			regulator-name = "vcc_1v0";
+			regulator-min-microvolt = <1000000>;
+			regulator-max-microvolt = <1000000>;
+
+			regulator-state-mem {
+				regulator-off-in-suspend;
+				regulator-suspend-microvolt = <1000000>;
+			};
+		};
+
+		/* vcc_wifi: 3.3 V always on, off in suspend, as 4.4 (ROCKNIX: unused). The R36S's tree adds 4.4's
+		 * regulator-boot-on, the one regulator flag the two devices' 4.4 trees differ in. */
+		LDO_REG9 {
+			regulator-name = "vcc_wifi";
+			regulator-min-microvolt = <3300000>;
+			regulator-max-microvolt = <3300000>;
+			regulator-always-on;
+
+			regulator-state-mem {
+				regulator-off-in-suspend;
+				regulator-suspend-microvolt = <3300000>;
+			};
+		};
+	};
+};
+
+/* The battery and charger as 4.4's rk817 battery and charger nodes say (BSP binding there, mainline here):
+ * design 3380 mAh, charge 2.0 A to 4.2 V (max_chrg_current 2000, max_chrg_voltage 4200), termination 150 mA (4.4:
+ * chrg_term_mode 0, analog, chrg_finish_cur 52, which its driver rounds to the 150 mA step; ROCKNIX: 320 mA, which
+ * 7.2's driver rounds to 300), sense resistor 10 mOhm, sleep enter 300 mA and filter 100 mA, internal resistance
+ * 100 mOhm (bat_res 100; unused by 7.2's driver), and 4.4's OCV table (ocv_table, mV, 0 % to 100 % in 5 % steps;
+ * ROCKNIX's ends 3995/4000 mV, 4.4's 4020/4045). 7.2's driver sets the USB input limits itself, 4.5 V and 1.5 A, the
+ * same as 4.4's min_input_voltage 4500 and max_input_current 1500. voltage-min/max-design are reported only. */
+&battery {
+	charge-full-design-microamp-hours = <3380000>;
+	charge-term-current-microamp = <150000>;
+	constant-charge-current-max-microamp = <2000000>;
+	constant-charge-voltage-max-microvolt = <4200000>;
+	factory-internal-resistance-micro-ohms = <100000>;
+	ocv-capacity-celsius = <20>;
+	ocv-capacity-table-0 =
+		<4045000 100>, <4020000 95>, <3990000 90>, <3950000 85>,
+		<3910000 80>, <3870000 75>, <3830000 70>, <3790000 65>,
+		<3750000 60>, <3710000 55>, <3670000 50>, <3630000 45>,
+		<3580000 40>, <3530000 35>, <3480000 30>, <3430000 25>,
+		<3380000 20>, <3330000 15>, <3280000 10>, <3220000 5>,
+		<3165000 0>;
+};
+
+/* SD. The boot slot (sdmmc, ff370000) as 4.4: 4 bits, high speed, UHS up to SDR104 (the variant trees decide),
+ * 150 MHz, card detect on gpio0 RK_PA3 after 800 ms, vmmc vcc_sd, vqmmc vccio_sd. 4.4's supports-sd (its BSP
+ * restricts the slot to SD cards) is no-sdio and no-mmc here. Pins and drive: px30.dtsi's equal 4.4's. */
+&sdmmc {
+	cap-mmc-highspeed;
+	no-sdio;
+	no-mmc;
+};
+
+/* Slot 2 (sdio, ff380000), the V4's tested Lexar edit: no vqmmc-supply, no UHS mode, so vccio_sd has one
+ * consumer (the boot slot) and slot 2 runs at High Speed. */
+&sdio {
+	/delete-property/ vqmmc-supply;
+	/delete-property/ sd-uhs-sdr12;
+	/delete-property/ sd-uhs-sdr25;
+	/delete-property/ sd-uhs-sdr50;
+	/delete-property/ sd-uhs-sdr104;
+	cap-mmc-highspeed;
+	no-sdio;
+	no-mmc;
+};
+
+/* 4.4's headphone detect: gpio2 RK_PC6 active low (simple-audio-card,hp-det-gpio flags 1). ROCKNIX: active high. */
+&{/rk817-sound} {
+	simple-audio-card,hp-det-gpios = <&gpio2 RK_PC6 GPIO_ACTIVE_LOW>;
+};

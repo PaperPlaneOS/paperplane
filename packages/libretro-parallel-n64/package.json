@@ -1,0 +1,58 @@
+{
+  "comment": "ParaLLEl N64, a libretro core of the custom menu (parallel_n64_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-parallel-n64:rk3326, libretro-parallel-n64:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-parallel-n64",
+  "version": "7c5fcd0b3152",
+  "licence": "GPL-2.0 (mupen64plus-core and mupen64plus-rsp-hle LICENSES; Glide64, Rice and GLideN64 file headers); gles2n64 LGPL-3.0 (src/COPYING); rsp-cxd4 CC0 (COPYING); Angrylion RDP: no licence file or header in this tree, Unknown",
+  "source": {
+    "name": "parallel_n64",
+    "repo": "https://github.com/libretro/parallel-n64",
+    "commit": "7c5fcd0b31529e6ff987d90507d22cfc4d400d8d",
+    "file": "parallel_n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d.tar.gz",
+    "url": "https://codeload.github.com/libretro/parallel-n64/tar.gz/7c5fcd0b31529e6ff987d90507d22cfc4d400d8d",
+    "sha256": "fbc32797e66f54007784a93fa7f2972227f086f862edaa1203efd29a80eb55a6",
+    "licence": "GPL-2.0 (mupen64plus-core and mupen64plus-rsp-hle LICENSES; Glide64, Rice and GLideN64 file headers); gles2n64 LGPL-3.0 (src/COPYING); rsp-cxd4 CC0 (COPYING); Angrylion RDP: no licence file or header in this tree, Unknown"
+  },
+  "note": "Angrylion (its RDP) has no licence file in this tree: the build is treated as non-commercial (the menu names it in NONCOMMERCIAL.txt beside the cores).",
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-parallel-n64/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "deps": [
+      {
+        "from": "packages/mesa/pins.json",
+        "key": "install.tarball",
+        "as": "mesa-install.tar.gz"
+      },
+      {
+        "from": "packages/debian-sets/games-glvnd.json",
+        "key": "tree",
+        "as": "glvnd"
+      },
+      {
+        "from": "packages/debian-sets/gl-build-debs.json",
+        "key": "tree",
+        "as": "gl-build"
+      }
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "parallel_n64_libretro.so"
+    ]
+  }
+}

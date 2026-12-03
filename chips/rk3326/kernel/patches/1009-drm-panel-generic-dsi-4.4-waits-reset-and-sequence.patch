@@ -1,0 +1,209 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] drm/panel: generic-dsi: the RK3326 4.4 driver's waits, reset and sequence
+
+PaperPlane, RK3326 mainline (R36S and A10 Mini V4), on top of patch 1006.
+What ROCKNIX's panel-generic-dsi does and the RK3326's 4.4 panel-simple
+(the 4.4 BSP's drivers/gpu/drm/panel/panel-simple.c, ODROIDGOA) does not,
+changed to 4.4's behaviour:
+
+  1. Reset at probe: requested GPIOD_OUT_LOW (released) while the panel's
+     supply is still off; 4.4 drives it to its active level at probe. Now
+     GPIOD_OUT_HIGH (asserted) until prepare's reset pulse.
+  2. Waits: msleep for every wait, which at HZ 300 rounds up (10 -> 13.3,
+     17 or 20 -> 23.3, 120 -> 123.3 ms), so prepare takes longer than on
+     4.4. Now 4.4's panel_simple_sleep: usleep_range for 20 ms or less,
+     msleep above.
+  3. After the sequence it sends display on and exit sleep again, though
+     the 4.4 trees' sequences already end with exit sleep (120 ms) and
+     display on (10 ms). Now they are sent only when the sequence lacks
+     either.
+  4. The enable wait is slept at the end of prepare, before the video
+     starts, and the backlight comes on with the first frame; 4.4 sleeps
+     it in enable, after the video starts, then turns the backlight on.
+     Now an enable callback sleeps it (drm_panel_enable then enables the
+     backlight). The same total time.
+
+Measurement: every write's result is counted, and with the boolean
+"paperplane,read-power-mode" on the panel node (the comparison tree only) the
+panel's power mode is read once after prepare (DCS 0x0A, a low-power read):
+  pp_boot: panel check writes=N failed=N own_on=0|1 power_mode=0x..|not_read [rc=N]
+  pp_boot: panel enable ms=N delay=N
+No command, data byte or wait value changes.
+
+
+--- a/drivers/gpu/drm/panel/panel-generic-dsi.c
++++ b/drivers/gpu/drm/panel/panel-generic-dsi.c
+@@ -82,8 +82,26 @@
+ 
+     enum drm_panel_orientation orientation;
+     bool prepared;
++
++    /* PaperPlane (p2/pp-0009) */
++    bool pp_seq_on;         /* the sequence sends exit sleep (0x11) and display on (0x29) itself */
++    bool pp_read_mode;      /* paperplane,read-power-mode: read the power mode after prepare */
++    int pp_writes, pp_failed;
+ };
+ 
++/*
++ * PaperPlane: waits as the RK3326's 4.4 panel driver sleeps them (panel-simple.c
++ * panel_simple_sleep): 20 ms or less exactly, longer ones with msleep. msleep
++ * rounds up to the next jiffy plus one (HZ 300: msleep(10) is 13.3 ms).
++ */
++static void pp_sleep(unsigned int ms)
++{
++    if (ms > 20)
++        msleep(ms);
++    else if (ms)
++        usleep_range(ms * 1000, (ms + 1) * 1000);
++}
++
+ 
+ int load_panel_description(struct mipi_dsi_device *dsi, struct generic_panel *ctx);
+ int load_panel_description_line(char *data, struct mipi_dsi_device *dsi, struct generic_panel *ctx);
+@@ -342,6 +360,18 @@
+         fwd = tmp;
+     }
+     ctx->iseq = fwd;
++
++    {
++        bool sleep_out = false, display_on = false;
++        for (tmp = ctx->iseq; tmp; tmp = tmp->link) {
++            int c = -1;
++            if (tmp->dcs == DCS_PSEUDO_CMD_SEQ && tmp->len == 1) c = tmp->data[0];
++            else if (tmp->dcs >= 0 && tmp->dcs < 0x100 && tmp->len <= 0) c = tmp->dcs;
++            if (c == MIPI_DCS_EXIT_SLEEP_MODE) sleep_out = true;
++            if (c == MIPI_DCS_SET_DISPLAY_ON) display_on = true;
++        }
++        ctx->pp_seq_on = sleep_out && display_on;
++    }
+ 
+ 
+     return 0;
+@@ -375,12 +405,16 @@
+         } else if (iseq->dcs == DCS_PSEUDO_CMD_SEQ) {
+             ret = mipi_dsi_dcs_write_buffer(dsi, iseq->data, iseq->len);
+             dev_dbg(dev, "iseq 0x%px len=%d -> %d\n", (void*)iseq, iseq->len, ret);
++            ctx->pp_writes++;
++            if (ret < 0) ctx->pp_failed++;
+         } else {
+             ret = mipi_dsi_dcs_write(dsi, iseq->dcs, iseq->data, iseq->len);
+             dev_dbg(dev, "iseq %02x len=%d -> %d\n", iseq->dcs, iseq->len, ret);
++            ctx->pp_writes++;
++            if (ret < 0) ctx->pp_failed++;
+         }
+         if (iseq->wait) {
+-            msleep(iseq->wait);
++            pp_sleep(iseq->wait);
+         }
+         iseq = iseq->link;
+     }
+@@ -444,13 +478,15 @@
+     }
+ 
+     if (ctx->enable_gpio) { gpiod_set_value_cansleep(ctx->enable_gpio, 1); }
+-    msleep(ctx->delays.prepare);
++    pp_sleep(ctx->delays.prepare);
+ 
+     gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+-    msleep(ctx->delays.reset);
++    pp_sleep(ctx->delays.reset);
+     gpiod_set_value_cansleep(ctx->reset_gpio, 0);
+ 
+-    msleep(ctx->delays.init);
++    pp_sleep(ctx->delays.init);
++    ctx->pp_writes = 0;
++    ctx->pp_failed = 0;
+ 
+     pp_t = ktime_get();
+     ret = generic_panel_init_sequence(ctx);
+@@ -459,26 +495,42 @@
+         goto disable_iovcc;
+     }
+ 
+-    ret = mipi_dsi_dcs_set_display_on(dsi);
+-    if (ret < 0) {
+-        dev_err(ctx->dev, "Failed to set display on: %d\n", ret);
+-        goto disable_iovcc;
+-    }
++    /*
++     * PaperPlane: when the sequence already sends exit sleep and display on (as
++     * the RK3326 4.4 trees' sequences do, with their waits), they are not sent
++     * a second time: 4.4 sends the sequence and nothing else.
++     */
++    if (!ctx->pp_seq_on) {
++        ret = mipi_dsi_dcs_set_display_on(dsi);
++        if (ret < 0) {
++            dev_err(ctx->dev, "Failed to set display on: %d\n", ret);
++            goto disable_iovcc;
++        }
+ 
+-    ret = mipi_dsi_dcs_exit_sleep_mode(dsi);
+-    if (ret < 0) {
+-        dev_err(ctx->dev, "Failed to exit sleep mode: %d\n", ret);
+-        goto disable_iovcc;
++        ret = mipi_dsi_dcs_exit_sleep_mode(dsi);
++        if (ret < 0) {
++            dev_err(ctx->dev, "Failed to exit sleep mode: %d\n", ret);
++            goto disable_iovcc;
++        }
+     }
+ 
+     pp_cmds_ms = ktime_ms_delta(ktime_get(), pp_t);
+-    msleep(ctx->delays.enable);
+ 
+     //msleep(ctx->delays.ready);
+ 
++    /* PaperPlane: the enable wait is slept in enable, after the video starts and before the backlight (4.4) */
+     pr_info("pp_boot: panel prepare ms=%lld cmds_ms=%lld delays=%d/%d/%d enable_wait=%d\n",
+             ktime_ms_delta(ktime_get(), pp_start), pp_cmds_ms,
+             ctx->delays.prepare, ctx->delays.reset, ctx->delays.init, ctx->delays.enable);
++    if (ctx->pp_read_mode) {
++        u8 mode = 0;
++        int r = mipi_dsi_dcs_get_power_mode(dsi, &mode);
++        pr_info("pp_boot: panel check writes=%d failed=%d own_on=%d power_mode=0x%02x rc=%d\n",
++                ctx->pp_writes, ctx->pp_failed, !ctx->pp_seq_on, mode, r);
++    } else {
++        pr_info("pp_boot: panel check writes=%d failed=%d own_on=%d power_mode=not_read\n",
++                ctx->pp_writes, ctx->pp_failed, !ctx->pp_seq_on);
++    }
+     ctx->prepared = true;
+ 
+     return 0;
+@@ -563,9 +615,21 @@
+     return ctx->orientation;
+ }
+ 
++/* PaperPlane: 4.4's panel enable: the enable wait, then drm_panel_enable turns the backlight on */
++static int generic_panel_enable(struct drm_panel *panel)
++{
++    struct generic_panel *ctx = panel_to_generic_panel(panel);
++    ktime_t t = ktime_get();
++
++    pp_sleep(ctx->delays.enable);
++    pr_info("pp_boot: panel enable ms=%lld delay=%d\n", ktime_ms_delta(ktime_get(), t), ctx->delays.enable);
++    return 0;
++}
++
+ static const struct drm_panel_funcs generic_panel_funcs = {
+     .unprepare  = generic_panel_unprepare,
+     .prepare    = generic_panel_prepare,
++    .enable     = generic_panel_enable,
+     .get_modes  = generic_panel_get_modes,
+     .get_orientation = generic_panel_get_orientation,
+ };
+@@ -630,7 +694,14 @@
+ 	ctx->enable_gpio = NULL;
+     }
+ 
+-    ctx->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
++    /*
++     * PaperPlane: the panel held in reset from here until prepare has powered
++     * it, as the RK3326's 4.4 driver does (panel-simple.c probe, ODROIDGOA:
++     * reset driven to its active level). ROCKNIX's GPIOD_OUT_LOW released the
++     * reset into an unpowered panel.
++     */
++    ctx->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
++    ctx->pp_read_mode = of_property_read_bool(dev->of_node, "paperplane,read-power-mode");
+     if (IS_ERR(ctx->reset_gpio)) {
+         dev_err(dev, "cannot get reset gpio\n");
+         return PTR_ERR(ctx->reset_gpio);

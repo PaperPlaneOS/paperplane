@@ -1,0 +1,181 @@
+{
+ "note": "The build packages of packages/busybox (busybox-boot; tools/build_busybox_h700.sh too), installed offline on the glibc SDK (sdk/glibc/base.json) by sdk/glibc/Dockerfile (stage set). The set is what `apt-get install --no-install-recommends gcc libc6-dev make bzip2 xz-utils patch musl-tools dpkg-dev file binutils strace` resolves to on the base image at the snapshot (less the base set). Each file's SHA-256 and size are the ones in Debian's signed index of the snapshot (index, pinned in packages/debian-sets/games-libs.json: InRelease checked with sqv by tools/fetch_debian_set.sh). tools/sdk.py fills a folder from the download cache and gives it to the image build. Build only: nothing of it goes on a device.",
+ "request": "gcc libc6-dev make bzip2 xz-utils patch musl-tools dpkg-dev file binutils strace",
+ "snapshot": "20261101T000000Z",
+ "base_image": "debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2",
+ "index": {
+  "trixie": {
+   "inrelease_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+   "packages_xz_sha256": "be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd"
+  },
+  "trixie-security": {
+   "inrelease_sha256": "cb4c3601d733578e1fc7c70a6601e65dd0f3b8bb1d11c9d0ed0d2221c37ac596",
+   "packages_xz_sha256": "7aa308c3cab9191e2c44a101ada1479dcee617fbe1511255afce9a34dd53e607"
+  }
+ },
+ "index_pinned_in": "packages/debian-sets/games-libs.json index (the same files)",
+ "debs": [
+  {
+   "package": "bzip2",
+   "version": "1.0.8-6",
+   "archive": "debian",
+   "pool": "pool/main/b/bzip2/bzip2_1.0.8-6_arm64.deb",
+   "file": "bzip2_1.0.8-6_arm64.deb",
+   "size": 39492,
+   "sha256": "9fa8514c3fb3f363e7fa8bc85f699aaf15e747afaf220c57b978e9b74fd568bc"
+  },
+  {
+   "package": "dpkg-dev",
+   "version": "1.22.22",
+   "archive": "debian",
+   "pool": "pool/main/d/dpkg/dpkg-dev_1.22.22_all.deb",
+   "file": "dpkg-dev_1.22.22_all.deb",
+   "size": 1337268,
+   "sha256": "6d4020421740a70e1fb9c41b07f8bb8306d93aef6fea1a8ce11a1f839921f414"
+  },
+  {
+   "package": "file",
+   "version": "1:5.46-5",
+   "archive": "debian",
+   "pool": "pool/main/f/file/file_5.46-5_arm64.deb",
+   "file": "file_5.46-5_arm64.deb",
+   "size": 43660,
+   "sha256": "6160ce90e6246a12eb644685dde480d6d7383bb733fa3b3e16b171348d05ba26"
+  },
+  {
+   "package": "libdpkg-perl",
+   "version": "1.22.22",
+   "archive": "debian",
+   "pool": "pool/main/d/dpkg/libdpkg-perl_1.22.22_all.deb",
+   "file": "libdpkg-perl_1.22.22_all.deb",
+   "size": 650808,
+   "sha256": "b41eaeb4879091023f8c1a058510844a244d3d0bd0f437e0e05d58213e36fd9f"
+  },
+  {
+   "package": "libgdbm-compat4t64",
+   "version": "1.24-2",
+   "archive": "debian",
+   "pool": "pool/main/g/gdbm/libgdbm-compat4t64_1.24-2_arm64.deb",
+   "file": "libgdbm-compat4t64_1.24-2_arm64.deb",
+   "size": 50320,
+   "sha256": "266b9a9e8d1ecc4393ebd29bec7e7c0fe1505b1d8755033af9e15df161316627"
+  },
+  {
+   "package": "libgdbm6t64",
+   "version": "1.24-2",
+   "archive": "debian",
+   "pool": "pool/main/g/gdbm/libgdbm6t64_1.24-2_arm64.deb",
+   "file": "libgdbm6t64_1.24-2_arm64.deb",
+   "size": 74028,
+   "sha256": "329efe726e24a413b9933e298ce24d255973ec111eea0ca721157968fd24156a"
+  },
+  {
+   "package": "libmagic-mgc",
+   "version": "1:5.46-5",
+   "archive": "debian",
+   "pool": "pool/main/f/file/libmagic-mgc_5.46-5_arm64.deb",
+   "file": "libmagic-mgc_5.46-5_arm64.deb",
+   "size": 337800,
+   "sha256": "3b09b5391373b137ea8c881fafdf708d621816c27cd546edaaf559204490ab5d"
+  },
+  {
+   "package": "libmagic1t64",
+   "version": "1:5.46-5",
+   "archive": "debian",
+   "pool": "pool/main/f/file/libmagic1t64_5.46-5_arm64.deb",
+   "file": "libmagic1t64_5.46-5_arm64.deb",
+   "size": 103244,
+   "sha256": "c37244e188d63139b0e7d175a1d8e81253a6b505dac7b5c14e2fd9142f1f5672"
+  },
+  {
+   "package": "libperl5.40",
+   "version": "5.40.1-6+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/p/perl/libperl5.40_5.40.1-6+deb13u1_arm64.deb",
+   "file": "libperl5.40_5.40.1-6+deb13u1_arm64.deb",
+   "size": 4137968,
+   "sha256": "b3cf688efb6096b2f3d95e96ad5b216602146ad11f792c1f3b2f66b5556241d9"
+  },
+  {
+   "package": "make",
+   "version": "4.4.1-2",
+   "archive": "debian",
+   "pool": "pool/main/m/make-dfsg/make_4.4.1-2_arm64.deb",
+   "file": "make_4.4.1-2_arm64.deb",
+   "size": 452396,
+   "sha256": "043219839669c431def9bb410c4a827f115ee5bf377469d55c4ed905f81f73be"
+  },
+  {
+   "package": "musl-dev",
+   "version": "1.2.5-3.1~deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/m/musl/musl-dev_1.2.5-3.1~deb13u1_arm64.deb",
+   "file": "musl-dev_1.2.5-3.1~deb13u1_arm64.deb",
+   "size": 598316,
+   "sha256": "384ea029e3694baac696d3993d93246f9a4b3741c493697e1ceb7256d8820748"
+  },
+  {
+   "package": "musl-tools",
+   "version": "1.2.5-3.1~deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/m/musl/musl-tools_1.2.5-3.1~deb13u1_arm64.deb",
+   "file": "musl-tools_1.2.5-3.1~deb13u1_arm64.deb",
+   "size": 41908,
+   "sha256": "3d3a33291ee2bb651dae1940671fb302d0a1b90a0ad9bc2a1ae8e81151d811c7"
+  },
+  {
+   "package": "musl",
+   "version": "1.2.5-3.1~deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/m/musl/musl_1.2.5-3.1~deb13u1_arm64.deb",
+   "file": "musl_1.2.5-3.1~deb13u1_arm64.deb",
+   "size": 412440,
+   "sha256": "46cf1fcaa2d49d1573ef0ceabdb36e04a359a9a37d8e4304024f9018682e3f35"
+  },
+  {
+   "package": "patch",
+   "version": "2.8-2",
+   "archive": "debian",
+   "pool": "pool/main/p/patch/patch_2.8-2_arm64.deb",
+   "file": "patch_2.8-2_arm64.deb",
+   "size": 128220,
+   "sha256": "182ad723623dcd02dfe5054f3515a26d8bf4a9cce717f03e3e514c02cb9e59e8"
+  },
+  {
+   "package": "perl-modules-5.40",
+   "version": "5.40.1-6+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/p/perl/perl-modules-5.40_5.40.1-6+deb13u1_all.deb",
+   "file": "perl-modules-5.40_5.40.1-6+deb13u1_all.deb",
+   "size": 3013728,
+   "sha256": "4c46cdd8f3135aa1c95f07e817f8e5d9be590687441ac1c27e3a8c49400f35ce"
+  },
+  {
+   "package": "perl",
+   "version": "5.40.1-6+deb13u1",
+   "archive": "debian",
+   "pool": "pool/main/p/perl/perl_5.40.1-6+deb13u1_arm64.deb",
+   "file": "perl_5.40.1-6+deb13u1_arm64.deb",
+   "size": 267732,
+   "sha256": "7f15c34267346a0da41b9fe36d509d70dfb8d39561d275c4f4c53d429290f6d2"
+  },
+  {
+   "package": "strace",
+   "version": "6.13+ds-1",
+   "archive": "debian",
+   "pool": "pool/main/s/strace/strace_6.13+ds-1_arm64.deb",
+   "file": "strace_6.13+ds-1_arm64.deb",
+   "size": 1295248,
+   "sha256": "d793af70a104eb0bd5be466c3043b512f549e7cb27971320a7c9b8f4c6165e55"
+  },
+  {
+   "package": "xz-utils",
+   "version": "5.8.1-1+deb13u2",
+   "archive": "debian-security",
+   "pool": "pool/updates/main/x/xz-utils/xz-utils_5.8.1-1+deb13u2_arm64.deb",
+   "file": "xz-utils_5.8.1-1+deb13u2_arm64.deb",
+   "size": 657952,
+   "sha256": "d2151cc127dfc9948255ed40c271ff0683d9cf9553933a8b94cb29068ab5e715"
+  }
+ ]
+}

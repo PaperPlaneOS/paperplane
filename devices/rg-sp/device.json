@@ -1,0 +1,26 @@
+{
+  "format": 2,
+  "chip": "h700",
+  "name": "Anbernic RG SP",
+  "title": "RG SP",
+  "pins": "manifest/rg-sp-image-inputs.json",
+  "memory": {
+    "type": "lpddr3",
+    "vdd_dram_mv": 1200
+  },
+  "display": {
+    "backlight_fallback": 80,
+    "panels": [
+      {
+        "name": "sp-v2",
+        "table": "firmware/panels/anbernic,rg34xx-sp-v2-panel.panel",
+        "tree": "rg-sp-hdmi-wifi-gpu.dtb"
+      }
+    ]
+  },
+  "capabilities": {
+    "lid": true,
+    "sticks": 0,
+    "rumble": false
+  }
+}

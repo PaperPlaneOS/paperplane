@@ -1,0 +1,36 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] drm/sun4i: rgb: set the panel orientation before registration
+
+PaperPlane, H700 kernel h1 (every H700 device), applied last. The RGB
+output's connector never set the panel orientation itself, so the panel
+driver's fallback in get_modes (panel-mipi, patch 2005: "TODO: Remove once
+all drm drivers call drm_connector_set_orientation_from_panel()") created
+the "panel orientation" property at the first mode probe, after
+drm_dev_register(): two kernel WARNs on every H700 boot (drm_mode_object_add
+from drm_property_create_enum, and drm_object_attach_property).
+
+Fix: call drm_connector_set_orientation_from_panel() once the connector is
+made, before the device is registered, as drm_connector.c asks of every
+driver ("Drm drivers should call this function before drm_dev_register()")
+and as the bridge connectors do (drivers/gpu/drm/bridge/panel.c,
+drm_panel_bridge_set_orientation). The panel's orientation is read from its
+table at the panel's probe, before drm_panel_add, so it is known here. The
+value, and so the panel's orientation and the console's rotation, is the
+same as before (get_modes then finds it set and does nothing): only when
+the property is made changes. No timing, clock, mode or panel setting.
+
+diff --git a/drivers/gpu/drm/sun4i/sun4i_rgb.c b/drivers/gpu/drm/sun4i/sun4i_rgb.c
+--- a/drivers/gpu/drm/sun4i/sun4i_rgb.c
++++ b/drivers/gpu/drm/sun4i/sun4i_rgb.c
+@@ -230,6 +230,11 @@
+ 
+ 		drm_connector_attach_encoder(&rgb->connector,
+ 						  &rgb->encoder);
++
++		/* Before drm_dev_register(), as drm_connector.c asks: else the
++		 * panel's get_modes creates the property after it (WARN). */
++		drm_connector_set_orientation_from_panel(&rgb->connector,
++							 rgb->panel);
+ 	}
+ 
+ 	if (rgb->bridge) {

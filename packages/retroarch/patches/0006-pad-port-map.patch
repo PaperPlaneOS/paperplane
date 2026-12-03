@@ -1,0 +1,110 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, the H700 handhelds with Bluetooth (RG SP, RG34XX): the device's own gamepad and the first Bluetooth
+controller are both player 1, so nothing has to switch when the controller comes or goes (a sleep, the controller
+turned off or out of range, a game resumed after a power-off before Bluetooth is on).
+
+What: input/input_driver.c input_remapping_set_defaults(). Each user's default core port, RetroArch's own "Mapped
+Port" (input_remap_port_pN, upstream: every user mapped to a core port is read for it, buttons OR-ed and the larger
+stick value kept, input_state_internal), comes from $PP_RA_PORT_MAP when it is set: the users' ports from user 1 on,
+separated by commas. The menu sets "0,0,1,2" at every game's launch on a device with Bluetooth: user 1 (js0, the
+device's gamepad) and user 2 (js1, the first controller: linuxraw numbers its pads by jsN) on player 1, user 3 (the
+second controller) on player 2, user 4 on player 3. Why a patch: 1.22.2 reads input_remap_port_pN only from remap
+files (configuration.c input_remapping_load_file), never from retroarch.cfg. A remap file is read after these
+defaults (it starts from them), so a player's own remaps, which save every port, still win; RetroArch's Quick
+Menu > Controls > Port N Controls > Mapped Port changes it as upstream, and Start there (RetroArch's reset to the
+default, menu/menu_setting.c setting_action_start_input_remap_port) gives this default too, not upstream's own port.
+One log line, once:
+"[PaperPlane] Mapped ports from PP_RA_PORT_MAP: "<value>"." Without the variable (the RK3326's devices, Ports,
+another frontend) nothing changes: one getenv() per call.
+
+Applied after 0005-rotate-widgets.patch by every chip's build (packages/retroarch/build.sh, in number order),
+under the same patch.log rule. Test: the menu's tests/run_smoke_retroarch_pads.sh (the real RetroArch,
+linuxraw on fake js devices, a test core that logs players 1 and 2).
+Against RetroArch v1.22.2 (69a4f0ea), after the patches before it in PATCHES (none of them changes this file).
+
+--- a/input/input_driver.c
++++ b/input/input_driver.c
+@@ -23,6 +23,7 @@
+ #include <streams/interface_stream.h>
+ #define _USE_MATH_DEFINES
+ #include <math.h>
++#include <stdlib.h>
+ #include <string/stdstring.h>
+ #include <encodings/utf.h>
+ #include <clamping.h>
+@@ -6721,6 +6722,41 @@
+    runloop_st->flags           &= ~(RUNLOOP_FLAG_REMAPS_CORE_ACTIVE
+                                |    RUNLOOP_FLAG_REMAPS_CONTENT_DIR_ACTIVE
+                                |    RUNLOOP_FLAG_REMAPS_GAME_ACTIVE);
++}
++
++/* PaperPlane (0006-pad-port-map.patch): each user's default core port (its "Mapped Port", also what Start resets it
++ * to in RetroArch's menu: menu/menu_setting.c) from $PP_RA_PORT_MAP, the users' ports from user 1 on, separated by
++ * commas ("0,0,1,2": users 1 and 2 both player 1, user 3 player 2, user 4 player 3). Past the list, or a list that does
++ * not read: upstream's own port (user N on port N). A remap file's input_remap_port_pN is read after this: it wins. */
++unsigned pp_default_remap_port(unsigned user)
++{
++   static bool logged = false;
++   const char *map    = getenv("PP_RA_PORT_MAP");
++   const char *s      = map;
++   unsigned i         = 0;
++   if (string_is_empty(map))
++      return user;
++   if (!logged)
++   {
++      logged = true;
++      RARCH_LOG("[PaperPlane] Mapped ports from PP_RA_PORT_MAP: \"%s\".\n", map);
++   }
++   while (*s)
++   {
++      char *end;
++      unsigned long port = strtoul(s, &end, 10);
++      if (end == s || port >= MAX_USERS)
++         return user;
++      if (i == user)
++         return (unsigned)port;
++      if (*end == ',')
++         end++;
++      else if (*end)
++         return user;
++      s = end;
++      i++;
++   }
++   return user;
+ }
+ 
+ void input_remapping_set_defaults(bool clear_cache)
+@@ -6750,7 +6786,7 @@
+ 
+       /* Controller port remaps */
+       configuration_set_uint(settings,
+-            settings->uints.input_remap_ports[i], i);
++            settings->uints.input_remap_ports[i], pp_default_remap_port(i));
+    }
+ 
+    /* Need to call 'input_remapping_update_port_map()'
+--- a/menu/menu_setting.c
++++ b/menu/menu_setting.c
+@@ -7713,6 +7713,10 @@
+ 
+    return 0;
+ }
++
++/* PaperPlane (0006-pad-port-map.patch, input/input_driver.c): a user's default Mapped Port, $PP_RA_PORT_MAP's when the
++ * menu set it (the device's gamepad and the first controller both player 1), else upstream's (user N on port N). */
++unsigned pp_default_remap_port(unsigned user);
+ 
+ static int setting_action_start_input_remap_port(rarch_setting_t *setting)
+ {
+@@ -7724,7 +7728,9 @@
+       return -1;
+ 
+    port                                    = setting->index_offset;
+-   settings->uints.input_remap_ports[port] = port;
++   /* PaperPlane: Start resets Mapped Port to the default this launch has (pp_default_remap_port), not to upstream's
++    * own port: with $PP_RA_PORT_MAP, user 2 (the first controller) back on player 1. */
++   settings->uints.input_remap_ports[port] = pp_default_remap_port(port);
+ 
+    /* Must be called whenever settings->uints.input_remap_ports
+     * is modified */

@@ -1,0 +1,26 @@
+{
+ "note": "The build packages of the menu's pp-menu (its scripts/build_menu.sh) and its Linux unit tests, installed offline on the musl SDK (sdk/musl/base.json) by sdk/musl/Dockerfile (stage set). The set is what `apk add gcc musl-dev linux-headers make binutils` installed on the base image in the earlier build image, less the base set (Alpine 3.20 is end of life: its repository does not change). Pins: size and apk's checksum (C:) from that image's package database, written by apk after checking the signed APKINDEX; sha256 recorded at the first download after apk checked the file's signature and the checksum. Build only.",
+ "request": "gcc musl-dev linux-headers make binutils",
+ "base_image": "alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+ "repository": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main",
+ "apks": [
+  {
+   "package": "linux-headers",
+   "version": "6.6-r0",
+   "file": "linux-headers-6.6-r0.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/linux-headers-6.6-r0.apk",
+   "size": 1597601,
+   "apk_checksum": "Q1LsBQukNBaoRrb1vt6GKh/kP08zo=",
+   "sha256": "bc25332bdecc5327393b7cdb626d81250e17bcb387005ec6d52d3fa09b6cac1b"
+  },
+  {
+   "package": "make",
+   "version": "4.4.1-r2",
+   "file": "make-4.4.1-r2.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/make-4.4.1-r2.apk",
+   "size": 121195,
+   "apk_checksum": "Q1LPYuiSNV6eOgg1jiZYT61w6kz8Y=",
+   "sha256": "31ea6d6e49f4d7fed93d821958b81978a4abe8431d416ffa23c13871afe10d68"
+  }
+ ]
+}

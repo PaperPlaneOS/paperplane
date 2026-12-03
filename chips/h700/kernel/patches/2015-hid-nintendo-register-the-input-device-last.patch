@@ -1,0 +1,52 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] HID: nintendo: register the input device after its capabilities
+
+PaperPlane, every H700 kernel, applied after Batocera's 0203 (patch 2014).
+hid-nintendo is a module (CONFIG_HID_NINTENDO=m), so the Image does not
+change.
+
+Why: joycon_input_create registered ctlr->input before it set the sticks,
+the D-pad hat and the buttons. Input handlers match a device once, on the
+capabilities it has at input_register_device (input_attach_handler), so
+joydev's table (EV_ABS with ABS_X, or EV_KEY with BTN_GAMEPAD and the rest)
+never matched the controller: an event node but no /dev/input/jsN (a
+"Pro Controller", 057E:2009). evdev matches every
+device and reads the bits later, so the event node worked. RetroArch's
+linuxraw joypad driver reads jsN only.
+
+What: the registration moves to the end of joycon_input_create, after the
+rumble set-up and the IMU node. Reports are handled only once the probe has
+set JOYCON_CTLR_STATE_READ, after this function returns, so nothing reports
+into the device before it is registered. The same change was proposed on
+linux-input ("HID: nintendo: register input device after capabilities are
+set", Jiangshan Yi, Fixes: 2af16c1f846b); written here for Linux 7.2,
+not taken from that mail.
+
+--- a/drivers/hid/hid-nintendo.c
++++ b/drivers/hid/hid-nintendo.c
+@@ -2161,10 +2161,6 @@
+ 	ctlr->input->name = hdev->name;
+ 	ctlr->input->phys = hdev->phys;
+ 	input_set_drvdata(ctlr->input, ctlr);
+-
+-	ret = input_register_device(ctlr->input);
+-	if (ret)
+-		return ret;
+ 
+ 	if (joycon_type_is_right_joycon(ctlr)) {
+ 		joycon_config_right_stick(ctlr->input);
+@@ -2207,6 +2203,14 @@
+ 
+ 	if (joycon_has_rumble(ctlr))
+ 		joycon_config_rumble(ctlr);
++
++	/*
++	 * Registered last, with every capability set: the input handlers (joydev's
++	 * jsN) match a device on the capabilities it has when it is registered.
++	 */
++	ret = input_register_device(ctlr->input);
++	if (ret)
++		return ret;
+ 
+ 	return 0;
+ }

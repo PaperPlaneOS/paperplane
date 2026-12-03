@@ -1,0 +1,2007 @@
+{
+  "note": "Bluetooth for the H700 images: BlueZ's bluetoothd and the D-Bus system bus as pinned Debian trixie packages at the games set's snapshot, without bluetoothctl. Fetched and unpacked by tools/fetch_debian_set.sh (LIBS_MANIFEST=packages/debian-sets/bt-libs.json OUT_ROOT=work/h700-bt-libs); staged by image/bluetooth.py.",
+  "snapshot": {
+    "base": "https://snapshot.debian.org/archive",
+    "date": "20261101T000000Z",
+    "container": "the glibc SDK, set games (sdk/glibc: base debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2, the same snapshot); keyrings from its debian-archive-keyring",
+    "suites": [
+      {
+        "archive": "debian",
+        "suite": "trixie",
+        "component": "main",
+        "keyrings": [
+          "debian-archive-trixie-automatic.pgp",
+          "debian-archive-trixie-stable.pgp"
+        ],
+        "signing_fingerprints": [
+          "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+          "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+        ]
+      },
+      {
+        "archive": "debian-security",
+        "suite": "trixie-security",
+        "component": "main",
+        "keyrings": [
+          "debian-archive-trixie-security-automatic.pgp"
+        ],
+        "signing_fingerprints": [
+          "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+        ]
+      }
+    ]
+  },
+  "packages": [
+    {
+      "name": "bluez",
+      "version": "5.82-1.1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "bluetoothd, the BlueZ daemon: the adapter, discovery, pairing and bonding, classic HID through the kernel's HIDP and LE HID (HID over GATT) through uhid. Run by ppbt only while Bluetooth is on.",
+      "take": [
+        "usr/libexec/bluetooth/bluetoothd"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/b/bluez/bluez_5.82-1.1_arm64.deb",
+      "sha256": "be1d24dd87fd6cd1b45431cd517bf103fffec026aee42fbeab3533633b546ac4",
+      "size": 1279600,
+      "source": "bluez",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/libexec/bluetooth/bluetoothd",
+          "size": 1799336,
+          "sha256": "8fd9144069026aef1c0052e7549d3e8dfca115a07962e39ef26f50e32d0ee196",
+          "mode": "0o755"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "etc/bluetooth/input.conf",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1028
+        },
+        {
+          "path": "etc/bluetooth/main.conf",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 13495
+        },
+        {
+          "path": "etc/bluetooth/network.conf",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 120
+        },
+        {
+          "path": "etc/default/bluetooth",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 846
+        },
+        {
+          "path": "etc/init.d/bluetooth",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2948
+        },
+        {
+          "path": "usr/bin/bluemoon",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67824
+        },
+        {
+          "path": "usr/bin/bluetoothctl",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 670464
+        },
+        {
+          "path": "usr/bin/btattach",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67824
+        },
+        {
+          "path": "usr/bin/btmgmt",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 199000
+        },
+        {
+          "path": "usr/bin/btmon",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1118720
+        },
+        {
+          "path": "usr/bin/ciptool",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67912
+        },
+        {
+          "path": "usr/bin/gatttool",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 133472
+        },
+        {
+          "path": "usr/bin/hciattach",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 69936
+        },
+        {
+          "path": "usr/bin/hciconfig",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 199232
+        },
+        {
+          "path": "usr/bin/hcitool",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 202664
+        },
+        {
+          "path": "usr/bin/hex2hcd",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67816
+        },
+        {
+          "path": "usr/bin/l2ping",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67760
+        },
+        {
+          "path": "usr/bin/l2test",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 68072
+        },
+        {
+          "path": "usr/bin/mpris-proxy",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 133560
+        },
+        {
+          "path": "usr/bin/obexctl",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 133368
+        },
+        {
+          "path": "usr/bin/rctest",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67776
+        },
+        {
+          "path": "usr/bin/rfcomm",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 68168
+        },
+        {
+          "path": "usr/bin/sdptool",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 139392
+        },
+        {
+          "path": "usr/lib/systemd/system/bluetooth.service",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 759
+        },
+        {
+          "path": "usr/lib/systemd/user/mpris-proxy.service",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 236
+        },
+        {
+          "path": "usr/lib/udev/hid2hci",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67816
+        },
+        {
+          "path": "usr/lib/udev/rules.d/97-hid2hci.rules",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1525
+        },
+        {
+          "path": "usr/sbin/bluetoothd",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "link": "../libexec/bluetooth/bluetoothd"
+        },
+        {
+          "path": "usr/share/apport/package-hooks/source_bluez.py",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1050
+        },
+        {
+          "path": "usr/share/dbus-1/system-services/org.bluez.service",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 95
+        },
+        {
+          "path": "usr/share/dbus-1/system.d/bluetooth.conf",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1182
+        },
+        {
+          "path": "usr/share/doc/bluez/README.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1656
+        },
+        {
+          "path": "usr/share/doc/bluez/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 4070
+        },
+        {
+          "path": "usr/share/doc/bluez/changelog.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 27010
+        },
+        {
+          "path": "usr/share/doc/bluez/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 26928
+        },
+        {
+          "path": "usr/share/man/man1/bluemoon.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 371
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl-admin.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 660
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl-advertise.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2385
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl-assistant.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1182
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl-endpoint.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1698
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl-gatt.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1058
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl-hci.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 896
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl-mgmt.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2248
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl-monitor.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 869
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl-player.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1005
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl-scan.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1561
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl-transport.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1374
+        },
+        {
+          "path": "usr/share/man/man1/bluetoothctl.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 3340
+        },
+        {
+          "path": "usr/share/man/man1/btattach.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 900
+        },
+        {
+          "path": "usr/share/man/man1/btmgmt.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 281
+        },
+        {
+          "path": "usr/share/man/man1/btmon.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 528
+        },
+        {
+          "path": "usr/share/man/man1/ciptool.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1112
+        },
+        {
+          "path": "usr/share/man/man1/gatttool.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 679
+        },
+        {
+          "path": "usr/share/man/man1/hciattach.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2031
+        },
+        {
+          "path": "usr/share/man/man1/hciconfig.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2551
+        },
+        {
+          "path": "usr/share/man/man1/hcitool.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2314
+        },
+        {
+          "path": "usr/share/man/man1/hex2hcd.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 261
+        },
+        {
+          "path": "usr/share/man/man1/hid2hci.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 816
+        },
+        {
+          "path": "usr/share/man/man1/l2ping.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1167
+        },
+        {
+          "path": "usr/share/man/man1/l2test.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 875
+        },
+        {
+          "path": "usr/share/man/man1/mpris-proxy.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 290
+        },
+        {
+          "path": "usr/share/man/man1/obexctl.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 272
+        },
+        {
+          "path": "usr/share/man/man1/rctest.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1032
+        },
+        {
+          "path": "usr/share/man/man1/rfcomm.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1530
+        },
+        {
+          "path": "usr/share/man/man1/sdptool.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1486
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.Adapter.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 4018
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.AdminPolicySet.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 940
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.AdminPolicyStatus.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 725
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.AdvertisementMonitor.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2061
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.AdvertisementMonitorManager.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1238
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.Agent.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1485
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.AgentManager.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1060
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.Battery.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 715
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.BatteryProvider.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 624
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.BatteryProviderManager.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 865
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.Device.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 3643
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.DeviceSet.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 866
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.GattCharacteristic.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2869
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.GattDescriptor.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1470
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.GattManager.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1666
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.GattProfile.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 782
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.GattService.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1021
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.Input.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 785
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.LEAdvertisement.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2256
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.LEAdvertisingManager.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1437
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.Media.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1377
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.MediaAssistant.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 888
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.MediaControl.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 753
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.MediaEndpoint.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1781
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.MediaFolder.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1202
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.MediaItem.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 968
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.MediaPlayer.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1839
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.MediaTransport.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2337
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.Network.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 958
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.NetworkServer.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 898
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.Profile.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 743
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.ProfileManager.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1504
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.Agent.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 900
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.AgentManager.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 718
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.Client.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 863
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.FileTransfer.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1221
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.Image.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1168
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.Message.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1305
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.MessageAccess.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1739
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.ObjectPush.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 937
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.PhonebookAccess.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2407
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.Session.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 681
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.Synchronization.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 997
+        },
+        {
+          "path": "usr/share/man/man5/org.bluez.obex.Transfer.5.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1096
+        },
+        {
+          "path": "usr/share/man/man8/bluetooth-meshd.8.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1106
+        },
+        {
+          "path": "usr/share/man/man8/bluetoothd.8.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1493
+        },
+        {
+          "path": "usr/share/zsh/site-functions/_bluetoothctl",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2402
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/bluez/copyright",
+        "size": 26928,
+        "sha256": "5cb3e78d7038febfad32f119464f42ec8af9d9c090780ada59e2a62155a820ef"
+      },
+      "taken_bytes": 1799336
+    },
+    {
+      "name": "dbus-daemon",
+      "version": "1.16.2-2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "dbus-daemon: the system bus between bluetoothd and ppbt-agent, run by ppbt only while Bluetooth is on, with /etc/ppbt/dbus.conf (no activation, no session bus).",
+      "take": [
+        "usr/bin/dbus-daemon"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/d/dbus/dbus-daemon_1.16.2-2_arm64.deb",
+      "sha256": "74650cdf706f6a782f9bb486237c210454a39ebf840e3260492e557013931739",
+      "size": 151508,
+      "source": "dbus",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/bin/dbus-daemon",
+          "size": 264680,
+          "sha256": "12be1f31e84f9c1dff01fa2652b3d4ce582b894d3faae470f005da5dac7c5207",
+          "mode": "0o755"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/bin/dbus-run-session",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67744
+        },
+        {
+          "path": "usr/lib/tmpfiles.d/dbus.conf",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 365
+        },
+        {
+          "path": "usr/share/doc/dbus-daemon/AUTHORS.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 5030
+        },
+        {
+          "path": "usr/share/doc/dbus-daemon/NEWS.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 24770
+        },
+        {
+          "path": "usr/share/doc/dbus-daemon/README.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2993
+        },
+        {
+          "path": "usr/share/doc/dbus-daemon/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 8988
+        },
+        {
+          "path": "usr/share/doc/dbus-daemon/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 20076
+        },
+        {
+          "path": "usr/share/man/man1/dbus-daemon.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 15564
+        },
+        {
+          "path": "usr/share/man/man1/dbus-run-session.1.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1738
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/dbus-daemon/copyright",
+        "size": 20076,
+        "sha256": "f5fd0bfcceb21f4c23a517368abcbfe8a4c1cfb3b521757b50fae4898840fe35"
+      },
+      "taken_bytes": 264680
+    },
+    {
+      "name": "libdbus-1-3",
+      "version": "1.16.2-2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libdbus-1.so.3: bluetoothd, dbus-daemon, ppbt-agent.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libdbus-1.so.3*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/d/dbus/libdbus-1-3_1.16.2-2_arm64.deb",
+      "sha256": "ca6bb5f2047ad58d274cb7d14216035a07d8e5aae6f6a0122c4f6293c9c39515",
+      "size": 169068,
+      "source": "dbus",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libdbus-1.so.3",
+          "link": "libdbus-1.so.3.38.3"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libdbus-1.so.3.38.3",
+          "size": 395416,
+          "sha256": "33dc83ad1eb603068542245eab12d67bca6c6f8323c08fe4600ef3b0868966af",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libdbus-1-3/AUTHORS.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 5030
+        },
+        {
+          "path": "usr/share/doc/libdbus-1-3/NEWS.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 24770
+        },
+        {
+          "path": "usr/share/doc/libdbus-1-3/README.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2993
+        },
+        {
+          "path": "usr/share/doc/libdbus-1-3/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 8988
+        },
+        {
+          "path": "usr/share/doc/libdbus-1-3/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 20076
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libdbus-1-3/copyright",
+        "size": 20076,
+        "sha256": "f5fd0bfcceb21f4c23a517368abcbfe8a4c1cfb3b521757b50fae4898840fe35"
+      },
+      "taken_bytes": 395416
+    },
+    {
+      "name": "libglib2.0-0t64",
+      "version": "2.84.4-3~deb13u5",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libglib-2.0.so.0: bluetoothd (GLib's main loop). Only libglib; gio/gobject/gmodule are not needed by these three.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libglib-2.0.so.0*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb",
+      "sha256": "d446f0ea85fb9dc411219ce861e59e5eabe1981c796918771a7d2aa97cc72481",
+      "size": 1428508,
+      "source": "glib2.0",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libglib-2.0.so.0",
+          "link": "libglib-2.0.so.0.8400.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libglib-2.0.so.0.8400.4",
+          "size": 1511048,
+          "sha256": "a8458849feaa22469c20baf36917c3538bf75d52da710097b5829b6d4a95a6d1",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/glib-2.0/gio-launch-desktop",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67760
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/glib-2.0/gio-querymodules",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67760
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/glib-2.0/glib-compile-schemas",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67992
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgio-2.0.so.0",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "link": "libgio-2.0.so.0.8400.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgio-2.0.so.0.8400.4",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2231760
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgmodule-2.0.so.0",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "link": "libgmodule-2.0.so.0.8400.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgmodule-2.0.so.0.8400.4",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67672
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgobject-2.0.so.0",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "link": "libgobject-2.0.so.0.8400.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgobject-2.0.so.0.8400.4",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 462784
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgthread-2.0.so.0",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "link": "libgthread-2.0.so.0.8400.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgthread-2.0.so.0.8400.4",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67600
+        },
+        {
+          "path": "usr/share/doc/libglib2.0-0t64/NEWS.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 251743
+        },
+        {
+          "path": "usr/share/doc/libglib2.0-0t64/README.Debian",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1703
+        },
+        {
+          "path": "usr/share/doc/libglib2.0-0t64/README.md",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 3248
+        },
+        {
+          "path": "usr/share/doc/libglib2.0-0t64/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 38724
+        },
+        {
+          "path": "usr/share/doc/libglib2.0-0t64/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 55072
+        },
+        {
+          "path": "usr/share/lintian/overrides/libglib2.0-0t64",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 520
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libglib2.0-0t64/copyright",
+        "size": 55072,
+        "sha256": "b9fe78c8a0720c051c9ac8e8c6f25663b54f228e501d24fc0ba89c66cec7f7c1"
+      },
+      "taken_bytes": 1511048
+    },
+    {
+      "name": "libpcre2-8-0",
+      "version": "10.46-1~deb13u3",
+      "architecture": "arm64",
+      "suite": "trixie-security",
+      "why": "libpcre2-8.so.0: libglib, libselinux.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libpcre2-8.so.0*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian-security/20261101T000000Z/pool/updates/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb",
+      "sha256": "1a02b7129990690ea095fd35d7ace6853742923d158019e1fb4ef27efd2c51a7",
+      "size": 262648,
+      "source": "pcre2",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": [
+          "trixie 10.46-1~deb13u2"
+        ]
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libpcre2-8.so.0",
+          "link": "libpcre2-8.so.0.14.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libpcre2-8.so.0.14.0",
+          "size": 657952,
+          "sha256": "4b3eb9a1c37310c689a156a7c0431ec0148a375b9bbe40725a4af7378a6bc1d5",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libpcre2-8-0/README.Debian",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 458
+        },
+        {
+          "path": "usr/share/doc/libpcre2-8-0/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1962
+        },
+        {
+          "path": "usr/share/doc/libpcre2-8-0/changelog.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 54675
+        },
+        {
+          "path": "usr/share/doc/libpcre2-8-0/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 6627
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libpcre2-8-0/copyright",
+        "size": 6627,
+        "sha256": "e915cde4251f96ec6af107ecd2e194440a4e69440893b0c982802f8a1e4ae40a"
+      },
+      "taken_bytes": 657952
+    },
+    {
+      "name": "libselinux1",
+      "version": "3.8.1-1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libselinux.so.1: dbus-daemon (DT_NEEDED; SELinux is off in PaperPlane's kernel).",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libselinux.so.1"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb",
+      "sha256": "fc13da4c7783b8f4361d92ef1045931f298d1b0ac78ed1a85c2232615f49fc6f",
+      "size": 79352,
+      "source": "libselinux",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libselinux.so.1",
+          "size": 264424,
+          "sha256": "18a3d9b827b34c87c51cd5954868a8bf9aa206717b414987074b5fb11f74e952",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/lib/tmpfiles.d/libselinux1.conf",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 112
+        },
+        {
+          "path": "usr/share/doc/libselinux1/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 3109
+        },
+        {
+          "path": "usr/share/doc/libselinux1/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1957
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libselinux1/copyright",
+        "size": 1957,
+        "sha256": "864f1bb189f609075d580b8c4aada16d85a44546884f1687989e1cacc8c56751"
+      },
+      "taken_bytes": 264424
+    },
+    {
+      "name": "libatomic1",
+      "version": "14.2.0-19",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libatomic.so.1: libglib (DT_NEEDED).",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libatomic.so.1*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/g/gcc-14/libatomic1_14.2.0-19_arm64.deb",
+      "sha256": "7ccff90234484bf21ae5ecb79d25b6a84b2f4038f65dd139085b2e3a937cd8dc",
+      "size": 10128,
+      "source": "gcc-14",
+      "copyright_from": "gcc-14-base",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libatomic.so.1",
+          "link": "libatomic.so.1.2.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libatomic.so.1.2.0",
+          "size": 67800,
+          "sha256": "6465c95aef505776652e9caf582d54c67b8e6314ae5a26973bd188b8f5d56c8e",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libatomic1",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "link": "gcc-14-base"
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/gcc-14-base/copyright",
+        "size": 69004,
+        "sha256": "20390f8a6f3b1e4d7cb45dd8652dabb259bbef688cbad839bcdb0b9ba7252f79"
+      },
+      "taken_bytes": 67800
+    },
+    {
+      "name": "libudev1",
+      "version": "257.13-1~deb13u1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libudev.so.1: bluetoothd (DT_NEEDED). No udevd runs on the device; its calls fail and bluetoothd goes on.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libudev.so.1*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/s/systemd/libudev1_257.13-1~deb13u1_arm64.deb",
+      "sha256": "459b1c9c17cc3c586e90d13d2a991715d498c6eed6c046cabf321021167bc380",
+      "size": 144536,
+      "source": "systemd",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libudev.so.1",
+          "link": "libudev.so.1.7.10"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libudev.so.1.7.10",
+          "size": 330440,
+          "sha256": "bcf309a103288b263adfffded7db309ed393643acc5f60e8daf1962103e3a113",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libudev1/NEWS.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 3292
+        },
+        {
+          "path": "usr/share/doc/libudev1/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 49266
+        },
+        {
+          "path": "usr/share/doc/libudev1/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 12521
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libudev1/copyright",
+        "size": 12521,
+        "sha256": "a79e4b379cabbd960bb44f6cc1a069081a3778c59a25ee529b68df5a2cb7d27d"
+      },
+      "taken_bytes": 330440
+    },
+    {
+      "name": "libcap2",
+      "version": "1:2.75-10+deb13u1+b3",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libcap.so.2: libudev, libsystemd.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libcap.so.2*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb",
+      "sha256": "863aa5b9cdf6f80010b48982d4639126b09a89eeef2c0c5c7be226297c811581",
+      "size": 28568,
+      "source": "libcap2",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libcap.so.2",
+          "link": "libcap.so.2.75"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libcap.so.2.75",
+          "size": 67792,
+          "sha256": "2d74e5a4d536311c2e84d1603edb4c8dd7cdfaa92f1305ec4e317edcd062ddec",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libpsx.so.2",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "link": "libpsx.so.2.75"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libpsx.so.2.75",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67664
+        },
+        {
+          "path": "usr/share/doc/libcap2/changelog.Debian.arm64.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 242
+        },
+        {
+          "path": "usr/share/doc/libcap2/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 3892
+        },
+        {
+          "path": "usr/share/doc/libcap2/changelog.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 240
+        },
+        {
+          "path": "usr/share/doc/libcap2/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 4496
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libcap2/copyright",
+        "size": 4496,
+        "sha256": "04f9fb974e10f6ca0cd226811f72b3855f8383daad0e5de7adac8d5b0b7796c3"
+      },
+      "taken_bytes": 67792
+    },
+    {
+      "name": "libsystemd0",
+      "version": "257.13-1~deb13u1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libsystemd.so.0: libdbus, dbus-daemon (DT_NEEDED). No systemd runs on the device.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libsystemd.so.0*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_arm64.deb",
+      "sha256": "d2f63c408549c29eaefb6f4c948393edce99f45ee8e43c991391bef63fb7d54b",
+      "size": 422500,
+      "source": "systemd",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libsystemd.so.0",
+          "link": "libsystemd.so.0.40.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libsystemd.so.0.40.0",
+          "size": 1186360,
+          "sha256": "e3ecd5cf99aa5a9aa88422ab21bde152e998be07b38ebed7ac20cc7d2dd6fe8f",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libsystemd0/NEWS.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 3292
+        },
+        {
+          "path": "usr/share/doc/libsystemd0/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 49263
+        },
+        {
+          "path": "usr/share/doc/libsystemd0/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 12521
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libsystemd0/copyright",
+        "size": 12521,
+        "sha256": "a79e4b379cabbd960bb44f6cc1a069081a3778c59a25ee529b68df5a2cb7d27d"
+      },
+      "taken_bytes": 1186360
+    },
+    {
+      "name": "libaudit1",
+      "version": "1:4.0.2-2+deb13u1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libaudit.so.1: dbus-daemon (DT_NEEDED).",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libaudit.so.1*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/a/audit/libaudit1_4.0.2-2+deb13u1_arm64.deb",
+      "sha256": "3472a1d77e36832ea0bb6509153c721ffc46a96aa0bc25073e7b95571df16196",
+      "size": 56900,
+      "source": "audit",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libaudit.so.1",
+          "link": "libaudit.so.1.0.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libaudit.so.1.0.0",
+          "size": 198600,
+          "sha256": "56ed9de372c2734b56af41dfcf31c8a38494bb38317f4e4759b8014a4307a25b",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libaudit1/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 3564
+        },
+        {
+          "path": "usr/share/doc/libaudit1/changelog.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 6238
+        },
+        {
+          "path": "usr/share/doc/libaudit1/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1596
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libaudit1/copyright",
+        "size": 1596,
+        "sha256": "6c7011e93f643b112c4cc3622131e28a30477afad6c4f5efe466b13aa7f603cc"
+      },
+      "taken_bytes": 198600
+    },
+    {
+      "name": "libcap-ng0",
+      "version": "0.8.5-4+b1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libcap-ng.so.0: dbus-daemon, libaudit.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libcap-ng.so.0*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libc/libcap-ng/libcap-ng0_0.8.5-4+b1_arm64.deb",
+      "sha256": "eb6da83296e4710a8600c1426692ed9b9eadcab7ebd36dbabc2a562b5c1ab691",
+      "size": 17032,
+      "source": "libcap-ng",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libcap-ng.so.0",
+          "link": "libcap-ng.so.0.0.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libcap-ng.so.0.0.0",
+          "size": 67504,
+          "sha256": "dae52ebda1d10beeb0e49c18b6a986833808fcedce81d37639f3882297574422",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libdrop_ambient.so.0",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "link": "libdrop_ambient.so.0.0.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libdrop_ambient.so.0.0.0",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 67520
+        },
+        {
+          "path": "usr/share/doc/libcap-ng0/changelog.Debian.arm64.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 223
+        },
+        {
+          "path": "usr/share/doc/libcap-ng0/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2183
+        },
+        {
+          "path": "usr/share/doc/libcap-ng0/changelog.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2650
+        },
+        {
+          "path": "usr/share/doc/libcap-ng0/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1621
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libcap-ng0/copyright",
+        "size": 1621,
+        "sha256": "567997de097e3738564c90e6fe13343b2daae21a7926d6fb161df41322c1840b"
+      },
+      "taken_bytes": 67504
+    },
+    {
+      "name": "libapparmor1",
+      "version": "4.1.0-1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libapparmor.so.1: dbus-daemon (DT_NEEDED).",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libapparmor.so.1*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/a/apparmor/libapparmor1_4.1.0-1_arm64.deb",
+      "sha256": "6e5ec85de21bd5f489327e6d2c85c2825e82ff6f4581dc936704d022a1f164af",
+      "size": 42936,
+      "source": "apparmor",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libapparmor.so.1",
+          "link": "libapparmor.so.1.24.2"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libapparmor.so.1.24.2",
+          "size": 133864,
+          "sha256": "4255686d741fac69e1f23a7ef9cec3ba923e0187aff6c11f91bd14987c89a650",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libapparmor1/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 10567
+        },
+        {
+          "path": "usr/share/doc/libapparmor1/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 6065
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libapparmor1/copyright",
+        "size": 6065,
+        "sha256": "52b7cf37d674ca47296cf6270a95ecda0ecbef976cc090d702acbd741e36b3b4"
+      },
+      "taken_bytes": 133864
+    },
+    {
+      "name": "libexpat1",
+      "version": "2.9.0-1~deb13u1",
+      "architecture": "arm64",
+      "suite": "trixie-security",
+      "why": "libexpat.so.1: dbus-daemon reads its XML config with it.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libexpat.so.1",
+        "usr/lib/aarch64-linux-gnu/libexpat.so.1.*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian-security/20261101T000000Z/pool/updates/main/e/expat/libexpat1_2.9.0-1~deb13u1_arm64.deb",
+      "sha256": "d9e1c50fcdad079fe16d77f1578adcc763be1bf7f2da7fa8adca7010b0c84c83",
+      "size": 113920,
+      "source": "expat",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": [
+          "trixie 2.8.3-1~deb13u1"
+        ]
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libexpat.so.1",
+          "link": "libexpat.so.1.13.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libexpat.so.1.13.0",
+          "size": 198856,
+          "sha256": "9852d754604063d671c14e66817b2d55d70883ac83208af3d85a8b847e66c522",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libexpatw.so.1",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "link": "libexpatw.so.1.13.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libexpatw.so.1.13.0",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 198832
+        },
+        {
+          "path": "usr/share/doc/libexpat1/AUTHORS",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 142
+        },
+        {
+          "path": "usr/share/doc/libexpat1/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 4105
+        },
+        {
+          "path": "usr/share/doc/libexpat1/changelog.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 35770
+        },
+        {
+          "path": "usr/share/doc/libexpat1/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1756
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libexpat1/copyright",
+        "size": 1756,
+        "sha256": "60919fe1a156395ff14511bb6ff79756c50ade2fff59ac60c9bae1d8a7fe6292"
+      },
+      "taken_bytes": 198856
+    },
+    {
+      "name": "libdw1t64",
+      "version": "0.192-4",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libdw.so.1: bluetoothd (DT_NEEDED; backtraces).",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libdw.so.1",
+        "usr/lib/aarch64-linux-gnu/libdw-0.192.so"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/e/elfutils/libdw1t64_0.192-4_arm64.deb",
+      "sha256": "67efcbd99255a3468f6612a7719083ea1bed967d0bfae39863b5f0e190e0c5ec",
+      "size": 236836,
+      "source": "elfutils",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libdw-0.192.so",
+          "size": 791208,
+          "sha256": "1cce3fec6e174c5898c09ce8efcf718cbd69319a45d8ef7a6fd492af12ca3be0",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libdw.so.1",
+          "link": "libdw-0.192.so"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libdw1t64/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 4050
+        },
+        {
+          "path": "usr/share/doc/libdw1t64/changelog.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 8414
+        },
+        {
+          "path": "usr/share/doc/libdw1t64/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 8725
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libdw1t64/copyright",
+        "size": 8725,
+        "sha256": "657e078ed1e718b57ca839cdc38bb93196a0009488bea43cd0f429e7531530fa"
+      },
+      "taken_bytes": 791208
+    },
+    {
+      "name": "libelf1t64",
+      "version": "0.192-4",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libelf.so.1: libdw.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libelf.so.1",
+        "usr/lib/aarch64-linux-gnu/libelf-0.192.so"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/e/elfutils/libelf1t64_0.192-4_arm64.deb",
+      "sha256": "815b4265c7d6c89c5bbad456bdeed7af893da6912c9d16cf4c581001927c0e37",
+      "size": 189080,
+      "source": "elfutils",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libelf-0.192.so",
+          "size": 133776,
+          "sha256": "1caa7934d3fb6c9a72e6f325bf4fe22dc488e44148359cadd16bc6e5d09a70fb",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libelf.so.1",
+          "link": "libelf-0.192.so"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libelf1t64/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 4051
+        },
+        {
+          "path": "usr/share/doc/libelf1t64/changelog.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 8414
+        },
+        {
+          "path": "usr/share/doc/libelf1t64/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 8725
+        },
+        {
+          "path": "usr/share/locale/de/LC_MESSAGES/elfutils.mo",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 18614
+        },
+        {
+          "path": "usr/share/locale/en@boldquot/LC_MESSAGES/elfutils.mo",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 193204
+        },
+        {
+          "path": "usr/share/locale/en@quot/LC_MESSAGES/elfutils.mo",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 190632
+        },
+        {
+          "path": "usr/share/locale/es/LC_MESSAGES/elfutils.mo",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 129732
+        },
+        {
+          "path": "usr/share/locale/ja/LC_MESSAGES/elfutils.mo",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 109928
+        },
+        {
+          "path": "usr/share/locale/pl/LC_MESSAGES/elfutils.mo",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 202182
+        },
+        {
+          "path": "usr/share/locale/uk/LC_MESSAGES/elfutils.mo",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 238289
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libelf1t64/copyright",
+        "size": 8725,
+        "sha256": "657e078ed1e718b57ca839cdc38bb93196a0009488bea43cd0f429e7531530fa"
+      },
+      "taken_bytes": 133776
+    },
+    {
+      "name": "libzstd1",
+      "version": "1.5.7+dfsg-1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libzstd.so.1: libdw, libelf.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libzstd.so.1*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libz/libzstd/libzstd1_1.5.7+dfsg-1_arm64.deb",
+      "sha256": "924540bd59fdbfa77a0604360efdaca54411a43daf11c7e002a3c64791b67448",
+      "size": 266052,
+      "source": "libzstd",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libzstd.so.1",
+          "link": "libzstd.so.1.5.7"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libzstd.so.1.5.7",
+          "size": 723048,
+          "sha256": "1279c4edfbfb08878b5b7fb40d392c1bdc9b30100d9b7a019d4aefaf10d2046c",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libzstd1/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 5498
+        },
+        {
+          "path": "usr/share/doc/libzstd1/changelog.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 18222
+        },
+        {
+          "path": "usr/share/doc/libzstd1/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 5332
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libzstd1/copyright",
+        "size": 5332,
+        "sha256": "5cec9fef4d3fa7e0371fbef4ec3fc416e0105dc2a9922117f84e825cb11f50f8"
+      },
+      "taken_bytes": 723048
+    },
+    {
+      "name": "liblzma5",
+      "version": "5.8.1-1+deb13u2",
+      "architecture": "arm64",
+      "suite": "trixie-security",
+      "why": "liblzma.so.5: libdw.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/liblzma.so.5*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian-security/20261101T000000Z/pool/updates/main/x/xz-utils/liblzma5_5.8.1-1+deb13u2_arm64.deb",
+      "sha256": "88f3aa499dc30edf01b9209ab40f11e37edfbecef971f84f4721de1874ed4827",
+      "size": 302984,
+      "source": "xz-utils",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": [
+          "trixie 5.8.1-1+deb13u1"
+        ]
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/liblzma.so.5",
+          "link": "liblzma.so.5.8.1"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/liblzma.so.5.8.1",
+          "size": 198664,
+          "sha256": "abc92a2b9322d612f7a7f418b25965361098d0a534c5527fc692f2f0c33d0f9f",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/liblzma5/AUTHORS",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2146
+        },
+        {
+          "path": "usr/share/doc/liblzma5/NEWS.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 32760
+        },
+        {
+          "path": "usr/share/doc/liblzma5/THANKS.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2432
+        },
+        {
+          "path": "usr/share/doc/liblzma5/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2539
+        },
+        {
+          "path": "usr/share/doc/liblzma5/changelog.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 173193
+        },
+        {
+          "path": "usr/share/doc/liblzma5/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 11875
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/liblzma5/copyright",
+        "size": 11875,
+        "sha256": "d755588e2d89d7845d0d4e718ac45d49ae9fc53cec4540af105963c20598f9d7"
+      },
+      "taken_bytes": 198664
+    },
+    {
+      "name": "libbz2-1.0",
+      "version": "1.0.8-6",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libbz2.so.1.0: libdw.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libbz2.so.1.0*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/b/bzip2/libbz2-1.0_1.0.8-6_arm64.deb",
+      "sha256": "3537fe4fc577a60c8a9568873cd577db7ebc135eb8bb1825f18caf8972d9d2f2",
+      "size": 37772,
+      "source": "bzip2",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libbz2.so.1.0",
+          "link": "libbz2.so.1.0.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libbz2.so.1.0.4",
+          "size": 70584,
+          "sha256": "810fa9b02adc39be4a7542bde79f1da0575e9bbdf8fc3c27deeb1ee97f59fe46",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libbz2.so.1",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "link": "libbz2.so.1.0.4"
+        },
+        {
+          "path": "usr/share/doc/libbz2-1.0/changelog.Debian.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 1463
+        },
+        {
+          "path": "usr/share/doc/libbz2-1.0/changelog.gz",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 5624
+        },
+        {
+          "path": "usr/share/doc/libbz2-1.0/copyright",
+          "reason": "not needed by bluetoothd, dbus-daemon or ppbt-agent (documentation, other tools and libraries, udev and systemd files, configuration replaced by system/etc)",
+          "size": 2228
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libbz2-1.0/copyright",
+        "size": 2228,
+        "sha256": "832ed535ff3c3d025a8d2348eb1b697b89addcf2eaadbc17650262040b9145e2"
+      },
+      "taken_bytes": 70584
+    },
+    {
+      "name": "gcc-14-base",
+      "version": "14.2.0-19",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "No file goes on the device. Its copyright file is libatomic1's (whose documentation folder links here).",
+      "take": [],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "no file goes on the device; the copyright file is kept in work/h700-bt-libs/copyright/"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb",
+      "sha256": "34ee90679b018c0e64234747a4c4c0ae6b7f63541115037465a8627c2dfbc594",
+      "size": 49444,
+      "source": "gcc-14",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [],
+      "left_out": [
+        {
+          "path": "usr/share/doc/gcc-14-base/README.Debian.arm64.gz",
+          "reason": "no file goes on the device; the copyright file is kept in work/h700-bt-libs/copyright/",
+          "size": 3440
+        },
+        {
+          "path": "usr/share/doc/gcc-14-base/TODO.Debian",
+          "reason": "no file goes on the device; the copyright file is kept in work/h700-bt-libs/copyright/",
+          "size": 2212
+        },
+        {
+          "path": "usr/share/doc/gcc-14-base/changelog.Debian.gz",
+          "reason": "no file goes on the device; the copyright file is kept in work/h700-bt-libs/copyright/",
+          "size": 30907
+        },
+        {
+          "path": "usr/share/doc/gcc-14-base/copyright",
+          "reason": "no file goes on the device; the copyright file is kept in work/h700-bt-libs/copyright/",
+          "size": 69004
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/gcc-14-base/copyright",
+        "size": 69004,
+        "sha256": "20390f8a6f3b1e4d7cb45dd8652dabb259bbef688cbad839bcdb0b9ba7252f79"
+      },
+      "taken_bytes": 0
+    }
+  ],
+  "not_taken": [
+    {
+      "name": "libmount1, libblkid1, libffi8",
+      "why": "Debian dependencies of libglib2.0-0t64 for gio/gobject only; no DT_NEEDED of bluetoothd, dbus-daemon, ppbt-agent or their libraries reaches them. Not fetched."
+    },
+    {
+      "name": "zlib1g, libc6",
+      "why": "In the games set (packages/debian-sets/games-libs.json) at the paths the loader searches; not taken twice. An image with Bluetooth always has the games set (the builder refuses \"bluetooth\" without --libs)."
+    },
+    {
+      "name": "libreadline8t64, libtinfo6",
+      "why": "Only bluetoothctl needs them, and bluetoothctl is not shipped (ppbt-agent talks to bluetoothd instead)."
+    }
+  ],
+  "added_links": [],
+  "index": {
+    "trixie": {
+      "inrelease_url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/dists/trixie/InRelease",
+      "inrelease_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "release_date": "Sat, 12 Sep 2026 07:55:41 UTC",
+      "release_version": "13.7",
+      "signers": [
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "packages_xz": {
+        "sha256": "be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd",
+        "size": 9614192
+      }
+    },
+    "trixie-security": {
+      "inrelease_url": "https://snapshot.debian.org/archive/debian-security/20261101T000000Z/dists/trixie-security/InRelease",
+      "inrelease_sha256": "cb4c3601d733578e1fc7c70a6601e65dd0f3b8bb1d11c9d0ed0d2221c37ac596",
+      "release_date": "Sat, 31 Oct 2026 22:26:51 UTC",
+      "release_version": "13",
+      "signers": [
+        "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+      ],
+      "packages_xz": {
+        "sha256": "7aa308c3cab9191e2c44a101ada1479dcee617fbe1511255afce9a34dd53e607",
+        "size": 292048
+      }
+    }
+  },
+  "tree": {
+    "path": "work/h700-bt-libs/root",
+    "files": 19,
+    "links": 16,
+    "bytes": 9061352,
+    "listing_sha256": "c5b985db4b1e6452f57bb05e67e0d51dae00c14d9fdb0289072f8c084571f2a6"
+  },
+  "second_run": {
+    "path": "work/h700-bt-libs/rebuild",
+    "identical": true,
+    "differences": []
+  }
+}

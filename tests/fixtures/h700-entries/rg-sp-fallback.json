@@ -1,0 +1,58 @@
+{
+ "format": 1,
+ "name": "fallback-sample",
+ "wireless": true,
+ "kernels": {
+  "Image-k1.lz4": {
+   "source": "k1/Image.lz4",
+   "format": "lz4",
+   "unpacks_to": "k1/Image",
+   "fallback": true
+  },
+  "Image-k2.lz4": {
+   "source": "k2/Image.lz4",
+   "format": "lz4",
+   "unpacks_to": "k2/Image"
+  },
+  "Image-k3.lz4": {
+   "source": "k3/Image.lz4",
+   "format": "lz4",
+   "unpacks_to": "k3/Image"
+  }
+ },
+ "device_trees": {
+  "rg-sp-hdmi-wifi.dtb": {
+   "source": "rg-sp-hdmi-wifi.dtb",
+   "hdmi": true
+  }
+ },
+ "entries": [
+  {
+   "name": "test1",
+   "kernel": "Image-k2.lz4",
+   "dtb": "rg-sp-hdmi-wifi.dtb",
+   "args": [
+    "pp_testlog=1",
+    "pp_sleeploop=150",
+    "pp_sleeploop_gap=10000"
+   ],
+   "boots": 1
+  },
+  {
+   "name": "test2",
+   "kernel": "Image-k3.lz4",
+   "dtb": "rg-sp-hdmi-wifi.dtb",
+   "args": [
+    "pp_testlog=1",
+    "pp_sleeploop=200",
+    "pp_sleeploop_gap=2000"
+   ],
+   "boots": 2
+  }
+ ],
+ "readme": [
+  "Sample entries for the builder's tests.",
+  "",
+  "@BOOTS@ boots."
+ ]
+}

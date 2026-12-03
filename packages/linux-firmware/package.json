@@ -1,0 +1,64 @@
+{
+  "comment": "linux-firmware: the firmware files every image takes from it, at one pinned commit (tag 20261019). No build: each file is a download pin (git.kernel.org's plain view at the commit, GitLab's mirror the same bytes), in the download cache (tools/fetch.py), read as data and never run on the host. The images' firmware lists name a file here by its path in linux-firmware (package and file): manifest/h700-firmware.json (the RG SP's and RG34XX's Wi-Fi and Bluetooth) and manifest/rk3326-firmware.json (the A10 Mini V4's and R36S's Wi-Fi), each with the image path, its expected hash and its licence. Licence: each file's WHENCE entry names LICENSES/LICENCE.rtlwifi_firmware.txt (Realtek's redistribution terms), which goes beside the files in every image.",
+  "format": 1,
+  "name": "linux-firmware",
+  "version": "20261019",
+  "licence": "per file, as WHENCE says: Realtek's redistribution terms (LICENSES/LICENCE.rtlwifi_firmware.txt) for every file here",
+  "source": {
+    "name": "linux-firmware",
+    "repository": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git",
+    "mirror": "https://gitlab.com/kernel-firmware/linux-firmware.git",
+    "tag": "20261019",
+    "tag_object": "a4ce85e98a33fa1021c31d1887fc2dffed27e8dd",
+    "commit": "a2dcb924f0897368b0b4f305cbf9808cdda90ce0",
+    "commit_date": "2026-10-17T20:14:55Z",
+    "whence_sha256": "0dd59e46f1e5d33d112236b17cb6de9d8f46fbf8fd09685cb474eb70a55f4da1",
+    "checked": "Tag and commit read with git ls-remote from both repositories (the same ids). Every file below fetched from both at the commit and byte identical. The tag's PGP signature was not checked. The A10 Mini V4's and R36S's files: both files and WHENCE fetched from git.kernel.org and gitlab.com at the commit, byte identical; WHENCE equals the RG SP manifest's whence_sha256."
+  },
+  "files": [
+    {
+      "path": "rtw88/rtw8821c_fw.bin",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88/rtw8821c_fw.bin?id=a2dcb924f0897368b0b4f305cbf9808cdda90ce0",
+      "mirror_url": "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/a2dcb924f0897368b0b4f305cbf9808cdda90ce0/rtw88/rtw8821c_fw.bin",
+      "sha256": "2ef409bc418549fcf294061dd0cae1fc22fd9da79b60524950b25de18732f3f0",
+      "bytes": 139472,
+      "git_blob": "9beeb38c4bfb767aed5584ade886bc18e0fd61a0"
+    },
+    {
+      "path": "LICENSES/LICENCE.rtlwifi_firmware.txt",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.rtlwifi_firmware.txt?id=a2dcb924f0897368b0b4f305cbf9808cdda90ce0",
+      "mirror_url": "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/a2dcb924f0897368b0b4f305cbf9808cdda90ce0/LICENSES/LICENCE.rtlwifi_firmware.txt",
+      "sha256": "a61351665b4f264f6c631364f85b907d8f8f41f8b369533ef4021765f9f3b62e",
+      "bytes": 2115,
+      "git_blob": "d70921f493795acb9af2a38f405193ba7a1b28a3"
+    },
+    {
+      "path": "rtl_bt/rtl8821cs_fw.bin",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtl_bt/rtl8821cs_fw.bin?id=a2dcb924f0897368b0b4f305cbf9808cdda90ce0",
+      "mirror_url": "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/a2dcb924f0897368b0b4f305cbf9808cdda90ce0/rtl_bt/rtl8821cs_fw.bin",
+      "sha256": "3baa2eeaa43c959054687a67771e7435e73b2ff3e79dfb765121d8b7dc719391",
+      "bytes": 56648
+    },
+    {
+      "path": "rtl_bt/rtl8761b_config.bin",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtl_bt/rtl8761b_config.bin?id=a2dcb924f0897368b0b4f305cbf9808cdda90ce0",
+      "mirror_url": "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/a2dcb924f0897368b0b4f305cbf9808cdda90ce0/rtl_bt/rtl8761b_config.bin",
+      "sha256": "6ddeb15f23588053e00cb08d25588bd7cf98d60fa93d9478efcef4ae8064a7ac",
+      "bytes": 25
+    },
+    {
+      "path": "rtlwifi/rtl8188fufw.bin",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtlwifi/rtl8188fufw.bin?id=a2dcb924f0897368b0b4f305cbf9808cdda90ce0",
+      "mirror_url": "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/a2dcb924f0897368b0b4f305cbf9808cdda90ce0/rtlwifi/rtl8188fufw.bin",
+      "sha256": "e6189d6d7032b83f0ed4284629c43db66262449a866f33fd329e611239f62e1f",
+      "bytes": 21020
+    },
+    {
+      "path": "rtlwifi/rtl8188eufw.bin",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtlwifi/rtl8188eufw.bin?id=a2dcb924f0897368b0b4f305cbf9808cdda90ce0",
+      "mirror_url": "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/a2dcb924f0897368b0b4f305cbf9808cdda90ce0/rtlwifi/rtl8188eufw.bin",
+      "sha256": "2ff74315287529dec2e50eb57d6e0c97d2116f28ae166773ccdf93b6360000c4",
+      "bytes": 15262
+    }
+  ]
+}

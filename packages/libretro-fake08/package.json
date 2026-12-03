@@ -1,0 +1,53 @@
+{
+  "comment": "fake-08, a libretro core of the custom menu (fake08_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-fake08:rk3326, libretro-fake08:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-fake08",
+  "version": "814991a2571a",
+  "licence": "MIT (LICENSE.MD)",
+  "sources": [
+    {
+      "name": "fake08",
+      "repo": "https://github.com/jtothebell/fake-08",
+      "commit": "814991a2571ad3970e386cef48f3b148aa1c27b9",
+      "file": "fake08-814991a2571ad3970e386cef48f3b148aa1c27b9.tar.gz",
+      "url": "https://codeload.github.com/jtothebell/fake-08/tar.gz/814991a2571ad3970e386cef48f3b148aa1c27b9",
+      "sha256": "c3ac9b0b93c0e4caa473128a48585e16c4304f8a1aa1b170f8622985202a852c",
+      "licence": "MIT (LICENSE.MD)"
+    },
+    {
+      "name": "fake08_z8lua",
+      "repo": "https://github.com/jtothebell/z8lua",
+      "commit": "e6928578d46b61fd5ea30cfcf547e855a30a0553",
+      "file": "fake08_z8lua-e6928578d46b61fd5ea30cfcf547e855a30a0553.tar.gz",
+      "url": "https://codeload.github.com/jtothebell/z8lua/tar.gz/e6928578d46b61fd5ea30cfcf547e855a30a0553",
+      "sha256": "e9fadd5bcc17bce83d242831c55a2b57a32b6997934278b1d960b3d13367b3a4",
+      "licence": "MIT",
+      "submodule_of": "fake08",
+      "path": "libs/z8lua"
+    }
+  ],
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-fake08/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "fake08_libretro.so"
+    ]
+  }
+}

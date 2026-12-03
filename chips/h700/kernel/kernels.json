@@ -1,0 +1,320 @@
+{
+  "comment": "The H700 kernel recipe for tools/build_kernel.sh h700 <kernel>. chip: what differs from the RK3326 (the device trees' folder and prefix, the build's fixed time, the output folder, the strings the Image must hold, the device tree report). patches: the H700's own series (chips/h700/kernel/patches), applied in this order after packages/linux/patches (packages/linux/package.json says how fuzz, fuzzed_hunks and origin read). kernels: h1 is every H700 device's kernel, the default on the RG SP and the RG34XX. config: the resolved .config; the build copies it, runs olddefconfig and stops if anything changes (UPDATE_CONFIG=1 writes the result back instead), and checks it against chips/h700/kernel/keep.list and CONFIG_LOCALVERSION=\"-pp1-<kernel>\". devices: whose trees it builds ('all': every device whose device.json has the chip's family): every devices/<device>/dts/sun50i-h700-pp-<tree>.dts, built as <tree>.dtb, with chips/h700/kernel/dts/ beside them; every such device's firmware/ goes into CONFIG_EXTRA_FIRMWARE_DIR. The outputs' hashes are the image builder's pins (the device pins files and the chip-wide part they name); the build checks every output that has one.",
+  "format": 2,
+  "chip": {
+    "family": "h700-extlinux",
+    "dts_arch": "allwinner",
+    "dts_prefix": "sun50i-h700-pp-",
+    "out_dir": "work/kernel-build/h700",
+    "build_timestamp": "Thu Nov 12 00:00:00 UTC 2026",
+    "source_date_epoch": 1794441600,
+    "image_strings": {
+      "pp_boot: cntfrq=": 1,
+      "pp_boot: early_us": 0,
+      "pp_boot: panel prepare": 0,
+      "pp_boot: panel enable": 0
+    },
+    "dtb_report": [
+      {
+        "label": "model",
+        "node": "/",
+        "prop": "model",
+        "as": "string"
+      },
+      {
+        "label": "compatible",
+        "node": "/",
+        "prop": "compatible",
+        "as": "string"
+      },
+      {
+        "label": "dcdc3 (vdd-dram) min uV",
+        "node": "/soc/i2c@7081400/pmic@34/regulators/dcdc3",
+        "prop": "regulator-min-microvolt",
+        "as": "u32"
+      },
+      {
+        "label": "dcdc3 (vdd-dram) max uV",
+        "node": "/soc/i2c@7081400/pmic@34/regulators/dcdc3",
+        "prop": "regulator-max-microvolt",
+        "as": "u32"
+      },
+      {
+        "label": "dcdc2 (vdd-gpu-sys) min uV",
+        "node": "/soc/i2c@7081400/pmic@34/regulators/dcdc2",
+        "prop": "regulator-min-microvolt",
+        "as": "u32"
+      },
+      {
+        "label": "dcdc2 (vdd-gpu-sys) max uV",
+        "node": "/soc/i2c@7081400/pmic@34/regulators/dcdc2",
+        "prop": "regulator-max-microvolt",
+        "as": "u32"
+      },
+      {
+        "label": "secmon reg",
+        "node": "/reserved-memory/secmon@40000000",
+        "prop": "reg",
+        "as": "hex"
+      },
+      {
+        "label": "panel compatible",
+        "node": "/spi/panel@0",
+        "prop": "compatible",
+        "as": "string"
+      },
+      {
+        "label": "hdmi status",
+        "node": "/soc/hdmi@6000000",
+        "prop": "status",
+        "as": "string"
+      },
+      {
+        "label": "connector status",
+        "node": "/connector",
+        "prop": "status",
+        "as": "string"
+      },
+      {
+        "label": "mmc0 (4020000) status",
+        "node": "/soc/mmc@4020000",
+        "prop": "status",
+        "as": "string",
+        "default": "okay"
+      },
+      {
+        "label": "mmc1 (4021000, Wi-Fi) status",
+        "node": "/soc/mmc@4021000",
+        "prop": "status",
+        "as": "string"
+      },
+      {
+        "label": "mmc2 (4022000) status",
+        "node": "/soc/mmc@4022000",
+        "prop": "status",
+        "as": "string"
+      },
+      {
+        "label": "aliases",
+        "node": "/aliases",
+        "props": ""
+      },
+      {
+        "label": "lid",
+        "node": "/gpio-keys-lid/lid-switch",
+        "prop": "linux,code",
+        "as": "u32",
+        "default": "none"
+      },
+      {
+        "label": "gpu operating-points-v2",
+        "node": "/soc/gpu@1800000",
+        "prop": "operating-points-v2",
+        "as": "hex",
+        "default": "none"
+      },
+      {
+        "label": "gpu opp",
+        "each": "/opp-table-gpu",
+        "get": [
+          [
+            "hz",
+            "opp-hz",
+            "hex"
+          ],
+          [
+            "uV",
+            "opp-microvolt",
+            "u32"
+          ]
+        ]
+      },
+      {
+        "label": "audio hub",
+        "node": "/soc/ahub1_mach_hdmi",
+        "prop": "soundcard-mach,name",
+        "as": "string",
+        "default": "none"
+      }
+    ]
+  },
+  "patches": [
+    {
+      "file": "2001-rg35xx-enable-HDMI-LCD.patch",
+      "fuzz": 2,
+      "fuzzed_hunks": [
+        "drivers/gpu/drm/sun4i/sun8i_mixer.c: Hunk #5 succeeded at 319 with fuzz 1 (offset 1 line).",
+        "drivers/gpu/drm/sun4i/sun8i_mixer.c: Hunk #14 succeeded at 529 with fuzz 1 (offset 1 line)."
+      ],
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/patches/linux/0002-rg35xx-enable-HDMI-LCD.patch",
+        "sha256_as_published": "3c368ef17a3632532da37c8a126fb82cdd6b21b83333abf2094914cce37a83db"
+      }
+    },
+    {
+      "file": "2002-Update-sun8i_tcon_top.c.patch",
+      "fuzz": 2,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/patches/linux/0003-Update-sun8i_tcon_top.c.patch",
+        "sha256_as_published": "4ae3ed690275570d8f3f67342140d60672f961d626b57dd092d2bbdc8a5273ec"
+      }
+    },
+    {
+      "file": "2003-v8_20260804_james_hilliard1_introduce_allwinner_h616_pwm_controller.patch",
+      "fuzz": 2,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/patches/linux/0008-v8_20260804_james_hilliard1_introduce_allwinner_h616_pwm_controller.patch",
+        "sha256_as_published": "04851821e2a351f6845807db3685e5e3e458133f4e56ac57225e26704f18ba54"
+      }
+    },
+    {
+      "file": "2004-rg35xx-enable-pwm-backlight.patch",
+      "fuzz": 2,
+      "fuzzed_hunks": [
+        "arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts: Hunk #3 succeeded at 469 with fuzz 2 (offset 5 lines)."
+      ],
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/patches/linux/0010-rg35xx-enable-pwm-backlight.patch",
+        "sha256_as_published": "68a4556c4963059adc54b0d2ae7aff66daab22a03aa8e8cb19ece36fd293d44a"
+      }
+    },
+    {
+      "file": "2005-v2_20250226_kikuchan98_drm_panel_add_generic_mipi_panel_driver.patch",
+      "fuzz": 2,
+      "fuzzed_hunks": [
+        "drivers/gpu/drm/panel/Kconfig: Hunk #1 succeeded at 543 with fuzz 2 (offset 135 lines)."
+      ],
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/patches/linux/0110-v2_20250226_kikuchan98_drm_panel_add_generic_mipi_panel_driver.patch",
+        "sha256_as_published": "0ead7c3b9ba5d316b33af6a1d05f67a16c3d636040df34275fdb6ddc4945cfa6"
+      }
+    },
+    {
+      "file": "2006-rg35xx-2024-use-panel-mipi-dpi-spi-driver.patch",
+      "fuzz": 2,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/patches/linux/0111-rg35xx-2024-use-panel-mipi-dpi-spi-driver.patch",
+        "sha256_as_published": "c90f475998b0ec0312f65ffbf8c818904686b997c1895247dfe5bcaf9eccac66"
+      }
+    },
+    {
+      "file": "2007-battery-name.patch",
+      "fuzz": 2,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/patches/linux/0124-battery-name.patch",
+        "sha256_as_published": "52baeb041d292e32b8836be69f52fbbd18cff104617fdffc6090428c44dfec3b"
+      }
+    },
+    {
+      "file": "2008-rg35xx-plus-add-pcf8563-rtc.patch",
+      "fuzz": 2,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/patches/linux/0156-rg35xx-plus-add-pcf8563-rtc.patch",
+        "sha256_as_published": "7c7bbafe8a09dfc6b670064a3a08ce428f26b1862585b5520b32f6b866818eaf"
+      }
+    },
+    {
+      "file": "2009-drm-panel-mipi-log-the-prepare-and-enable-times.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2010-asoc-sun4i-codec-the-speaker-wait-is-50-ms.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2011-asoc-sun4i-codec-suspend-the-card-with-the-system.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2012-mmc-sunxi-mmc-reset-a-controller-that-stopped-answering.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2013-mmc-sunxi-mmc-stock-phases-at-50-mhz-high-speed.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "Batocera",
+        "project": "batocera-linux/batocera.linux",
+        "commit": "fa0c8ef3cf25e7dc0c074a7701cbe57f81576c49",
+        "path": "board/batocera/allwinner/h700/linux_patches/0203-sound-soc-Add-sunxi_v2-for-h616-ahub.patch",
+        "note": "ROCKNIX's 0203 (tiopex) ported to Linux 7.2 by Batocera",
+        "sha256_as_published": "810c92d0a50122a524ddf76fe2b1c175a488c3f7c2155c0f31182feb414d977a"
+      }
+    },
+    {
+      "file": "2015-hid-nintendo-register-the-input-device-last.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2016-enable-mmc1-for-RG35XX-2024.patch",
+      "fuzz": 2,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "182cb1a618d450d0fb6e2a1aeff14103823e103d",
+        "path": "projects/ROCKNIX/devices/H700/patches/linux/0127-enable-mmc1-for-RG35XX-2024.patch",
+        "changes": "context refreshed for this tree (the lines added and removed are ROCKNIX's)",
+        "sha256_of_the_original": "46fbac702ffcc312502f3009d3a6deb8822f910a6b97d9c3dc90129d3d9bd9ab"
+      }
+    },
+    {
+      "file": "2017-drm-sun4i-rgb-set-the-panel-orientation-before-registration.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    }
+  ],
+  "kernels": {
+    "h1": {
+      "config": "chips/h700/kernel/linux.config",
+      "devices": "all"
+    }
+  }
+}

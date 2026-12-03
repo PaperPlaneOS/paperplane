@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * rg34xx-hdmi-wifi-gpu.dtb with the panel table of the RG34XX revision the stock firmware calls "boe"
+ * (rg34xx-boe-hdmi-wifi-gpu.dtb): panels/anbernic,rg34xx-boe-panel.panel (devices/rg34xx/panels/
+ * anbernic,rg34xx-boe-panel.json: the stock kernel's and knulli's boe sequence, ROCKNIX's header).
+ * Nothing else changes. Built and pinned for boe units.
+ */
+
+#include "sun50i-h700-pp-rg34xx-hdmi-wifi-gpu.dts"
+
+&panel {
+	compatible = "anbernic,rg34xx-boe-panel", "panel-mipi-dpi-spi";
+};

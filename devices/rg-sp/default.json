@@ -1,0 +1,21 @@
+{
+  "format": 2,
+  "default": {
+    "loader": {
+      "variant": "m3d",
+      "evidence": "Hardware verified"
+    },
+    "kernel": {
+      "name": "h1",
+      "file": "h1/Image.lz4",
+      "format": "lz4",
+      "unpacks_to": "h1/Image",
+      "evidence": "Hardware verified"
+    },
+    "device_tree": {
+      "file": "h1/rg-sp-hdmi-wifi-gpu.dtb",
+      "evidence": "Hardware verified"
+    }
+  },
+  "candidate": null
+}

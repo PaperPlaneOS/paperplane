@@ -1,0 +1,307 @@
+{
+ "note": "The libretro cores' build record: the outputs per chip, with their expected hashes in the lock (locks/packages/libretro/pins.json). needed and newest_symbols are the H700 builds'; the RK3326's lists are the same.",
+ "cores": {
+  "libretro-gpsp": {
+   "file": "gpsp_libretro.so",
+   "rk3326": {
+    "package": "libretro-gpsp",
+    "chip": "rk3326",
+    "output": "gpsp_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-gpsp",
+    "chip": "h700",
+    "output": "gpsp_libretro.so",
+    "needed": [
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "GLIBC": "GLIBC_2.33"
+    }
+   }
+  },
+  "libretro-gambatte": {
+   "file": "gambatte_libretro.so",
+   "rk3326": {
+    "package": "libretro-gambatte",
+    "chip": "rk3326",
+    "output": "gambatte_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-gambatte",
+    "chip": "h700",
+    "output": "gambatte_libretro.so",
+    "needed": [
+     "libstdc++.so.6",
+     "libm.so.6",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "CXXABI": "CXXABI_1.3",
+     "GLIBC": "GLIBC_2.38",
+     "GLIBCXX": "GLIBCXX_3.4.29"
+    }
+   }
+  },
+  "libretro-fceumm": {
+   "file": "fceumm_libretro.so",
+   "rk3326": {
+    "package": "libretro-fceumm",
+    "chip": "rk3326",
+    "output": "fceumm_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-fceumm",
+    "chip": "h700",
+    "output": "fceumm_libretro.so",
+    "needed": [
+     "libm.so.6",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "GLIBC": "GLIBC_2.33"
+    }
+   }
+  },
+  "libretro-snes9x": {
+   "file": "snes9x_libretro.so",
+   "rk3326": {
+    "package": "libretro-snes9x",
+    "chip": "rk3326",
+    "output": "snes9x_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-snes9x",
+    "chip": "h700",
+    "output": "snes9x_libretro.so",
+    "needed": [
+     "libstdc++.so.6",
+     "libm.so.6",
+     "libgcc_s.so.1",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "CXXABI": "CXXABI_1.3.9",
+     "GCC": "GCC_3.0",
+     "GLIBC": "GLIBC_2.38",
+     "GLIBCXX": "GLIBCXX_3.4.32"
+    }
+   }
+  },
+  "libretro-pcsx-rearmed": {
+   "file": "pcsx_rearmed_libretro.so",
+   "rk3326": {
+    "package": "libretro-pcsx-rearmed",
+    "chip": "rk3326",
+    "output": "pcsx_rearmed_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-pcsx-rearmed",
+    "chip": "h700",
+    "output": "pcsx_rearmed_libretro.so",
+    "needed": [
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "GLIBC": "GLIBC_2.38"
+    }
+   }
+  },
+  "libretro-picodrive": {
+   "file": "picodrive_libretro.so",
+   "rk3326": {
+    "package": "libretro-picodrive",
+    "chip": "rk3326",
+    "output": "picodrive_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-picodrive",
+    "chip": "h700",
+    "output": "picodrive_libretro.so",
+    "needed": [
+     "libm.so.6",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "GLIBC": "GLIBC_2.38"
+    }
+   }
+  },
+  "libretro-mgba": {
+   "file": "mgba_libretro.so",
+   "rk3326": {
+    "package": "libretro-mgba",
+    "chip": "rk3326",
+    "output": "mgba_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-mgba",
+    "chip": "h700",
+    "output": "mgba_libretro.so",
+    "needed": [
+     "libm.so.6",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "GLIBC": "GLIBC_2.38"
+    }
+   }
+  },
+  "libretro-beetle-pce-fast": {
+   "file": "mednafen_pce_fast_libretro.so",
+   "rk3326": {
+    "package": "libretro-beetle-pce-fast",
+    "chip": "rk3326",
+    "output": "mednafen_pce_fast_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-beetle-pce-fast",
+    "chip": "h700",
+    "output": "mednafen_pce_fast_libretro.so",
+    "needed": [
+     "libm.so.6",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "GLIBC": "GLIBC_2.33"
+    }
+   }
+  },
+  "libretro-race": {
+   "file": "race_libretro.so",
+   "rk3326": {
+    "package": "libretro-race",
+    "chip": "rk3326",
+    "output": "race_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-race",
+    "chip": "h700",
+    "output": "race_libretro.so",
+    "needed": [
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "GLIBC": "GLIBC_2.33"
+    }
+   }
+  },
+  "libretro-fake08": {
+   "file": "fake08_libretro.so",
+   "rk3326": {
+    "package": "libretro-fake08",
+    "chip": "rk3326",
+    "output": "fake08_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-fake08",
+    "chip": "h700",
+    "output": "fake08_libretro.so",
+    "needed": [
+     "libstdc++.so.6",
+     "libm.so.6",
+     "libgcc_s.so.1",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "CXXABI": "CXXABI_1.3.9",
+     "GCC": "GCC_3.0",
+     "GLIBC": "GLIBC_2.38",
+     "GLIBCXX": "GLIBCXX_3.4.32"
+    }
+   }
+  },
+  "libretro-pokemini": {
+   "file": "pokemini_libretro.so",
+   "rk3326": {
+    "package": "libretro-pokemini",
+    "chip": "rk3326",
+    "output": "pokemini_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-pokemini",
+    "chip": "h700",
+    "output": "pokemini_libretro.so",
+    "needed": [
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "GLIBC": "GLIBC_2.33"
+    }
+   }
+  },
+  "libretro-beetle-wswan": {
+   "file": "mednafen_wswan_libretro.so",
+   "rk3326": {
+    "package": "libretro-beetle-wswan",
+    "chip": "rk3326",
+    "output": "mednafen_wswan_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-beetle-wswan",
+    "chip": "h700",
+    "output": "mednafen_wswan_libretro.so",
+    "needed": [
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "GLIBC": "GLIBC_2.17"
+    }
+   }
+  },
+  "libretro-parallel-n64": {
+   "file": "parallel_n64_libretro.so",
+   "rk3326": {
+    "package": "libretro-parallel-n64",
+    "chip": "rk3326",
+    "output": "parallel_n64_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-parallel-n64",
+    "chip": "h700",
+    "output": "parallel_n64_libretro.so",
+    "needed": [
+     "libGLESv2.so.2",
+     "libstdc++.so.6",
+     "libm.so.6",
+     "libmvec.so.1",
+     "libgcc_s.so.1",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "CXXABI": "CXXABI_1.3.8",
+     "GCC": "GCC_3.0",
+     "GLIBC": "GLIBC_2.39",
+     "GLIBCXX": "GLIBCXX_3.4"
+    }
+   }
+  },
+  "libretro-flycastvl": {
+   "file": "flycastvl_libretro.so",
+   "rk3326": {
+    "package": "libretro-flycastvl",
+    "chip": "rk3326",
+    "output": "flycastvl_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-flycastvl",
+    "chip": "h700",
+    "output": "flycastvl_libretro.so",
+    "needed": [
+     "libGLESv2.so.2",
+     "libstdc++.so.6",
+     "libm.so.6",
+     "libmvec.so.1",
+     "libgcc_s.so.1",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "CXXABI": "CXXABI_1.3.8",
+     "GCC": "GCC_3.0",
+     "GLIBC": "GLIBC_2.40",
+     "GLIBCXX": "GLIBCXX_3.4.32"
+    }
+   }
+  }
+ }
+}

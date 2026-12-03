@@ -1,0 +1,17 @@
+{
+  "note": "The H700 boot loaders' outputs, as built (records): the RG SP's (LPDDR3). Read by image/boot/extlinux.py (every key that starts with 'outputs': the default loader's file must be its build, by hash and size). The recipe is chips/h700/loader/loader.json, with packages/u-boot-sunxi/package.json and packages/tf-a/package.json. m3d is the RG SP's default loader (devices/rg-sp/default.json), built by tools/build_loader_h700.sh m3d. Outputs of a build: work/loader-build/h700/pins.json.",
+  "outputs": {
+    "m3d": {
+      "u-boot-sunxi-with-spl.bin": {},
+      ".config": {},
+      "bl31.bin": {},
+      "suspend_stub_lpddr3.bin": {},
+      "suspend_stub_lpddr4.bin": {},
+      "sunxi-spl.bin": {},
+      "u-boot.dtb": {},
+      "built_twice_identical": true,
+      "tf_a_extra": "LOG_LEVEL=10"
+    },
+    "note": "m3d: the RG SP's default loader. Its .config has # CONFIG_REGULATOR_AXP is not set: U-Boot proper does not set the AXP717's rails, so SPL's values hold until Linux. Memory map: chips/h700/chip.json device_defaults.boot.u_boot_memory.by_loader.m3d."
+  }
+}

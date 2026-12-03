@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline, SD tree "ml-uhs" (R36S and A10 Mini V4): the boot card as on 4.4 (UHS up to SDR104 at
+ * 150 MHz) with the SD tuning cache (patch 1010: 4.4's patches 0012-0014 on 7.2), at 7.2's own 360-phase scan when
+ * the cache misses; the boot slot named as on 4.4 (rk3326-pp-p3.dtsi).
+ */
+
+#include "rk3326-pp-a10mini-v4-uhs.dts"
+#include "rk3326-pp-p3.dtsi"

@@ -1,0 +1,40 @@
+{
+  "comment": "mGBA, a libretro core of the custom menu (mgba_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-mgba:rk3326, libretro-mgba:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-mgba",
+  "version": "7a12d6d4b9ac",
+  "licence": "MPL-2.0 (LICENSE)",
+  "source": {
+    "name": "mgba",
+    "repo": "https://github.com/libretro/mgba",
+    "commit": "7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6",
+    "file": "mgba-7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6.tar.gz",
+    "url": "https://codeload.github.com/libretro/mgba/tar.gz/7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6",
+    "sha256": "5cbf639e527fb586bf33e14d59037eab35f78f45154e0b79c784fff474c3bc37",
+    "licence": "MPL-2.0 (LICENSE)"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-mgba/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "mgba_libretro.so"
+    ]
+  }
+}
