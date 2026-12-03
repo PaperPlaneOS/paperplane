@@ -66,6 +66,16 @@
    "unittest": true
   },
   {
+   "name": "test_mbr",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_mbr.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
    "name": "test_run_suites",
    "argv": [
     "python3",

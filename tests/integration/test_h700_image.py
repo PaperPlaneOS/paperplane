@@ -444,7 +444,7 @@ class BuiltImage(unittest.TestCase):
     def test_partition_table(self):
         mbr = self.image[:SECTOR]
         self.assertEqual(mbr[510:512], b"\x55\xaa")
-        self.assertEqual(mbr[:440], bytes(440), "no boot code")
+        self.assertEqual(mbr[:440], common.MBR_MARKER.ljust(440, b"\0"), "the marker, no boot code")
         entries = [mbr[446 + 16 * i:462 + 16 * i] for i in range(4)]
         self.assertEqual((entries[0][0], entries[0][4]), (0, 0x0B), "p1 FAT32, not marked active")
         self.assertEqual(struct.unpack("<II", entries[0][8:16]), (32768, 524288))
@@ -1055,7 +1055,7 @@ class DefaultImage(unittest.TestCase):
 
     def test_partition_table(self):
         mbr = self.image[:SECTOR]
-        self.assertEqual(mbr[:440], bytes(440))
+        self.assertEqual(mbr[:440], common.MBR_MARKER.ljust(440, b"\0"))
         self.assertEqual(mbr[510:512], b"\x55\xaa")
         entries = [struct.unpack_from("<B3xB3xII", mbr, 446 + 16 * i) for i in range(4)]
         self.assertEqual(entries, [(0, 0x0B, 32768, 524288), (0, 0x83, 557056, 1048576), (0, 0, 0, 0), (0, 0, 0, 0)])

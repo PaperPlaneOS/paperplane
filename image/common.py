@@ -512,8 +512,14 @@ def chs(lba: int) -> bytes:
     return bytes((head, sector | ((cylinder >> 2) & 0xC0), cylinder & 0xFF))
 
 
+# Written at the start of sector 0, whose bytes 0-439 no boot ROM reads (the loaders start at sector 16 or 64).
+# Bytes 148-155 fill a tar header's checksum field with letters, so archive readers never take the sector for tar.
+MBR_MARKER = b"PaperPlane".ljust(148, b"\0") + b"PaperPlane"
+
+
 def build_mbr(signature: int, layout: Layout = LAYOUT) -> bytes:
     mbr = bytearray(SECTOR)
+    mbr[:len(MBR_MARKER)] = MBR_MARKER
     mbr[440:444] = struct.pack("<I", signature)
     for index, (ptype, start, count) in enumerate(
             ((layout.p1_type, layout.p1_start, layout.p1_sectors), (layout.p2_type, layout.p2_start, layout.p2_sectors))):

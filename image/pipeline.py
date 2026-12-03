@@ -183,7 +183,8 @@ def layout_report(fam, layout) -> dict:
     """The manifest's layout: the MBR, the loader range, the partitions (GAMES made on the first boot)."""
     return {
         "sector_size": common.SECTOR,
-        "mbr": "fresh table, no boot code, disk signature from the build id; p1 not marked active",
+        "mbr": "fresh table, no boot code (common.MBR_MARKER at the start), disk signature from the build id; "
+               "p1 not marked active",
         "partition_constants": {k: (hex(v) if k.endswith("TYPE") else v) for k, v in layout.fields().items()},
         "loader_sectors": [fam.LOADER_FIRST_SECTOR, fam.LOADER_END_SECTOR - 1],
         "p1": {"type": hex(layout.p1_type), "start": layout.p1_start, "sectors": layout.p1_sectors, "fs": "FAT32",

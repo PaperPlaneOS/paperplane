@@ -197,7 +197,7 @@ class Layout(ImageCase):
         self.assertEqual(self.manifest["image_bytes"], 822083584)
 
     def test_mbr_is_fresh_and_sectors_before_the_loader_are_empty(self):
-        self.assertEqual(self.image[:440], bytes(440))
+        self.assertEqual(self.image[:440], common.MBR_MARKER.ljust(440, b"\0"), "the marker, no boot code")
         self.assertEqual(self.image[SECTOR:64 * SECTOR], bytes(63 * SECTOR))
 
     def test_loader_bytes_are_the_pinned_range(self):
@@ -1950,7 +1950,8 @@ class Safety(unittest.TestCase):
     def test_mbr_helper(self):
         mbr = common.build_mbr(0x12345678, LAYOUT)
         self.assertEqual(len(mbr), 512)
-        self.assertEqual(mbr[:440], bytes(440))
+        self.assertEqual(mbr[:440], common.MBR_MARKER.ljust(440, b"\0"))
+        self.assertEqual(mbr[:10] + mbr[148:158], b"PaperPlane" * 2)
         self.assertEqual(mbr[510:512], b"\x55\xaa")
 
     def refuses(self, change, message, device_change=None):
