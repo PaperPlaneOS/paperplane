@@ -146,11 +146,11 @@
    },
    "libretro-ppsspp": {
     "rk3326": {
-     "sha256": "301a0aa50be9d709fbe8f6c8d62aca7e06d377bde12d87b13c5bbb1d9678a5f5",
-     "bytes": 18954408
+     "sha256": "48dc5163e9051bceeae317ec980e9c220b104e888d6125e4f296e6e8c1686588",
+     "bytes": 19019944
     },
     "h700": {
-     "sha256": "4508fbacfe932c5c27aaa81505f18194784660c079ca6fd367a3e0146dc9493d",
+     "sha256": "60d54eb7915ad031b89930981e234d493bc323b5f1b666950e0ec7dddb2d600b",
      "bytes": 19019944
     }
    }

@@ -1,0 +1,33 @@
+Origin: ours (PaperPlane).
+PaperPlane, every chip's PPSSPP: a game unloaded while it is still booting waits for its boot to end.
+
+What: libretro/libretro.cpp retro_unload_game. While the boot started by retro_load_game is still running
+(g_pendingBoot: PSP_InitStart's loading thread in Core/System.cpp), it calls PSP_InitUpdate until the boot is no
+longer Booting, then shuts down as before. A boot that failed has already shut itself down and is Off, which
+PSP_Shutdown ignores.
+
+Why: PSP_Shutdown does not wait for the loading thread, which goes on reading the core's files (ppge_atlas.meta)
+after the file system is cleared and the core is unloaded: RetroArch ends with a segmentation fault. Any quit in the
+first moments of a game does it: a quit, the game switcher's save, a power-off. Shown on the host with the test
+program of the menu's tests (null video, 8 busy threads beside it): 24 of 24 quits at the first frame ended in a
+segmentation fault, with "Can't shut down kernel - not running" and "Missing filesystem for 'ppge_atlas.meta'" in
+the log.
+
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -1582,6 +1582,15 @@
+ 
+ void retro_unload_game(void)
+ {
++	// A game still booting: its loading thread (Core/System.cpp PSP_InitStart) runs on, and PSP_Shutdown does not wait
++	// for it. Wait for the boot to end first; a failed boot has shut itself down (PSP_InitUpdate leaves it Off).
++	if (g_pendingBoot) {
++		std::string error;
++		while (PSP_InitUpdate(&error) == BootState::Booting)
++			sleep_ms(1, "libretro-unload-boot");
++		g_pendingBoot = false;
++	}
++
+ 	if (Libretro::useEmuThread)
+ 		Libretro::EmuThreadStop();
+ 

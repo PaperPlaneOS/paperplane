@@ -1,5 +1,5 @@
 {
-  "comment": "PPSSPP, a libretro core of the custom menu (ppsspp_libretro.so), and the files it reads from RetroArch's system folder (ppsspp-system.tar, its PPSSPP/ folder): the pinned upstream release source (its submodules in it, ffmpeg's source among them), built per chip by tools/pkg.py (libretro-ppsspp:rk3326, libretro-ppsspp:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core. Expected outputs: packages/libretro/pins.json and its lock.",
+  "comment": "PPSSPP, a libretro core of the custom menu (ppsspp_libretro.so), and the files it reads from RetroArch's system folder (ppsspp-system.tar, its PPSSPP/ folder): the pinned upstream release source (its submodules in it, ffmpeg's source among them), PaperPlane's patches (packages/libretro-ppsspp/patches, in number order, exactly), built per chip by tools/pkg.py (libretro-ppsspp:rk3326, libretro-ppsspp:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core. Expected outputs: packages/libretro/pins.json and its lock.",
   "format": 1,
   "name": "libretro-ppsspp",
   "version": "1.20.4",
@@ -15,12 +15,23 @@
     "licence": "GPL-2.0-or-later (LICENSE.TXT); ext/libkirk GPL-3.0-or-later; ffmpeg/ LGPL-2.1-or-later (ffmpeg/LICENSE.md)"
   },
   "note": "The release's source archive (ppsspp-1.20.4.tar.xz, the v1.20.4 tag with every submodule), not a GitHub tag archive, which has no submodules. ffmpeg/ holds ffmpeg's source and no built library for linux/aarch64: build.sh builds it. The system files' fonts (assets/flash0/font/*.pgf) carry no licence of their own: they are in PPSSPP's repository, made by its contributors with pgftool from TTF fonts the repository does not name (THIRD_PARTY.md).",
+  "patches": [
+    {
+      "file": "0001-unload-during-boot.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "libretro/libretro.cpp retro_unload_game: a game still booting waits for its boot to end before the shutdown, which does not wait for the loading thread (a quit during a game's boot ended RetroArch with a segmentation fault)"
+    }
+  ],
   "build": {
     "sdk": "glibc",
     "set": "retroarch",
     "script": "packages/libretro-ppsspp/build.sh",
     "inputs": [
-      "packages/libretro/core.sh"
+      "packages/libretro/core.sh",
+      "packages/libretro-ppsspp/patches"
     ],
     "deps": [
       {

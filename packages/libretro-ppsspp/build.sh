@@ -12,6 +12,13 @@ mv /build/ppsspp.x/ppsspp-1.20.4/* /build/ppsspp.x/ppsspp-1.20.4/.[!.]* /build/p
 rm -rf /build/ppsspp.x
 cd /build/ppsspp
 [ -f libretro/libretro.cpp ] && [ -f ffmpeg/configure ] || { echo "FAILED ppsspp: not the release's tree"; exit 1; }
+# Every chip: PaperPlane's patches (packages/libretro-ppsspp/patches, each says why), in number order, applied exactly:
+# any offset, fuzz or reject in ppsspp-patch.log stops the build.
+for p in /in/packages/libretro-ppsspp/patches/[0-9][0-9][0-9][0-9]-*.patch; do
+  patch -p1 < "$p" >> /out/ppsspp-patch.log 2>&1 || { cat /out/ppsspp-patch.log; echo "FAILED ppsspp: patch $p"; exit 1; }
+done
+if grep -qiE 'fuzz|offset|reject|fail' /out/ppsspp-patch.log; then
+  cat /out/ppsspp-patch.log; echo "FAILED ppsspp: patch"; exit 1; fi
 # Both builds with the chip's flag in the compiler's name (so every compile line has it, assembler files too) and
 # -mno-outline-atomics: atomics inline, as the A35 and the A53 have no LSE (ROCKNIX's ppsspp-lr patch 005 does the same).
 CCF="$CPU -mno-outline-atomics"
