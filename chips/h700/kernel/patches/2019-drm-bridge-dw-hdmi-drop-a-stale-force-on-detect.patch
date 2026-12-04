@@ -1,0 +1,62 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] drm/bridge: dw-hdmi: drop a stale force on detect
+
+PaperPlane, H700 kernel h1 (every H700 device), applied last. dw-hdmi keeps
+its own copy of the connector's force (hdmi->force), set by its .force hook.
+drm_helper_probe_single_connector_modes calls .force only while the
+connector is forced; when userspace clears the force (drm_sysfs.c
+status_store, "detect" written to the connector's status file) the hook is
+not called again, so hdmi->force keeps the old value for the rest of the
+boot.
+
+On the H700 the kernel word video=HDMI-A-1:d forces the connector off at
+boot (fbdev's first probe: hdmi->force = OFF), and the menu's first probe
+writes "on" (so that the bridge can power up) and then "detect": the
+connector ends unforced but hdmi->force stays ON. While it is set,
+dw_hdmi_setup_rx_sense ignores the PHY's state and dw_hdmi_phy_update_hpd
+masks the RXSENSE interrupts. dw_hdmi_irq reports a plug-out only when HPD
+and every RXSENSE bit read 0: HPD breaks first when a cable is pulled, so a
+pull whose HPD interrupt still sees RXSENSE high gives no event, and the
+later RXSENSE drop raises none (masked). This is the likely cause of
+unplugs that gave no event and were found only by a later "detect".
+
+Fix: the connector's detect (the probe helper's unforced branch, and the
+HPD interrupt's drm_helper_hpd_irq_event, whatever the force) brings
+hdmi->force in line with connector->force and applies it as .force does
+(power and PHY interrupt mask); when they already agree, nothing runs. After the menu's "on" and "detect" the driver is unforced, RXSENSE is
+handled as upstream intends for an unforced connector, and a plug-out is
+reported whichever line breaks first. Nothing changes while the force is in
+place, and nothing at boot: the forced first probe does not call detect.
+
+Chosen over reporting a plug-out on HPD alone while forced (dw_hdmi_irq):
+that would change what a forced connector reports and turn a sink's short
+HPD pulse into an unplug and a replug; and over calling .force from
+drm_sysfs.c, which would call every driver's hook with no force set, a case
+no driver's .force was written for. This keeps the fix in the one driver
+whose hook holds state.
+
+
+--- a/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
++++ b/drivers/gpu/drm/bridge/synopsys/dw-hdmi.c
+@@ -2507,6 +2507,21 @@
+ {
+ 	struct dw_hdmi *hdmi = container_of(connector, struct dw_hdmi,
+ 					     connector);
++
++	/*
++	 * The probe helper calls .force only while the connector is forced,
++	 * so a force cleared later (a "detect" written to the connector's
++	 * status file) never reaches us. Drop the stale state here, or RXSENSE
++	 * stays masked and a plug-out seen with RXSENSE still high is lost.
++	 */
++	mutex_lock(&hdmi->mutex);
++	if (hdmi->force != connector->force) {
++		hdmi->force = connector->force;
++		dw_hdmi_update_power(hdmi);
++		dw_hdmi_update_phy_mask(hdmi);
++	}
++	mutex_unlock(&hdmi->mutex);
++
+ 	return dw_hdmi_detect(hdmi);
+ }
+ 
