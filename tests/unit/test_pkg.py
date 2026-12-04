@@ -33,8 +33,11 @@ CORES = {"libretro-gpsp": "gpsp_libretro.so", "libretro-gambatte": "gambatte_lib
          "libretro-mgba": "mgba_libretro.so", "libretro-beetle-pce-fast": "mednafen_pce_fast_libretro.so",
          "libretro-race": "race_libretro.so", "libretro-fake08": "fake08_libretro.so",
          "libretro-pokemini": "pokemini_libretro.so", "libretro-beetle-wswan": "mednafen_wswan_libretro.so",
-         "libretro-parallel-n64": "parallel_n64_libretro.so", "libretro-flycastvl": "flycastvl_libretro.so"}
-PER_CHIP = {"retroarch": ["retroarch"], **{name: [out] for name, out in CORES.items()}}
+         "libretro-parallel-n64": "parallel_n64_libretro.so", "libretro-flycastvl": "flycastvl_libretro.so",
+         "libretro-ppsspp": "ppsspp_libretro.so"}
+# PPSSPP's package also gives the files for RetroArch's system folder (packages/libretro/pins.json system_files).
+PER_CHIP = {"retroarch": ["retroarch"], **{name: [out] for name, out in CORES.items()},
+            "libretro-ppsspp": ["ppsspp_libretro.so", "ppsspp-system.tar"]}
 CHIPS = ["h700", "rk3326"]
 
 
@@ -248,11 +251,11 @@ class FrontendPackages(unittest.TestCase):
             recipe = pkg.load(f"{name}:h700")
             self.assertEqual(recipe["build"]["chips"], {"rk3326": {flag[name]: "-mcpu=cortex-a35"},
                                                         "h700": {flag[name]: "-mcpu=cortex-a53"}}, name)
-            gl = name in ("retroarch", "libretro-parallel-n64", "libretro-flycastvl")
+            gl = name in ("retroarch", "libretro-parallel-n64", "libretro-flycastvl", "libretro-ppsspp")
             self.assertEqual([d["as"] for d in recipe["build"].get("deps", [])],
                              ["mesa-install.tar.gz", "glvnd", "gl-build"] if gl else [], name)
             for chip in CHIPS:
-                self.assertEqual(sorted(pkg.locks(f"{name}:{chip}")), outputs, f"{name}:{chip}")
+                self.assertEqual(sorted(pkg.locks(f"{name}:{chip}")), sorted(outputs), f"{name}:{chip}")
         for name in CORES:
             with open(os.path.join(ROOT, "packages", name, "build.sh")) as fh:
                 self.assertIn(". /in/packages/libretro/core.sh\n", fh.read(), name)

@@ -143,6 +143,28 @@
      "sha256": "e7374b470ab04eae139db8e1f0a778959a2a8800f7f484b39d0accb6c0548e2c",
      "bytes": 22617464
     }
+   },
+   "libretro-ppsspp": {
+    "rk3326": {
+     "sha256": "301a0aa50be9d709fbe8f6c8d62aca7e06d377bde12d87b13c5bbb1d9678a5f5",
+     "bytes": 18954408
+    },
+    "h700": {
+     "sha256": "4508fbacfe932c5c27aaa81505f18194784660c079ca6fd367a3e0146dc9493d",
+     "bytes": 19019944
+    }
+   }
+  },
+  "system_files": {
+   "libretro-ppsspp": {
+    "rk3326": {
+     "sha256": "30032dd2a9745e08499e77566dc7a437429c59eff9f3a9f566ea0571e783ab6f",
+     "bytes": 16158720
+    },
+    "h700": {
+     "sha256": "30032dd2a9745e08499e77566dc7a437429c59eff9f3a9f566ea0571e783ab6f",
+     "bytes": 16158720
+    }
    }
   }
  }

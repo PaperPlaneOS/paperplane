@@ -52,7 +52,8 @@ SPEC = {
     "manifest/ports-build.json": [("install",)],
     "manifest/portlibs-build.json": [("install",)],
     "packages/retroarch/pins.json": [("outputs", "*", "sha256"), ("outputs", "*", "bytes")],
-    "packages/libretro/pins.json": [("cores", "*", "*", "sha256"), ("cores", "*", "*", "bytes")],
+    "packages/libretro/pins.json": [("cores", "*", "*", "sha256"), ("cores", "*", "*", "bytes"),
+                                    ("system_files", "*", "*", "sha256"), ("system_files", "*", "*", "bytes")],
 }
 
 
