@@ -328,6 +328,13 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "2020-asoc-sun4i-codec-speaker-amplifier-off-at-shutdown.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
     }
   ],
   "kernels": {

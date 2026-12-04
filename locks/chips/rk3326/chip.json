@@ -39,7 +39,7 @@
   "games": {
    "modules": {
     "g7": {
-     "archive_sha256": "be08d2988512c8cc29407f80b6ddea408e12f5f5084eddd2f5405d75933046e4",
+     "archive_sha256": "6cfae7ffb72241627655d946933a1aed1628e0bb500c656648c9fcdf31470479",
      "files": {
       "kernel/drivers/gpu/drm/drm_shmem_helper.ko": "5baffacd5a6cf05bbee846ef84b0d1e2b6a3105dce78a35688d7274305afc9f0",
       "kernel/drivers/gpu/drm/panfrost/panfrost.ko": "4dba55c45991cf8ea01a1b1067369c2a222e4b2c73c5d77f1659d1edd65cf2ab",
@@ -54,9 +54,9 @@
         "kernel/sound/core/snd.ko": "593509aa83679d6ade55b77dbe4a88bf014f0c6bccda2d6ddc8c2ba8af0d429b",
         "kernel/sound/soc/codecs/snd-soc-rk817.ko": "61770b1562274a9af6b90142fa145d09f2e9191176dee438ae225ce6e2bd7029",
         "kernel/sound/soc/generic/snd-soc-simple-card-utils.ko": "838e36c76675d1a9c73f811a765d23f52d7f8e527409d25c4a53748107c32e43",
-        "kernel/sound/soc/generic/snd-soc-simple-card.ko": "687a16a67a0c85f136a89f6a7dca6ef86f7a8331af6439713b1e466df9cf0b20",
+        "kernel/sound/soc/generic/snd-soc-simple-card.ko": "d9eedf87b243bb82ce1e7621f414378f16349a64e2876392dc66f6fd8308345f",
         "kernel/sound/soc/rockchip/snd-soc-rockchip-i2s.ko": "3b9ba51d6f40ffb2ace4b6b9f8b91f3be9cad3ebb7f3140768bd064a93334f61",
-        "kernel/sound/soc/snd-soc-core.ko": "d3d61acff5c78e351748ebd91295f970234810f2b0b83fbf7bbe4fe03ed174b6",
+        "kernel/sound/soc/snd-soc-core.ko": "e5c78afb71a498ee300bf368bcda48be24cbcebdaa59a464f1db1d5396fafcc1",
         "kernel/sound/soundcore.ko": "41685943b7ca89294bc892b045ad2b64eb2d3a83889780ddfb426154210554b0"
        }
       },

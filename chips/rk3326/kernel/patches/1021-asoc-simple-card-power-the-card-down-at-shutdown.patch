@@ -1,0 +1,69 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] ASoC: simple-card: power the card down at shutdown
+
+What: the simple-audio-card platform driver gets a .shutdown. At a
+power-off or reboot (device_shutdown(), before the PMIC powers off or the
+SoC resets) it mutes every DAI with an active playback stream, as
+snd_soc_suspend() does, then calls ASoC's snd_soc_poweroff() for the card:
+the pending DAPM power-down work runs at once (the same ordered power-down
+as 5 s after any stream), then every widget still on is powered off.
+
+Why (Linux 7.2): nothing powers the card down at a
+shutdown. simple-card has no .shutdown, and snd_soc_pm_ops' .poweroff
+(snd_soc_poweroff) runs only for hibernation, which is not built. After a
+stream closes, DAPM keeps the path up for pmdown_time (5000 ms,
+sound/soc/soc-core.c); on the RK817 that is the DAC and its class D
+speaker amplifier (sound/soc/codecs/rk817_codec.c "SPK DAC" and its
+supplies). A power-off within 5 s of a sound therefore cuts the PMIC's
+rails under a powered speaker path: the likely source of the noise heard
+at shutdown.
+
+No kernel command-line word, no log line. Nothing changes before a
+shutdown: probe, streams, DAPM, suspend and resume are as before.
+
+
+--- a/sound/soc/generic/simple-card.c
++++ b/sound/soc/generic/simple-card.c
+@@ -767,7 +767,34 @@
+ 	{},
+ };
+ MODULE_DEVICE_TABLE(of, simple_of_match);
++
++/*
++ * PaperPlane: at a power-off or reboot, the card is powered down before the
++ * power goes, as at a system suspend: every playing DAI muted first, then
++ * snd_soc_poweroff (the pending DAPM power-down run at once, then every widget
++ * off, the outputs before their supplies). Without this nothing touches the
++ * card at shutdown, and within the 5 s DAPM power-down delay after a stream
++ * the codec's outputs are still powered while its supplies collapse.
++ */
++static void simple_shutdown(struct platform_device *pdev)
++{
++	struct snd_soc_card *card = platform_get_drvdata(pdev);
++	struct snd_soc_pcm_runtime *rtd;
++	struct snd_soc_dai *dai;
++	int playback = SNDRV_PCM_STREAM_PLAYBACK;
++	int i;
+ 
++	if (!card || !snd_soc_card_is_instantiated(card))
++		return;
++
++	for_each_card_rtds(card, rtd)
++		for_each_rtd_dais(rtd, i, dai)
++			if (snd_soc_dai_stream_active(dai, playback))
++				snd_soc_dai_digital_mute(dai, 1, playback);
++
++	snd_soc_poweroff(&pdev->dev);
++}
++
+ static struct platform_driver simple_card = {
+ 	.driver = {
+ 		.name = "asoc-simple-card",
+@@ -776,6 +803,7 @@
+ 	},
+ 	.probe = simple_probe,
+ 	.remove = simple_util_remove,
++	.shutdown = simple_shutdown,
+ };
+ 
+ module_platform_driver(simple_card);

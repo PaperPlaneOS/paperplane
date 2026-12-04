@@ -1,0 +1,69 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] ASoC: sun4i-codec: speaker amplifier off, then the card down, at shutdown
+
+PaperPlane, applied after patches 2010 and 2011.
+
+What: the codec's platform driver gets a .shutdown. At a power-off or
+reboot (device_shutdown(), before the power chip cuts the rails or the
+watchdog resets the SoC) it drives the speaker amplifier's enable GPIO
+(allwinner,pa-gpios) low, then calls ASoC's snd_soc_poweroff() for the
+card: the pending DAPM power-down work runs at once (the same ordered
+power-down as 5 s after any stream, the speaker first), then every widget
+still on is powered off.
+
+Why (Linux 7.2): nothing powers the card down at a
+shutdown. The driver has no .shutdown, and snd_soc_pm_ops' .poweroff
+(snd_soc_poweroff) runs only for hibernation, which is not built. After a
+stream closes, DAPM keeps the path up for pmdown_time (5000 ms,
+sound/soc/soc-core.c) and the speaker widget's event keeps the amplifier
+enabled (sun4i_codec_spk_event). A power-off within 5 s of a sound (a game
+quit and power-off, a menu sound) therefore cuts the codec's outputs and
+supplies under an enabled amplifier: the likely source of the noise heard
+at shutdown. snd_soc_dapm_shutdown() alone would
+power the codec's widgets down before the card's (the speaker is a card
+widget), so the amplifier is switched off here first.
+
+No kernel command-line word, no log line. Nothing changes before a
+shutdown: probe, streams, DAPM, suspend and resume are as before.
+
+
+--- a/sound/soc/sunxi/sun4i-codec.c
++++ b/sound/soc/sunxi/sun4i-codec.c
+@@ -2450,6 +2450,29 @@
+ 	struct snd_soc_card *card = platform_get_drvdata(pdev);
+ 
+ 	snd_soc_unregister_card(card);
++}
++
++/*
++ * PaperPlane: at a power-off or reboot, the speaker amplifier is switched off
++ * first, then the card is powered down as at a hibernation power-off
++ * (snd_soc_poweroff: the pending DAPM power-down run at once, then every
++ * widget off). Without this nothing touches the card at shutdown, and within
++ * the 5 s DAPM power-down delay after a stream the amplifier is still enabled
++ * while the codec's outputs and supplies collapse.
++ */
++static void sun4i_codec_shutdown_card(struct platform_device *pdev)
++{
++	struct snd_soc_card *card = platform_get_drvdata(pdev);
++	struct sun4i_codec *scodec;
++
++	if (!card)
++		return;
++
++	scodec = snd_soc_card_get_drvdata(card);
++	if (scodec)
++		gpiod_set_value_cansleep(scodec->gpio_pa, 0);
++
++	snd_soc_poweroff(&pdev->dev);
+ }
+ 
+ static struct platform_driver sun4i_codec_driver = {
+@@ -2469,6 +2492,7 @@
+ 	},
+ 	.probe = sun4i_codec_probe,
+ 	.remove = sun4i_codec_remove,
++	.shutdown = sun4i_codec_shutdown_card,
+ };
+ module_platform_driver(sun4i_codec_driver);
+ 
