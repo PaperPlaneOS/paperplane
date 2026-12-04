@@ -331,6 +331,13 @@
         "by": "ours",
         "based_on": "the RTL8188F power-by-rate table of Realtek's rtl8188fu v5.15.3 (hal/phydm/rtl8188f/halhwimg8188f_bb.c array_mp_8188f_phy_reg_pg) in lcdyk0517/arkos.bsp.4.4 99784a9f, drivers/net/wireless/rockchip_wlan/rtl8188fu (Realtek; GPL-2.0)"
       }
+    },
+    {
+      "file": "1021-asoc-simple-card-power-the-card-down-at-shutdown.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
     }
   ],
   "kernels": {
