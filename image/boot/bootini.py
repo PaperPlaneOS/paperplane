@@ -32,6 +32,7 @@ from image import devicedata  # noqa: E402  (the device data: chip defaults and 
 from image.common import (  # noqa: E402
     SECTOR, LOGO_CHOICES, UIMAGE_NAME, BuildError, sha256_bytes, sha256_file, find_tool, parse_address,
     check_lz4_frame, build_lz4_host_decoder, host_decode_lz4, fdt_nodes, fdt_cells, tool_version,
+    DISPLAY_SIZE_KEYS, SCREEN_WORD, check_display_size_record,
 )
 from image import pipeline  # noqa: E402  (the build's one sequence)
 from image import testkit  # noqa: E402  (the test kits: test words, test files on BOOT)
@@ -150,13 +151,8 @@ DISPLAY_ROTATION_KEY = "rotation_degrees"
 DEFAULT_ROTATION = 180
 FBCON_ROTATE = {180: "fbcon=rotate:2", 0: "fbcon=rotate:0"}
 ROTATE_WORD = "pp_rotate=0"
-# The screen's size for the custom menu (display.width_px and height_px; check_display_size_record): SCREEN_WORD after
-# frontend= (and ROTATE_WORD), which the menu reads from the kernel command line as the panel size it expects
-# (the R36S V30's 640x480). A device without the field gets no word, and the menu its built-in size (the A10 Mini
-# V4's). The builder checks the size against the loaded DTB's native timing (hactive x vactive).
-DISPLAY_SIZE_KEYS = ("width_px", "height_px")
-DISPLAY_SIZE_MAX = 4096
-SCREEN_WORD = "pp_screen={}x{}"
+# The screen's size for the custom menu: image/common.py (DISPLAY_SIZE_KEYS, SCREEN_WORD, check_display_size_record),
+# shared with the H700's builder; checked here against the loaded DTB's native timing (check_display_size_dtb).
 # A test boot: the last pp_testlog= word of the
 # kernel command line is exactly pp_testlog=1, read at run time (system/lib/paperplane/common.sh
 # testlog_on); only then is the boot record written to BOOT. A test image and a plain one have the
@@ -448,23 +444,6 @@ def load_boot_record(device_dir: str, pins: dict) -> dict:
             "config": config, "warnings": warnings, "kernel_args": kernel_args, "rotation": rotation,
             "screen": screen, "sha256": devicedata.canonical_sha256(record),
             "sd_powercut_origin": devicedata.source_of(data, f"{BOOT_RECORD_KEY}.{SD_POWERCUT_KEY}")}
-
-
-def check_display_size_record(display: dict, where: str):
-    """The display's width_px and height_px (both or neither); (width, height). Neither: None (no SCREEN_WORD, the
-    custom menu's built-in size)."""
-    given = [k for k in DISPLAY_SIZE_KEYS if k in display]
-    if not given:
-        return None
-    if len(given) != len(DISPLAY_SIZE_KEYS):
-        raise BuildError(f"{where}: {' and '.join(DISPLAY_SIZE_KEYS)} go together")
-    size = []
-    for key in DISPLAY_SIZE_KEYS:
-        value = display[key]
-        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= DISPLAY_SIZE_MAX:
-            raise BuildError(f"{where}: {key} {value!r} is not a whole number of pixels, 1 to {DISPLAY_SIZE_MAX}")
-        size.append(value)
-    return tuple(size)
 
 
 def check_display_size_dtb(screen, blob: bytes, name: str) -> dict:
@@ -1343,7 +1322,7 @@ def kernel_words(*, boot, boot_dtb, device_facts, kernel_blob, kernel_dtb_name, 
                  lz4_support, sdtune, testlog, uboot_dtb_name, uimage, word, **_):
     """The kernel's command line (bootargs) checked and written into boot.ini, and boot.ini.nosdtune."""
     kernel_args_report = check_kernel_args(boot["kernel_args"], kernel_blob)
-    screen_report = check_display_size_dtb(boot["screen"], kernel_tree, kernel_dtb_name) if boot["screen"] else None
+    screen_report = check_display_size_dtb(boot["screen"], kernel_tree, kernel_dtb_name)
     bootargs = compose_bootargs(word, boot["kernel_args"], testlog, boot["rotation"], boot["screen"])
     kernel_lines = {"kernel": kernel_format, "uimage_size": len(uimage) if uimage else None,
                     "kernel_addr_c": lz4_support["kernel_addr_c"] if lz4_support else None,

@@ -342,20 +342,21 @@ class PerDevice(unittest.TestCase):
             with self.subTest(word=word), self.assertRaises(builder.BuildError):
                 builder.check_kernel_args_record([word], "x")
 
-    def test_the_screen_word_follows_the_rotation_word_and_the_v4_gets_none(self):
+    def test_the_screen_word_follows_the_rotation_word_on_every_device(self):
         upright = builder.compose_bootargs("demo", ["pp_stick_samples=10"], True, 0, (640, 480)).split()
         self.assertEqual(upright[upright.index("frontend=demo"):],
                          ["frontend=demo", "pp_rotate=0", "pp_screen=640x480", "pp_stick_samples=10",
                           builder.TESTLOG_WORD])
         self.assertEqual(builder.compose_bootargs("demo", [], False, 180, None), f"{builder.BOOTARGS} frontend=demo")
         v4 = builder.load_boot_record(os.path.join(ROOT, "devices", "a10mini-v4"), merged(V4_PINS_FILE))
-        self.assertIsNone(v4["screen"])
+        self.assertEqual(v4["screen"], (720, 540))  # required of every device: no size is assumed
         self.assertEqual(builder.load_boot_record(DEVICE, merged(PINS_FILE))["screen"], (640, 480))
 
     def test_the_screen_size_record(self):
         check = builder.check_display_size_record
-        self.assertIsNone(check({}, "x"))
-        self.assertIsNone(check({"backlight_fallback": 51}, "x"))
+        for none in ({}, {"backlight_fallback": 51}):
+            with self.assertRaisesRegex(builder.BuildError, "are required"):
+                check(none, "x")
         good = {"width_px": 640, "height_px": 480}
         self.assertEqual(check(good, "x"), (640, 480))
         for bad in (dict(good, width_px=0), dict(good, height_px=5000), dict(good, width_px="640"),

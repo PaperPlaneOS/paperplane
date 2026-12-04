@@ -311,6 +311,16 @@
    "unittest": true
   },
   {
+   "name": "test_rg40xxh",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/integration/test_rg40xxh.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
    "name": "test_rk3326_ports",
    "argv": [
     "python3",

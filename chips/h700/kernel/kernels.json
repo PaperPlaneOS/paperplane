@@ -309,6 +309,18 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "2018-input-joystick-add-the-rocknix-singleadc-joypad-driver.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/rocknix-joypad",
+        "commit": "ac1be0fa0c4e1f7feb9a900fc428d7ac6014029c",
+        "path": "rocknix-singleadc-joypad.c",
+        "files": "rocknix-singleadc-joypad.c (SHA-256 233dd744261d3724fb3d3bbb0c5411d3ee0f2a3509efa98bdee4a52fa81189cb) and rocknix-joypad.h (6b23ccd136c8c6ab747aeb24050526f2be15ad11735d502d461553deaea12589) as published, in the commit's archive (SHA-256 fe66820546d4477a01c52363c11d2bd471eb36d036b8cc652f7ab8e123d294c9), the commit ROCKNIX/distribution 21d9dc67 pins (projects/ROCKNIX/packages/linux-drivers/rocknix-joypad/package.mk); ROCKNIX builds it as an out-of-tree module",
+        "changes": "built into the kernel: the Kconfig entry (JOYSTICK_ROCKNIX_SINGLEADC) and the Makefile line are ours; in rocknix-singleadc-joypad.c the extern joypad_input_g (defined by ROCKNIX's adc-keys patch, not carried here) is defined static"
+      }
     }
   ],
   "kernels": {

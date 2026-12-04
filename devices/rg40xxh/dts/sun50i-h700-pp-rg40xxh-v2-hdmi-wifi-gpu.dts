@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * rg40xxh-hdmi-wifi-gpu.dtb with the panel table of the RG40XX H revision ROCKNIX calls "v2 panel"
+ * (rg40xxh-v2-hdmi-wifi-gpu.dtb): panels/anbernic,rg40xx-v2-panel.panel (devices/rg40xxh/panels/
+ * anbernic,rg40xx-v2-panel.json, ROCKNIX's table). ROCKNIX's sun50i-h700-anbernic-rg40xx-h-v2-panel.dts is its
+ * RG40XX H tree with this one change (and its own rocknix-dt-id). Nothing else changes.
+ */
+
+#include "sun50i-h700-pp-rg40xxh-hdmi-wifi-gpu.dts"
+
+&panel {
+	compatible = "anbernic,rg40xx-v2-panel", "panel-mipi-dpi-spi";
+};

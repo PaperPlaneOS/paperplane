@@ -22,7 +22,8 @@ from image import common, devicedata, schema  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 import scratch_data  # noqa: E402
 
-DEVICES = {"a10mini-v4": "rk3326", "r36s": "rk3326", "rg-sp": "h700", "rg34xx": "h700"}
+DEVICES = {"a10mini-v4": "rk3326", "r36s": "rk3326", "rg-sp": "h700", "rg34xx": "h700", "rg40xxh": "h700",
+           "rg40xxh-lpddr3": "h700"}
 SCHEMAS = schema.Schemas(os.path.join(ROOT, "schema"))
 
 
@@ -80,13 +81,22 @@ class Differences(unittest.TestCase):
             "rk3326": {"name", "title", "display.backlight_fallback", "display.rotation_degrees", "display.width_px",
                        "display.height_px", "capabilities.sticks", "boot.kernel_args", "wireless.chip",
                        "wireless.usb_id", "wireless.firmware_files", "u_boot_dtb", "boot_files"},
-            "h700": {"name", "title", "memory.type", "memory.vdd_dram_mv", "display.panels", "capabilities.lid",
-                     "capabilities.sticks", "capabilities.rumble"},
+            # The H700 stick models' gamepad is another input device (the joypad driver: its name, its identity, L3, R3
+            # and the four axes).
+            "h700": {"name", "title", "memory.type", "memory.vdd_dram_mv", "display.panels", "display.width_px",
+                     "capabilities.lid",
+                     "capabilities.sticks", "capabilities.rumble", "input.joypad", "input.gamepad.vendor",
+                     "input.gamepad.product", "input.gamepad.buttons.leftstick", "input.gamepad.buttons.rightstick",
+                     "input.gamepad.axes.leftx", "input.gamepad.axes.lefty", "input.gamepad.axes.rightx",
+                     "input.gamepad.axes.righty"},
         }
         for chip in want:
-            a, b = (devicedata.load(ROOT, d)["data"] for d in DEVICES if DEVICES[d] == chip)
-            la, lb = leaves(a), leaves(b)
-            differ = {k for k in set(la) | set(lb) if la.get(k) != lb.get(k)}
+            data = [devicedata.load(ROOT, d)["data"] for d in DEVICES if DEVICES[d] == chip]
+            differ = set()
+            for a in data:
+                for b in data:
+                    la, lb = leaves(a), leaves(b)
+                    differ |= {k for k in set(la) | set(lb) if la.get(k) != lb.get(k)}
             # u_boot_dtb and boot_files: whole per-device sections.
             differ = {("u_boot_dtb" if k.startswith("u_boot_dtb.") else "boot_files" if k.startswith("boot_files.")
                        else "display.panels" if k.startswith("display.panels") else k) for k in differ}
@@ -97,7 +107,7 @@ class Differences(unittest.TestCase):
         """The RG34XX's three regulators for every H700 device (the RG SP's tree has the same names)."""
         self.assertEqual(read("chips", "h700", "chip.json")["device_defaults"]["record"]["regulators"],
                          ["vdd-dram", "vdd-gpu-sys", "vdd-cpu"])
-        for device in ("rg-sp", "rg34xx"):
+        for device in ("rg-sp", "rg34xx", "rg40xxh", "rg40xxh-lpddr3"):
             self.assertNotIn("record", read("devices", device, "device.json"))
 
 
@@ -126,7 +136,8 @@ class Facts(unittest.TestCase):
                           rg["PP_RECORD_NODES"], rg["PP_RECORD_MMC_GLOB"]),
                          ("RG SP", "1800000.gpu", "", "", "", ""))
         self.assertEqual({d: devicedata.load(ROOT, d)["facts"]["PP_TITLE"] for d in DEVICES},
-                         {"a10mini-v4": "A10 MINI V4", "r36s": "R36S", "rg-sp": "RG SP", "rg34xx": "RG34XX"})
+                         {"a10mini-v4": "A10 MINI V4", "r36s": "R36S", "rg-sp": "RG SP", "rg34xx": "RG34XX",
+                          "rg40xxh": "RG40XXH", "rg40xxh-lpddr3": "RG40XXH"})
 
     def test_a_wifi_host_goes_with_sdio_wifi(self):
         """A device without Wi-Fi keeps no Wi-Fi host (PP_CAP_WIFI_HOST): refused unless it removes both."""

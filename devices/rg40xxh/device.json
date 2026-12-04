@@ -1,0 +1,50 @@
+{
+  "format": 2,
+  "chip": "h700",
+  "name": "Anbernic RG40XXH",
+  "title": "RG40XXH",
+  "pins": "manifest/rg40xxh-image-inputs.json",
+  "memory": {
+    "type": "lpddr4",
+    "vdd_dram_mv": 1100
+  },
+  "input": {
+    "joypad": "H700 Gamepad",
+    "gamepad": {
+      "vendor": "0x484b",
+      "product": "0x14df",
+      "buttons": {
+        "leftstick": 317,
+        "rightstick": 318
+      },
+      "axes": {
+        "leftx": 0,
+        "lefty": 1,
+        "rightx": 3,
+        "righty": 4
+      }
+    }
+  },
+  "display": {
+    "backlight_fallback": 80,
+    "width_px": 640,
+    "height_px": 480,
+    "panels": [
+      {
+        "name": "v2",
+        "table": "firmware/panels/anbernic,rg40xx-v2-panel.panel",
+        "tree": "rg40xxh-v2-hdmi-wifi-gpu.dtb"
+      },
+      {
+        "name": "original",
+        "table": "firmware/panels/anbernic,rg40xx-panel.panel",
+        "tree": "rg40xxh-hdmi-wifi-gpu.dtb",
+        "plain_image": true
+      }
+    ]
+  },
+  "capabilities": {
+    "sticks": 2,
+    "rumble": false
+  }
+}

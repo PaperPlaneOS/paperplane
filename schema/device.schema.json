@@ -39,7 +39,7 @@
                    "sleep_stub_regs", "record", "boot"],
       "properties": {
         "input": {"required": ["joypad", "power_key", "select_code", "start_code", "x_code", "y_code"]},
-        "display": {"required": ["backlight_fallback", "text_size"]},
+        "display": {"required": ["backlight_fallback", "text_size", "width_px", "height_px"]},
         "loader": {"required": ["kind", "read"]},
         "capabilities": {"required": ["lid", "jack_speaker", "sleep_on_charger", "readahead", "speaker_warmup",
                                       "text_menu", "sd_tuning_cache", "reboot_test"]},
@@ -100,17 +100,19 @@
         "text_size": {"enum": [1, 2, 3], "description": "The menu's base text size step."},
         "rotation_degrees": {"enum": [0, 180], "description": "How the panel is mounted (RK3326: fbcon and pp_rotate)."},
         "width_px": {"type": "integer", "minimum": 1, "maximum": 4096,
-                     "description": "The panel size the menu is told (pp_screen); none: the menu's built-in size."},
+                     "description": "The panel's size in pixels, required of every device: the menu is told it (pp_screen on the kernel command line), and the builder checks it against each tree's native timing (RK3326) or each panel table's preferred timing (H700)."},
         "height_px": {"type": "integer", "minimum": 1, "maximum": 4096},
         "panels": {
           "type": "array", "minItems": 1,
-          "description": "H700: one device tree per panel version, with the panel's table (a file of the device folder).",
+          "description": "H700: one device tree per panel version, with the panel's table (a file of the device folder). The plain image boots the default tree (default.json) and carries the trees marked plain_image.",
           "items": {
             "type": "object", "additionalProperties": false, "required": ["name", "table", "tree"],
             "properties": {
               "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,23}$"},
               "table": {"type": "string", "pattern": "^firmware/panels/[A-Za-z0-9][A-Za-z0-9,._-]{0,63}\\.panel$"},
-              "tree": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,40}\\.dtb$"}
+              "tree": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,40}\\.dtb$"},
+              "plain_image": {"type": "boolean",
+                              "description": "The plain image carries this panel's tree too (the default kernel's build), with extlinux/extlinux.conf.<name> naming it and one for the default tree's panel, so a unit with this panel is switched by copying that file over extlinux.conf."}
             }
           }
         }

@@ -27,6 +27,7 @@ cores and the Art Book Next theme are for non-commercial use only.
 | Linux 7.2 | GPL-2.0 WITH Linux-syscall-note | https://www.kernel.org |
 | ROCKNIX patches, drivers, device trees and kernel configurations | GPL-2.0; device trees as marked | https://github.com/ROCKNIX/distribution |
 | Batocera patches: Allwinner audio hub driver and device-tree nodes | GPL-2.0-or-later | https://github.com/batocera-linux/batocera.linux |
+| ROCKNIX single-ADC joypad driver (H700 stick models) | GPL-2.0-or-later | https://github.com/ROCKNIX/rocknix-joypad |
 | Linux 4.4 BSP joypad driver (RK3326) | GPL-2.0-or-later | https://github.com/lcdyk0517/arkos.bsp.4.4 |
 | Panel initialisation tables from ROCKNIX, `devices/*/firmware/panels/` | GPL-2.0 | https://github.com/ROCKNIX/distribution |
 | Panel initialisation tables from vendor kernels, `devices/*/firmware/panels/` | No licence stated | Vendor firmware |

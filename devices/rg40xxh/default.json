@@ -1,0 +1,22 @@
+{
+  "format": 2,
+  "default": null,
+  "candidate": {
+    "picked": "The LPDDR3 unit's default with this device's memory: the LPDDR4 loader m3d-l4 (the RG34XX's loader), the shared H700 kernel h1 and the v2 panel revision's tree.",
+    "loader": {
+      "variant": "m3d-l4",
+      "evidence": "Proposed: not yet booted on LPDDR4."
+    },
+    "kernel": {
+      "name": "h1",
+      "file": "h1/Image.lz4",
+      "format": "lz4",
+      "unpacks_to": "h1/Image",
+      "evidence": "Proposed: not yet booted on LPDDR4."
+    },
+    "device_tree": {
+      "file": "h1/rg40xxh-v2-hdmi-wifi-gpu.dtb",
+      "evidence": "Proposed: not yet booted on LPDDR4."
+    }
+  }
+}

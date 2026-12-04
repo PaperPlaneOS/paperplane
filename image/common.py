@@ -1885,3 +1885,30 @@ def copy_sparse(source: str, image, offset: int) -> None:
                 image.seek(position)
                 image.write(chunk)
             position += len(chunk)
+
+
+# ------------------------------------------------------------- panel size ---
+
+# The screen's size for the custom menu (display.width_px and height_px, required of every device;
+# check_display_size_record): SCREEN_WORD on the kernel command line after frontend=, which the menu reads as the
+# panel size it expects (the A10 Mini V4's 720x540, the R36S V30's and the RG40XXH's 640x480, the RG SP's 720x480).
+# Each family's builder checks it: boot.ini's against the loaded DTB's native timing (bootini.py), extlinux's
+# against each panel table's preferred timing (extlinux.py check_panels).
+DISPLAY_SIZE_KEYS = ("width_px", "height_px")
+DISPLAY_SIZE_MAX = 4096
+SCREEN_WORD = "pp_screen={}x{}"
+
+
+def check_display_size_record(display: dict, where: str):
+    """The display's width_px and height_px, both required of every device (no size is assumed); (width, height)."""
+    given = [k for k in DISPLAY_SIZE_KEYS if k in display]
+    if len(given) != len(DISPLAY_SIZE_KEYS):
+        raise BuildError(f"{where}: {' and '.join(DISPLAY_SIZE_KEYS)} are required: the panel's size, which the menu "
+                         "is told and the builder checks against the device tree")
+    size = []
+    for key in DISPLAY_SIZE_KEYS:
+        value = display[key]
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= DISPLAY_SIZE_MAX:
+            raise BuildError(f"{where}: {key} {value!r} is not a whole number of pixels, 1 to {DISPLAY_SIZE_MAX}")
+        size.append(value)
+    return tuple(size)

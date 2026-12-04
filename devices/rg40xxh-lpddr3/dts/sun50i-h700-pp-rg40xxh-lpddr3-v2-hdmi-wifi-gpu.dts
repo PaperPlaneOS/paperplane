@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * rg40xxh-lpddr3-hdmi-wifi-gpu.dtb with the "v2 panel" revision's table (rg40xxh-lpddr3-v2-hdmi-wifi-gpu.dtb):
+ * panels/anbernic,rg40xx-v2-panel.panel, as the LPDDR4 unit's -v2 tree. Nothing else changes.
+ */
+
+#include "sun50i-h700-pp-rg40xxh-lpddr3-hdmi-wifi-gpu.dts"
+
+&panel {
+	compatible = "anbernic,rg40xx-v2-panel", "panel-mipi-dpi-spi";
+};

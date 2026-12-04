@@ -114,14 +114,17 @@ class Records(unittest.TestCase):
             for n in sorted(os.listdir(folder)):
                 if n.startswith("sun50i-h700-pp-"):
                     text = read(os.path.join(folder, n), "r")
-                    if re.search(r'#include "sun50i-h700-pp-' + re.escape(name), text):
+                    # A tree that includes another PaperPlane device tree (its own device's, or for a model's
+                    # second memory type the first's) takes the include from it.
+                    if re.search(r'#include "sun50i-h700-pp-(?!sd-timing|hdmi-audio|gpu-opp)', text):
                         continue
                     roots.setdefault(name, []).append(n)
                     self.assertIn('#include "sun50i-h700-pp-sd-timing.dtsi"', text, n)
                     self.assertNotIn("sd-pins", text, n)
                     self.assertNotIn("drive-strength", text, n)
         self.assertEqual(roots, {"rg-sp": ["sun50i-h700-pp-rg-sp-hdmi-wifi-gpu.dts"],
-                                 "rg34xx": ["sun50i-h700-pp-rg34xx-hdmi-wifi-gpu.dts"]})
+                                 "rg34xx": ["sun50i-h700-pp-rg34xx-hdmi-wifi-gpu.dts"],
+                                 "rg40xxh": ["sun50i-h700-pp-rg40xxh-hdmi-wifi-gpu.dts"]})
 
     def test_every_h700_hdmi_tree_has_the_hdmi_sound_include(self):
         """The audio hub nodes are a chip-level include in each device's -hdmi tree (the trees after it include that
@@ -136,7 +139,7 @@ class Records(unittest.TestCase):
         self.assertIn("sound-dai = <&hdmi>;", body)
         # Nothing that sets a voltage, a pin or a rate: no regulator, pinctrl or assigned clock.
         self.assertNotRegex(body, r"regulator|pinctrl|assigned-clock|microvolt|drive-strength")
-        for name in ("rg-sp", "rg34xx"):
+        for name in ("rg-sp", "rg34xx", "rg40xxh"):
             text = read(os.path.join(ROOT, "devices", name, "dts", f"sun50i-h700-pp-{name}-hdmi-wifi-gpu.dts"), "r")
             self.assertIn('#include "sun50i-h700-pp-hdmi-audio.dtsi"', text, name)
             others = [n for n in os.listdir(os.path.join(ROOT, "devices", name, "dts"))
@@ -247,7 +250,7 @@ class Builder(unittest.TestCase):
         """A default tree may be one a kernel's build makes in its own folder (h1/...): the plain image takes it from
         there and puts it on BOOT under its file name, as the test images did."""
         d = h700.load_default(os.path.join(DEV, "default.json"), self.device)
-        entries = h700.default_entries(d)
+        entries = h700.default_entries(d, self.device)  # no panel marked plain_image: one entry
         self.assertEqual(entries["device_trees"], {"rg34xx-hdmi-wifi-gpu.dtb": {"source": "h1/rg34xx-hdmi-wifi-gpu.dtb"}})
         self.assertEqual(entries["entries"], [{"name": "h1-lz4", "kernel": "Image-h1.lz4",
                                                "dtb": "rg34xx-hdmi-wifi-gpu.dtb", "args": []}])
@@ -275,7 +278,7 @@ class Builder(unittest.TestCase):
                                                           "m3d-l4": {"memory_type": "lpddr4"}}), \
                     self.assertRaisesRegex(h700.BuildError, why):
                 h700.check_loader_memory(loader, self.device, self.pins)
-        # The RG SP's loader pins file labels no build: its own builds are its memory type's.
+        # A loader pins file that labels no build: its builds are taken as the device's own memory type's.
         sp = h700.common.device_data(ROOT, "rg-sp")["data"]["memory"]["type"]
         with unittest.mock.patch.object(h700, "load_built_loader_pins",
                                         return_value={"m3d": {"sha256": "d" * 64, "size": 1, "set": "outputs"}}):

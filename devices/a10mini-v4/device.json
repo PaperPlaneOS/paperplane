@@ -6,6 +6,8 @@
   "pins": "manifest/a10mini-v4-image-inputs.json",
   "display": {
     "backlight_fallback": 80,
+    "width_px": 720,
+    "height_px": 540,
     "rotation_degrees": 180
   },
   "capabilities": {

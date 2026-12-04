@@ -1,0 +1,21 @@
+{
+  "format": 2,
+  "default": {
+    "loader": {
+      "variant": "m3d",
+      "evidence": "Hardware verified: boots to the menu."
+    },
+    "kernel": {
+      "name": "h1",
+      "file": "h1/Image.lz4",
+      "format": "lz4",
+      "unpacks_to": "h1/Image",
+      "evidence": "Hardware verified: boots to the menu."
+    },
+    "device_tree": {
+      "file": "h1/rg40xxh-lpddr3-v2-hdmi-wifi-gpu.dtb",
+      "evidence": "Hardware verified: boots to the menu."
+    }
+  },
+  "candidate": null
+}

@@ -146,8 +146,9 @@ class Recipes(unittest.TestCase):
         for sym in ("CONFIG_UHID", "CONFIG_HID_NINTENDO", "CONFIG_HID_MICROSOFT", "CONFIG_SND_SOC_SUNXI_AHUB",
                     "CONFIG_SND_SOC_SUNXI_AHUB_DAM", "CONFIG_SND_SOC_SUNXI_MACH"):
             self.assertEqual(h1.get(sym), "m", sym)
-        tables = sorted(f"panels/{f}" for d in family_devices("h700")
-                        for f in os.listdir(os.path.join(ROOT, "devices", d, "firmware", "panels")))
+        # A model's two memory types are two devices with the same tables: each table is built in once.
+        tables = sorted({f"panels/{f}" for d in family_devices("h700")
+                         for f in os.listdir(os.path.join(ROOT, "devices", d, "firmware", "panels"))})
         self.assertEqual(sorted(h1["CONFIG_EXTRA_FIRMWARE"].strip('"').split()), tables)
         self.assertEqual([x[1] for x in words("h700") if x[0] == "firmware"], family_devices("h700"))
         self.assertFalse([x for x in words("rk3326") if x[0] == "firmware"])
@@ -164,7 +165,9 @@ class Recipes(unittest.TestCase):
             self.assertRegex(pins["Image"][0], r"^[0-9a-f]{64}$", chip)
             self.assertRegex(pins["modules.tgz"][0], r"^[0-9a-f]{64}$", chip)
             for dev in family_devices(chip):
-                slot = load("devices", dev, "default.json")["default"]
+                # A device with no boot record yet: its candidate pair.
+                spec = load("devices", dev, "default.json")
+                slot = spec["default"] or spec["candidate"]
                 if chip == "h700":
                     self.assertEqual(slot["kernel"]["name"], kernel, dev)
                     self.assertIn(slot["device_tree"]["file"], {f"{kernel}/{t}.dtb" for t in trees}, dev)
@@ -173,7 +176,9 @@ class Recipes(unittest.TestCase):
                     self.assertIn(slot["device_tree"]["sha256"], {pins[f"{t}.dtb"][0] for t in trees}, dev)
                     self.assertEqual(slot["kernel"]["config"], f"chips/{chip}/kernel/linux.config", dev)
         self.assertEqual(sorted(x[2] for x in words("h700") if x[0] == "tree"),
-                         ["rg-sp-hdmi-wifi-gpu", "rg34xx-boe-hdmi-wifi-gpu", "rg34xx-hdmi-wifi-gpu"])
+                         ["rg-sp-hdmi-wifi-gpu", "rg34xx-boe-hdmi-wifi-gpu", "rg34xx-hdmi-wifi-gpu",
+                          "rg40xxh-hdmi-wifi-gpu", "rg40xxh-lpddr3-hdmi-wifi-gpu", "rg40xxh-lpddr3-v2-hdmi-wifi-gpu",
+                          "rg40xxh-v2-hdmi-wifi-gpu"])
         self.assertEqual([x[1:] for x in words("rk3326") if x[0] == "tree"], [["chip", "r36s-g7"], ["chip", "a10mini-v4-g7"]])
         self.assertEqual(kr.pins_for("rk3326", "g7")["Image"][0],
                          "3b038e757568b0727e9aaacad5c43cc4f01858ab4e395c32635ad4c3529ac66d")

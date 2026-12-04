@@ -80,10 +80,15 @@ def device_pins(device: str) -> dict:
 
 
 FRONTEND_NAME = "h700test"
+# A real panel table (the RG SP's, 720x480) for a scratch device: the builder reads its timing.
+with open(os.path.join(ROOT, "devices", "rg-sp", "firmware", "panels", "anbernic,rg34xx-sp-v2-panel.panel"), "rb") as _fh:
+    RG_SP_TABLE = _fh.read()
 BASE_WORDS = ["root=/dev/mmcblk0p2", "rootfstype=ext4", "rootwait", "ro", "init=/init",
               "fbcon=logo-pos:center,logo-count:1", "console=tty0", "quiet", "loglevel=3",
               "print-fatal-signals=1", "consoleblank=0", "vt.global_cursor_default=0",
               "video=HDMI-A-1:d"]  # the TV's word in the boot section
+# The panel's size, from the RG SP's display.width_px and height_px: after frontend= on every entry.
+SCREEN_WORD = "pp_screen=720x480"
 # The stand-in kernels' entries (stand_in_kernels): every kernel format, with and without the HDMI driver.
 KERNEL_ENTRIES = [("trim", "Image-trim", "rg-sp.dtb", [], 2),
                ("trim2", "Image-trim2", "rg-sp.dtb", [], 2),
@@ -508,13 +513,15 @@ class BuiltImage(unittest.TestCase):
                 self.assertEqual(lines[:3], [f"LABEL {name}", f"  LINUX /{d.boot_kernel}", f"  FDT /{d.boot_tree}"])
                 self.assertEqual(len(lines), 4)
                 self.assertEqual(lines[3].split()[1:],
-                                 BASE_WORDS + entry["args"] + [f"frontend={FRONTEND_NAME}", f"pp_entry={name}"])
+                                 BASE_WORDS + entry["args"] + [f"frontend={FRONTEND_NAME}", SCREEN_WORD,
+                                                                 f"pp_entry={name}"])
                 self.assertLessEqual(len(text.encode()), 512, "one sector: sequence.sh copies it")
                 for key in ("FDTOVERLAYS", "INITRD", "DEFAULT", "TIMEOUT", "MENU", "$"):
                     self.assertNotIn(key, text.upper().split())
         fallback = self.extlinux("extlinux/extlinux.conf.default").splitlines()
         self.assertEqual(fallback[:3], ["LABEL default", f"  LINUX /{d.boot_kernel}", f"  FDT /{d.boot_tree}"])
-        self.assertEqual(fallback[3].split()[1:], BASE_WORDS + [f"frontend={FRONTEND_NAME}"], "no pp_entry, no test word")
+        self.assertEqual(fallback[3].split()[1:], BASE_WORDS + [f"frontend={FRONTEND_NAME}", SCREEN_WORD],
+                         "no pp_entry, no test word")
 
     def test_extlinux_conf_is_the_first_entry(self):
         self.assertEqual(self.fat["extlinux/extlinux.conf"], self.fat[f"extlinux/extlinux.conf.{self.names[0]}"])
@@ -816,7 +823,7 @@ class KitKernels(unittest.TestCase):
                 self.assertEqual(lines[:3], [f"LABEL {name}", f"  LINUX /{kernel}", f"  FDT /{dtb}"])
                 self.assertEqual(len(lines), 4)
                 self.assertEqual(lines[3].split()[1:],
-                                 BASE_WORDS + args + [f"frontend={FRONTEND_NAME}", f"pp_entry={name}"])
+                                 BASE_WORDS + args + [f"frontend={FRONTEND_NAME}", SCREEN_WORD, f"pp_entry={name}"])
                 self.assertLessEqual(len(text.encode()), 512, "one sector: sequence.sh copies it")
         self.assertEqual(self.fat["extlinux/extlinux.conf"], self.fat["extlinux/extlinux.conf.trim"])
         self.assertEqual(self.manifest["extlinux_conf_is"], "trim")
@@ -1068,9 +1075,9 @@ class DefaultImage(unittest.TestCase):
         self.assertEqual(self.fat[d.boot_tree], self.inputs.read(d.tree))
         lines = self.fat["extlinux/extlinux.conf"].decode().splitlines()
         self.assertEqual(lines[:3], [f"LABEL {d.entry}", f"  LINUX /{d.boot_kernel}", f"  FDT /{d.boot_tree}"])
-        # No pp_ word on the plain image's command line (no pp_entry=, no test word).
-        self.assertEqual(lines[3].split()[1:], BASE_WORDS + [f"frontend={FRONTEND_NAME}"])
-        self.assertNotIn("pp_", lines[3])
+        # No pp_ word on the plain image's command line but the panel's size (no pp_entry=, no test word).
+        self.assertEqual(lines[3].split()[1:], BASE_WORDS + [f"frontend={FRONTEND_NAME}", SCREEN_WORD])
+        self.assertNotIn("pp_", lines[3].replace(SCREEN_WORD, ""))
         self.assertEqual(len(lines), 4)
         self.assertIsNone(self.manifest["boot_readme_sha256"])
         self.assertIsNone(self.manifest["sequence"])
@@ -1468,7 +1475,7 @@ class DefaultRefusals(unittest.TestCase):
             manifest = self.dflt.build(out, os.path.join(self.tmpdir.name, "work-r"))
             text = read_image(os.path.join(out, manifest["image"]))["fat"]["extlinux/extlinux.conf"].decode()
             self.assertIn(" pm_async=off ", text, "the kernel's own word is not a test word")
-            self.assertNotIn("pp_", text)
+            self.assertNotIn("pp_", text.replace(SCREEN_WORD, ""))
         err = io.StringIO()
         out = os.path.join(self.tmpdir.name, "never-cli-word")
         real_loader = h700.default_loader
@@ -1803,7 +1810,7 @@ class Refusals(unittest.TestCase):
             self.assertRegex(item["sha256"], r"^[0-9a-f]{64}$", variant)
             self.assertIsInstance(item["size"], int, variant)
         self.assertEqual(built["m3d"], {"sha256": "701847f71369cef9f8312d54c76775d9a4f14186ce38f252b6d6691218499bdd",
-                                        "size": 557056, "set": "outputs"})
+                                        "size": 557056, "set": "outputs", "memory_type": "lpddr3"})
 
     def pins_file(self, record):
         path = os.path.join(self.tmpdir.name, f"pins-{len(os.listdir(self.tmpdir.name))}.json")
@@ -2181,7 +2188,8 @@ class FrontendWords(unittest.TestCase):
             words = fat[f"extlinux/extlinux.conf.{name}"].decode().splitlines()[3].split()[1:]
             self.assertEqual("pp_hwtest=1" in words, name == second, name)
             if name == second:
-                self.assertEqual(words[-3:], ["pp_hwtest=1", f"frontend={FRONTEND_NAME}", f"pp_entry={name}"])
+                self.assertEqual(words[-4:], ["pp_hwtest=1", f"frontend={FRONTEND_NAME}", SCREEN_WORD,
+                                              f"pp_entry={name}"])
         self.assertNotIn(b"pp_hwtest", fat["extlinux/extlinux.conf"])
         self.assertEqual(manifest["frontend_words"], {"pp_hwtest=1": [f"/frontend/{FRONTEND_NAME}/home/menu"]})
 
@@ -2216,7 +2224,7 @@ class FrontendWords(unittest.TestCase):
         second = kit_entries(KIT)["entries"][1]["name"]
         fat = read_image(os.path.join(out, manifest["image"]))["fat"]
         line = fat[f"extlinux/extlinux.conf.{second}"].decode().splitlines()[3].split()[1:]
-        self.assertEqual(line[-4:], good + [f"frontend={FRONTEND_NAME}", f"pp_entry={second}"])
+        self.assertEqual(line[-5:], good + [f"frontend={FRONTEND_NAME}", SCREEN_WORD, f"pp_entry={second}"])
         self.assertNotIn(b"pp_sleeploop", fat["extlinux/extlinux.conf"])
         self.assertEqual(manifest["frontend_words"], {"pp_sleeploop=30": [f"/frontend/{FRONTEND_NAME}/home/menu"]})
         rep = next(e for e in manifest["entries"] if e["name"] == second)
@@ -2412,13 +2420,15 @@ class HdmiBluetoothKernels(unittest.TestCase):
 
     def test_the_recipe_applies_hb1s_patches_then_0127_then_the_orientation_fix(self):
         """The H700 series ends with the HDMI and Bluetooth patches (2014 and 2015: the audio hub, hid-nintendo's fix),
-        ROCKNIX's 0127 (2016), then PaperPlane's (2017: the RGB output's panel orientation before registration)."""
+        ROCKNIX's 0127 (2016), PaperPlane's (2017: the RGB output's panel orientation before registration), then
+        ROCKNIX's joypad driver for the stick models (2018)."""
         data = json.load(open(os.path.join(ROOT, "chips", "h700", "kernel", "kernels.json")))
         series = [(e["file"], e["fuzz"]) for e in data["patches"]]
-        self.assertEqual(series[-4:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
+        self.assertEqual(series[-5:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
                                        ("2015-hid-nintendo-register-the-input-device-last.patch", 0),
                                        ("2016-enable-mmc1-for-RG35XX-2024.patch", 2),
-                                       ("2017-drm-sun4i-rgb-set-the-panel-orientation-before-registration.patch", 0)])
+                                       ("2017-drm-sun4i-rgb-set-the-panel-orientation-before-registration.patch", 0),
+                                       ("2018-input-joystick-add-the-rocknix-singleadc-joypad-driver.patch", 0)])
 
 
 class SharedH700Kernel(unittest.TestCase):
@@ -2450,7 +2460,8 @@ class SharedH700Kernel(unittest.TestCase):
             self.assertEqual(h1.get(sym, "n"), "n", sym)
         self.assertEqual(sorted(h1["CONFIG_EXTRA_FIRMWARE"].strip('"').split()),
                          ["panels/anbernic,rg34xx-boe-panel.panel", "panels/anbernic,rg34xx-panel.panel",
-                          "panels/anbernic,rg34xx-sp-v2-panel.panel"])
+                          "panels/anbernic,rg34xx-sp-v2-panel.panel", "panels/anbernic,rg40xx-panel.panel",
+                          "panels/anbernic,rg40xx-v2-panel.panel"])
 
     def test_the_recipe_builds_every_devices_trees(self):
         """h1's recipe builds every H700 device's trees (devices "all"); the RG SP's tree is hb1's bytes (eb0fd073...,
@@ -3938,7 +3949,7 @@ class WirelessParts(unittest.TestCase):
         data, report = h700.fallback_extlinux(dflt, {"Image-x.lz4": kernel}, {"x.dtb": tree}, pins, template, device,
                                               "paperplane")
         self.assertEqual(data.decode(), "LABEL default\n  LINUX /Image-x.lz4\n  FDT /x.dtb\n  APPEND "
-                         + " ".join(device["kernel_args"]) + " frontend=paperplane\n")
+                         + " ".join(device["kernel_args"]) + " frontend=paperplane " + SCREEN_WORD + "\n")
         self.assertNotIn(b"pp_entry", data)
         self.assertEqual(report["file"], "extlinux/extlinux.conf.default")
         none, why = h700.fallback_extlinux(dflt, {"Image-x.lz4": dict(kernel, report={"sha256": "0" * 64})},
@@ -4335,7 +4346,7 @@ class SplitPins(unittest.TestCase):
     PART = "manifest/rgfake-image-inputs.json"
     DATA = {"format": 2, "chip": "h700", "name": "RG Fake", "title": "RG FAKE",
             "pins": "manifest/rgfake-image-inputs.json", "memory": {"type": "lpddr3", "vdd_dram_mv": 1200},
-            "display": {"backlight_fallback": 80,
+            "display": {"backlight_fallback": 80, "width_px": 720, "height_px": 480,
                         "panels": [{"name": "v1", "table": "firmware/panels/acme,rgfake-panel.panel",
                                     "tree": "rgfake.dtb"}]}}
 
@@ -4352,10 +4363,10 @@ class SplitPins(unittest.TestCase):
                           ("dts/sun50i-h700-pp-rgfake.dts",
                            '#include "sun50i-h700-anbernic-rg35xx-plus.dts"\n\n&panel {\n'
                            '\tcompatible = "acme,rgfake-panel", "panel-mipi-dpi-spi";\n};\n'),
-                          ("firmware/panels/acme,rgfake-panel.panel", "table\n")):
+                          ("firmware/panels/acme,rgfake-panel.panel", RG_SP_TABLE)):
             os.makedirs(os.path.dirname(os.path.join(dev, rel)), exist_ok=True)
-            with open(os.path.join(dev, rel), "w") as fh:
-                fh.write(text)
+            with open(os.path.join(dev, rel), "wb") as fh:
+                fh.write(text if isinstance(text, bytes) else text.encode())
         self.part = {
             "comment": "The RG Fake's own part (a test).",
             "format": 1,
@@ -4481,7 +4492,8 @@ class SplitPins(unittest.TestCase):
                 (lambda d: d["display"].update(panels=[]), r"display\.panels: 0 items, out of range"),
                 (lambda d: d["display"]["panels"][0].update(table="panels/acme,rgfake-panel.panel"),
                  r"display\.panels\[0\]\.table: .* does not match"),
-                (lambda d: d["display"]["panels"][0].update(tree="h1/rgfake.dtb"), r"display\.panels\[0\]\.tree: .* does not match")):
+                (lambda d: d["display"]["panels"][0].update(tree="h1/rgfake.dtb"), r"display\.panels\[0\]\.tree: .* does not match"),
+                (lambda d: d["display"].pop("width_px"), r"display: width_px is missing")):
             with self.subTest(pattern=pattern):
                 data = copy.deepcopy(self.DATA)
                 change(data)
@@ -4517,6 +4529,16 @@ class SplitPins(unittest.TestCase):
             fh.write(text)
         refused(r"the trees rgfake\.dtb, but devices/rgfake/dts/ builds rgfake-boe\.dtb, rgfake\.dtb: one panel per tree")
         os.remove(os.path.join(dev, "dts", "sun50i-h700-pp-rgfake-boe.dts"))
+        # The table's timing (its preferred one) against display.width_px and height_px.
+        small = copy.deepcopy(self.DATA)
+        small["display"].update(width_px=640, height_px=480)
+        small_device = self.device(pins, small)
+        with unittest.mock.patch.object(h700, "REPO_ROOT", self.root), \
+                unittest.mock.patch.object(h700, "MANIFEST", self.PART), \
+                self.assertRaisesRegex(v4.BuildError, r"v1: its table's timing is 720x480, but the device's "
+                                                      r"display\.width_px and height_px are 640x480"):
+            h700.check_panels(pins, small_device)
+        device = self.device(pins)
         unpinned = copy.deepcopy(pins)
         del unpinned["kernel"]["pins"]["h1/rgfake.dtb"]
         refused(r"v1: rgfake\.dtb is pinned under no kernel", unpinned)

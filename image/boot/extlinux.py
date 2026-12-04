@@ -28,6 +28,9 @@ from image import testkit  # noqa: E402  (the test kits: entries, sequences, tes
 from image import bluetooth as bt_lib  # noqa: E402  (the default's Bluetooth: the pins' module sets)
 from image import games as games_lib  # noqa: E402  (the default's Bluetooth: the kernel's module build)
 from image import wireless as wireless_lib  # noqa: E402  (the default's Wi-Fi: the record's host)
+import make_panel_h700  # noqa: E402  (tools/, on the path through image.common: a panel table's values)
+# Repository code this module imports beyond image/pipeline.py CODE: in the build id (pipeline.code_paths).
+CODE_EXTRA = ("tools/make_panel_h700.py",)
 
 # This module's family, as devices/<name>/device.json names it.
 FAMILY = "h700-extlinux"
@@ -51,6 +54,10 @@ MEMORY_TYPES = ("lpddr3", "lpddr4")
 PANEL_KEYS = {"name", "table", "tree"}
 PANEL_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
 PANEL_TABLE_DIR = "firmware/panels/"
+# The panel's size is required device data (display.width_px and height_px, common.check_display_size_record): every
+# panel table's preferred timing must be that size (check_panels: the tree names the table, the driver takes the
+# timing from it), and every entry's APPEND carries common.SCREEN_WORD after frontend=, which the menu reads before
+# its first frame. No size is assumed for any device.
 TREE_PREFIX = "sun50i-h700-pp-"
 BOOT_RECORD_KEY = "boot"
 # The extlinux.conf template, chip-wide (the same for the RG SP and the RG34XX).
@@ -114,7 +121,7 @@ APPEND_MAX = 1023
 # Set by the builder only. pp_entry is read by no kernel: Linux hands an unknown word with "=" and
 # no "." to init as an environment variable (init/main.c:503-548 at 7.2, unknown_bootoption), as
 # it does frontend=; system/init and boot.sh read neither from the environment.
-ARG_RESERVED = ("frontend", "pp_entry")
+ARG_RESERVED = ("frontend", "pp_entry", "pp_screen")
 # Rockchip-only words, and the V4's own boot.ini words: never for this device. The V4's BOOTARGS
 # and its boot.ini words (KERNEL_ARG_RESERVED), both in image/boot/bootini.py. fbcon only
 # with a rotate option (the V4's fbcon=rotate:2; the RG SP's panel is not mounted rotated): the boot
@@ -232,6 +239,8 @@ def load_device_record(pins: dict) -> dict:
         "data_where": data["where"],
         "name": data["data"]["name"],
         "panels": data["data"].get("display", {}).get("panels"),
+        # display.width_px and height_px, (width, height): the panel's size, required.
+        "screen": common.check_display_size_record(data["data"].get("display", {}), f"{data['where']} display"),
         "bl31": tuple(common.parse_address(a, f"{where}: bl31_reserved") for a in bl31),
         # PaperPlane's test words (load_pins; testkit.test_word_names), and for the kit's messages and checks the pins
         # file and the family.
@@ -473,11 +482,11 @@ def candidate_pair(record: dict, where: str) -> dict:
     return pair
 
 
-def default_entries(record: dict) -> dict:
-    """The default slot as an entries record of one entry: no sequence, no README, extlinux.conf
-    only, no pp_entry (the plain image carries no pp_ word, and pp_entry= is how the scripts tell a test
-    image). The entry is named after the kernel (<name>-lz4 for an LZ4 file), its file on BOOT
-    Image-<name><.gz|.lz4>."""
+def default_entries(record: dict, device: dict = None) -> dict:
+    """The default slot as an entries record: no sequence, no README, no pp_entry (the plain image carries no pp_
+    word, and pp_entry= is how the scripts tell a test image). The first entry, extlinux.conf, is named after the
+    kernel (<name>-lz4 for an LZ4 file), its file on BOOT Image-<name><.gz|.lz4>. With the device record (the plain
+    image), the panels its data marks plain_image add their trees and entry files (above)."""
     slot = record["default"]
     kernel, source = slot["kernel"], slot["device_tree"]["file"]
     tree = source.rpartition("/")[2]    # a tree in a kernel's own folder goes on BOOT under its file name
@@ -492,8 +501,22 @@ def default_entries(record: dict) -> dict:
         item["unpacks_to"] = kernel["unpacks_to"]
     options = {"first_entry_own_file": False, "pp_entry_word": False, "sequence": False}
     entries = [{"name": entry, "kernel": boot_kernel, "dtb": tree, "args": []}]
+    trees = {tree: {"source": source}}
+    spares = [p for p in (device or {}).get("panels") or [] if p.get("plain_image") and p["tree"] != tree]
+    if spares:
+        # Other panel versions' trees (display.panels plain_image): each from the default tree's kernel folder, with
+        # an entry file of its own, extlinux/extlinux.conf.<panel>, and one for the default tree's panel, so a unit is
+        # switched to another panel, and back, by copying a file over extlinux.conf.
+        own = [p for p in device["panels"] if p["tree"] == tree]
+        if not own:
+            raise BuildError(f"default: {record['where']}: the default tree {tree} is no panel's of "
+                             f"{device['data_where']} display.panels, which marks other panels plain_image")
+        folder = source.rpartition("/")[0]
+        for panel in own + spares:
+            trees.setdefault(panel["tree"], {"source": f"{folder}/{panel['tree']}" if folder else panel["tree"]})
+            entries.append({"name": panel["name"], "kernel": boot_kernel, "dtb": panel["tree"], "args": []})
     spec = {"format": 1, "name": "default", "default": record["spec"], **options,
-            "kernels": {boot_kernel: item}, "device_trees": {tree: {"source": source}}, "entries": entries}
+            "kernels": {boot_kernel: item}, "device_trees": trees, "entries": entries}
     return {"spec": spec, "where": record["where"], "sha256": record["sha256"], "options": options,
             "kernels": spec["kernels"], "device_trees": spec["device_trees"], "entries": entries,
             "wireless": False, "bluetooth": False}   # load_inputs sets both: default_wireless, default_bluetooth
@@ -1125,11 +1148,16 @@ def fallback_extlinux(dflt: dict, kernels: dict, trees: dict, pins: dict, templa
     check_listed_pairing(entry, kernels[kname], trees[tname], pins)
     words = list(device["kernel_args"])
     check_kernel_words(words, {kname: kernels[kname]["raw"]}, f"{FALLBACK_NAME}")
-    append = " ".join(words + [f"frontend={word}"])
+    append = " ".join(words + [f"frontend={word}"] + screen_words(device))
     data = extlinux_text(template, FALLBACK_LABEL, kname, append, tname)
     return data, {"file": FALLBACK_NAME, "kernel": kname, "dtb": tname, "kernel_pin": slot["kernel"]["file"],
                   "device_tree_pin": slot["device_tree"]["file"], "sha256": sha256_bytes(data), "text": data.decode(),
                   "why": "the device's default pair, outside the sequence: copy it over extlinux.conf to recover"}
+
+
+def screen_words(device: dict) -> list:
+    """The menu's panel size word (common.SCREEN_WORD, from display.width_px and height_px), on every entry."""
+    return [common.SCREEN_WORD.format(*device["screen"])]
 
 
 def entry_file(entries: dict, index: int, name: str) -> str:
@@ -1163,6 +1191,18 @@ def check_panels(pins: dict, device: dict) -> dict:
             raise BuildError(f"{where}: {panel['name']}: its tree's source {rel_dir}/{source} is missing")
         with open(os.path.join(device_dir, source), encoding="utf-8") as fh:
             text = fh.read()
+        # The table's preferred timing is the panel's size (the tree names no timing: the driver takes the table's):
+        # display.width_px x height_px.
+        with open(table, "rb") as fh:
+            try:
+                values = make_panel_h700.show(fh.read())
+                timing = values["timings"][values["preferred_timing"]]
+            except (make_panel_h700.PanelError, IndexError, KeyError) as exc:
+                raise BuildError(f"{where}: {panel['name']}: {rel_dir}/{panel['table']}: {exc}")
+        size, want = (timing["hactive"], timing["vactive"]), tuple(device["screen"])
+        if size != want:
+            raise BuildError(f"{where}: {panel['name']}: its table's timing is {size[0]}x{size[1]}, but the device's "
+                             f"display.width_px and height_px are {want[0]}x{want[1]}")
         compatible = os.path.basename(panel["table"])[:-len(".panel")]
         if f'compatible = "{compatible}"' not in text:
             raise BuildError(f"{where}: {panel['name']}: {rel_dir}/{source} does not name the panel {compatible}")
@@ -1221,7 +1261,7 @@ def load_boot(*, default_path, device_dir, device_facts, from_default, frontend,
             dflt = dict(dflt, default=candidate_pair(dflt, kit["where"]), on_candidate=True)
     elif not from_default:
         raise BuildError("an H700 image is the device's default (from_default) or a test kit on it (kit_dir)")
-    entries = default_entries(dflt) if from_default else testkit.kit_entries(kit, device, sys.modules[__name__],
+    entries = default_entries(dflt, device) if from_default else testkit.kit_entries(kit, device, sys.modules[__name__],
                                                                             dflt["default"])
     default_wifi = default_wireless(dflt, kernel_dir, pins)
     if not (kit and entries["kit"]["wireless"]):
@@ -1296,7 +1336,8 @@ def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_defaul
         check_pairing(entry, kernel, tree)
         pairing = check_listed_pairing(entry, kernel, tree, pins)
         words = device["kernel_args"] + entry["args"]
-        tail = [f"frontend={word}"] + ([f"pp_entry={entry['name']}"] if options["pp_entry_word"] else [])
+        tail = [f"frontend={word}"] + screen_words(device) + \
+            ([f"pp_entry={entry['name']}"] if options["pp_entry_word"] else [])
         if from_default:
             testkit.check_plain_command_line(words + tail, device, f"default: {entry['name']}")
         # A ranged frontend word (pp_sleeploop=<n>) is read by the menu like the plain ones.

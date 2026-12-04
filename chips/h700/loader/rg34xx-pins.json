@@ -1,5 +1,5 @@
 {
- "note": "The Anbernic RG34XX's (H700, LPDDR4) boot loaders' outputs, as built (records): m3d-l4 (tools/build_loader_h700.sh m3d-l4, the RG34XX's default). Read by image/boot/extlinux.py (every key that starts with 'outputs'); memory_type is what the image builder compares with the device data's memory.type (check_loader_memory).",
+ "note": "The H700 LPDDR4 boot loader's outputs, as built (records): m3d-l4 (tools/build_loader_h700.sh m3d-l4, the RG34XX's default; also taken by the LPDDR4 RG40XXH, devices/rg40xxh). Read by image/boot/extlinux.py (every key that starts with 'outputs'); memory_type is what the image builder compares with the device data's memory.type (check_loader_memory).",
  "recipe": "m3d's series and fragment (chips/h700/loader/loader.json) on ROCKNIX's anbernic_rg35xx_h700_lpddr4_defconfig. U-Boot proper, BL31 and U-Boot's device tree in the FIT are m3d's bytes; only SPL differs (DRAM settings and DCDC3 1100 mV).",
  "build": {
   "m3d-l4": {

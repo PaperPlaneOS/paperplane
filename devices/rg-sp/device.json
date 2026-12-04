@@ -10,6 +10,8 @@
   },
   "display": {
     "backlight_fallback": 80,
+    "width_px": 720,
+    "height_px": 480,
     "panels": [
       {
         "name": "sp-v2",

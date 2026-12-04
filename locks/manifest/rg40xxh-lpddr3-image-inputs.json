@@ -1,0 +1,14 @@
+{
+ "format": 1,
+ "of": "manifest/rg40xxh-lpddr3-image-inputs.json",
+ "comment": "The expected outputs of manifest/rg40xxh-lpddr3-image-inputs.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "kernel": {
+   "pins": {
+    "comment": "The RG40XXH's (LPDDR3 units) trees, one per panel version (original, v2) under h1/. Its kernel is h1, every H700 device's, pinned chip-wide.",
+    "h1/rg40xxh-lpddr3-hdmi-wifi-gpu.dtb": "912cd625d2a8b3f55365f979a418e61b7b41d9d2387942433e561305ddd2ebc6",
+    "h1/rg40xxh-lpddr3-v2-hdmi-wifi-gpu.dtb": "8a394fd55cd700daf987240ff3136b55684e2bf70e6d6cd1f39326ccbb2ff239"
+   }
+  }
+ }
+}

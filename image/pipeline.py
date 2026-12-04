@@ -33,7 +33,8 @@ CODE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # this package's shared files (root.py, the root of every image; devicedata.py and schema.py: the device data and its
 # schema check; testkit.py, the test kits), and tools/elf_deps.py, tools/fetch.py and tools/pkg.py with
 # tools/sdk.py and tools/locks.py (imported by common.py: the download cache, the build cache and the locks). A boot
-# module imports only these, never another boot module.
+# module imports only these, never another boot module, plus the files its own CODE_EXTRA names (the H700's
+# tools/make_panel_h700.py: it reads each panel table's size).
 # tests/test_build_code.py fails if building a device's image imports a repository file that is not in code_paths.
 CODE = ("tools/build_image.py", "tools/elf_deps.py", "tools/fetch.py", "tools/locks.py", "tools/pkg.py",
         "tools/sdk.py", "image/__init__.py", "image/bluetooth.py", "image/boot/__init__.py", "image/common.py",
@@ -42,8 +43,9 @@ CODE = ("tools/build_image.py", "tools/elf_deps.py", "tools/fetch.py", "tools/lo
 
 
 def code_paths(fam) -> dict:
-    """{repository path: file} of the code that builds fam's images: CODE and the boot module itself."""
-    found = {rel: os.path.join(CODE_ROOT, *rel.split("/")) for rel in CODE}
+    """{repository path: file} of the code that builds fam's images: CODE, the boot module's CODE_EXTRA and the boot
+    module itself."""
+    found = {rel: os.path.join(CODE_ROOT, *rel.split("/")) for rel in CODE + tuple(getattr(fam, "CODE_EXTRA", ()))}
     own = os.path.abspath(fam.__file__)
     found[os.path.relpath(own, CODE_ROOT).replace(os.sep, "/")] = own
     return dict(sorted(found.items()))

@@ -6,9 +6,9 @@
   "kernel": {
    "pins": {
     "comment": "SHA-256 of tools/build_kernel.sh's outputs, by path under the kernel folder (<kernel>/<file>); each device's trees under h1/ are pinned in that device's part. --default refuses a file that does not match its pin; another hash, or none, builds with a warning.",
-    "h1/Image": "ab2634b7bad5d2aebaccf05f98127d7a0db268796eeb080f0e558ecc5b02fc58",
-    "h1/Image.lz4": "22c6810b7748202eba5668bd8da20815a2183d3aff48dc7bebbbd5d5056281dd",
-    "h1/Image.gz": "08dd9b917a5d278bfee2a3fe52ea108ad300e3a4ac9cc8de74cd3563a7dbaed5"
+    "h1/Image": "40d8bf76ddb93cccd2f3d24db5989fc2dc25b74b44b494ed942372199f27319a",
+    "h1/Image.lz4": "f170b05004b54f04a969d194b7bfeafd0f6b92b4431a10f3a3c76dfd3c9aa882",
+    "h1/Image.gz": "dfce8bc6f42e56db698db959b06716af2aaa90b6792e6c8ab8a028571a93eab5"
    }
   },
   "busybox_boot": {
@@ -18,7 +18,7 @@
   "games": {
    "modules": {
     "h1": {
-     "archive_sha256": "12f32bb7a9f21c6b61bcf7b6f4c3d62560ed2c37b398075bb10e2ba77c3b54d7",
+     "archive_sha256": "3eaf2ac8b1bbbcd127ee361ec5d4534735df19f8716ebeb749758c0a6f83e79f",
      "files": {
       "kernel/drivers/gpu/drm/drm_shmem_helper.ko": "bfa32e51baed313e791359e27b2e17fd4b33b050c05b9380eebe96e11b1d8052",
       "kernel/drivers/gpu/drm/scheduler/gpu-sched.ko": "1243f86b474ae2d911fb5e11f7bd961b108ab8a7b8668ba85c6606a8608d79ad",

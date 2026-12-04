@@ -514,7 +514,7 @@ class BootIni(ImageCase):
             "root=/dev/mmcblk0p2", "rootfstype=ext4", "rootwait", "ro", "init=/init", "net.ifnames=0",
             "fbcon=rotate:2", "console=tty0", "quiet", "loglevel=3", "print-fatal-signals=1", "consoleblank=0",
             "vt.global_cursor_default=0", "fbcon=logo-pos:center,logo-count:1", "log_buf_len=256K",
-            "frontend=diag"] + (["pp_testlog=1"] if self.is_test_image() else []))
+            "frontend=diag", "pp_screen=720x540"] + (["pp_testlog=1"] if self.is_test_image() else []))
         # Not carried: pp_ml=, firmware_class.path= and the words only Linux 4.4 read.
         for gone in ("pp_ml=", "firmware_class.path", "fiq_debugger", "swiotlb", "max_cpufreq", "boot_cpufreq",
                      "max_gpufreq", "max_ddrfreq", "pp_sdpw"):
@@ -570,7 +570,7 @@ class BootIni(ImageCase):
     def test_frontend_word_is_not_quoted_or_split(self):
         self.assertEqual(re.findall(r"frontend=\S+", self.text), ["frontend=diag"])
         last = " pp_testlog=1" if self.is_test_image() else ""
-        self.assertIn(f'frontend=diag{last}"\n', self.text)
+        self.assertIn(f'frontend=diag pp_screen=720x540{last}"\n', self.text)
 
     def test_is_the_builders_text(self):
         text = builder.boot_ini_text(self.manifest["bootargs"], self.manifest["dtb"]["u_boot"],

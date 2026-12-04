@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * PaperPlane's device tree for the Anbernic RG40XX H with LPDDR3 memory: rg40xxh-lpddr3-hdmi-wifi-gpu.dtb, the
+ * LPDDR4 unit's tree (devices/rg40xxh, the original panel revision) with the memory rail at the LPDDR3 value. A
+ * model sold with both memory types is two devices, each with its own loader and rail (docs/guides/porting.md,
+ * section 2). Nothing else changes.
+ */
+
+#include "sun50i-h700-pp-rg40xxh-hdmi-wifi-gpu.dts"
+
+/*
+ * vdd-dram at 1.2 V for LPDDR3, equal to the LPDDR3 loader's SPL value (m3d: CONFIG_AXP_DCDC3_VOLT=1200, ROCKNIX's
+ * LPDDR3 defconfig) and to ROCKNIX's DDR3 image, which applies sun50i-h700-anbernic-rg35xx-2024-ddr3.dtbo
+ * (&reg_dcdc3 at 1200000 uV) to every H700 tree. The device data's memory.vdd_dram_mv names the same value.
+ */
+&reg_dcdc3 {
+	regulator-min-microvolt = <1200000>;
+	regulator-max-microvolt = <1200000>;
+};
+
+/* The original panel revision's table, as the included tree (stated for the device data's panel check). */
+&panel {
+	compatible = "anbernic,rg40xx-panel", "panel-mipi-dpi-spi";
+};
