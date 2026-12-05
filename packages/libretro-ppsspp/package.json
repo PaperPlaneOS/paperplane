@@ -1,45 +1,181 @@
 {
-  "comment": "PPSSPP, a libretro core of the custom menu (ppsspp_libretro.so), and the files it reads from RetroArch's system folder (ppsspp-system.tar, its PPSSPP/ folder): the pinned upstream release source (its submodules in it, ffmpeg's source among them), PaperPlane's patches (packages/libretro-ppsspp/patches, in number order, exactly), built per chip by tools/pkg.py (libretro-ppsspp:rk3326, libretro-ppsspp:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core. Expected outputs: packages/libretro/pins.json and its lock.",
+  "comment": "PPSSPP, a libretro core of the custom menu (ppsspp_libretro.so), and the files it reads from RetroArch's system folder (ppsspp-system.tar, its PPSSPP/ folder): PPSSPP's master branch at a pinned commit and the submodules the libretro build uses, each at the commit that commit names, built per chip by tools/pkg.py (libretro-ppsspp:rk3326, libretro-ppsspp:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core. Expected outputs: packages/libretro/pins.json and its lock.",
   "format": 1,
   "name": "libretro-ppsspp",
-  "version": "1.20.4",
-  "licence": "GPL-2.0-or-later (LICENSE.TXT; PSPSDK parts BSD-3-Clause, in LICENSE.TXT); its ext/libkirk GPL-3.0-or-later and ext/xbrz GPL (file headers), so the core as built is GPL-3.0-or-later; its ffmpeg 3.0.2 (ffmpeg/, built without --enable-gpl) LGPL-2.1-or-later (ffmpeg/LICENSE.md)",
-  "source": {
-    "name": "ppsspp",
-    "repo": "https://github.com/hrydgard/ppsspp",
-    "commit": "fa50bb1976065c4f8b1b47af227d367fe9771555",
-    "tag": "v1.20.4",
-    "file": "ppsspp-1.20.4.tar.xz",
-    "url": "https://github.com/hrydgard/ppsspp/releases/download/v1.20.4/ppsspp-1.20.4.tar.xz",
-    "sha256": "4de21db3105d9d81a465a8a7e78c68ee3c0e0bf6597d1c1d530f7555f3ad8b31",
-    "licence": "GPL-2.0-or-later (LICENSE.TXT); ext/libkirk GPL-3.0-or-later; ffmpeg/ LGPL-2.1-or-later (ffmpeg/LICENSE.md)"
-  },
-  "note": "The release's source archive (ppsspp-1.20.4.tar.xz, the v1.20.4 tag with every submodule), not a GitHub tag archive, which has no submodules. ffmpeg/ holds ffmpeg's source and no built library for linux/aarch64: build.sh builds it. The system files' fonts (assets/flash0/font/*.pgf) carry no licence of their own: they are in PPSSPP's repository, made by its contributors with pgftool from TTF fonts the repository does not name (THIRD_PARTY.md).",
-  "patches": [
+  "version": "ad7d2994573f",
+  "licence": "GPL-2.0-or-later (LICENSE.TXT; PSPSDK parts BSD-3-Clause, in LICENSE.TXT); its ext/libkirk GPL-3.0-or-later, ext/xbrz GPL and ext/aemu_postoffice GPL-3.0-or-later (file headers), so the core as built is GPL-3.0-or-later; its FFmpeg 3.0.2 parts (ext/ffmpeg, nothing GPL enabled) LGPL-2.1-or-later (ext/ffmpeg/LICENSE.md)",
+  "sources": [
     {
-      "file": "0001-unload-during-boot.patch",
-      "fuzz": 0,
-      "origin": {
-        "by": "ours"
-      },
-      "what": "libretro/libretro.cpp retro_unload_game: a game still booting waits for its boot to end before the shutdown, which does not wait for the loading thread (a quit during a game's boot ended RetroArch with a segmentation fault)"
+      "name": "ppsspp",
+      "repo": "https://github.com/hrydgard/ppsspp",
+      "commit": "ad7d2994573f1778f20d14fb0f503e4a87c9015d",
+      "file": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+      "url": "https://codeload.github.com/hrydgard/ppsspp/tar.gz/ad7d2994573f1778f20d14fb0f503e4a87c9015d",
+      "sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+      "licence": "GPL-2.0-or-later (LICENSE.TXT); ext/libkirk GPL-3.0-or-later; ext/ffmpeg LGPL-2.1-or-later (ext/ffmpeg/LICENSE.md)"
     },
     {
-      "file": "0002-audio-buffer-hand-over.patch",
-      "fuzz": 0,
-      "origin": {
-        "by": "ours"
-      },
-      "what": "libretro/libretro.cpp: the PSP's sound, mixed on the emulation thread, appended under a mutex and handed to RetroArch from a swapped second buffer, so nothing mixed during RetroArch's sound write is lost (the same race upstream fixed after 1.20.4, hrydgard/ppsspp 00f5f4fc); what was mixed is handed over also when no frame is ready"
+      "name": "ppsspp_libretro_common",
+      "repo": "https://github.com/libretro/libretro-common",
+      "commit": "4ed412f88fedd38750c898f75178b4f7d15274fb",
+      "file": "ppsspp_libretro_common-4ed412f88fedd38750c898f75178b4f7d15274fb.tar.gz",
+      "url": "https://codeload.github.com/libretro/libretro-common/tar.gz/4ed412f88fedd38750c898f75178b4f7d15274fb",
+      "sha256": "4d4e8be52a3022b82c9170bf5cea78ad6c3309d4f23d15b6390432b6452c8f54",
+      "licence": "MIT (file headers)",
+      "submodule_of": "ppsspp",
+      "path": "libretro/libretro-common"
+    },
+    {
+      "name": "ppsspp_armips",
+      "repo": "https://github.com/Kingcom/armips",
+      "commit": "62adab4ef30da765f5cf22a451eb08a59c54dc8b",
+      "file": "ppsspp_armips-62adab4ef30da765f5cf22a451eb08a59c54dc8b.tar.gz",
+      "url": "https://codeload.github.com/Kingcom/armips/tar.gz/62adab4ef30da765f5cf22a451eb08a59c54dc8b",
+      "sha256": "f7a65102febb4811a336a06e6d93c7e84cc86548182d54e1b1b4e2bffe562f56",
+      "licence": "MIT (LICENSE.txt)",
+      "submodule_of": "ppsspp",
+      "path": "ext/armips"
+    },
+    {
+      "name": "ppsspp_armips_filesystem",
+      "repo": "https://github.com/Kingcom/filesystem",
+      "commit": "3f1c185ab414e764c694b8171d1c4d8c5c437517",
+      "file": "ppsspp_armips_filesystem-3f1c185ab414e764c694b8171d1c4d8c5c437517.tar.gz",
+      "url": "https://codeload.github.com/Kingcom/filesystem/tar.gz/3f1c185ab414e764c694b8171d1c4d8c5c437517",
+      "sha256": "cc1c5439d29031477868bdea25b68b4210dc8ed018bb63a65e708afe405db4e1",
+      "licence": "MIT (LICENSE)",
+      "submodule_of": "ppsspp_armips",
+      "path": "ext/armips/ext/filesystem"
+    },
+    {
+      "name": "ppsspp_glslang",
+      "repo": "https://github.com/hrydgard/glslang",
+      "commit": "50e0708ec3a5c16020c4f845c654b80b8edb80bd",
+      "file": "ppsspp_glslang-50e0708ec3a5c16020c4f845c654b80b8edb80bd.tar.gz",
+      "url": "https://codeload.github.com/hrydgard/glslang/tar.gz/50e0708ec3a5c16020c4f845c654b80b8edb80bd",
+      "sha256": "15941716c09bdb476e8eefcec24b8c8359e5e7bca3bfebe648b6a2206689c485",
+      "licence": "BSD-3-Clause and others (LICENSE.txt)",
+      "submodule_of": "ppsspp",
+      "path": "ext/glslang"
+    },
+    {
+      "name": "ppsspp_spirv_cross",
+      "repo": "https://github.com/KhronosGroup/SPIRV-Cross",
+      "commit": "f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7",
+      "file": "ppsspp_spirv_cross-f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7.tar.gz",
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7",
+      "sha256": "92b0458889ed77eac9892b3be5a41e3cf716849fd90f39632e159e555abf3d03",
+      "licence": "Apache-2.0 (LICENSE)",
+      "submodule_of": "ppsspp",
+      "path": "ext/SPIRV-Cross"
+    },
+    {
+      "name": "ppsspp_rcheevos",
+      "repo": "https://github.com/RetroAchievements/rcheevos",
+      "commit": "eea6461f172d37d36b0d56568f13a505e0a9fd86",
+      "file": "ppsspp_rcheevos-eea6461f172d37d36b0d56568f13a505e0a9fd86.tar.gz",
+      "url": "https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/eea6461f172d37d36b0d56568f13a505e0a9fd86",
+      "sha256": "b7ef4553facaf2fc05d0231e0df6d5d19ac7f140dd47fa40b396107dad5618b0",
+      "licence": "MIT (LICENSE)",
+      "submodule_of": "ppsspp",
+      "path": "ext/rcheevos"
+    },
+    {
+      "name": "ppsspp_libchdr",
+      "repo": "https://github.com/rtissera/libchdr",
+      "commit": "47d794151b2b64f6aba60304e6480f4f5a2bc24b",
+      "file": "ppsspp_libchdr-47d794151b2b64f6aba60304e6480f4f5a2bc24b.tar.gz",
+      "url": "https://codeload.github.com/rtissera/libchdr/tar.gz/47d794151b2b64f6aba60304e6480f4f5a2bc24b",
+      "sha256": "ee1131e748a2c7d7559b7054540ebe49637433901f92071560df52e369f7c7af",
+      "licence": "BSD-3-Clause (LICENSE.txt); its deps/ their own (LZMA SDK public domain, zlib Zlib, zstd BSD-3-Clause)",
+      "submodule_of": "ppsspp",
+      "path": "ext/libchdr"
+    },
+    {
+      "name": "ppsspp_zstd",
+      "repo": "https://github.com/facebook/zstd",
+      "commit": "916e8e70b33317d469a41ee837e47317807815c8",
+      "file": "ppsspp_zstd-916e8e70b33317d469a41ee837e47317807815c8.tar.gz",
+      "url": "https://codeload.github.com/facebook/zstd/tar.gz/916e8e70b33317d469a41ee837e47317807815c8",
+      "sha256": "c6fef18ad5398c2d09fdacc58955ba5e8a088494b876aad9d8bb4d7258ead641",
+      "licence": "BSD-3-Clause or GPL-2.0 (LICENSE, COPYING)",
+      "submodule_of": "ppsspp",
+      "path": "ext/zstd"
+    },
+    {
+      "name": "ppsspp_cpu_features",
+      "repo": "https://github.com/google/cpu_features",
+      "commit": "fd4ffc1632db7b4e763bd28ffa6fc9d761cf3587",
+      "file": "ppsspp_cpu_features-fd4ffc1632db7b4e763bd28ffa6fc9d761cf3587.tar.gz",
+      "url": "https://codeload.github.com/google/cpu_features/tar.gz/fd4ffc1632db7b4e763bd28ffa6fc9d761cf3587",
+      "sha256": "60b2e0e7adfbf40f0c69fb77ad197440a8435532285a83b19f99b4f886cca67a",
+      "licence": "Apache-2.0 (LICENSE)",
+      "submodule_of": "ppsspp",
+      "path": "ext/cpu_features"
+    },
+    {
+      "name": "ppsspp_lua",
+      "repo": "https://github.com/hrydgard/ppsspp-lua",
+      "commit": "7648485f14e8e5ee45e8e39b1eb4d3206dbd405a",
+      "file": "ppsspp_lua-7648485f14e8e5ee45e8e39b1eb4d3206dbd405a.tar.gz",
+      "url": "https://codeload.github.com/hrydgard/ppsspp-lua/tar.gz/7648485f14e8e5ee45e8e39b1eb4d3206dbd405a",
+      "sha256": "ee31027159979d7be564e19710e10339179992f6d663d38337e78340dd31987b",
+      "licence": "MIT (lua.h)",
+      "submodule_of": "ppsspp",
+      "path": "ext/lua"
+    },
+    {
+      "name": "ppsspp_aemu_postoffice",
+      "repo": "https://github.com/Kethen/aemu_postoffice",
+      "commit": "5605688fa5b5c8d44934b726a01e0a4cb938bb50",
+      "file": "ppsspp_aemu_postoffice-5605688fa5b5c8d44934b726a01e0a4cb938bb50.tar.gz",
+      "url": "https://codeload.github.com/Kethen/aemu_postoffice/tar.gz/5605688fa5b5c8d44934b726a01e0a4cb938bb50",
+      "sha256": "d2e1dbad2b6909df183b2163092509b0f22a94d6e995e8cfa56c07d587a61bdf",
+      "licence": "GPL-3.0-or-later (LICENSE; file headers)",
+      "submodule_of": "ppsspp",
+      "path": "ext/aemu_postoffice"
+    },
+    {
+      "name": "ppsspp_rapidjson",
+      "repo": "https://github.com/Tencent/rapidjson",
+      "commit": "73063f5002612c6bf64fe24f851cd5cc0d83eef9",
+      "file": "ppsspp_rapidjson-73063f5002612c6bf64fe24f851cd5cc0d83eef9.tar.gz",
+      "url": "https://codeload.github.com/Tencent/rapidjson/tar.gz/73063f5002612c6bf64fe24f851cd5cc0d83eef9",
+      "sha256": "896eb817fb2bc62a0a84ca65fac3e3c385b410e6dbf70d69c411e25776663e39",
+      "licence": "MIT (license.txt)",
+      "submodule_of": "ppsspp",
+      "path": "ext/rapidjson"
+    },
+    {
+      "name": "ppsspp_openxr_sdk",
+      "repo": "https://github.com/KhronosGroup/OpenXR-SDK",
+      "commit": "be392bf6949adeeabad5082aa79d12aacbda781f",
+      "file": "ppsspp_openxr_sdk-be392bf6949adeeabad5082aa79d12aacbda781f.tar.gz",
+      "url": "https://codeload.github.com/KhronosGroup/OpenXR-SDK/tar.gz/be392bf6949adeeabad5082aa79d12aacbda781f",
+      "sha256": "f91007ec5cd5380184678cb282353a6b97b6ba2278ef4911e217472186a31762",
+      "licence": "Apache-2.0 OR MIT (include/openxr headers; LICENSE). Its headers only: Common/VR compiles against them; nothing of it is linked",
+      "submodule_of": "ppsspp",
+      "path": "ext/OpenXR-SDK"
+    },
+    {
+      "name": "ppsspp_miniupnp",
+      "repo": "https://github.com/miniupnp/miniupnp",
+      "commit": "27d13ca9beeb5541f5fbf11959dced03dac39972",
+      "file": "ppsspp_miniupnp-27d13ca9beeb5541f5fbf11959dced03dac39972.tar.gz",
+      "url": "https://codeload.github.com/miniupnp/miniupnp/tar.gz/27d13ca9beeb5541f5fbf11959dced03dac39972",
+      "sha256": "a07a32b2db1f6c5f2823847d47ba6e326b08fbcfe78690801fda9c3aeddf25a3",
+      "licence": "BSD-3-Clause (LICENSE). Its headers only: Core/Util/PortManager.h includes them; UPnP is off (USE_MINIUPNPC), nothing of it is linked",
+      "submodule_of": "ppsspp",
+      "path": "ext/miniupnp"
     }
   ],
+  "note": "GitHub archives of the pinned commits, which carry no submodules: the ones the libretro build uses are their own sources, unpacked at their paths (build.sh). Left out, as the libretro build on Linux does not use them: pspautotests and frametests (tests), assets/debugger (the standalone emulator's web debugger), ext/discord-rpc, ext/freetype (only the atlas tool), ext/nanosvg (the standalone UI), ext/libadrenotools and ext/oboe (Android). FFmpeg is PPSSPP's own copy of the parts it uses (ext/ffmpeg, FFmpeg 3.0.2 with PPSSPP's changes, ext/ffmpeg/README.md), built by PPSSPP's CMake (ext/ffmpeg-build) with nothing GPL enabled. Master already has the two fixes PaperPlane patched into 1.20.4: retro_unload_game waits for a boot in progress (libretro/libretro.cpp, FinishPendingBoot) and the sound buffer's lock (hrydgard/ppsspp 00f5f4fc and b71fbaeb). The system files' fonts (assets/flash0/font/*.pgf) carry no licence of their own: they are in PPSSPP's repository, made by its contributors with pgftool from TTF fonts the repository does not name (THIRD_PARTY.md).",
   "build": {
     "sdk": "glibc",
     "set": "retroarch",
     "script": "packages/libretro-ppsspp/build.sh",
     "inputs": [
-      "packages/libretro/core.sh",
-      "packages/libretro-ppsspp/patches"
+      "packages/libretro/core.sh"
     ],
     "deps": [
       {

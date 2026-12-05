@@ -232,7 +232,7 @@ class FrontendPackages(unittest.TestCase):
     chip each, and every chip's output locked."""
 
     def test_retroarch_s_patches_in_number_order_with_their_origin(self):
-        for name in ("retroarch", "libretro-flycastvl", "libretro-ppsspp"):
+        for name in ("retroarch", "libretro-flycastvl"):
             folder = os.path.join(ROOT, "packages", name, "patches")
             files = sorted(os.listdir(folder))
             self.assertEqual([p["file"] for p in pkg.load(f"{name}:h700")["patches"]], files, name)
