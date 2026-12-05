@@ -2010,6 +2010,13 @@ class TestBootGate(unittest.TestCase):
             kmsg = fx.read("dev/kmsg")
             self.assertIn(f"pp_shutdown: {action} -f now", kmsg)
             self.assertIn("record=none", kmsg)
+            # The step's word alone: the help for a stuck screen is for test boots.
+            screen = fx.read("dev/tty1")
+            self.assertRegex(screen, r"\033\[H\n [^\n]*\.\.\.\n", action)
+            if action == "poweroff":
+                self.assertIn("\033[H\n Powering off...\n", screen)
+            self.assertNotIn("20 seconds", screen, action)
+            self.assertNotIn("film the screen", screen, action)
 
     def test_a_plain_power_off_after_the_cache_runs_no_logger(self):
         fx = self.fixture()
@@ -2028,6 +2035,8 @@ class TestBootGate(unittest.TestCase):
         self.assertIn("record=shutdown-poweroff\n", text)
         self.assertIn("testlog=on\n", text)
         self.assertIn("== state before the power-off or reboot ==", text)
+        self.assertIn("\033[H\n Powering off...\n\n If nothing changes within 20 seconds this step failed.\n"
+                      " Please film the screen, then hold POWER or wait for the battery.\n", fx.read("dev/tty1"))
         self.assertIn("busybox poweroff -f", fx.commands())
 
 

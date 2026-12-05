@@ -573,8 +573,10 @@ if [ -e "$RUN_DIR/t_settled" ]; then settled_at_start=1; else settled_at_start=0
 kmsg "pp_shutdown: $action start uptime=$UPTIME_NOW settled=$([ "$settled_at_start" = 1 ] && echo before || echo not_yet)"
 # The captures are read only for the boot record: on a test boot, or after a failure (record_on).
 record_on && capture_request
-printf '\033[0m\033[r\033[2J\033[H\n %s...\n\n If nothing changes within 20 seconds this step failed.\n Please film the screen, then hold POWER or wait for the battery.\n' \
-    "$word" >>"$TTY" 2>/dev/null
+# The step's word; a test boot (pp_testlog=1) adds what to do if the screen stays.
+printf '\033[0m\033[r\033[2J\033[H\n %s...\n' "$word" >>"$TTY" 2>/dev/null
+testlog_on && printf '\n If nothing changes within 20 seconds this step failed.\n Please film the screen, then hold POWER or wait for the battery.\n' \
+    >>"$TTY" 2>/dev/null
 
 powercut_prepare
 # The radios' time is counted from here: the watchdog's start.
