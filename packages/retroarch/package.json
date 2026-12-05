@@ -36,6 +36,9 @@
      "test": "the menu's tests/run_smoke_retroarch_pads.sh"},
     {"file": "0008-game-switcher.patch", "fuzz": 0, "origin": {"by": "ours"},
      "what": "one save for every quit that saves a game: the game switcher's exit save (with $PP_SWITCHER_FRAME, the menu's launch, \"Game switcher\" on, and no resume request: the auto state <game>.state.auto and the last frame) and the resume request's (0003's: the menu's switch of output and its power-off; its own writer replaced). The game's sound closed once no push from the core is under way (a core's own thread may push), the state as RZIP at level 1 on up to four threads (its parts' ms in the line) and the frame on a worker thread, a Saving screen fading in only for a save still running after 500 ms (the resume request's only with its label line); without the variable or a request nothing changes. The resume hold puts a software core's first frame after the load up at once",
+     "test": "the menu's tests/run_smoke_retroarch_resume.sh"},
+    {"file": "0009-alsa-stream-figures.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "audio/drivers/alsa.c: a PP_AUDIO line when the PCM closes (time open, frames written, rate, underruns, time waited, buffer and period), which the menu copies into its log as game_audio",
      "test": "the menu's tests/run_smoke_retroarch_resume.sh"}
   ],
   "build": {

@@ -1,0 +1,122 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, every chip: RetroArch's ALSA driver ("alsa", the games' driver except Dreamcast's alsathread) writes one
+line with the stream's figures when it closes the PCM, so a card's logs show whether a game's sound ran short.
+
+What: audio/drivers/alsa.c. alsa_t gets the open time, the frames written, the time spent in snd_pcm_wait() and the
+underruns that pp_alsa_recover() (0002) recovered; alsa_free() prints, on stderr (RetroArch's log, which the menu reads
+after the game and copies the line from, as its game_audio line):
+  PP_AUDIO driver=alsa ms=<open> frames=<written> hz=<rate> xruns=<underruns> events=<0002's count> wait_ms=<waited>
+           buffer=<frames> period=<frames>
+frames against ms * hz says whether the core fed the sound in real time; xruns how often the buffer ran dry;
+wait_ms how long the main loop waited for room (a core ahead of real time waits; one behind does not).
+Two clock reads around each snd_pcm_wait() and a sum per write; nothing else changes.
+
+Applied after 0002-alsa-recover.patch (whose counters and clock it uses) by every chip's build, under the same
+patch.log rule. Against RetroArch v1.22.2 (69a4f0ea) with 0001-0008 applied.
+
+--- a/audio/drivers/alsa.c
++++ b/audio/drivers/alsa.c
+@@ -18,6 +18,7 @@
+ #include <stdlib.h>
+ #include <poll.h> /* PaperPlane */
+ #include <time.h> /* PaperPlane */
++#include <stdio.h> /* PaperPlane */
+ 
+ #include <lists/string_list.h>
+ #include <string/stdstring.h>
+@@ -309,6 +310,12 @@
+    unsigned pp_events;        /* recoveries, timed-out waits and give-ups so far */
+    unsigned pp_skipped;       /* of those, not logged since the last line */
+    long long pp_last_log_ms;  /* CLOCK_MONOTONIC time of the last line, -1: none yet */
++   /* PaperPlane: the stream's figures for its PP_AUDIO line (pp_alsa_stats()) */
++   long long pp_open_us;           /* CLOCK_MONOTONIC at the open */
++   unsigned long long pp_frames;   /* frames written */
++   unsigned long long pp_wait_us;  /* time spent in snd_pcm_wait() */
++   unsigned pp_xruns;              /* underruns recovered */
++   unsigned pp_hz;                 /* the stream's rate */
+ } alsa_t;
+ 
+ /* PaperPlane: recovery from a suspended or broken PCM.
+@@ -330,6 +337,14 @@
+ #define PP_ALSA_MAX_TRIES    3
+ #define PP_ALSA_RESUME_TRIES 5    /* snd_pcm_resume() returning -EAGAIN, 20 ms apart */
+ #define PP_ALSA_LOG_GAP_MS   1000
++
++static long long pp_alsa_now_us(void)
++{
++   struct timespec ts;
++   if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
++      return 0;
++   return (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
++}
+ 
+ static long long pp_alsa_now_ms(void)
+ {
+@@ -397,6 +412,7 @@
+    }
+    else if (err == -EPIPE)
+    {
++      alsa->pp_xruns++;
+       did = "prepare";
+       rc  = snd_pcm_recover(alsa->pcm, err, 1);
+    }
+@@ -483,6 +499,8 @@
+          ms = PP_ALSA_WAIT_MAX_MS;
+       alsa->pp_wait_ms     = (int)ms;
+       alsa->pp_last_log_ms = -1;
++      alsa->pp_open_us     = pp_alsa_now_us();
++      alsa->pp_hz          = hz;
+       RARCH_LOG("[ALSA] PaperPlane: wait limit %d ms (%d periods of %lu frames at %u Hz).\n",
+             alsa->pp_wait_ms, PP_ALSA_WAIT_PERIODS,
+             (unsigned long)alsa->stream_info.period_frames, hz);
+@@ -609,7 +627,11 @@
+          }
+ 
+          /* PaperPlane: a limit in place of -1 (for ever) */
+-         rc = snd_pcm_wait(alsa->pcm, alsa->pp_wait_ms);
++         {
++            long long t0 = pp_alsa_now_us();
++            rc = snd_pcm_wait(alsa->pcm, alsa->pp_wait_ms);
++            alsa->pp_wait_us += (unsigned long long)(pp_alsa_now_us() - t0);
++         }
+ 
+          /* PaperPlane: timed out; the state is checked again above */
+          if (rc == 0)
+@@ -670,6 +692,7 @@
+       }
+    }
+ 
++   alsa->pp_frames += (unsigned long long)_len; /* PaperPlane: pp_alsa_stats() */
+    return _len;
+ }
+ 
+@@ -707,12 +730,28 @@
+    alsa->nonblock = state;
+ }
+ 
++/* PaperPlane: one line on stderr (the log) when the stream closes, which the menu copies into its own log:
++ *   PP_AUDIO driver=alsa ms=<open> frames=<written> hz=<rate> xruns=<underruns> events=<n> wait_ms=<in waits>
++ *            buffer=<frames> period=<frames>
++ * frames against ms * hz says whether the game fed the sound in real time (a core that falls behind writes fewer);
++ * xruns counts the underruns recovered, wait_ms the time the main loop waited for room. */
++static void pp_alsa_stats(alsa_t *alsa)
++{
++   long long ms = alsa->pp_open_us ? (pp_alsa_now_us() - alsa->pp_open_us) / 1000 : -1;
++   fprintf(stderr, "PP_AUDIO driver=alsa ms=%lld frames=%llu hz=%u xruns=%u events=%u wait_ms=%llu buffer=%lu "
++         "period=%lu\n", ms, alsa->pp_frames, alsa->pp_hz, alsa->pp_xruns, alsa->pp_events,
++         alsa->pp_wait_us / 1000, (unsigned long)alsa->stream_info.buffer_size,
++         (unsigned long)alsa->stream_info.period_frames);
++}
++
+ static void alsa_free(void *data)
+ {
+    alsa_t *alsa = (alsa_t*)data;
+ 
+    if (alsa)
+    {
++      if (alsa->pcm)
++         pp_alsa_stats(alsa); /* PaperPlane */
+       alsa_free_pcm(alsa->pcm);
+ 
+       snd_config_update_free_global();
