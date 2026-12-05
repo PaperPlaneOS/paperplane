@@ -1,0 +1,93 @@
+Origin: ours (PaperPlane).
+SDL, OpenGL: an opaque back buffer, and frames counted for PaperPlane's launcher
+
+Before each swap the default framebuffer's alpha channel is cleared to 1 (the
+colour channels and the state are kept). SDL's KMSDRM driver scans out
+ARGB8888 buffers, and the H700's display engine blends an opaque plane by its
+pixels' alpha over a black background (Linux 7.2 sun8i_ui_layer.c,
+ALPHA_MODE_PIXEL): PPSSPP leaves alpha 0, which showed as a black screen.
+
+After each swap the swap is counted: "PP_PSP first_frame" on stderr after the
+first, and the count written into the file $PP_PSP_BEAT (tmpfs) at the first
+and every 30th, which PaperPlane's launcher reads to end a PPSSPP that stops
+presenting. Nothing is written without the variable.
+
+--- a/SDL/SDLGLGraphicsContext.cpp
++++ b/SDL/SDLGLGraphicsContext.cpp
+@@ -1,7 +1,65 @@
+ #include <vector>
+ 
+ #include "SDLGLGraphicsContext.h"
++
++#include <cstdio>
++#include <cstdlib>
++#include <fcntl.h>
++#include <unistd.h>
++#include "Common/GPU/OpenGL/GLCommon.h"
++
++// PaperPlane: before each swap the back buffer's alpha channel is set to 1. SDL's KMSDRM driver scans out ARGB8888
++// buffers, and a display engine that blends an opaque plane by its pixels' alpha (the H700's sun8i, ALPHA_MODE_PIXEL)
++// over a black background shows the alpha 0 PPSSPP leaves as black. A clear of the alpha channel only, with the scissor
++// off; the state it changes is put back.
++static void PPOpaqueBackBuffer() {
++	GLint fb = 0;
++	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
++	if (fb != 0)
++		glBindFramebuffer(GL_FRAMEBUFFER, 0);
++	GLboolean mask[4];
++	GLfloat clear[4];
++	glGetBooleanv(GL_COLOR_WRITEMASK, mask);
++	glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
++	const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
++	if (scissor)
++		glDisable(GL_SCISSOR_TEST);
++	glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
++	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++	glClear(GL_COLOR_BUFFER_BIT);
++	glColorMask(mask[0], mask[1], mask[2], mask[3]);
++	glClearColor(clear[0], clear[1], clear[2], clear[3]);
++	if (scissor)
++		glEnable(GL_SCISSOR_TEST);
++	if (fb != 0)
++		glBindFramebuffer(GL_FRAMEBUFFER, fb);
++}
+ 
++// PaperPlane: frames shown, for PaperPlane's launcher, which ends a PPSSPP that stops presenting: "PP_PSP first_frame"
++// on stderr after the first swap, and the number of swaps in the file $PP_PSP_BEAT (tmpfs) at the first swap and every
++// 30th. Nothing without the variable.
++static void PPFrameBeat() {
++	static int fd = -2;
++	static unsigned int swaps = 0;
++	if (fd == -2) {
++		const char *path = getenv("PP_PSP_BEAT");
++		fd = path && *path ? open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644) : -1;
++	}
++	swaps++;
++	if (swaps == 1) {
++		fprintf(stderr, "PP_PSP first_frame\n");
++		fflush(stderr);
++	}
++	if (fd >= 0 && (swaps == 1 || swaps % 30 == 0)) {
++		char text[24];
++		int len = snprintf(text, sizeof(text), "%10u\n", swaps);
++		if (pwrite(fd, text, len, 0) < 0) {
++			close(fd);
++			fd = -1;
++		}
++	}
++}
++
+ #include "Common/GPU/OpenGL/GLFeatures.h"
+ #include "Common/GPU/thin3d_create.h"
+ 
+@@ -506,8 +564,10 @@
+ 		else
+ 			SDL_GL_SwapWindow(window_);
+ #else
++		PPOpaqueBackBuffer();
+ 		SDL_GL_SwapWindow(window_);
+ #endif
++		PPFrameBeat();
+ 	});
+ 	renderManager_->SetSwapIntervalFunction([&](int interval) {
+ 		INFO_LOG(Log::G3D, "SDL SwapInterval: %d", interval);

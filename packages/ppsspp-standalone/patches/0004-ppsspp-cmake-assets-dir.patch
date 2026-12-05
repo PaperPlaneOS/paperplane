@@ -1,0 +1,26 @@
+Origin: ours (PaperPlane).
+CMake: the first assets folder from PP_ASSETS_DIR
+
+PaperPlane's libretro core reads PPSSPP's shared files (compat.ini, the
+language files, the PSP's fonts in flash0/, ppge_atlas, redump.csv and the
+others of its ppsspp-system.tar) from RetroArch's system folder, PPSSPP/. With
+PP_ASSETS_DIR set to that folder, the standalone emulator reads the same files
+there (UI/NativeApp.cpp registers ASSETS_DIR first, then the folder beside the
+program), so the image holds one copy. Without it nothing changes.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -115,7 +115,12 @@
+ include(CheckCXXSourceCompiles)
+ include(GNUInstallDirs)
+ 
+-add_compile_definitions(ASSETS_DIR="${CMAKE_INSTALL_FULL_DATADIR}/ppsspp/assets/")
++# PaperPlane: PP_ASSETS_DIR, when set, is the first assets folder (the files PaperPlane's libretro core also reads).
++if(PP_ASSETS_DIR)
++	add_compile_definitions(ASSETS_DIR="${PP_ASSETS_DIR}")
++else()
++	add_compile_definitions(ASSETS_DIR="${CMAKE_INSTALL_FULL_DATADIR}/ppsspp/assets/")
++endif()
+ 
+ if(OPENXR AND NOT ARMV7_DEVICE)
+ 	add_compile_definitions(OPENXR)

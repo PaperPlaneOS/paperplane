@@ -1,0 +1,285 @@
+{
+  "comment": "Standalone PPSSPP (PPSSPPSDL), the PSP emulator the custom menu runs in place of RetroArch's PPSSPP core when Settings > PSP emulator is Standalone: the libretro core's PPSSPP commit (packages/libretro-ppsspp, the same pins for every source the two share) with nanosvg (its UI), on SDL3 3.4.22 linked in (KMSDRM with OpenGL ES, ALSA, evdev joysticks without udev), PaperPlane's patches (patches/, one series in number order, exactly: 0001-sdl3-* to SDL3, then 0003-ppsspp-* on to PPSSPP). Built per chip by tools/pkg.py (ppsspp-standalone:rk3326, ppsspp-standalone:h700) into the build cache: build.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. One output, ppsspp-standalone.tar: the program, the assets the libretro core's system files do not have (the shared ones are read from /frontend/paperplane/system/PPSSPP/, patch 0004) and the licences; the menu packs it under /frontend/paperplane/ppsspp (its scripts/stage_packages.py). The build's record and the expected outputs: packages/ppsspp-standalone/pins.json and its lock.",
+  "format": 1,
+  "name": "ppsspp-standalone",
+  "version": "ad7d2994573f",
+  "licence": "GPL-2.0-or-later (LICENSE.TXT); its ext/libkirk GPL-3.0-or-later, ext/xbrz GPL and ext/aemu_postoffice GPL-3.0-or-later (file headers), so the program as built is GPL-3.0-or-later; its FFmpeg 3.0.2 parts (ext/ffmpeg, nothing GPL enabled) LGPL-2.1-or-later; SDL3 (linked in) and nanosvg Zlib; PaperPlane's patches GPL-2.0-or-later, as PPSSPP, and Zlib for SDL3's",
+  "sources": [
+    {
+      "name": "ppsspp",
+      "repo": "https://github.com/hrydgard/ppsspp",
+      "commit": "ad7d2994573f1778f20d14fb0f503e4a87c9015d",
+      "file": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+      "url": "https://codeload.github.com/hrydgard/ppsspp/tar.gz/ad7d2994573f1778f20d14fb0f503e4a87c9015d",
+      "sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+      "licence": "GPL-2.0-or-later (LICENSE.TXT); ext/libkirk GPL-3.0-or-later; ext/ffmpeg LGPL-2.1-or-later (ext/ffmpeg/LICENSE.md)"
+    },
+    {
+      "name": "ppsspp_armips",
+      "repo": "https://github.com/Kingcom/armips",
+      "commit": "62adab4ef30da765f5cf22a451eb08a59c54dc8b",
+      "file": "ppsspp_armips-62adab4ef30da765f5cf22a451eb08a59c54dc8b.tar.gz",
+      "url": "https://codeload.github.com/Kingcom/armips/tar.gz/62adab4ef30da765f5cf22a451eb08a59c54dc8b",
+      "sha256": "f7a65102febb4811a336a06e6d93c7e84cc86548182d54e1b1b4e2bffe562f56",
+      "licence": "MIT (LICENSE.txt)",
+      "submodule_of": "ppsspp",
+      "path": "ext/armips"
+    },
+    {
+      "name": "ppsspp_armips_filesystem",
+      "repo": "https://github.com/Kingcom/filesystem",
+      "commit": "3f1c185ab414e764c694b8171d1c4d8c5c437517",
+      "file": "ppsspp_armips_filesystem-3f1c185ab414e764c694b8171d1c4d8c5c437517.tar.gz",
+      "url": "https://codeload.github.com/Kingcom/filesystem/tar.gz/3f1c185ab414e764c694b8171d1c4d8c5c437517",
+      "sha256": "cc1c5439d29031477868bdea25b68b4210dc8ed018bb63a65e708afe405db4e1",
+      "licence": "MIT (LICENSE)",
+      "submodule_of": "ppsspp_armips",
+      "path": "ext/armips/ext/filesystem"
+    },
+    {
+      "name": "ppsspp_glslang",
+      "repo": "https://github.com/hrydgard/glslang",
+      "commit": "50e0708ec3a5c16020c4f845c654b80b8edb80bd",
+      "file": "ppsspp_glslang-50e0708ec3a5c16020c4f845c654b80b8edb80bd.tar.gz",
+      "url": "https://codeload.github.com/hrydgard/glslang/tar.gz/50e0708ec3a5c16020c4f845c654b80b8edb80bd",
+      "sha256": "15941716c09bdb476e8eefcec24b8c8359e5e7bca3bfebe648b6a2206689c485",
+      "licence": "BSD-3-Clause and others (LICENSE.txt)",
+      "submodule_of": "ppsspp",
+      "path": "ext/glslang"
+    },
+    {
+      "name": "ppsspp_spirv_cross",
+      "repo": "https://github.com/KhronosGroup/SPIRV-Cross",
+      "commit": "f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7",
+      "file": "ppsspp_spirv_cross-f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7.tar.gz",
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7",
+      "sha256": "92b0458889ed77eac9892b3be5a41e3cf716849fd90f39632e159e555abf3d03",
+      "licence": "Apache-2.0 (LICENSE)",
+      "submodule_of": "ppsspp",
+      "path": "ext/SPIRV-Cross"
+    },
+    {
+      "name": "ppsspp_rcheevos",
+      "repo": "https://github.com/RetroAchievements/rcheevos",
+      "commit": "eea6461f172d37d36b0d56568f13a505e0a9fd86",
+      "file": "ppsspp_rcheevos-eea6461f172d37d36b0d56568f13a505e0a9fd86.tar.gz",
+      "url": "https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/eea6461f172d37d36b0d56568f13a505e0a9fd86",
+      "sha256": "b7ef4553facaf2fc05d0231e0df6d5d19ac7f140dd47fa40b396107dad5618b0",
+      "licence": "MIT (LICENSE)",
+      "submodule_of": "ppsspp",
+      "path": "ext/rcheevos"
+    },
+    {
+      "name": "ppsspp_libchdr",
+      "repo": "https://github.com/rtissera/libchdr",
+      "commit": "47d794151b2b64f6aba60304e6480f4f5a2bc24b",
+      "file": "ppsspp_libchdr-47d794151b2b64f6aba60304e6480f4f5a2bc24b.tar.gz",
+      "url": "https://codeload.github.com/rtissera/libchdr/tar.gz/47d794151b2b64f6aba60304e6480f4f5a2bc24b",
+      "sha256": "ee1131e748a2c7d7559b7054540ebe49637433901f92071560df52e369f7c7af",
+      "licence": "BSD-3-Clause (LICENSE.txt); its deps/ their own (LZMA SDK public domain, zlib Zlib, zstd BSD-3-Clause)",
+      "submodule_of": "ppsspp",
+      "path": "ext/libchdr"
+    },
+    {
+      "name": "ppsspp_zstd",
+      "repo": "https://github.com/facebook/zstd",
+      "commit": "916e8e70b33317d469a41ee837e47317807815c8",
+      "file": "ppsspp_zstd-916e8e70b33317d469a41ee837e47317807815c8.tar.gz",
+      "url": "https://codeload.github.com/facebook/zstd/tar.gz/916e8e70b33317d469a41ee837e47317807815c8",
+      "sha256": "c6fef18ad5398c2d09fdacc58955ba5e8a088494b876aad9d8bb4d7258ead641",
+      "licence": "BSD-3-Clause or GPL-2.0 (LICENSE, COPYING)",
+      "submodule_of": "ppsspp",
+      "path": "ext/zstd"
+    },
+    {
+      "name": "ppsspp_cpu_features",
+      "repo": "https://github.com/google/cpu_features",
+      "commit": "fd4ffc1632db7b4e763bd28ffa6fc9d761cf3587",
+      "file": "ppsspp_cpu_features-fd4ffc1632db7b4e763bd28ffa6fc9d761cf3587.tar.gz",
+      "url": "https://codeload.github.com/google/cpu_features/tar.gz/fd4ffc1632db7b4e763bd28ffa6fc9d761cf3587",
+      "sha256": "60b2e0e7adfbf40f0c69fb77ad197440a8435532285a83b19f99b4f886cca67a",
+      "licence": "Apache-2.0 (LICENSE)",
+      "submodule_of": "ppsspp",
+      "path": "ext/cpu_features"
+    },
+    {
+      "name": "ppsspp_lua",
+      "repo": "https://github.com/hrydgard/ppsspp-lua",
+      "commit": "7648485f14e8e5ee45e8e39b1eb4d3206dbd405a",
+      "file": "ppsspp_lua-7648485f14e8e5ee45e8e39b1eb4d3206dbd405a.tar.gz",
+      "url": "https://codeload.github.com/hrydgard/ppsspp-lua/tar.gz/7648485f14e8e5ee45e8e39b1eb4d3206dbd405a",
+      "sha256": "ee31027159979d7be564e19710e10339179992f6d663d38337e78340dd31987b",
+      "licence": "MIT (lua.h)",
+      "submodule_of": "ppsspp",
+      "path": "ext/lua"
+    },
+    {
+      "name": "ppsspp_aemu_postoffice",
+      "repo": "https://github.com/Kethen/aemu_postoffice",
+      "commit": "5605688fa5b5c8d44934b726a01e0a4cb938bb50",
+      "file": "ppsspp_aemu_postoffice-5605688fa5b5c8d44934b726a01e0a4cb938bb50.tar.gz",
+      "url": "https://codeload.github.com/Kethen/aemu_postoffice/tar.gz/5605688fa5b5c8d44934b726a01e0a4cb938bb50",
+      "sha256": "d2e1dbad2b6909df183b2163092509b0f22a94d6e995e8cfa56c07d587a61bdf",
+      "licence": "GPL-3.0-or-later (LICENSE; file headers)",
+      "submodule_of": "ppsspp",
+      "path": "ext/aemu_postoffice"
+    },
+    {
+      "name": "ppsspp_rapidjson",
+      "repo": "https://github.com/Tencent/rapidjson",
+      "commit": "73063f5002612c6bf64fe24f851cd5cc0d83eef9",
+      "file": "ppsspp_rapidjson-73063f5002612c6bf64fe24f851cd5cc0d83eef9.tar.gz",
+      "url": "https://codeload.github.com/Tencent/rapidjson/tar.gz/73063f5002612c6bf64fe24f851cd5cc0d83eef9",
+      "sha256": "896eb817fb2bc62a0a84ca65fac3e3c385b410e6dbf70d69c411e25776663e39",
+      "licence": "MIT (license.txt)",
+      "submodule_of": "ppsspp",
+      "path": "ext/rapidjson"
+    },
+    {
+      "name": "ppsspp_openxr_sdk",
+      "repo": "https://github.com/KhronosGroup/OpenXR-SDK",
+      "commit": "be392bf6949adeeabad5082aa79d12aacbda781f",
+      "file": "ppsspp_openxr_sdk-be392bf6949adeeabad5082aa79d12aacbda781f.tar.gz",
+      "url": "https://codeload.github.com/KhronosGroup/OpenXR-SDK/tar.gz/be392bf6949adeeabad5082aa79d12aacbda781f",
+      "sha256": "f91007ec5cd5380184678cb282353a6b97b6ba2278ef4911e217472186a31762",
+      "licence": "Apache-2.0 OR MIT (include/openxr headers; LICENSE). Its headers only: Common/VR compiles against them; nothing of it is linked",
+      "submodule_of": "ppsspp",
+      "path": "ext/OpenXR-SDK"
+    },
+    {
+      "name": "ppsspp_miniupnp",
+      "repo": "https://github.com/miniupnp/miniupnp",
+      "commit": "27d13ca9beeb5541f5fbf11959dced03dac39972",
+      "file": "ppsspp_miniupnp-27d13ca9beeb5541f5fbf11959dced03dac39972.tar.gz",
+      "url": "https://codeload.github.com/miniupnp/miniupnp/tar.gz/27d13ca9beeb5541f5fbf11959dced03dac39972",
+      "sha256": "a07a32b2db1f6c5f2823847d47ba6e326b08fbcfe78690801fda9c3aeddf25a3",
+      "licence": "BSD-3-Clause (LICENSE). Its headers only: Core/Util/PortManager.h includes them; UPnP is off (USE_MINIUPNPC), nothing of it is linked",
+      "submodule_of": "ppsspp",
+      "path": "ext/miniupnp"
+    },
+    {
+      "name": "ppsspp_nanosvg",
+      "repo": "https://github.com/hrydgard/nanosvg",
+      "commit": "478dbb8f7ed11c3d9b20b3986a8ee2283f483ef7",
+      "file": "ppsspp_nanosvg-478dbb8f7ed11c3d9b20b3986a8ee2283f483ef7.tar.gz",
+      "url": "https://codeload.github.com/hrydgard/nanosvg/tar.gz/478dbb8f7ed11c3d9b20b3986a8ee2283f483ef7",
+      "sha256": "0f5702795d506807c82a3d933827a3988cf4b9ffa6032cb67538de90791fc0a6",
+      "licence": "Zlib (LICENSE.txt)",
+      "submodule_of": "ppsspp",
+      "path": "ext/nanosvg"
+    },
+    {
+      "name": "sdl3",
+      "repo": "https://github.com/libsdl-org/SDL",
+      "tag": "release-3.4.22",
+      "commit": "4efb4a0d95e8187a77f2574d197e6843e483c5bf",
+      "file": "SDL3-3.4.22.tar.gz",
+      "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz",
+      "sha256": "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427",
+      "licence": "Zlib (LICENSE.txt)"
+    }
+  ],
+  "note": "The libretro core's sources and pins (packages/libretro-ppsspp) for everything both builds use, with ext/nanosvg, which the standalone UI draws its icons with, and without libretro/libretro-common. Left out as for the core: pspautotests, frametests, assets/debugger, ext/discord-rpc, ext/freetype, ext/libadrenotools and ext/oboe. SDL3 3.4.22 is the release archive, static and linked in: the image builder takes libraries from the root's default path only, and its needs (libasound, libdrm, libgbm; EGL and GLES opened at run time) are the root's. No SDL3_ttf, FreeType or fontconfig (patch 0003).",
+  "patches": [
+    {
+      "file": "0001-sdl3-joystick-buttons-only-gamepad-without-udev.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "SDL3: a gamepad of buttons only (the RG SP's, the RG34XX's) is a joystick without libudev; packages/sdl2/patches/0002 for SDL3"
+    },
+    {
+      "file": "0002-sdl3-kmsdrm-turn-the-picture-180-degrees-on-request.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "SDL3 KMSDRM: SDL_KMSDRM_ROTATION=180 turns every frame (the A10 Mini V4's panel); packages/sdl2/patches/0007 for SDL3, without the cursor"
+    },
+    {
+      "file": "0003-ppsspp-cmake-sdl3-ttf-optional.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "CMakeLists.txt: no SDL3_ttf with PP_NO_SDL3_TTF (the image has none): the UI draws its text from its font atlas"
+    },
+    {
+      "file": "0004-ppsspp-cmake-assets-dir.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "CMakeLists.txt: the first assets folder from PP_ASSETS_DIR: PPSSPP's shared files are read from the libretro core's system folder (one copy on the image)"
+    },
+    {
+      "file": "0005-ppsspp-second-instance-keeps-its-sound.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours",
+        "same_as": "ROCKNIX ppsspp-sa 001-do-not-mute.patch, ArkOS rk3326_core_builds ppsspp-patch-008 (GPL-2.0)"
+      },
+      "what": "Core/Config.cpp: a start after a killed instance keeps its sound (the instance count in shared memory is never lowered by a kill)"
+    },
+    {
+      "file": "0006-ppsspp-refresh-rate-fallback-and-no-cursor.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours",
+        "same_as": "cursor: ROCKNIX ppsspp-sa 003-disable-mouse.patch, ArkOS ppsspp-patch-001-disable-mouse.patch (GPL-2.0)"
+      },
+      "what": "SDL/SDLMain.cpp: an unknown refresh rate counts as 60 Hz (the emulator thread otherwise slept for ever); no mouse cursor"
+    },
+    {
+      "file": "0007-ppsspp-opaque-back-buffer-and-frame-beat.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "SDL/SDLGLGraphicsContext.cpp: the back buffer's alpha set to 1 before each swap (the H700's display blends by pixel alpha: alpha 0 showed black); swaps counted into $PP_PSP_BEAT for the launcher's watchdog"
+    }
+  ],
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/ppsspp-standalone/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh",
+      "packages/ppsspp-standalone/patches"
+    ],
+    "deps": [
+      {
+        "from": "packages/mesa/pins.json",
+        "key": "install.tarball",
+        "as": "mesa-install.tar.gz"
+      },
+      {
+        "from": "packages/debian-sets/games-glvnd.json",
+        "key": "tree",
+        "as": "glvnd"
+      },
+      {
+        "from": "packages/debian-sets/gl-build-debs.json",
+        "key": "tree",
+        "as": "gl-build"
+      }
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "ppsspp-standalone.tar"
+    ]
+  }
+}

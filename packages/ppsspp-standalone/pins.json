@@ -1,0 +1,37 @@
+{
+ "note": "Standalone PPSSPP's build record (packages/ppsspp-standalone/package.json): the output per chip (the tar the menu packs under /frontend/paperplane/ppsspp, its program's needed libraries), with the expected hashes in the lock (locks/packages/ppsspp-standalone/pins.json, tools/locks.py), checked by tools/pkg.py and by the menu's packer. A new build is a new lock, reviewed as a diff.",
+ "outputs": {
+  "rk3326": {
+   "package": "ppsspp-standalone",
+   "chip": "rk3326",
+   "output": "ppsspp-standalone.tar",
+   "needed": [
+    "libasound.so.2",
+    "libdrm.so.2",
+    "libgbm.so.1",
+    "libGLESv2.so.2",
+    "libEGL.so.1",
+    "libstdc++.so.6",
+    "libm.so.6",
+    "libgcc_s.so.1",
+    "libc.so.6"
+   ]
+  },
+  "h700": {
+   "package": "ppsspp-standalone",
+   "chip": "h700",
+   "output": "ppsspp-standalone.tar",
+   "needed": [
+    "libasound.so.2",
+    "libdrm.so.2",
+    "libgbm.so.1",
+    "libGLESv2.so.2",
+    "libEGL.so.1",
+    "libstdc++.so.6",
+    "libm.so.6",
+    "libgcc_s.so.1",
+    "libc.so.6"
+   ]
+  }
+ }
+}

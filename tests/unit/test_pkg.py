@@ -35,9 +35,11 @@ CORES = {"libretro-gpsp": "gpsp_libretro.so", "libretro-gambatte": "gambatte_lib
          "libretro-pokemini": "pokemini_libretro.so", "libretro-beetle-wswan": "mednafen_wswan_libretro.so",
          "libretro-parallel-n64": "parallel_n64_libretro.so", "libretro-flycastvl": "flycastvl_libretro.so",
          "libretro-ppsspp": "ppsspp_libretro.so"}
-# PPSSPP's package also gives the files for RetroArch's system folder (packages/libretro/pins.json system_files).
+# PPSSPP's package also gives the files for RetroArch's system folder (packages/libretro/pins.json system_files);
+# standalone PPSSPP is a package of its own (packages/ppsspp-standalone/pins.json).
 PER_CHIP = {"retroarch": ["retroarch"], **{name: [out] for name, out in CORES.items()},
-            "libretro-ppsspp": ["ppsspp_libretro.so", "ppsspp-system.tar"]}
+            "libretro-ppsspp": ["ppsspp_libretro.so", "ppsspp-system.tar"],
+            "ppsspp-standalone": ["ppsspp-standalone.tar"]}
 CHIPS = ["h700", "rk3326"]
 
 
@@ -246,20 +248,36 @@ class FrontendPackages(unittest.TestCase):
         self.assertLess(code.index("/patches/[0-9]"), code.index("grep -qiE 'fuzz|offset|reject|fail'"))
 
     def test_every_chip_has_its_cpu_flag_and_its_lock(self):
-        flag = {"retroarch": "CPU", **{n: "PP_CPU" for n in CORES}}
+        flag = {"retroarch": "CPU", "ppsspp-standalone": "PP_CPU", **{n: "PP_CPU" for n in CORES}}
         for name, outputs in PER_CHIP.items():
             recipe = pkg.load(f"{name}:h700")
             self.assertEqual(recipe["build"]["chips"], {"rk3326": {flag[name]: "-mcpu=cortex-a35"},
                                                         "h700": {flag[name]: "-mcpu=cortex-a53"}}, name)
-            gl = name in ("retroarch", "libretro-parallel-n64", "libretro-flycastvl", "libretro-ppsspp")
+            gl = name in ("retroarch", "libretro-parallel-n64", "libretro-flycastvl", "libretro-ppsspp", "ppsspp-standalone")
             self.assertEqual([d["as"] for d in recipe["build"].get("deps", [])],
                              ["mesa-install.tar.gz", "glvnd", "gl-build"] if gl else [], name)
             for chip in CHIPS:
                 self.assertEqual(sorted(pkg.locks(f"{name}:{chip}")), sorted(outputs), f"{name}:{chip}")
-        for name in CORES:
+        for name in list(CORES) + ["ppsspp-standalone"]:
             with open(os.path.join(ROOT, "packages", name, "build.sh")) as fh:
                 self.assertIn(". /in/packages/libretro/core.sh\n", fh.read(), name)
             self.assertIn("packages/libretro/core.sh", pkg.load(f"{name}:h700")["build"]["inputs"], name)
+
+    def test_standalone_ppsspp_is_the_cores_ppsspp(self):
+        """Standalone PPSSPP builds the libretro core's commit: every source both use has the same pin; its own are
+        nanosvg (its UI) and SDL3; its patches SDL3's, then PPSSPP's."""
+        core = {s["name"]: s for s in pkg.load("libretro-ppsspp:h700")["sources"]}
+        sa = {s["name"]: s for s in pkg.load("ppsspp-standalone:h700")["sources"]}
+        self.assertEqual(set(sa) - set(core), {"ppsspp_nanosvg", "sdl3"})
+        self.assertEqual(set(core) - set(sa), {"ppsspp_libretro_common"})
+        for name in set(sa) & set(core):
+            self.assertEqual(sa[name], core[name], name)
+        self.assertEqual(pkg.load("ppsspp-standalone:h700")["version"], pkg.load("libretro-ppsspp:h700")["version"])
+        # One series (tests/unit/test_patch_series.py), each file named for its project: SDL3's first, then PPSSPP's.
+        names = sorted(os.listdir(os.path.join(ROOT, "packages", "ppsspp-standalone", "patches")))
+        projects = [n.split("-")[1] for n in names]
+        self.assertEqual(projects, sorted(projects, key=["sdl3", "ppsspp"].index))
+        self.assertEqual(set(projects), {"sdl3", "ppsspp"})
 
 
 class Locks(unittest.TestCase):

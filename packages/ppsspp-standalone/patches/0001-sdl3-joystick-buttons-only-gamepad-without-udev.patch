@@ -1,0 +1,78 @@
+Origin: ours (PaperPlane).
+Linux joysticks without libudev: a gamepad of buttons only is a joystick
+
+PaperPlane's SDL2 patch 0002 (packages/sdl2/patches) for SDL3 3.4.22, built
+without libudev. Without udev, a joystick is classified from its capabilities
+(SDL_EVDEV_GuessDeviceClass), which marks one only when it has ABS_X and
+ABS_Y. The RG SP's and RG34XX's gpio-keys-gamepad has keys only (BTN_SOUTH ..
+BTN_MODE, BTN_DPAD_*), so no program saw it. Like udev's input_id, a device of
+no other class with joystick buttons (BTN_JOYSTICK .. BTN_DIGI - 1), D-pad
+buttons or BTN_TRIGGER_HAPPY* is now taken; a keyboard, mouse, touch device or
+sensor never is.
+
+Also, the first scan of /dev/input runs whatever the folder's time: upstream
+starts from a time of 0 and skips the scan while the folder's time is 0
+seconds, which it is when the folder was made before the clock was set.
+
+--- a/src/joystick/linux/SDL_sysjoystick.c
++++ b/src/joystick/linux/SDL_sysjoystick.c
+@@ -272,12 +272,47 @@
+ 
+     return SDL_EVDEV_GuessDeviceClass(propbit, evbit, absbit, keybit, relbit);
+ }
++
++/* PaperPlane: without libudev, a gamepad of buttons only (no ABS_X/ABS_Y axes, such as
++   the RG SP's gpio-keys-gamepad) is not taken for a joystick by the guess above, which
++   only knows sticks. Like udev's input_id, take a device that is nothing else (no
++   keyboard, mouse, touch or sensor class) and has joystick or gamepad buttons. */
++static bool GuessIsButtonGamepad(int fd)
++{
++    unsigned long keybit[NBITS(KEY_MAX)] = { 0 };
++    int i;
+ 
++    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keybit)), keybit) < 0) {
++        return false;
++    }
++    for (i = BTN_JOYSTICK; i < BTN_DIGI; ++i) {
++        if (test_bit(i, keybit)) {
++            return true;
++        }
++    }
++    for (i = BTN_DPAD_UP; i <= BTN_DPAD_RIGHT; ++i) {
++        if (test_bit(i, keybit)) {
++            return true;
++        }
++    }
++    for (i = BTN_TRIGGER_HAPPY; i <= BTN_TRIGGER_HAPPY40; ++i) {
++        if (test_bit(i, keybit)) {
++            return true;
++        }
++    }
++    return false;
++}
++
+ static bool GuessIsJoystick(int fd)
+ {
+-    if (GuessDeviceClass(fd) & SDL_UDEV_DEVICE_JOYSTICK) {
++    int devclass = GuessDeviceClass(fd);
++
++    if (devclass & SDL_UDEV_DEVICE_JOYSTICK) {
+         return true;
+     }
++    if (devclass == 0 && GuessIsButtonGamepad(fd)) {
++        return true;
++    }
+     return false;
+ }
+ 
+@@ -1023,7 +1058,9 @@
+ 
+     // Force immediate joystick detection if using fallback
+     last_joy_detect_time = 0;
+-    last_input_dir_mtime = 0;
++    /* PaperPlane: not 0, a time /dev/input has when it was made before the clock was set
++       (no RTC time yet); with 0, the first scan would never run. */
++    last_input_dir_mtime = (time_t)-1;
+ 
+     // Manually scan first, since we sort by device number and udev doesn't
+     LINUX_JoystickDetect();

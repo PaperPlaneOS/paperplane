@@ -1,0 +1,18 @@
+Origin: ours (PaperPlane).
+CMake: the SDL build without SDL3_ttf when PP_NO_SDL3_TTF is on
+
+PaperPlane's image has no SDL3_ttf (and no FreeType or fontconfig for it). The
+UI then draws its text from its font atlas, as the Switch build does (the
+comment above the block says the UI falls back to the atlas without it).
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -386,7 +386,7 @@
+ endif()
+ 
+ # The Switch has no SDL3_ttf, and the UI falls back to the font atlas without it.
+-if(SDL_LIB_TARGET AND NOT USE_LIBNX)
++if(SDL_LIB_TARGET AND NOT USE_LIBNX AND NOT PP_NO_SDL3_TTF)
+ 	find_package(SDL3_ttf QUIET)
+ 	if(NOT SDL3_ttf_FOUND)
+ 		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND (EXISTS "/usr/bin/apt" OR EXISTS "/usr/bin/apt-get" OR EXISTS "/etc/debian_version"))

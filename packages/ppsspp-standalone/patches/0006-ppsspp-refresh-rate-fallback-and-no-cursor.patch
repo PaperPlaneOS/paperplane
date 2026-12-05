@@ -1,0 +1,36 @@
+Origin: ours (PaperPlane).
+SDL: a display with no refresh rate counts as 60 Hz, and no mouse cursor
+
+The menu screens throttle to SYSPROP_DISPLAY_REFRESH_RATE. SDL reports 0 when
+it does not know the rate (its offscreen driver always does), and the
+emulator thread then slept for ever in its first frame. A handheld has no
+mouse, and SDL's KMSDRM driver draws the cursor on a plane of its own: it is
+never shown.
+
+The cursor part is the same change as ROCKNIX's ppsspp-sa
+003-disable-mouse.patch and ArkOS ppsspp-patch-001-disable-mouse.patch
+(GPL-2.0), written anew.
+
+--- a/SDL/SDLMain.cpp
++++ b/SDL/SDLMain.cpp
+@@ -2031,7 +2031,8 @@
+ 	// While a button is held the user is interacting, so keep it visible.
+ 	const bool buttonDown = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
+ 	const bool autoHide = g_Config.bFullScreen && lastUIState == UISTATE_INGAME && !buttonDown;
+-	const bool visible = !autoHide || time_now_d() - g_lastCursorMoveTime < CURSOR_HIDE_DELAY;
++	const bool visible = false;  // PaperPlane: a handheld has no mouse
++	(void)autoHide;
+ 
+ 	static bool cursorVisible = true;
+ 	if (visible != cursorVisible) {
+@@ -2184,6 +2185,10 @@
+ 	g_DesktopWidth = displayMode->w;
+ 	g_DesktopHeight = displayMode->h;
+ 	g_RefreshRate = displayMode->refresh_rate;
++	if (g_RefreshRate <= 0.0f) {
++		fprintf(stderr, "Display refresh rate unknown, using 60 Hz\n");
++		g_RefreshRate = 60.0f;
++	}
+ 	SDL_free(displayIDs);
+ 
+ 	// TODO: Should only call this if we actually intend to use OpenGL.

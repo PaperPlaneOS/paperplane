@@ -1,0 +1,17 @@
+{
+ "format": 1,
+ "of": "packages/ppsspp-standalone/pins.json",
+ "comment": "The expected outputs of packages/ppsspp-standalone/pins.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "outputs": {
+   "rk3326": {
+    "sha256": "c917ae3c8b5db7dd1317c3f37e01ad34933344ac063cc71633c868e33ef582b3",
+    "bytes": 31242240
+   },
+   "h700": {
+    "sha256": "690e1ef9f9f8b25a49f4ac699acc0ccf473e6a82578b6ccbe76bb55957a2f3a1",
+    "bytes": 31242240
+   }
+  }
+ }
+}

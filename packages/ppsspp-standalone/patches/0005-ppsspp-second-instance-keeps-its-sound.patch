@@ -1,0 +1,26 @@
+Origin: ours (PaperPlane).
+Config: a second instance keeps its sound
+
+PPSSPP counts its running instances in shared memory and sets the game's
+volume to 0 for any but the first. A killed instance (a Power hold, a crash)
+never takes itself off the count, so the next start counted itself a second
+instance and was silent. On a handheld only one instance ever runs.
+
+The same change as ROCKNIX's ppsspp-sa 001-do-not-mute.patch and ArkOS
+rk3326_core_builds ppsspp-patch-008-do-not-mute.patch (GPL-2.0), written anew.
+
+--- a/Core/Config.cpp
++++ b/Core/Config.cpp
+@@ -2176,12 +2176,6 @@
+ 
+ 	if (bAutoFrameSkip && bSkipBufferEffects) {
+ 		bSkipBufferEffects = false;
+-	}
+-
+-	// Automatically silence secondary instances. Could be an option I guess, but meh.
+-	if (PPSSPP_ID > 1) {
+-		NOTICE_LOG(Log::Audio, "Secondary instance %d - silencing audio", (int)PPSSPP_ID);
+-		iGameVolume = 0;
+ 	}
+ 
+ 	// Automatically switch away from deprecated setting value.
