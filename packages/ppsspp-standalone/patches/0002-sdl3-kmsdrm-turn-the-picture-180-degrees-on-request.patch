@@ -8,11 +8,18 @@ no rotation property and the turn is drawn: just before each swap a GLES 2
 context of SDL's own, made once from the window's EGL config, is made current
 on the window's surface, copies the finished back buffer into a texture and
 draws it back with both axes mirrored; the swap runs, and the program's context
-is current again after it. The program's context and its GL state are never
-touched. Cost: one full-screen copy and one textured draw a frame. The context
-goes with the window's EGL surface. Without the hint, or with another value,
-nothing changes, so one build serves every device. The mouse cursor, on its
-own plane, is not turned (PaperPlane's PPSSPP never shows it).
+is current again after it. The program's GL state is never touched. Cost: one
+full-screen copy and one textured draw a frame. The context goes with the
+window's EGL surface. Without the hint, or with another value, nothing changes,
+so one build serves every device. The mouse cursor, on its own plane, is not
+turned (PaperPlane's PPSSPP never shows it).
+
+Unlike SDL2's legacy page flip, SDL3's atomic swap (the fenced one) gives the
+buffer still on screen back to EGL before its page flip, and makes the current
+context's later GPU work wait for that flip. That context is the turn's, so the
+program's context is made to wait for the flip as well after it is current
+again: without that wait the program draws its next frame, unturned, into the
+buffer being scanned out, and the panel shows it upside down.
 
 --- a/src/video/kmsdrm/SDL_kmsdrmopengles.c
 +++ b/src/video/kmsdrm/SDL_kmsdrmopengles.c
@@ -24,7 +31,7 @@ own plane, is not turned (PaperPlane's PPSSPP never shows it).
  
  #define VOID2U64(x) ((uint64_t)(size_t)(x))
  
-@@ -498,8 +499,180 @@
+@@ -498,8 +499,187 @@
                  return SDL_SetError("Immediate wait for previous pageflip failed");
              }
          }
@@ -43,11 +50,18 @@ own plane, is not turned (PaperPlane's PPSSPP never shows it).
 +   GLES 2 context of SDL's own, on the window's surface, copies the finished
 +   back buffer into a texture and draws it back turned (both axes mirrored);
 +   the swap runs with that context current, and the program's context is made
-+   current again after it. The program's context and GL state are never
-+   touched. Cost: one full-screen copy and one textured draw a frame. The
-+   mouse cursor, on its own plane, is not turned. If the context cannot be
-+   made, the turn is given up (logged once) and frames are shown as before.
-+   The same change as PaperPlane's SDL2 patch 0007, without its cursor part. */
++   current again after it. The atomic swap (KMSDRM_GLES_SwapWindowFenced)
++   releases the buffer still on screen before its page flip and makes the
++   current context's later GPU work wait for that flip (eglWaitSyncKHR on
++   kms_fence); the program's next frame is drawn into that buffer, so the
++   program's context is made to wait for the flip too. Without that wait it
++   draws its next frame, unturned, into the buffer being scanned out. The
++   program's GL state is never touched. Cost: one full-screen copy and one
++   textured draw a frame. The mouse cursor, on its own plane, is not turned.
++   If the context cannot be made, the turn is given up (logged once) and
++   frames are shown as before. The same change as PaperPlane's SDL2 patch
++   0007 (whose legacy page flip releases a buffer only once it is off screen),
++   without its cursor part, plus the wait. */
 +typedef struct KMSDRM_Rot180
 +{
 +    EGLContext context;
@@ -205,7 +219,7 @@ own plane, is not turned (PaperPlane's PPSSPP never shows it).
      return true;
  }
  
-@@ -520,7 +693,18 @@
+@@ -520,7 +700,23 @@
              windata->swap_window = KMSDRM_GLES_SwapWindowLegacy;
          }
      }
@@ -219,6 +233,11 @@ own plane, is not turned (PaperPlane's PPSSPP never shows it).
 +        bool swapped = windata->swap_window(_this, window);
 +        if (turned) {
 +            SDL_EGL_MakeCurrent(_this, windata->egl_surface, SDL_GL_GetCurrentContext());
++            /* The fenced swap's wait for its page flip went to the turn's
++               context; the program's context waits for the flip as well. */
++            if (swapped && dispdata->kms_fence) {
++                _this->egl_data->eglWaitSyncKHR(_this->egl_data->egl_display, dispdata->kms_fence, 0);
++            }
 +        }
 +        return swapped;
 +    }

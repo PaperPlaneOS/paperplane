@@ -195,7 +195,7 @@
       "origin": {
         "by": "ours"
       },
-      "what": "SDL3 KMSDRM: SDL_KMSDRM_ROTATION=180 turns every frame (the A10 Mini V4's panel); packages/sdl2/patches/0007 for SDL3, without the cursor"
+      "what": "SDL3 KMSDRM: SDL_KMSDRM_ROTATION=180 turns every frame (the A10 Mini V4's panel); packages/sdl2/patches/0007 for SDL3, without the cursor; after an atomic swap the program's context also waits for the page flip, as the turn's does"
     },
     {
       "file": "0003-ppsspp-cmake-sdl3-ttf-optional.patch",
