@@ -23,6 +23,14 @@
         "by": "ours"
       },
       "what": "libretro/libretro.cpp retro_unload_game: a game still booting waits for its boot to end before the shutdown, which does not wait for the loading thread (a quit during a game's boot ended RetroArch with a segmentation fault)"
+    },
+    {
+      "file": "0002-audio-buffer-hand-over.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "libretro/libretro.cpp: the PSP's sound, mixed on the emulation thread, appended under a mutex and handed to RetroArch from a swapped second buffer, so nothing mixed during RetroArch's sound write is lost (the same race upstream fixed after 1.20.4, hrydgard/ppsspp 00f5f4fc); what was mixed is handed over also when no frame is ready"
     }
   ],
   "build": {
