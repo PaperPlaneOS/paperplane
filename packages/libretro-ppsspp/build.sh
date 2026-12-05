@@ -22,6 +22,13 @@ sub ppsspp 'ppsspp_openxr_sdk-*.tar.gz' ext/OpenXR-SDK
 sub ppsspp 'ppsspp_miniupnp-*.tar.gz' ext/miniupnp
 cd /build/ppsspp
 [ -f libretro/libretro.cpp ] && [ -f ext/ffmpeg-build/CMakeLists.txt ] || { echo "FAILED ppsspp: not PPSSPP's tree"; exit 1; }
+# Every chip: PaperPlane's patches (packages/libretro-ppsspp/patches, each says why), in number order, applied exactly:
+# any offset, fuzz or reject in ppsspp-patch.log stops the build.
+for p in /in/packages/libretro-ppsspp/patches/[0-9][0-9][0-9][0-9]-*.patch; do
+  patch -p1 < "$p" >> /out/ppsspp-patch.log 2>&1 || { cat /out/ppsspp-patch.log; echo "FAILED ppsspp: patch $p"; exit 1; }
+done
+if grep -qiE 'fuzz|offset|reject|fail' /out/ppsspp-patch.log; then
+  cat /out/ppsspp-patch.log; echo "FAILED ppsspp: patch"; exit 1; fi
 # An archive has no .git: the version the core reports (git describe at the pinned commit) goes into git-version.cmake.
 VERSION=v1.20.4-5649-gad7d2994
 sed -i "s/^set(GIT_VERSION \"unknown\")/set(GIT_VERSION \"$VERSION\")/" git-version.cmake

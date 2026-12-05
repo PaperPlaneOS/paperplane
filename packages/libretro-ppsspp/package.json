@@ -1,5 +1,5 @@
 {
-  "comment": "PPSSPP, a libretro core of the custom menu (ppsspp_libretro.so), and the files it reads from RetroArch's system folder (ppsspp-system.tar, its PPSSPP/ folder): PPSSPP's master branch at a pinned commit and the submodules the libretro build uses, each at the commit that commit names, built per chip by tools/pkg.py (libretro-ppsspp:rk3326, libretro-ppsspp:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core. Expected outputs: packages/libretro/pins.json and its lock.",
+  "comment": "PPSSPP, a libretro core of the custom menu (ppsspp_libretro.so), and the files it reads from RetroArch's system folder (ppsspp-system.tar, its PPSSPP/ folder): PPSSPP's master branch at a pinned commit and the submodules the libretro build uses, each at the commit that commit names, with PaperPlane's patches (packages/libretro-ppsspp/patches, in number order, exactly), built per chip by tools/pkg.py (libretro-ppsspp:rk3326, libretro-ppsspp:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core. Expected outputs: packages/libretro/pins.json and its lock.",
   "format": 1,
   "name": "libretro-ppsspp",
   "version": "ad7d2994573f",
@@ -170,12 +170,23 @@
     }
   ],
   "note": "GitHub archives of the pinned commits, which carry no submodules: the ones the libretro build uses are their own sources, unpacked at their paths (build.sh). Left out, as the libretro build on Linux does not use them: pspautotests and frametests (tests), assets/debugger (the standalone emulator's web debugger), ext/discord-rpc, ext/freetype (only the atlas tool), ext/nanosvg (the standalone UI), ext/libadrenotools and ext/oboe (Android). FFmpeg is PPSSPP's own copy of the parts it uses (ext/ffmpeg, FFmpeg 3.0.2 with PPSSPP's changes, ext/ffmpeg/README.md), built by PPSSPP's CMake (ext/ffmpeg-build) with nothing GPL enabled. Master already has the two fixes PaperPlane patched into 1.20.4: retro_unload_game waits for a boot in progress (libretro/libretro.cpp, FinishPendingBoot) and the sound buffer's lock (hrydgard/ppsspp 00f5f4fc and b71fbaeb). The system files' fonts (assets/flash0/font/*.pgf) carry no licence of their own: they are in PPSSPP's repository, made by its contributors with pgftool from TTF fonts the repository does not name (THIRD_PARTY.md).",
+  "patches": [
+    {
+      "file": "0001-skip-buffer-effects-backbuffer.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "libretro/libretro.cpp EmuFrame: with Skip Buffer Effects the backbuffer is bound before the frame's emulation, as UI/EmuScreen.cpp does, so the display's copy from RAM (FramebufferManagerCommon::DrawFramebufferToOutput), which presents inside that pass, has a render pass to draw into (without it the core crashed at the first such frame) and the game's draws are not cleared after the frame"
+    }
+  ],
   "build": {
     "sdk": "glibc",
     "set": "retroarch",
     "script": "packages/libretro-ppsspp/build.sh",
     "inputs": [
-      "packages/libretro/core.sh"
+      "packages/libretro/core.sh",
+      "packages/libretro-ppsspp/patches"
     ],
     "deps": [
       {

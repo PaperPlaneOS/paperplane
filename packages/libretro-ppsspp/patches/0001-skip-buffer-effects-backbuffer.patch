@@ -1,0 +1,33 @@
+Origin: ours (PaperPlane).
+Skip Buffer Effects: the backbuffer bound before the frame's emulation, as the standalone emulator does (UI/EmuScreen.cpp).
+Master's display copy from RAM presents inside that pass; without it the libretro core crashed (null render step).
+
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -1433,6 +1433,16 @@
+       }
+ 
+       const DisplayLayoutConfig &displayLayoutConfig = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
++
++      // With Skip Buffer Effects the game draws straight into the backbuffer during emulation, and the display's
++      // copy from RAM (FramebufferManagerCommon::DrawFramebufferToOutput) presents inside that pass, so the
++      // backbuffer is bound first, as UI/EmuScreen.cpp does.
++      using namespace Draw;
++      const bool skipBufferEffects = g_Config.bSkipBufferEffects;
++      if (draw && skipBufferEffects) {
++         draw->BindFramebufferAsRenderTarget(draw->GetPrimarySwapchain(), {RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR}, "BackBuffer");
++      }
++
+       if (gpu) {
+          gpu->BeginHostFrame(displayLayoutConfig);
+       }
+@@ -1457,8 +1467,7 @@
+       }
+ 
+       // gotta do the backbuffer bind somewhere.
+-      using namespace Draw;
+-      if (draw) {
++      if (draw && !skipBufferEffects) {
+          draw->BindFramebufferAsRenderTarget(draw->GetPrimarySwapchain(), {RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR}, "BackBuffer");
+       }
+ 
