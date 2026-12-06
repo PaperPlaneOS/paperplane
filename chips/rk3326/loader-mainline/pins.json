@@ -1,0 +1,22 @@
+{
+  "note": "The RK3326 mainline U-Boot's outputs, as built (records). Read by image/boot/bootini.py for the chip's U-Boot variant M (chips/rk3326/chip.json u_boot.variants.M: pins_file, loader, default_dir): the slot image, .config and U-Boot's tree in work/loader-build/rk3326/<loader>/ must be these builds, by hash and size. The recipe is chips/rk3326/loader-mainline/loader.json, with packages/u-boot-sunxi/package.json's source. Built by tools/build_loader_rk3326.sh; outputs of a build: work/loader-build/rk3326/pins.json.",
+  "outputs": {
+    "m1": {
+      "uboot.img": {},
+      "u-boot-dtb.bin": {},
+      ".config": {},
+      "u-boot.dtb": {},
+      "trust": "optee",
+      "built_twice_identical": true
+    },
+    "m1b": {
+      "uboot.img": {},
+      "u-boot-dtb.bin": {},
+      ".config": {},
+      "u-boot.dtb": {},
+      "trust": "bl31",
+      "built_twice_identical": true
+    },
+    "note": "m1 (trust optee: its tree reserves OP-TEE's memory) and m1b (trust bl31: no reservation). U-Boot proper only, at 0x00200000 in the slot behind the rkbin DDR blob and miniloader; patches 1101-1105 (1105: test-only register stamps)."
+  }
+}

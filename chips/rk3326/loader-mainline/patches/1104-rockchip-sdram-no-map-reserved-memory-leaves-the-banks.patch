@@ -1,0 +1,101 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] rockchip: sdram: no-map reserved memory leaves the DRAM banks
+
+On arm64 boards without DDR ATAGs, dram_init_banksize() gives one bank from
+2 MiB to the top of DRAM. Memory a firmware loaded before U-Boot keeps, such
+as the trusted OS of Rockchip's trust image (OP-TEE, 0x08400000-0x08bfffff on
+the RK3326), was then free to U-Boot's loads and to the kernel.
+
+Each "no-map" child of the control tree's /reserved-memory that lies strictly
+inside one bank now splits that bank around it, using the next free bank
+entry (CONFIG_NR_DRAM_BANKS must leave one). The kernel's /memory node, which
+U-Boot writes from the banks (arch_fixup_fdt()), gets the hole, and lmb never
+hands that range out. A tree without such regions keeps one bank as before.
+
+---
+--- a/arch/arm/mach-rockchip/sdram.c
++++ b/arch/arm/mach-rockchip/sdram.c
+@@ -13,6 +13,8 @@
+ #include <asm/io.h>
+ #include <asm/arch-rockchip/sdram.h>
+ #include <dm/uclass-internal.h>
++#include <fdtdec.h>
++#include <linux/libfdt.h>
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+@@ -289,6 +291,64 @@ static int rockchip_dram_init_banksize(void)
+ }
+ #endif
+ 
++#ifdef CONFIG_ARM64
++/*
++ * Takes each "no-map" region of the control device tree's /reserved-memory out
++ * of the DRAM bank that holds it, splitting the bank in two. Neither U-Boot
++ * (its memory map for loads) nor the kernel (the /memory node U-Boot writes
++ * from the banks) then uses that memory. For memory a firmware loaded before
++ * U-Boot keeps, such as a trusted OS. A region is skipped unless it lies
++ * strictly inside one bank and a bank entry is free for the upper part.
++ */
++static void rockchip_dram_split_no_map(void)
++{
++	const void *blob = gd->fdt_blob;
++	struct bd_info *bd = gd->bd;
++	int parent, node, bank, used, i;
++
++	parent = fdt_path_offset(blob, "/reserved-memory");
++	if (parent < 0)
++		return;
++
++	fdt_for_each_subnode(node, blob, parent) {
++		fdt_size_t size;
++		fdt_addr_t start;
++		u64 end, bank_end;
++
++		if (!fdt_getprop(blob, node, "no-map", NULL) ||
++		    !fdtdec_get_is_enabled(blob, node))
++			continue;
++		start = fdtdec_get_addr_size_auto_parent(blob, parent, node,
++							 "reg", 0, &size,
++							 false);
++		if (start == FDT_ADDR_T_NONE || !size)
++			continue;
++		end = (u64)start + size;
++
++		for (used = 0; used < CONFIG_NR_DRAM_BANKS &&
++		     bd->bi_dram[used].size; used++)
++			;
++		for (bank = 0; bank < used; bank++) {
++			bank_end = bd->bi_dram[bank].start +
++				   bd->bi_dram[bank].size;
++			if (start > bd->bi_dram[bank].start && end < bank_end)
++				break;
++		}
++		if (bank == used || used == CONFIG_NR_DRAM_BANKS) {
++			debug("%s: reserved region %llx-%llx not taken out\n",
++			      __func__, (u64)start, end);
++			continue;
++		}
++
++		for (i = used; i > bank + 1; i--)
++			bd->bi_dram[i] = bd->bi_dram[i - 1];
++		bd->bi_dram[bank + 1].start = end;
++		bd->bi_dram[bank + 1].size = bank_end - end;
++		bd->bi_dram[bank].size = start - bd->bi_dram[bank].start;
++	}
++}
++#endif
++
+ int dram_init_banksize(void)
+ {
+ 	size_t ram_top = (unsigned long)(gd->ram_size + CFG_SYS_SDRAM_BASE);
+@@ -314,6 +374,8 @@ int dram_init_banksize(void)
+ 	} else if (ram_top > SZ_4G && top == SZ_4G) {
+ 		gd->bd->bi_dram[0].size = ram_top - gd->bd->bi_dram[0].start;
+ 	}
++
++	rockchip_dram_split_no_map();
+ #else
+ #ifdef CONFIG_SPL_OPTEE_IMAGE
+ 	struct tos_parameter_t *tos_parameter;

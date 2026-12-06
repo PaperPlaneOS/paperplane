@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * U-Boot's own device tree for PaperPlane's RK3326 devices (A10 Mini V4, R36S V30): one tree for both. It has only
+ * what U-Boot proper uses: the SD card slot (mmc 0), the console UART and the RK817 power chip, whose driver turns
+ * the unit off when a charger started it. No display, keys, vibration motor, USB power or second card slot; Linux
+ * brings its own tree.
+ *
+ * Power rails: U-Boot sets no rail voltage and turns no rail on or off. The one regulator listed, vccio_sd (LDO5),
+ * is read by the I/O-domain driver, which sets the PX30's VCCIO2 (the SD pins) to the voltage the rail really has;
+ * no other I/O domain is listed (ROCKNIX found that forcing the others breaks boards that run them at 1.8 V). With
+ * no voltage limits the regulator core writes nothing but LDO5's on-in-suspend bit, which Linux's tree sets too.
+ *
+ * The SD slot has no vmmc/vqmmc supply, so U-Boot never powers the card down or changes its signalling voltage
+ * (ROCKNIX's rk3326-common-handheld.dts found that some cards then fail to start). The slot runs at High Speed.
+ *
+ * With a trust image that loads OP-TEE, the build adds rk3326-paperplane-optee.dtsi (CONFIG_DEVICE_TREE_INCLUDES),
+ * which reserves OP-TEE's memory; with a BL31-only trust image there is nothing to reserve.
+ *
+ * Written from rk3326-odroid-go.dtsi (Hardkernel, Theobroma Systems; U-Boot dts/upstream) and ROCKNIX's
+ * rk3326-common-handheld.dts (ROCKNIX/distribution, GPL-2.0+ OR MIT); pins and addresses as PaperPlane's Linux
+ * trees for these devices (chips/rk3326/kernel/dts/rk3326-gameconsole-r3xs.dtsi).
+ */
+
+/dts-v1/;
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+#include "rk3326.dtsi"
+
+/ {
+	model = "PaperPlane RK3326";
+	compatible = "paperplane,rk3326", "rockchip,rk3326";
+
+	aliases {
+		mmc0 = &sdmmc;
+	};
+
+	chosen {
+		stdout-path = "serial2:1500000n8";
+	};
+
+};
+
+&i2c0 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	rk817: pmic@20 {
+		compatible = "rockchip,rk817";
+		reg = <0x20>;
+
+		regulators {
+			vccio_sd: LDO_REG5 {
+				regulator-name = "vccio_sd";
+
+				regulator-state-mem {
+					regulator-on-in-suspend;
+				};
+			};
+		};
+	};
+};
+
+&io_domains {
+	vccio2-supply = <&vccio_sd>;
+	status = "okay";
+};
+
+&sdmmc {
+	cap-sd-highspeed;
+	cd-gpios = <&gpio0 RK_PA3 GPIO_ACTIVE_LOW>;
+	disable-wp;
+	status = "okay";
+};
+
+&uart2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2m1_xfer>;
+	status = "okay";
+};

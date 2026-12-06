@@ -19,6 +19,21 @@
      "sha256": "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd",
      "loader_range_sha256": "dd2bece44ad940b6ea7b4a87caf961680c1e2eee447c779ba4e4553b83a1bbc5",
      "config_sha256": "ce43313d4c263b27d4d2b2c11088e56fea52721f4e4aef1e68c2f80570c5c26d"
+    },
+    "DB": {
+     "sha256": "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd",
+     "loader_range_sha256": "f4ad02712d070d815131221c1997b36f57c3abee8a7b76c09028e32682774be6",
+     "config_sha256": "ce43313d4c263b27d4d2b2c11088e56fea52721f4e4aef1e68c2f80570c5c26d"
+    },
+    "M": {
+     "sha256": "22c842336647ac750ed36a0a445875694ebe636824a5dbedb5b23eb0dd094c35",
+     "loader_range_sha256": "b57f482047913fd9de672026cb22b26e3a3308ecab8d77c4cbbd915033c463df",
+     "config_sha256": "ecaff77ba066ddf8b451e4dfd14d798862d44d0a772df3283eaadf9283f6ee07"
+    },
+    "MB": {
+     "sha256": "491ef0aa9704a130182e737bcf40562d63fb2766ed63b49b42b97f28ca51bd78",
+     "loader_range_sha256": "a2355452cebaeca0c606355413be34a1f9de86cbe7d80dfd8a85c1c8e2be4ae2",
+     "config_sha256": "8550fa9d843a7c3b2d264a9ef445484b0474e43d6d1804aa8af9bef1a2849aa1"
     }
    },
    "rebuild": {

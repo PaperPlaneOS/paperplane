@@ -233,9 +233,9 @@ class Prebuilt(unittest.TestCase):
         pieces = {os.path.relpath(p["path"], "prebuilt") for p in pins["loader"]["pieces"] if "path" in p}
         self.assertEqual(pieces, {rel for rel in self.listing if rel.startswith("bootloader/")})
         built = [(p["package"], p["output"]) for p in pins["loader"]["pieces"] if "package" in p]
-        variants = [(v["package"], v["output"]) for v in pins["u_boot"]["variants"].values()]
+        variants = {(v["package"], v["output"]) for v in pins["u_boot"]["variants"].values() if "package" in v}
         self.assertEqual(built, [("u-boot-rockchip-bsp", "uboot.img")])
-        self.assertEqual(variants, built)
+        self.assertEqual(variants, set(built))
 
     def test_only_blobs_with_no_source_are_here(self):
         """prebuilt/ keeps only the rkbin loader blobs (idbloader, trust) and the FAT sectors that
@@ -246,10 +246,16 @@ class Prebuilt(unittest.TestCase):
 
     def test_u_boot_variants_are_listed_with_matching_hashes(self):
         variants = locks.read(ROOT, "chips/rk3326/chip.json")["u_boot"]["variants"]
-        self.assertEqual(sorted(variants), ["D"], "D is the only variant")
+        self.assertEqual(sorted(variants), ["D", "DB", "M", "MB"],
+                         "D, and D, M and MB (with and without OP-TEE) for a test kit that names them")
         for name, entry in variants.items():
             self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$", name)
-            self.assertEqual(sha256_file(os.path.join(ROOT, entry["config"])), entry["config_sha256"], name)
+            if "config" in entry:
+                self.assertEqual(sha256_file(os.path.join(ROOT, entry["config"])), entry["config_sha256"], name)
+            else:  # a build of tools/build_loader_rk3326.sh: its .config pinned in its pins file
+                pinned = locks.read(ROOT, entry["pins_file"])["outputs"][entry["loader"]]
+                self.assertEqual(pinned[".config"]["sha256"], entry["config_sha256"], name)
+                self.assertEqual(pinned["uboot.img"]["sha256"], entry["sha256"], name)
         self.assertFalse(variants["D"]["malloc_clear"])
         self.assertEqual(sorted(os.listdir(os.path.join(ROOT, "chips", "rk3326", "loader"))),
                          ["fastboot-d.config", "loader.json", "patches", "u-boot.fragment"])

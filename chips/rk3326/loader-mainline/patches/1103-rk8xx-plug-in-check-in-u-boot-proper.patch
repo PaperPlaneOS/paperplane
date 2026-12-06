@@ -1,0 +1,32 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] power: rk8xx: plug-in check in U-Boot proper
+
+With CONFIG_ROCKCHIP_RK8XX_DISABLE_BOOT_ON_POWERON the PMIC turns the board
+off when it was started by a charger being plugged in (rk8xx_off_for_plugin(),
+run from rk8xx_probe()). The driver asked for a probe after bind only in SPL;
+in U-Boot proper the PMIC was probed only when something else used it, such
+as a regulator. A board whose U-Boot proper is started by another first-stage
+loader, with no regulator driver, never ran the check. The PMIC is now probed
+after bind in U-Boot proper too. Its "regulators" node must exist (it may be
+empty), as rk8xx_bind() requires.
+
+---
+--- a/drivers/power/pmic/rk8xx.c
++++ b/drivers/power/pmic/rk8xx.c
+@@ -232,8 +232,13 @@ static int rk8xx_bind(struct udevice *dev)
+ 	if (!children)
+ 		debug("%s: %s - no child found\n", __func__, dev->name);
+ 
+-	if (IS_ENABLED(CONFIG_XPL_BUILD) &&
+-	    IS_ENABLED(CONFIG_ROCKCHIP_RK8XX_DISABLE_BOOT_ON_POWERON))
++	/*
++	 * The plug-in check runs in rk8xx_probe(). Probe after bind in U-Boot
++	 * proper as well as in SPL, so the check also runs on a board whose
++	 * U-Boot proper is started without U-Boot's SPL and with no regulator
++	 * driver that would probe the PMIC.
++	 */
++	if (IS_ENABLED(CONFIG_ROCKCHIP_RK8XX_DISABLE_BOOT_ON_POWERON))
+ 		dev_or_flags(dev, DM_FLAG_PROBE_AFTER_BIND);
+ 
+ 	/* Always return success for this device */

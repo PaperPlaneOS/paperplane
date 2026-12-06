@@ -15,7 +15,8 @@ cores and the Art Book Next theme are for non-commercial use only.
 | Rockchip DDR init, miniloader, BL31 and BL32 (RK3326) | Rockchip binary licence, `prebuilt/bootloader/LICENSE.rkbin` | https://github.com/rockchip-linux/rkbin |
 | Linux 4.4 BSP device-tree sources, `devices/*/u-boot-tree/` | GPL-2.0; device trees GPL-2.0-or-later OR MIT | https://github.com/lcdyk0517/arkos.bsp.4.4 |
 | Empty FAT sectors, `prebuilt/bootloader/` | No copyrightable content | — |
-| U-Boot 2026.01 (H700) | GPL-2.0-or-later | https://github.com/u-boot/u-boot |
+| U-Boot 2026.01 (H700; RK3326 test loaders) | GPL-2.0-or-later | https://github.com/u-boot/u-boot |
+| RK3326 U-Boot device tree written from ROCKNIX's `rk3326-common-handheld.dts`, `chips/rk3326/loader-mainline/` | GPL-2.0-or-later OR MIT | https://github.com/ROCKNIX/distribution |
 | Trusted Firmware-A 2.12 (H700) | BSD-3-Clause | https://github.com/TrustedFirmware-A/trusted-firmware-a |
 | h700-suspend-stub | GPL-2.0-or-later | https://github.com/MagnominusGit/h700-suspend-stub |
 | ROCKNIX U-Boot and TF-A patches and configurations | GPL-2.0-or-later; BSD-3-Clause | https://github.com/ROCKNIX/distribution |

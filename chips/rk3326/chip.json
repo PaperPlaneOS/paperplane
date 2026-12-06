@@ -184,7 +184,7 @@
         "sector": 24576
       }
     ],
-    "range_note": "Sectors 64-32767 with U-Boot variant D in its slot, 16384-24575. Everything else in the range is byte identical to ArkOS4Clone 20261008. The builder puts the device's variant from u_boot.variants in its place (the boot section's u_boot.variant, device_defaults) and checks the range against that variant's loader_range_sha256; range_sha256 is D's."
+    "range_note": "Sectors 64-32767 with U-Boot variant D in its slot, 16384-24575. Everything else in the range is byte identical to ArkOS4Clone 20261008. The builder puts the device's variant from u_boot.variants in its place (the boot section's u_boot.variant, device_defaults) and checks the range against that variant's loader_range_sha256; range_sha256 is D's. A U-Boot variant with trust bl31 (u_boot.variants) puts the trust image at sector 24576 repacked without its BL32 (OP-TEE) component by tools/rk_trustimage.py: the same BL31 bytes at the same place; its loader_range_sha256 is the range with that image."
   },
   "u_boot": {
     "repo": "https://github.com/lcdyk0517/Clone-u-boot",
@@ -214,7 +214,35 @@
         "built_by": "tools/pkg.py (packages/u-boot-rockchip-bsp)",
         "config": "chips/rk3326/loader/fastboot-d.config",
         "malloc_clear": false,
-        "role": "Every RK3326 device's variant (the chip's boot section, device_defaults boot.u_boot), and the only one. See rebuild.fastboot_d_status."
+        "role": "Every RK3326 device's variant (the chip's boot section, device_defaults boot.u_boot), and the only one. See rebuild.fastboot_d_status.",
+        "trust": "optee"
+      },
+      "M": {
+        "pins_file": "chips/rk3326/loader-mainline/pins.json",
+        "loader": "m1",
+        "default_dir": "work/loader-build/rk3326",
+        "built_by": "tools/build_loader_rk3326.sh m1",
+        "malloc_clear": true,
+        "role": "Mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline), one build for the A10 Mini V4 and the R36S, in the U-Boot slot of a test kit that names it (tests/kits/uboot-m); no device's default. It boots extlinux/extlinux.conf on BOOT, which the builder writes for such a kit.",
+        "trust": "optee"
+      },
+      "DB": {
+        "package": "u-boot-rockchip-bsp",
+        "output": "uboot.img",
+        "built_by": "tools/pkg.py (packages/u-boot-rockchip-bsp)",
+        "config": "chips/rk3326/loader/fastboot-d.config",
+        "malloc_clear": false,
+        "trust": "bl31",
+        "role": "U-Boot D with the BL31-only trust image (chip.json loader trust bl31: trust.img without OP-TEE), for a test kit that names it (tests/kits/uboot-db); no device's default."
+      },
+      "MB": {
+        "pins_file": "chips/rk3326/loader-mainline/pins.json",
+        "loader": "m1b",
+        "default_dir": "work/loader-build/rk3326",
+        "built_by": "tools/build_loader_rk3326.sh m1b",
+        "malloc_clear": true,
+        "role": "Mainline U-Boot (chips/rk3326/loader-mainline, build m1b: no OP-TEE reservation in its tree) with the BL31-only trust image, for a test kit that names it (tests/kits/uboot-mb); no device's default.",
+        "trust": "bl31"
       }
     },
     "toolchain": {

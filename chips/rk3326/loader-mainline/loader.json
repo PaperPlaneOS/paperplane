@@ -1,0 +1,84 @@
+{
+ "comment": "U-Boot proper from mainline U-Boot v2026.01 for the RK3326 devices (the A10 Mini V4 and the R36S: one build for both), built by tools/build_loader_rk3326.sh <loader>. It goes in the card's U-Boot slot (sectors 16384-24575) as uboot.img, packed by tools/rk_loaderimage.py at load: the rkbin DDR blob and miniloader (idbloader) and the trust image (rkbin BL31 and OP-TEE) stay as U-Boot D has them, byte for byte; U-Boot's own TPL and SPL are not used. The source is the H700 loader's pin (sources.u-boot); the build takes defconfig, copies files into the source (each to its path), applies patches (number order, no fuzz) and merges fragment into the .config (every line must reach it). loaders: the builds, each with the pins file its outputs are recorded in, the trust image it is for (optee: today's trust.img, BL31 and OP-TEE; bl31: the same BL31 without OP-TEE) and its own .config lines, merged after the fragment (m1 adds the OP-TEE reservation to its tree).",
+ "format": 1,
+ "sources": {
+  "u-boot": "packages/u-boot-sunxi/package.json"
+ },
+ "defconfig": "evb-px30_defconfig",
+ "files": [
+  {
+   "file": "chips/rk3326/loader-mainline/rk3326-paperplane.dts",
+   "to": "dts/upstream/src/arm64/rockchip/rk3326-paperplane.dts"
+  },
+  {
+   "file": "chips/rk3326/loader-mainline/rk3326-paperplane-u-boot.dtsi",
+   "to": "arch/arm/dts/rk3326-paperplane-u-boot.dtsi"
+  },
+  {
+   "file": "chips/rk3326/loader-mainline/rk3326-paperplane-optee.dtsi",
+   "to": "arch/arm/dts/rk3326-paperplane-optee.dtsi"
+  },
+  {
+   "file": "chips/rk3326/loader-mainline/paperplane.env",
+   "to": "board/rockchip/evb_px30/paperplane.env"
+  }
+ ],
+ "patches": [
+  {
+   "file": "1101-boot-stage-marks-from-the-boot-command-to-the-kernel.patch",
+   "fuzz": 0,
+   "origin": {
+    "by": "ours"
+   }
+  },
+  {
+   "file": "1102-initcall-durations-and-jump-mark.patch",
+   "fuzz": 0,
+   "origin": {
+    "by": "ours"
+   }
+  },
+  {
+   "file": "1103-rk8xx-plug-in-check-in-u-boot-proper.patch",
+   "fuzz": 0,
+   "origin": {
+    "by": "ours"
+   }
+  },
+  {
+   "file": "1104-rockchip-sdram-no-map-reserved-memory-leaves-the-banks.patch",
+   "fuzz": 0,
+   "origin": {
+    "by": "ours"
+   }
+  },
+  {
+   "file": "1105-rk8xx-read-only-register-stamps.patch",
+   "fuzz": 0,
+   "origin": {
+    "by": "ours"
+   }
+  }
+ ],
+ "fragment": "chips/rk3326/loader-mainline/u-boot.fragment",
+ "make_target": "u-boot-dtb.bin",
+ "slot": {
+  "load": "0x00200000",
+  "copy_kib": 1024,
+  "copies": 4
+ },
+ "loaders": {
+  "m1": {
+   "pins": "chips/rk3326/loader-mainline/pins.json",
+   "trust": "optee",
+   "config": [
+    "CONFIG_DEVICE_TREE_INCLUDES=\"rk3326-paperplane-optee.dtsi\""
+   ]
+  },
+  "m1b": {
+   "pins": "chips/rk3326/loader-mainline/pins.json",
+   "trust": "bl31",
+   "config": []
+  }
+ }
+}

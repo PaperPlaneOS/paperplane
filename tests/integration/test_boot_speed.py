@@ -376,7 +376,8 @@ class UBootSlot(unittest.TestCase):
         return builder.assemble_loader(ROOT, PINS["loader"], PINS["u_boot"]["variants"][variant])
 
     def test_the_variant_assembles_to_its_pinned_range(self):
-        self.assertEqual(sorted(PINS["u_boot"]["variants"]), ["D"], "B and C dropped")
+        self.assertEqual(sorted(PINS["u_boot"]["variants"]), ["D", "DB", "M", "MB"],
+                         "B and C dropped; M (mainline) only for a test kit that names it")
         loader = self.loader("D")
         first = (builder.UBOOT_SLOT_SECTOR - 64) * 512
         slot = loader[first:first + builder.UBOOT_SLOT_SECTORS * 512]

@@ -41,6 +41,7 @@ SPEC = {
     "chips/h700/chip.json": _CHIP,
     "chips/h700/loader/pins.json": _LOADER,
     "chips/h700/loader/rg34xx-pins.json": _LOADER,
+    "chips/rk3326/loader-mainline/pins.json": _LOADER,
     "manifest/a10mini-v4-image-inputs.json": [("kernel", "pins")],
     "manifest/r36s-image-inputs.json": [("kernel", "pins")],
     "manifest/rg-sp-image-inputs.json": [("kernel", "pins")],

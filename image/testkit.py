@@ -164,7 +164,7 @@ def _is_bool(value) -> bool:
 
 KIT_FILE = "kit.json"
 KIT_KEYS = {"format", "name", "comment", "devices", "entries", "text_menu", "reboot_test", "readme", "kernels",
-            "device_trees", "wireless", "bluetooth"}
+            "device_trees", "wireless", "bluetooth", "u_boot_variant"}
 # What only an H700 kit gives (its boot sequence of extlinux entries); a kit for the RK3326 is one entry of test words
 # and, beside kit.json, the test files for BOOT (BOOT_EXTRA_SPEC).
 KIT_H700_KEYS = {"readme", "kernels", "device_trees", "wireless", "bluetooth"}
@@ -173,7 +173,8 @@ KIT_H700_KEYS = {"readme", "kernels", "device_trees", "wireless", "bluetooth"}
 def load_kit(kit_dir: str, device: str) -> dict:
     """A test kit: the folder kit_dir with its kit.json, {"format": 1, "name", "comment", "devices": [device names],
     "entries": [{"name", "args": [test words], "boots", "kernel", "dtb", "comment"}], "text_menu" and "reboot_test"
-    (system/'s text menu and reboot test on the root: common.root_extras), and the H700's "readme" (the
+    (system/'s text menu and reboot test on the root: common.root_extras), the RK3326's "u_boot_variant"
+    (kit_u_boot_variant), and the H700's "readme" (the
     card's README.txt), "kernels", "device_trees" (default: the device's default pair), "wireless", "bluetooth"
     (default: as the plain image)}. Refused: no kit.json, not JSON, another format, a key it does not know, a device
     the kit does not name. Returns {"dir", "where", "spec", "sha256", "name"}; the family reads the rest (kit_entries,
@@ -226,6 +227,22 @@ def kit_test_words(kit: dict, testlog_word: str) -> tuple:
     return bool(args), extra
 
 
+# An RK3326 kit's U-Boot variant: a key of the chip's u_boot.variants (chips/rk3326/chip.json), checked there.
+U_BOOT_VARIANT_NAME = re.compile(r"[A-Z][A-Za-z0-9]{0,7}")
+
+
+def kit_u_boot_variant(kit: dict):
+    """An RK3326 kit's u_boot_variant: the U-Boot variant its image carries in place of the device's (the boot
+    module checks it against the chip's variants), or None. A kit that names one also gets the extlinux files on
+    BOOT beside boot.ini, so its images differ from each other in the U-Boot slot only."""
+    if kit is None or "u_boot_variant" not in kit["spec"]:
+        return None
+    name = kit["spec"]["u_boot_variant"]
+    if not (isinstance(name, str) and U_BOOT_VARIANT_NAME.fullmatch(name)):
+        raise BuildError(f"{kit['where']}: u_boot_variant {name!r} is not a variant name")
+    return name
+
+
 def kit_entries(kit: dict, device: dict, fam, slot: dict) -> dict:
     """An H700 kit's entries (load_entries_spec): the kit's entries, each on the default pair (slot: default.json's
     default slot, named on BOOT as the plain image names them, fam.default_entries) unless it names a kernel and a
@@ -235,6 +252,8 @@ def kit_entries(kit: dict, device: dict, fam, slot: dict) -> dict:
     spec, where = kit["spec"], kit["where"]
     if os.path.isfile(os.path.join(kit["dir"], BOOT_EXTRA_SPEC)):
         raise BuildError(f"{where}: {BOOT_EXTRA_SPEC}: test files for BOOT are the RK3326's")
+    if "u_boot_variant" in spec:
+        raise BuildError(f"{where}: u_boot_variant: an RK3326 kit's key (the H700 boots its default loader)")
     if slot is None:
         raise BuildError(f"{where}: the device has no default yet, so a kit has no pair to boot")
     plain = fam.default_entries({"default": slot, "spec": None, "where": where, "sha256": kit["sha256"]})

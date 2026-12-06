@@ -1,0 +1,120 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] bootstage: marks from the boot command to the kernel jump
+
+Adds bootstage marks (names start "pp_") where U-Boot proper has none, so the
+counter time before Linux can be split:
+
+  pp_bootcmd      the boot command starts (common/autoboot.c)
+  pp_label_boot   an extlinux label is chosen; its kernel is read next
+  pp_kernel_read  the kernel file is read
+  pp_fdt_read     the device tree file is read
+  pp_unpack_done  a compressed kernel is unpacked (bootm and booti)
+  pp_image_placed booti has the Image at its run address
+
+The FDT is shrunk with 4 KiB to spare when CONFIG_BOOTSTAGE_FDT is on, so the
+/bootstage node added in announce_and_cleanup() always fits. Every mark
+compiles to nothing without CONFIG_BOOTSTAGE. The booti, autoboot and
+image-fdt hunks are the H700 loader's (chips/h700/loader/patches/2001).
+
+---
+--- a/boot/bootm.c
++++ b/boot/bootm.c
+@@ -648,6 +648,7 @@ static int bootm_load_os(struct bootm_headers *images, int boot_progress)
+ 		bootstage_error(BOOTSTAGE_ID_DECOMP_IMAGE);
+ 		return err;
+ 	}
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_unpack_done");
+ 	/* We need the decompressed image size in the next steps */
+ 	images->os.image_len = load_end - load;
+ 
+--- a/boot/image-fdt.c
++++ b/boot/image-fdt.c
+@@ -693,7 +693,8 @@ int image_setup_libfdt(struct bootm_headers *images, void *blob, bool lmb)
+ 	if (CONFIG_IS_ENABLED(LMB) && lmb)
+ 		lmb_free(map_to_sysmem(blob), fdt_totalsize(blob), LMB_NONE);
+ 
+-	ret = fdt_shrink_to_minimum(blob, 0);
++	/* Room for the /bootstage node that is added just before the jump to the kernel */
++	ret = fdt_shrink_to_minimum(blob, IS_ENABLED(CONFIG_BOOTSTAGE_FDT) ? 0x1000 : 0);
+ 	if (ret < 0)
+ 		goto err;
+ 	of_size = ret;
+--- a/boot/pxe_utils.c
++++ b/boot/pxe_utils.c
+@@ -7,6 +7,7 @@
+ #define LOG_CATEGORY	LOGC_BOOT
+ 
+ #include <bootflow.h>
++#include <bootstage.h>
+ #include <command.h>
+ #include <dm.h>
+ #include <env.h>
+@@ -573,6 +574,7 @@ static int label_boot(struct pxe_context *ctx, struct pxe_label *label)
+ 		return 1;
+ 	}
+ 
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_label_boot");
+ 	if (get_relfile_envaddr(ctx, label->kernel, "kernel_addr_r",
+ 				(enum bootflow_img_t)IH_TYPE_KERNEL, NULL)
+ 				< 0) {
+@@ -580,6 +582,7 @@ static int label_boot(struct pxe_context *ctx, struct pxe_label *label)
+ 		       label->name);
+ 		return 1;
+ 	}
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_kernel_read");
+ 
+ 	kernel_addr = env_get("kernel_addr_r");
+ 	/* for FIT, append the configuration identifier */
+@@ -751,6 +754,7 @@ static int label_boot(struct pxe_context *ctx, struct pxe_label *label)
+ 				 (enum bootflow_img_t)IH_TYPE_FLATDT, NULL);
+ 
+ 			free(fdtfilefree);
++			bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_fdt_read");
+ 			if (err < 0) {
+ 				bootm_argv[3] = NULL;
+ 
+--- a/cmd/booti.c
++++ b/cmd/booti.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include <bootm.h>
++#include <bootstage.h>
+ #include <command.h>
+ #include <env.h>
+ #include <image.h>
+@@ -69,6 +70,7 @@ static int booti_start(struct bootm_info *bmi)
+ 				 decomp_len, &dest_end);
+ 		if (ret)
+ 			return ret;
++		bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_unpack_done");
+ 		/* dest_end contains the uncompressed Image size */
+ 		memmove((void *) ld, (void *)dest, dest_end);
+ 	}
+@@ -84,6 +86,7 @@ static int booti_start(struct bootm_info *bmi)
+ 		       relocated_addr, relocated_addr + image_size);
+ 		memmove((void *)relocated_addr, (void *)ld, image_size);
+ 	}
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_image_placed");
+ 
+ 	images->ep = relocated_addr;
+ 	images->os.start = relocated_addr;
+--- a/common/autoboot.c
++++ b/common/autoboot.c
+@@ -7,6 +7,7 @@
+ #include <config.h>
+ #include <autoboot.h>
+ #include <bootretry.h>
++#include <bootstage.h>
+ #include <cli.h>
+ #include <command.h>
+ #include <console.h>
+@@ -507,6 +508,7 @@ void autoboot_command(const char *s)
+ 		if (lock)
+ 			prev = disable_ctrlc(1); /* disable Ctrl-C checking */
+ 
++		bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_bootcmd");
+ 		run_command_list(s, -1, 0);
+ 
+ 		if (lock)

@@ -1,0 +1,45 @@
+{
+ "format": 1,
+ "of": "chips/rk3326/loader-mainline/pins.json",
+ "comment": "The expected outputs of chips/rk3326/loader-mainline/pins.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "outputs": {
+   "m1": {
+    "uboot.img": {
+     "sha256": "22c842336647ac750ed36a0a445875694ebe636824a5dbedb5b23eb0dd094c35",
+     "size": 4194304
+    },
+    "u-boot-dtb.bin": {
+     "sha256": "e8edd402d053b8f7ccc889c06917fc31183e0e9ca5deaab626e0ab560af6e479",
+     "size": 475624
+    },
+    ".config": {
+     "sha256": "ecaff77ba066ddf8b451e4dfd14d798862d44d0a772df3283eaadf9283f6ee07",
+     "size": 50246
+    },
+    "u-boot.dtb": {
+     "sha256": "28e6ec845bf4390ceadc7d52b1394c41f88c94466c4ba84b1ab8cc2fca90d6e7",
+     "size": 46296
+    }
+   },
+   "m1b": {
+    "uboot.img": {
+     "sha256": "491ef0aa9704a130182e737bcf40562d63fb2766ed63b49b42b97f28ca51bd78",
+     "size": 4194304
+    },
+    "u-boot-dtb.bin": {
+     "sha256": "afa3e07b13c4da4f678c72f44bdf6eb0407e9e94a12083b960c51f82b30720ba",
+     "size": 475480
+    },
+    ".config": {
+     "sha256": "8550fa9d843a7c3b2d264a9ef445484b0474e43d6d1804aa8af9bef1a2849aa1",
+     "size": 50218
+    },
+    "u-boot.dtb": {
+     "sha256": "92ea1bb17d245e88edd81924f212865b436fea0ee48b090e53d01038159b8d9f",
+     "size": 46152
+    }
+   }
+  }
+ }
+}

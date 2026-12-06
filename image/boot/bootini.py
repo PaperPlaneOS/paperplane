@@ -37,6 +37,10 @@ from image.common import (  # noqa: E402
 from image import pipeline  # noqa: E402  (the build's one sequence)
 from image import testkit  # noqa: E402  (the test kits: test words, test files on BOOT)
 from image import wireless as wireless_lib  # noqa: E402  (WIRELESS_KEY, PAGE_SIZE_SYMBOLS)
+import rk_trustimage  # noqa: E402  (tools/rk_trustimage.py on the path common.py sets: the trust image, as data)
+
+# tools/rk_trustimage.py: the BL31-only trust image is made from the pinned one at build time.
+CODE_EXTRA = ("tools/rk_trustimage.py",)
 
 LAYOUT = common.LAYOUT
 LOADER_FIRST_SECTOR = 64
@@ -99,9 +103,48 @@ SDTUNE_BOOT_INI_LINES = (
 BOOT_RECORD_KEY = "boot"
 KERNEL_FORMATS = ("raw", "lz4")
 SOAK_STATES = ("pending", "passed")
-# The U-Boot variant in the pinned loader range's slot piece (manifest loader.pieces): D, the only variant. The chip's
-# data names it (boot.u_boot).
+# A U-Boot variant names the trust image it goes with (TRUST_KINDS; "optee" when it names none): "optee" is the
+# pinned trust.img (rkbin BL31 and OP-TEE), "bl31" the same image repacked without its BL32 component
+# (tools/rk_trustimage.py: the same BL31 bytes, at the same place), so a variant's loader range (its
+# loader_range_sha256) covers the U-Boot slot and the trust image together.
+TRUST_KINDS = ("optee", "bl31")
+TRUST_SECTOR = 24576
+# The U-Boot variant in the pinned loader range's slot piece (manifest loader.pieces): D. The chip's data names it
+# (boot.u_boot); a test kit may name another of the chip's u_boot.variants (testkit.kit_u_boot_variant).
 DEFAULT_UBOOT_VARIANT = "D"
+# A variant built by tools/build_loader_rk3326.sh (mainline U-Boot proper) is named by its build's pins file
+# (pins_file, its loader's outputs) and default_dir (work/loader-build/rk3326/<loader>/): uboot.img goes in the slot,
+# .config is read for the facts the boot needs. Its built-in boot command (MAINLINE_BOOT_VAR, from
+# chips/rk3326/loader-mainline/paperplane.env) reads the SD tuning cache, then boots EXTLINUX_NAME on BOOT, then
+# EXTLINUX_FALLBACK_NAME; the builder writes both on every image whose kit names a U-Boot variant, beside boot.ini,
+# so the images of two variants differ in the U-Boot slot only.
+MAINLINE_BOOT_VAR = b"pp_boot="
+# The slot holds four identical copies of 1 MiB (tools/rk_loaderimage.py); the environment is read from the first.
+UBOOT_SLOT_COPY_BYTES = 1024 * 1024
+MAINLINE_SLOT_FILE = "uboot.img"
+MAINLINE_CONFIG_FILE = ".config"
+MAINLINE_DTB_FILE = "u-boot.dtb"
+EXTLINUX_DIR = "extlinux"
+EXTLINUX_NAME = "extlinux/extlinux.conf"
+EXTLINUX_FALLBACK_NAME = "extlinux/fallback.conf"
+EXTLINUX_LABEL = "paperplane"
+# The SD tuning cache's word as the boot command leaves it (pp_sdtune=<three hex words>, or nothing without
+# sdtune.bin); U-Boot expands it in APPEND (boot/pxe_utils.c, cli_simple_process_macros). The only "$" an APPEND has.
+EXTLINUX_SDTUNE = "${pp_sdtune}"
+# U-Boot copies APPEND into a CONFIG_SYS_CBSIZE buffer (1024) with its NUL, before and after the expansion.
+EXTLINUX_APPEND_MAX = 1023 - 64
+# Memory no load address of the mainline boot may touch: BL31 (the first 2 MiB) and OP-TEE, which the trust image
+# keeps at 0x08400000-0x08bfffff (the holes U-Boot D's memory map gives Linux). The mainline U-Boot's own tree must
+# reserve OP-TEE's window as no-map (its u-boot.dtb, checked).
+MAINLINE_FORBIDDEN = ((0x00000000, 0x00200000, "BL31"), (0x08400000, 0x08C00000, "OP-TEE"))
+# Its DRAM: 1 GiB on both devices (U-Boot D's memory map).
+MAINLINE_DRAM_END = 0x40000000
+# The load addresses in the mainline environment, each with the room it is given: a file's own size where the
+# builder knows it (the kernel tree, extlinux.conf, the uImage, the raw Image), else the room listed here (for what
+# this boot never loads: the PXE file, overlays, a ramdisk), and kernel_comp_size for kernel_comp_addr_r.
+MAINLINE_ADDRESS_VARS = ("scriptaddr", "pxefile_addr_r", "fdt_addr_r", "fdtoverlay_addr_r", "kernel_addr_r",
+                         "ramdisk_addr_r", "kernel_comp_addr_r", "kernel_comp_size")
+MAINLINE_UNUSED_ROOM = {"pxefile_addr_r": 0x10000, "fdtoverlay_addr_r": 0x10000, "ramdisk_addr_r": 0x2000000}
 # The SD power cut before a warm reboot (boot.reboot_sd_powercut; check_sd_powercut_record).
 # A device without the field gets no SD_POWERCUT_CONF, and shutdown.sh reboots as before.
 SD_POWERCUT_KEY = "reboot_sd_powercut"
@@ -214,7 +257,9 @@ def assemble_loader(repo_root: str, spec: dict, variant: dict = None) -> bytes:
     """Builds sectors 64-32767 from the pieces: files in prebuilt/ (path) or a package's output in the build cache
     (package and output: U-Boot, built when missing). Everything between them is zero.
     variant: an entry of the manifest's u_boot.variants, put in the U-Boot slot in place of
-    the default piece; the range is then checked against that variant's hash."""
+    the default piece, with its trust image (variant_trust) at TRUST_SECTOR; the range is then checked against that
+    variant's hash."""
+    trust = variant_trust(variant) if variant else "optee"
     first, last = spec["range_sectors"]
     loader = bytearray((last + 1 - first) * SECTOR)
     end = 0
@@ -224,6 +269,11 @@ def assemble_loader(repo_root: str, spec: dict, variant: dict = None) -> bytes:
             pin = variant
         with open(common.pinned_file(repo_root, pin), "rb") as fh:
             data = fh.read()
+        if piece["sector"] == TRUST_SECTOR and trust == "bl31":
+            try:
+                data = rk_trustimage.repack(data, ("BL32",))
+            except rk_trustimage.TrustImageError as exc:
+                raise BuildError(f"{common.pin_label(pin)}: {exc}")
         at = (piece["sector"] - first) * SECTOR
         if at < end or at + len(data) > len(loader):
             raise BuildError(f"{common.pin_label(pin)} does not fit at sector {piece['sector']}")
@@ -232,6 +282,27 @@ def assemble_loader(repo_root: str, spec: dict, variant: dict = None) -> bytes:
     if sha256_bytes(bytes(loader)) != (variant["loader_range_sha256"] if variant else spec["range_sha256"]):
         raise BuildError("bootloader sectors do not match the pinned hash")
     return bytes(loader)
+
+
+def variant_trust(variant: dict) -> str:
+    """The trust image a U-Boot variant goes with (TRUST_KINDS)."""
+    trust = variant.get("trust", "optee")
+    if trust not in TRUST_KINDS:
+        raise BuildError(f"a U-Boot variant's trust is {trust!r}: only {', '.join(TRUST_KINDS)}")
+    return trust
+
+
+def trust_report(loader: bytes) -> dict:
+    """The trust image in a loader range (sectors 64-32767): its components, read as data."""
+    at = (TRUST_SECTOR - LOADER_FIRST_SECTOR) * SECTOR
+    data = loader[at:at + rk_trustimage.COPIES * rk_trustimage.COPY_BYTES]
+    try:
+        parsed = rk_trustimage.read(data)
+    except rk_trustimage.TrustImageError as exc:
+        raise BuildError(f"the trust image at sector {TRUST_SECTOR}: {exc}")
+    return {"sha256": sha256_bytes(data), "sector": TRUST_SECTOR,
+            "components": [{"id": c["id"], "load": hex(c["load"]), "bytes": len(c["data"]),
+                            "sha256": sha256_bytes(c["data"])} for c in parsed["components"]]}
 
 
 # ---------------------------------------------------------------- kernel ---
@@ -380,11 +451,46 @@ def read_c_define(path: str, name: str) -> int:
     return values.pop()
 
 
-def load_boot_record(device_dir: str, pins: dict) -> dict:
+def mainline_variant_files(name: str, variant: dict) -> dict:
+    """A variant built by tools/build_loader_rk3326.sh: its slot image and .config in its build folder
+    (default_dir/<loader>/), each pinned by its pins file's outputs (with that file's lock); the variant's own sha256
+    (chip lock) must be the slot image's pin. Returns {"slot_pin", "config_path", "config_sha256", "pins_file",
+    "loader"}."""
+    pins_file, loader = variant.get("pins_file"), variant.get("loader")
+    if not (isinstance(pins_file, str) and isinstance(loader, str) and isinstance(variant.get("default_dir"), str)):
+        raise BuildError(f"u_boot.variants.{name}: a mainline variant names pins_file, loader and default_dir")
+    record = common.read_locked(REPO_ROOT, pins_file)
+    outputs = (record.get("outputs") or {}).get(loader) or {}
+    pinned = {}
+    for file_name in (MAINLINE_SLOT_FILE, MAINLINE_CONFIG_FILE, MAINLINE_DTB_FILE):
+        item = outputs.get(file_name)
+        if not (isinstance(item, dict) and isinstance(item.get("sha256"), str)):
+            raise BuildError(f"{pins_file}: outputs.{loader}.{file_name} has no sha256")
+        pinned[file_name] = item
+    if outputs.get("trust") != variant_trust(variant):
+        raise BuildError(f"u_boot.variants.{name}: trust {variant_trust(variant)}, but {pins_file} built {loader} for "
+                         f"{outputs.get('trust')}")
+    if pinned[MAINLINE_CONFIG_FILE]["sha256"] != variant.get("config_sha256"):
+        raise BuildError(f"u_boot.variants.{name}: config_sha256 {variant.get('config_sha256')} is not {pins_file}'s "
+                         f"{MAINLINE_CONFIG_FILE} {pinned[MAINLINE_CONFIG_FILE]['sha256']}")
+    if pinned[MAINLINE_SLOT_FILE]["sha256"] != variant.get("sha256"):
+        raise BuildError(f"u_boot.variants.{name}: sha256 {variant.get('sha256')} is not {pins_file}'s "
+                         f"{MAINLINE_SLOT_FILE} {pinned[MAINLINE_SLOT_FILE]['sha256']}")
+    folder = f"{variant['default_dir']}/{loader}"
+    slot = pinned[MAINLINE_SLOT_FILE]
+    return {"slot_pin": {"path": f"{folder}/{MAINLINE_SLOT_FILE}", "sha256": slot["sha256"], "bytes": slot.get("size")},
+            "config_path": os.path.join(REPO_ROOT, folder, MAINLINE_CONFIG_FILE),
+            "config_rel": f"{folder}/{MAINLINE_CONFIG_FILE}",
+            "config_sha256": pinned[MAINLINE_CONFIG_FILE]["sha256"], "pins_file": pins_file, "loader": loader,
+            "dtb_pin": {"path": f"{folder}/{MAINLINE_DTB_FILE}", "sha256": pinned[MAINLINE_DTB_FILE]["sha256"]}}
+
+
+def load_boot_record(device_dir: str, pins: dict, kit_variant: str = None) -> dict:
     """The device's boot section (its data's boot, image/devicedata.py: the chip's defaults with its device.json),
     checked against the U-Boot variants in the manifest and the variant's committed .config; with the display's
     rotation and size. Every RK3326 device has one, and every variant a soak status.
-    Returns a dict with the record, the variant entry, its .config, and the warnings to print.
+    Returns a dict with the record, the variant entry, its .config, and the warnings to print. kit_variant: the
+    variant a test kit names (testkit.kit_u_boot_variant) in place of the record's; the record is still checked.
 
         {"kernel_format": "raw" | "lz4", "kernel_addr_c": "0x03e80000",
          "u_boot": {"variant": "D", "slot_sha256": "...", "malloc_clear": false,
@@ -418,6 +524,25 @@ def load_boot_record(device_dir: str, pins: dict) -> dict:
     config_path = os.path.join(REPO_ROOT, variant["config"])
     if sha256_file(config_path) != variant["config_sha256"]:
         raise BuildError(f"{variant['config']}: hash does not match u_boot.variants.{name}")
+    slot_sha256, slot_pin, mainline = ub["slot_sha256"], None, None
+    chosen_by = where
+    if kit_variant is not None and kit_variant != name:
+        if kit_variant not in variants:
+            raise BuildError(f"the test kit's U-Boot variant {kit_variant!r} is not in the chip's u_boot.variants "
+                             f"({', '.join(sorted(variants))})")
+        name, variant = kit_variant, variants[kit_variant]
+        chosen_by = "the test kit"
+        if "pins_file" in variant:
+            mainline = mainline_variant_files(name, variant)
+            config_path, slot_pin = mainline["config_path"], mainline["slot_pin"]
+            if not os.path.isfile(config_path) or sha256_file(config_path) != mainline["config_sha256"]:
+                raise BuildError(f"{mainline['config_rel']}: missing or not the build {mainline['pins_file']} pins "
+                                 f"(tools/build_loader_rk3326.sh {mainline['loader']})")
+        else:
+            config_path = os.path.join(REPO_ROOT, variant["config"])
+            if sha256_file(config_path) != variant["config_sha256"]:
+                raise BuildError(f"{variant['config']}: hash does not match u_boot.variants.{name}")
+        slot_sha256 = variant["sha256"]
     config = read_kconfig(config_path)
     if (config.get("CONFIG_SYS_MALLOC_CLEAR_ON_INIT") == "y") is not variant["malloc_clear"]:
         raise BuildError(f"{variant['config']}: CONFIG_SYS_MALLOC_CLEAR_ON_INIT does not match "
@@ -441,6 +566,7 @@ def load_boot_record(device_dir: str, pins: dict) -> dict:
         warnings.append(f"{where}: soak pending for {' and '.join(options)}. Not for release until "
                         "the device passes it.")
     return {"record": record, "source": source, "variant_name": name, "variant": variant,
+            "slot_sha256": slot_sha256, "slot_pin": slot_pin, "mainline": mainline, "variant_chosen_by": chosen_by,
             "config": config, "warnings": warnings, "kernel_args": kernel_args, "rotation": rotation,
             "screen": screen, "sha256": devicedata.canonical_sha256(record),
             "sd_powercut_origin": devicedata.source_of(data, f"{BOOT_RECORD_KEY}.{SD_POWERCUT_KEY}")}
@@ -586,6 +712,8 @@ def check_lz4_support(boot: dict) -> dict:
     commands the LZ4 boot.ini lines use. Returns the facts used."""
     where = boot["source"] or "the default boot record"
     record, ub, config = boot["record"], boot["record"]["u_boot"], boot["config"]
+    if boot.get("mainline"):
+        return check_lz4_support_mainline(boot)
     for key in ("lz4", "cmd_bootm", "legacy_image"):
         if ub.get(key) is not True:
             raise BuildError(f"{where}: u_boot.{key} is not true: this U-Boot is not known to boot an "
@@ -612,6 +740,160 @@ def check_lz4_support(boot: dict) -> dict:
         raise BuildError(f"{header}: CONFIG_SYS_BOOTM_LEN is {found}, the record says {ub['sys_bootm_len']}")
     return {"kernel_addr_c": parse_address(record["kernel_addr_c"], f"{where}: kernel_addr_c"),
             "sys_bootm_len": found}
+
+
+def check_lz4_support_mainline(boot: dict) -> dict:
+    """check_lz4_support for a mainline variant: its .config has what its boot command and extlinux.conf use (the LZ4
+    legacy uImage through bootm, the raw Image through booti, sysboot, setexpr's 64-bit reads), and its
+    SYS_BOOTM_LEN. Where the uImage is read is the device record's kernel_addr_c, which the built boot command
+    must use too (check_mainline_boot_command)."""
+    config, where = boot["config"], boot["mainline"]["config_rel"]
+    wanted = {"CONFIG_LZ4": "y", "CONFIG_CMD_BOOTM": "y", "CONFIG_CMD_BOOTI": "y", "CONFIG_LEGACY_IMAGE_FORMAT": "y",
+              "CONFIG_CMD_SYSBOOT": "y", "CONFIG_CMD_SETEXPR": "y", "CONFIG_ARM64": "y",
+              "CONFIG_CMD_FS_GENERIC": "y", "CONFIG_FS_FAT": "y", "CONFIG_HUSH_PARSER": "y"}
+    for key, value in wanted.items():
+        if config.get(key) != value:
+            raise BuildError(f"{where}: {key} is not {value}: the mainline boot needs it")
+    for key in ("CONFIG_FIT_SIGNATURE",):
+        if config.get(key, "n") != "n":
+            raise BuildError(f"{where}: {key} is set, so no legacy uImage support")
+    try:
+        bootm_len = int(config.get("CONFIG_SYS_BOOTM_LEN", ""), 16)
+    except ValueError:
+        raise BuildError(f"{where}: no CONFIG_SYS_BOOTM_LEN")
+    record = boot["record"]
+    if "kernel_addr_c" not in record:
+        raise BuildError(f"{boot['source']}: kernel_addr_c is missing: where the uImage is read")
+    return {"kernel_addr_c": parse_address(record["kernel_addr_c"], f"{boot['source']}: kernel_addr_c"),
+            "sys_bootm_len": bootm_len}
+
+
+def mainline_boot_command(slot: bytes) -> str:
+    """The built-in boot command of a mainline variant's slot image: MAINLINE_BOOT_VAR's value in the default
+    environment (a NUL-terminated string in u-boot-dtb.bin), read as data from the slot's first copy."""
+    slot = slot[:UBOOT_SLOT_COPY_BYTES]
+    at = slot.find(b"\0" + MAINLINE_BOOT_VAR)
+    if at < 0 or slot.find(b"\0" + MAINLINE_BOOT_VAR, at + 1) >= 0:
+        raise BuildError(f"the U-Boot slot has no single {MAINLINE_BOOT_VAR.decode()} in its environment")
+    start = at + 1 + len(MAINLINE_BOOT_VAR)
+    return slot[start:slot.index(b"\0", start)].decode("ascii")
+
+
+def check_mainline_boot_command(slot: bytes, support: dict, sdtune: bool) -> dict:
+    """The boot command built into the slot reads the files this builder writes, at the addresses it checked: the
+    SD tuning record at SDTUNE_ADDR (SDTUNE_BYTES, three 64-bit words), the uImage at kernel_addr_c (its room below,
+    check_lz4_uimage), the kernel tree at DTB_LOADADDR, then EXTLINUX_NAME and EXTLINUX_FALLBACK_NAME, the raw
+    Image at LOADADDR for the fallback. Returns the command and what was checked."""
+    text = mainline_boot_command(slot)
+    want = [
+        f"setenv kernel_addr_r 0x{support['kernel_addr_c']:08x};",
+        f"setenv fdt_addr_r 0x{DTB_LOADADDR:08x};",
+        f"mw.l 0x{SDTUNE_ADDR:08x} 0 {SDTUNE_BYTES // 4:x};",
+        f"if load mmc 0:1 0x{SDTUNE_ADDR:08x} {SDTUNE_NAME} 0x{SDTUNE_BYTES:x}; then",
+        f"setexpr.q pp_sdt0 *0x{SDTUNE_ADDR:08x};",
+        f"setexpr.q pp_sdt1 *0x{SDTUNE_ADDR + 8:08x};",
+        f"setexpr.q pp_sdt2 *0x{SDTUNE_ADDR + 16:08x};",
+        "setenv pp_sdtune pp_sdtune=${pp_sdt0},${pp_sdt1},${pp_sdt2};",
+        f"sysboot mmc 0:1 any ${{scriptaddr}} /{EXTLINUX_NAME};",
+        f"setenv kernel_addr_r 0x{LOADADDR:08x};",
+        f"sysboot mmc 0:1 any ${{scriptaddr}} /{EXTLINUX_FALLBACK_NAME}",
+    ]
+    at = 0
+    for part in want:
+        found = text.find(part, at)
+        if found < 0:
+            raise BuildError(f"the U-Boot slot's boot command lacks {part!r} (in this order): {text!r}")
+        at = found + len(part)
+    return {"command": text, "checked_in_order": want,
+            "sd_tuning_cache": "read by the boot command; the extlinux APPEND passes it" if sdtune else
+                               "read by the boot command; the extlinux APPEND does not pass it"}
+
+
+def mainline_environment(slot: bytes) -> dict:
+    """The default environment's address variables (MAINLINE_ADDRESS_VARS) in a mainline slot image, read as data:
+    each must be there once, as NUL-terminated name=value, in the slot's first copy."""
+    slot = slot[:UBOOT_SLOT_COPY_BYTES]
+    env = {}
+    for name in MAINLINE_ADDRESS_VARS:
+        key = b"\0" + name.encode() + b"="
+        at = slot.find(key)
+        if at < 0 or slot.find(key, at + 1) >= 0:
+            raise BuildError(f"the U-Boot slot's environment has no single {name}")
+        start = at + len(key)
+        value = slot[start:slot.index(b"\0", start)].decode("ascii")
+        try:
+            env[name] = int(value, 16)
+        except ValueError:
+            raise BuildError(f"the U-Boot slot's environment has {name}={value!r}, not a hex number")
+    return env
+
+
+def check_mainline_memory(slot: bytes, command: str, sizes: dict, u_boot_dtb: bytes, optee: bool = True) -> dict:
+    """The whole load-address layout of the mainline boot: the default environment (mainline_environment) as the boot
+    command's setenv lines change it, before each sysboot. Every range (address, room: sizes by variable, else
+    MAINLINE_UNUSED_ROOM, kernel_comp_size for kernel_comp_addr_r) lies inside DRAM, above BL31 and clear of OP-TEE
+    (MAINLINE_FORBIDDEN), and the U-Boot tree reserves OP-TEE's window as no-map. optee False (a BL31-only trust
+    image): OP-TEE's window is free memory, and the tree must reserve nothing. sizes: {variable: bytes} of the
+    files this builder puts there; for kernel_addr_r a list, one per sysboot. Returns the layout checked."""
+    env = mainline_environment(slot)
+    reserved = [(a, b) for a, b, what in dtb_reserved_regions(u_boot_dtb)]
+    forbidden = tuple(f for f in MAINLINE_FORBIDDEN if optee or f[2] != "OP-TEE")
+    for start, end, what in MAINLINE_FORBIDDEN:
+        if what != "OP-TEE":
+            continue
+        if optee and (start, end) not in reserved:
+            raise BuildError(f"the mainline U-Boot's tree does not reserve {what} {start:#x}-{end:#x}: {reserved}")
+        if not optee and reserved:
+            raise BuildError(f"a BL31-only trust image has no OP-TEE, but the mainline U-Boot's tree reserves "
+                             f"{[(hex(a), hex(b)) for a, b in reserved]}")
+    layouts = []
+    sysboots = command.split("sysboot ")[1:]
+    if not sysboots:
+        raise BuildError("the mainline boot command runs no sysboot")
+    current = dict(env)
+    head = command.split("sysboot ")[0]
+    for n, rest in enumerate(sysboots):
+        for name, value in re.findall(r"setenv (\w+) (0x[0-9a-f]+);", head):
+            if name in MAINLINE_ADDRESS_VARS:
+                current[name] = int(value, 16)
+        ranges = []
+        for name in MAINLINE_ADDRESS_VARS:
+            if name == "kernel_comp_size":
+                continue
+            size = sizes.get(name)
+            if isinstance(size, list):
+                size = size[n]
+            if name == "kernel_comp_addr_r":
+                size = current["kernel_comp_size"]
+            if size is None:
+                size = MAINLINE_UNUSED_ROOM[name]
+            start = current[name]
+            ranges.append((start, start + size, name))
+            if start + size > MAINLINE_DRAM_END:
+                raise BuildError(f"{name} {start:#x}+{size:#x} runs past DRAM ({MAINLINE_DRAM_END:#x})")
+            for f_start, f_end, what in forbidden:
+                if start < f_end and f_start < start + size:
+                    raise BuildError(f"{name} {start:#x}-{start + size:#x} overlaps {what} {f_start:#x}-{f_end:#x}")
+        layouts.append({"sysboot": n + 1, "ranges": [[hex(a), hex(b), w] for a, b, w in ranges]})
+        head = rest
+    return {"environment": {k: hex(v) for k, v in env.items()}, "layouts": layouts,
+            "forbidden": [[hex(a), hex(b), w] for a, b, w in forbidden]}
+
+
+def extlinux_conf(bootargs: str, kernel: str, dtb: str, lz: str, sdtune: bool) -> bytes:
+    """One extlinux file for the mainline boot command: one label, the kernel file, the kernel tree, APPEND = bootargs,
+    the SD tuning cache's word (sdtune) and pp_lz=<lz>, in boot.ini's order. Only EXTLINUX_SDTUNE may be
+    expanded by U-Boot: bootargs has no "$", quote or backslash."""
+    if re.search(r"[$\"'\\\n\r\t]", bootargs):
+        raise BuildError("bootargs has a character U-Boot's extlinux APPEND would expand or split")
+    append = " ".join([bootargs] + ([EXTLINUX_SDTUNE] if sdtune else []) + [f"pp_lz={lz}"])
+    if len(append) > EXTLINUX_APPEND_MAX:
+        raise BuildError(f"extlinux APPEND is {len(append)} characters, over {EXTLINUX_APPEND_MAX}")
+    for name in (kernel, dtb):
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+            raise BuildError(f"{name}: not a plain file name for extlinux")
+    text = f"LABEL {EXTLINUX_LABEL}\n  LINUX /{kernel}\n  FDT /{dtb}\n  APPEND {append}\n"
+    return text.encode("ascii")
 
 
 def make_lz4_uimage(kernel_path: str, kernel_blob: bytes, lz4_tool: str, kernel_info: dict) -> bytes:
@@ -745,23 +1027,23 @@ def check_lz4_uimage(uimg: bytes, kernel_blob: bytes, kernel_info: dict, support
 
 
 def check_uboot_slot(loader: bytes, boot: dict) -> dict:
-    """Guard on the malloc clear: the slot must hold the recorded variant.
+    """Guard on the malloc clear: the slot must hold the chosen variant (the device record's, or a test kit's).
     Also: no valid saved environment, so U-Boot runs on its default environment."""
     first = (UBOOT_SLOT_SECTOR - LOADER_FIRST_SECTOR) * SECTOR
     slot = loader[first:first + UBOOT_SLOT_SECTORS * SECTOR]
     found = sha256_bytes(slot)
-    ub = boot["record"]["u_boot"]
-    if found != ub["slot_sha256"]:
-        raise BuildError(f"U-Boot slot holds {found}, but {boot['source']} says "
-                         f"variant {ub['variant']} {ub['slot_sha256']}")
+    if found != boot["slot_sha256"]:
+        raise BuildError(f"U-Boot slot holds {found}, but {boot['variant_chosen_by']} says "
+                         f"variant {boot['variant_name']} {boot['slot_sha256']}")
     env_at = UBOOT_ENV_OFFSET - LOADER_FIRST_SECTOR * SECTOR
     env = loader[env_at:env_at + UBOOT_ENV_SIZE]
     if struct.unpack("<I", env[:4])[0] == zlib.crc32(env[4:]):
         raise BuildError("the U-Boot environment area at 1 MiB holds a valid saved environment")
     if slot[:8] != b"LOADER  ":
         raise BuildError("the U-Boot slot does not start with a Rockchip LOADER header")
-    return {"variant": ub["variant"], "slot_sha256": found, "malloc_clear": ub["malloc_clear"],
-            "config": boot["variant"]["config"],
+    return {"variant": boot["variant_name"], "chosen_by": boot["variant_chosen_by"], "slot_sha256": found,
+            "malloc_clear": boot["variant"]["malloc_clear"],
+            "config": boot["mainline"]["config_rel"] if boot["mainline"] else boot["variant"]["config"],
             # What logger.sh prints as u_boot_slot=: the first copy's header CRC field.
             "slot_header_crc32": f"{struct.unpack('<I', slot[0x18:0x1c])[0]:08x}",
             "environment_at_1_MiB": "not valid (CRC does not match): U-Boot uses its default environment"}
@@ -1234,13 +1516,14 @@ def load_kernel(pins: dict, kernel_dir: str) -> dict:
 
 
 def load_boot(*, boot_extra_dir, device_dir, device_facts, device_hashes, frontend, kernel_dir, kernel_format, kit,
-              logo, pins, testlog, warnings, **_):
+              logo, pins, sdtune, testlog, warnings, **_):
     """BOOT's and the loader range's inputs, all checked before anything is written: the logo and test word (or the
     test kit's), prebuilt/, the device's boot section, BOOT's text files, the kernel format, the loader range and its
     U-Boot slot, U-Boot's tree, the 7.2 kernel and tree, --boot-extra, the SD power cut and the LZ4
     uImage. For the root (image/root.py): the kernel (kernels, kernel_dir) and Wi-Fi on whenever the device's data has a
     wireless section (its USB chip); no Bluetooth."""
     logo, logo_chosen_by = choose_logo(logo, frontend)
+    kit_variant = testkit.kit_u_boot_variant(kit)
     if kit is not None:
         if testlog is not None or boot_extra_dir is not None:
             raise BuildError("a test kit says the test words and the test files: no --testlog or --boot-extra with it")
@@ -1258,7 +1541,7 @@ def load_boot(*, boot_extra_dir, device_dir, device_facts, device_hashes, fronte
     input_dtb = dtb_name(pins)
 
     verify_prebuilt(REPO_ROOT, pins["prebuilt"])
-    boot = load_boot_record(device_dir, pins)
+    boot = load_boot_record(device_dir, pins, kit_variant)
     # The root's Wi-Fi: the device's USB chip, whenever its data has a wireless section; no Bluetooth on the RK3326.
     wireless_on = wireless_lib.WIRELESS_KEY in device_facts["data"]["data"]
     bluetooth_on = False
@@ -1275,8 +1558,23 @@ def load_boot(*, boot_extra_dir, device_dir, device_facts, device_hashes, fronte
         raise BuildError("--kernel lz4 on a device whose record has no soak status: add one to its boot section")
     for line in warnings:
         print(f"WARNING: {line}", file=sys.stderr)
-    loader = assemble_loader(REPO_ROOT, pins["loader"], boot["variant"])
+    slot_variant = dict(boot["variant"], **boot["slot_pin"]) if boot["slot_pin"] else boot["variant"]
+    loader = assemble_loader(REPO_ROOT, pins["loader"], slot_variant)
     u_boot_report = check_uboot_slot(loader, boot)
+    trust = dict(trust_report(loader), kind=variant_trust(boot["variant"]))
+    has_bl32 = any(c["id"] == "BL32" for c in trust["components"])
+    if has_bl32 != (trust["kind"] == "optee"):
+        raise BuildError(f"U-Boot {boot['variant_name']} goes with trust {trust['kind']}, but the trust image has "
+                         f"{'a' if has_bl32 else 'no'} BL32")
+    u_boot_report["trust"] = trust
+    mainline_report = mainline_slot = mainline_dtb = None
+    if boot["mainline"]:
+        if kernel_format != "lz4":
+            raise BuildError(f"U-Boot {boot['variant_name']} boots the LZ4 uImage: --kernel raw is not for it")
+        first = (UBOOT_SLOT_SECTOR - LOADER_FIRST_SECTOR) * SECTOR
+        mainline_slot = loader[first:first + UBOOT_SLOT_SECTORS * SECTOR]
+        mainline_report = check_mainline_boot_command(mainline_slot, lz4_support, sdtune)
+        mainline_dtb = common.read_pinned(REPO_ROOT, boot["mainline"]["dtb_pin"], "the mainline U-Boot's tree")
 
     # U-Boot's tree: the pinned input with the device folder's edits.
     dtb_path = os.path.join(REPO_ROOT, pins["dtb"]["path"])
@@ -1292,10 +1590,14 @@ def load_boot(*, boot_extra_dir, device_dir, device_facts, device_hashes, fronte
     kernel_blob, kernel_path, kernels = kernel["blob"], kernel["path"], kernel["kernels"]
     kernel_tree = kernel["tree_blob"]
     kernel_dtb_name = kernel_tree_name(pins)
+    # Linux never uses OP-TEE: its tree names none, so one tree serves every trust image (the memory OP-TEE keeps is
+    # left out of the /memory node by U-Boot).
+    if kit_variant is not None and b"optee" in kernel_tree.lower():
+        raise BuildError(f"{kernel_dtb_name} names OP-TEE: a tree for every trust image must not")
     if kernel_dtb_name.lower() == uboot_dtb_name.lower():
         raise BuildError(f"{kernel_dtb_name}: U-Boot's tree and Linux's have one name")
     builder_names = {KERNEL_NAME, "boot.ini", LOGO_NAME, LOGO_OFF_NAME, uboot_dtb_name, kernel_dtb_name, SDTUNE_NAME,
-                     SDTUNE_TEMP_NAME, NOSDTUNE_BOOT_INI_NAME, UIMAGE_NAME, BOOT_README_NAME}
+                     SDTUNE_TEMP_NAME, NOSDTUNE_BOOT_INI_NAME, UIMAGE_NAME, BOOT_README_NAME, EXTLINUX_DIR}
     check_boot_text_names(boot_texts, builder_names, device_facts["source"])
     extra = None
     if boot_extra_dir:
@@ -1318,9 +1620,12 @@ def load_boot(*, boot_extra_dir, device_dir, device_facts, device_hashes, fronte
     return locals()
 
 
-def kernel_words(*, boot, boot_dtb, device_facts, kernel_blob, kernel_dtb_name, kernel_format, kernel_tree,
-                 lz4_support, sdtune, testlog, uboot_dtb_name, uimage, word, **_):
-    """The kernel's command line (bootargs) checked and written into boot.ini, and boot.ini.nosdtune."""
+def kernel_words(*, boot, boot_dtb, device_facts, kernel_blob, kernel_dtb_name, kernel_format, kernel_info,
+                 kernel_tree, kit_variant, lz4_support, mainline_dtb, mainline_report, mainline_slot, sdtune, testlog,
+                 uboot_dtb_name, uimage, word, **_):
+    """The kernel's command line (bootargs) checked and written into boot.ini, and boot.ini.nosdtune; with a kit that
+    names a U-Boot variant, the same command line in the mainline boot's extlinux files (extlinux_conf): the uImage,
+    and the raw Image as the fallback, as boot.ini has them."""
     kernel_args_report = check_kernel_args(boot["kernel_args"], kernel_blob)
     screen_report = check_display_size_dtb(boot["screen"], kernel_tree, kernel_dtb_name)
     bootargs = compose_bootargs(word, boot["kernel_args"], testlog, boot["rotation"], boot["screen"])
@@ -1329,10 +1634,30 @@ def kernel_words(*, boot, boot_dtb, device_facts, kernel_blob, kernel_dtb_name, 
                     "device_name": device_facts["facts"]["PP_DEVICE_NAME"]}
     boot_ini = boot_ini_text(bootargs, uboot_dtb_name, kernel_dtb_name, sdtune=sdtune, **kernel_lines)
     nosdtune_boot_ini = boot_ini_text(bootargs, uboot_dtb_name, kernel_dtb_name, **kernel_lines) if sdtune else None
+    extlinux_files = None
+    if kit_variant is not None:
+        if kernel_format != "lz4":
+            raise BuildError("the extlinux files boot the LZ4 uImage: a kit with u_boot_variant needs --kernel lz4")
+        extlinux_files = {
+            EXTLINUX_NAME: extlinux_conf(bootargs, UIMAGE_NAME, kernel_dtb_name, "1", sdtune),
+            EXTLINUX_FALLBACK_NAME: extlinux_conf(bootargs, KERNEL_NAME, kernel_dtb_name, "fallback", sdtune),
+        }
+    if mainline_slot is not None:
+        sizes = {"scriptaddr": max(len(d) for d in extlinux_files.values()), "fdt_addr_r": len(kernel_tree),
+                 "kernel_addr_r": [len(uimage), len(kernel_blob)]}
+        optee = variant_trust(boot["variant"]) == "optee"
+        memory = check_mainline_memory(mainline_slot, mainline_report["command"], sizes, mainline_dtb, optee)
+        run = int(kernel_info["booti_run_address"], 16)
+        end = run + int(kernel_info["image_size"], 16)
+        for f_start, f_end, what in MAINLINE_FORBIDDEN:
+            if (optee or what != "OP-TEE") and run < f_end and f_start < end:
+                raise BuildError(f"the kernel at its run address {run:#x}-{end:#x} overlaps {what}")
+        memory["kernel_run"] = [hex(run), hex(end)]
+        mainline_report["memory"] = memory
     return locals()
 
 
-def identify(*, dtb_blob, extra, kernel_format, logo, name, sdtune, testlog, **_):
+def identify(*, boot, dtb_blob, extra, kernel_format, kit_variant, logo, name, sdtune, testlog, **_):
     """The boot module's part of the build id (root.identify): the logo, U-Boot's input tree by content, SD tuning,
     the kernel format, the boot extras; and the image's label: a test image has "-test" after the frontend's name
     (the build id leaves the test word out: the root is the same), a --boot-extra kit its label after that."""
@@ -1344,7 +1669,12 @@ def identify(*, dtb_blob, extra, kernel_format, logo, name, sdtune, testlog, **_
     if extra:
         boot_identity["boot_extra"] = {"spec_sha256": extra["spec_sha256"],
                                        "files": [[name_, sha] for _full, name_, sha in extra["files"]]}
-    image_label = name + ("-test" if testlog else "") + (f"-{extra['label']}" if extra else "")
+    # The extlinux files are on BOOT; the U-Boot variant is not in the build id, so the images of two variants have
+    # the same root and BOOT and differ in the U-Boot slot only (the label and manifest name the variant).
+    if kit_variant is not None:
+        boot_identity["extlinux"] = True
+    image_label = name + ("-test" if testlog else "") + (f"-{extra['label']}" if extra else "") + (
+        f"-uboot-{boot['variant_name'].lower()}" if kit_variant is not None else "")
     return {"boot_identity": boot_identity, "image_label": image_label}
 
 
@@ -1373,9 +1703,9 @@ def check_root(**_):
     return {}
 
 
-def boot_files(*, boot_dtb, boot_ini, boot_stage, boot_texts, device_dir, dtb_size, extra, has_logo, kernel_dtb_name,
-               kernel_info, kernel_path, kernel_tree, logo, lz4_support, lz4_tool, nosdtune_boot_ini, testlog,
-               uboot_dtb_name, uimage, work_dir, **_):
+def boot_files(*, boot_dtb, boot_ini, boot_stage, boot_texts, device_dir, dtb_size, extlinux_files, extra, has_logo,
+               kernel_dtb_name, kernel_info, kernel_path, kernel_tree, logo, lz4_support, lz4_tool, nosdtune_boot_ini,
+               testlog, uboot_dtb_name, uimage, work_dir, **_):
     """BOOT's files written to boot_stage in the order they go on the FAT, checked (boot scripts, test words, the LZ4
     kernel with U-Boot's decoder); fat_files and fat_dirs for the FAT."""
     os.makedirs(boot_stage)
@@ -1391,9 +1721,12 @@ def boot_files(*, boot_dtb, boot_ini, boot_stage, boot_texts, device_dir, dtb_si
     for text_name, text in boot_texts.items():
         files.append((text_name, text.encode("ascii"), None))
     files.append((BOOT_README_NAME, BOOT_README.encode(), None))
+    if extlinux_files:
+        os.makedirs(os.path.join(boot_stage, EXTLINUX_DIR))
+        files += [(n, data, None) for n, data in extlinux_files.items()]
     fat_files = []
     for target_name, data, source in files:
-        target = os.path.join(boot_stage, target_name)
+        target = os.path.join(boot_stage, *target_name.split("/"))
         if source:
             shutil.copyfile(source, target)
         else:
@@ -1428,15 +1761,25 @@ def boot_files(*, boot_dtb, boot_ini, boot_stage, boot_texts, device_dir, dtb_si
         lz4_report["lz4_args"] = list(LZ4_ARGS)
         lz4_report["boot_ini_lines"] = [l for l in boot_ini.decode().split("\n")
                                         if "pp_lz" in l or UIMAGE_NAME in l or "bootm" in l]
-    fat_dirs = tuple(extra["dirs"]) if extra else ()
+    fat_dirs = (tuple(extra["dirs"]) if extra else ()) + ((EXTLINUX_DIR,) if extlinux_files else ())
+    extlinux_report = None
+    if extlinux_files:
+        for target_name, data in extlinux_files.items():
+            for word in re.findall(r"pp_testlog=\S*", data.decode("ascii")):
+                if not testlog or word != TESTLOG_WORD:
+                    raise BuildError(f"{target_name}: {word} on a {'test' if testlog else 'plain'} image")
+            if testlog and TESTLOG_WORD not in data.decode("ascii").split():
+                raise BuildError(f"{target_name}: no {TESTLOG_WORD} on a test image")
+        extlinux_report = {name_: {"sha256": sha256_bytes(data), "text": data.decode("ascii")}
+                           for name_, data in extlinux_files.items()}
     return locals()
 
 
-def manifest_part(*, boot, boot_dtb, boot_ini, boot_scripts, bootargs, device_hashes, dtb_blob, dtb_spec, extra,
-                  frontend, input_dtb, kernel, kernel_args_report, kernel_dir, kernel_dtb_name, kernel_format,
-                  kernel_info, kernel_tree, loader, logo, logo_chosen_by, logo_file, lz4_report, nosdtune_boot_ini, pins,
-                  recorded_format, screen_report, sd_powercut_report, sdtune, test_words_on_boot, testlog,
-                  testlog_chosen_by, u_boot_report, uboot_dtb_name, **_):
+def manifest_part(*, boot, boot_dtb, boot_ini, boot_scripts, bootargs, device_hashes, dtb_blob, dtb_spec,
+                  extlinux_report, extra, frontend, input_dtb, kernel, kernel_args_report, kernel_dir, kernel_dtb_name,
+                  kernel_format, kernel_info, kernel_tree, loader, logo, logo_chosen_by, logo_file, lz4_report,
+                  mainline_report, nosdtune_boot_ini, pins, recorded_format, screen_report, sd_powercut_report, sdtune,
+                  test_words_on_boot, testlog, testlog_chosen_by, u_boot_report, uboot_dtb_name, **_):
     """The boot module's part of the manifest (pipeline.build: after build_id, image, image_sha256 and image_bytes;
     the layout and the root's part, root.manifest_part, follow)."""
     kp = pins["kernel"]
@@ -1496,6 +1839,13 @@ def manifest_part(*, boot, boot_dtb, boot_ini, boot_scripts, bootargs, device_ha
         },
         "u_boot_sha256": u_boot_report["slot_sha256"],
         "u_boot": u_boot_report,
+        "u_boot_mainline": mainline_report and dict(mainline_report, pins_file=boot["mainline"]["pins_file"],
+                                                    loader=boot["mainline"]["loader"]),
+        "extlinux": extlinux_report and {
+            "files": extlinux_report,
+            "read_by": "the mainline U-Boot's built-in boot command (chips/rk3326/loader-mainline/paperplane.env); "
+                       "U-Boot D reads boot.ini only",
+        },
         "boot_record": {
             "file": f"{boot['source']} {BOOT_RECORD_KEY}",
             "sha256": boot["sha256"],
@@ -1583,5 +1933,7 @@ def summary_lines(manifest: dict) -> list:
         + (f" ({UIMAGE_NAME} {manifest['lz4_kernel']['sha256'][:8]}, Image fallback)" if manifest["lz4_kernel"] else "")
         + f"; tree {manifest['dtb']['kernel']}, U-Boot's {manifest['dtb']['u_boot']}",
         f"U-Boot:   variant {manifest['u_boot']['variant']} {manifest['u_boot']['slot_sha256'][:8]}"
-        f" (malloc clear {'on' if manifest['u_boot']['malloc_clear'] else 'off'})",
+        f" (malloc clear {'on' if manifest['u_boot']['malloc_clear'] else 'off'}"
+        + (f"; trust {manifest['u_boot']['trust']['kind']} {manifest['u_boot']['trust']['sha256'][:8]}"
+           if "trust" in manifest["u_boot"] else "") + ")",
     ]

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Every package's patches as one flat, numbered series: no topic folders; NNNN-<what>.patch applied in number
-order; a package's own series 0001-0999, the RK3326's 1001-1999, the H700's 2001-2999; each patch's first line
+order; a package's own series 0001-0999, the RK3326's 1001-1999 (U-Boot D's 1001-1099, the mainline U-Boot's
+1101-1199), the H700's 2001-2999; each patch's first line
 (Origin:) and its recipe entry say where it comes from, so THIRD_PARTY.md can be made from them. The kernels'
 series are read by tools/kernel_recipe.py (tests/
 test_kernels.py); this checks every series of every package the same way, and that each recipe's source pin is the
@@ -29,6 +30,7 @@ SERIES = (
     ("packages/tf-a/patches", "packages/tf-a/package.json", 1, 999),
     ("chips/h700/loader/patches", "chips/h700/loader/loader.json", 2001, 2999),
     ("chips/rk3326/loader/patches", "chips/rk3326/loader/loader.json", 1001, 1999),
+    ("chips/rk3326/loader-mainline/patches", "chips/rk3326/loader-mainline/loader.json", 1001, 1999),
     ("packages/sdl2/patches", "packages/sdl2/package.json", 1, 999),
     ("packages/mesa/patches", "packages/mesa/package.json", 1, 999),
     ("packages/retroarch/patches", "packages/retroarch/package.json", 1, 999),
@@ -177,6 +179,21 @@ class SourcePins(unittest.TestCase):
                              (pkg[key]["url"], pkg[key]["sha256"]), key)
         for e in rec["patches"]:
             self.assertEqual(sha(read(e["file"], "rb")), e["sha256"], e["file"])
+
+    def test_rk3326_mainline_u_boot(self):
+        """The mainline U-Boot's source is the H700 loader's pin (one U-Boot version for both chips), and its builder
+        reads every pin from the recipe; U-Boot D's series and the mainline series never share a number."""
+        loader = load("chips/rk3326/loader-mainline/loader.json")
+        self.assertEqual(loader["sources"]["u-boot"], load("chips/h700/loader/loader.json")["sources"]["u-boot"])
+        script = read("tools/build_loader_rk3326.sh")
+        self.assertEqual([h for h in re.findall(r"\b[0-9a-f]{64}\b", script)], [],
+                         "the archive's pin is the recipe's, not the script's")
+        self.assertIn("$(recipe source sha256)", script)
+        self.assertIn("patch -p1 --fuzz=0", script)
+        d = {n[:4] for n in os.listdir(os.path.join(ROOT, "chips/rk3326/loader/patches"))}
+        m = {n[:4] for n in os.listdir(os.path.join(ROOT, "chips/rk3326/loader-mainline/patches"))}
+        self.assertFalse(d & m)
+        self.assertTrue(all(1101 <= int(n) <= 1199 for n in m))
 
     def test_rk3326_u_boot(self):
         loader = load("chips/rk3326/loader/loader.json")

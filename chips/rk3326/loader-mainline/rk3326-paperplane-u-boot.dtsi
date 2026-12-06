@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * U-Boot's additions to rk3326-paperplane.dts: the RK3326 ones (rk3326-u-boot.dtsi), as the ODROID-GO2 tree takes
+ * them. Without this file the build would take px30-u-boot.dtsi, which names the eMMC mmc 0.
+ */
+
+#include "rk3326-u-boot.dtsi"

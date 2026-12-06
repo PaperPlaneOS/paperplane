@@ -331,6 +331,46 @@
    "unittest": true
   },
   {
+   "name": "test_rk_loaderimage",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_rk_loaderimage.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_rk_trustimage",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_rk_trustimage.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_rk3326_mainline",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_rk3326_mainline.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
+   "name": "test_rk3326_loader_variants",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/integration/test_rk3326_loader_variants.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
    "name": "test_sdtune",
    "argv": [
     "python3",
