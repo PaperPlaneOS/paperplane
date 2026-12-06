@@ -127,7 +127,13 @@ class Box:
                                     "linux/arm64", "-p", "127.0.0.1::80", "-v", f"{self.top}:/t", IMAGE_TAG], "sh")
         self.ip = self.sh("ip -4 -o addr show eth0 | sed -e 's/.*inet //' -e 's|/.*||'").stdout.strip()
         assert re.match(r"^\d+\.\d+\.\d+\.\d+$", self.ip), self.ip
-        out = subprocess.run(["docker", "port", self.name, "80"], capture_output=True, text=True, check=True).stdout
+        # Docker Desktop can list the published port a moment after the container already runs (seen with many
+        # containers starting at once): asked again for up to 5 s.
+        for _ in range(50):
+            out = subprocess.run(["docker", "port", self.name, "80"], capture_output=True, text=True, check=True).stdout
+            if out.strip():
+                break
+            time.sleep(0.1)
         self.port = int(out.strip().splitlines()[0].rsplit(":", 1)[1])
         r = self.sh(f"truncate -s {size_mb}M /tmp/fat.img && mkfs.vfat -F 32 -n GAMES /tmp/fat.img >/dev/null && "
                     "mkdir -p /mnt/games && mount -o loop,rw,noatime,utf8,iocharset=ascii /tmp/fat.img /mnt/games && "
