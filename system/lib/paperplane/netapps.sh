@@ -15,6 +15,9 @@ PIDPROC=${PPNET_PIDPROC:-/proc}
 HELD=$NET_RUN/held
 CLOCK=$NET_RUN/clock
 PENDING=$NET_RUN/pending
+NA_SYS=${PPNET_SYS:-$SYS}
+NA_SYNC_RUN=${PPSYNC_RUN:-$PAPERPLANE_ROOT/run/ppsync}
+NA_TS_RUN=${PPTS_RUN:-$PAPERPLANE_ROOT/run/ppts}
 
 na_now_ms() {
     local s i f
@@ -126,13 +129,14 @@ na_freeze_if_held() {
     na_log "$2" "frozen at start pid=$1"
 }
 
-# na_gone PID COMM TENTHS: waits up to TENTHS for the process to end; false if it is still there.
+# na_gone PID COMM TENTHS: waits up to TENTHS for the process to end, looking every 0.02 s (a stop usually ends within
+# a few looks); false if it is still there.
 na_gone() {
     local n
     n=0
     while na_proc_of "$1" && [ "$COMM_OF" = "$2" ]; do
-        [ "$n" -ge "$3" ] && return 1
-        sleep 0.1
+        [ "$n" -ge $(( $3 * 5 )) ] && return 1
+        sleep 0.02
         n=$(( n + 1 ))
     done
     return 0
@@ -163,6 +167,71 @@ na_spawn() {
     setsid sh -c 'renice -n "$0" -p $$ >/dev/null 2>&1; ionice -c 2 -n 7 -p $$ >/dev/null 2>&1; exec "$@"' \
         "$nice" "$@" </dev/null >>"$out" 2>&1 &
     NA_PID=$!
+}
+
+# na_loopback: the loopback interface up; the kernel gives it 127.0.0.1 when it comes up. Nothing on the boot path needs
+# it, so it stays down until a service starts: Syncthing's REST API is on 127.0.0.1, and with the loopback down and
+# Wi-Fi's default route a connection there leaves by Wi-Fi and is never answered (each call runs to its time limit).
+na_loopback() {
+    read_first_line "$NA_SYS/class/net/lo/flags"
+    case $LINE in
+        0x*) [ $(( LINE & 1 )) = 1 ] && return 0 ;;
+    esac
+    "$BUSYBOX" ip link set lo up 2>/dev/null
+}
+
+# na_lock TENTHS: the lock of the service whose run folder is R (a directory holding its holder's pid), so that a start,
+# a stop and a switch never run over each other. A lock whose holder has gone is taken over; after TENTHS it is taken
+# whatever holds it (every holder ends within its own limits, so this only covers a holder that hangs). NA_LOCKED: the
+# lock held.
+na_lock() {
+    local n
+    n=0
+    mkdir -p "$R" 2>/dev/null
+    while ! mkdir "$R/lock" 2>/dev/null; do
+        read_first_line "$R/lock/pid"
+        if [ "$n" -ge "$1" ] || { is_uint "$LINE" && ! na_proc_of "$LINE"; }; then
+            rm -rf "$R/lock"
+        else
+            sleep 0.1
+        fi
+        n=$(( n + 1 ))
+        [ "$n" -gt $(( $1 + 20 )) ] && return 1
+    done
+    printf '%s\n' "$$" >"$R/lock/pid"
+    NA_LOCKED=$R/lock
+}
+
+na_unlock() {
+    [ -n "${NA_LOCKED:-}" ] && rm -rf "$NA_LOCKED"
+    NA_LOCKED=
+}
+
+# na_sweep: every process named $PPSYNC_COMM or $PPTS_COMM that leads its own session (each service runs under setsid)
+# and is not in its pid file is killed, then waited for at most 0.5 s: a service left running would keep GAMES busy at
+# a power-off. Reads /proc only; SWEPT: how many.
+na_sweep() {
+    local st line comm pid known
+    SWEPT=0
+    known=
+    for st in "$NA_SYNC_RUN/pid" "$NA_TS_RUN/pid"; do
+        read_first_line "$st"
+        known="$known $LINE "
+    done
+    for st in "$PIDPROC"/[0-9]*/stat; do
+        line=
+        IFS= read -r line 2>/dev/null <"$st" || [ -n "$line" ] || continue
+        comm=${line#*(}
+        comm=${comm%)*}
+        [ "$comm" = "${PPSYNC_COMM:-syncthing}" ] || [ "$comm" = "${PPTS_COMM:-tailscaled}" ] || continue
+        pid=${line%% *}
+        set -- ${line##*) }
+        [ "${4:-}" = "$pid" ] || continue
+        case $known in *" $pid "*) continue ;; esac
+        kill -KILL "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null
+        SWEPT=$(( SWEPT + 1 ))
+        na_gone "$pid" "$comm" 5
+    done
 }
 
 # na_probe: on a test boot, ppnet's probe (one line a minute while a service runs), started once.

@@ -5,10 +5,11 @@
 #                         pptime, once its sync attempt for a new lease is over; that attempt is the last condition
 #                         of a ready network (netapps.sh CLOCK)
 #   ppnet stop WHY        from ppwifi (wifi_off, suspend, shutdown) and shutdown.sh: Syncthing (at suspend and
-#                         shutdown first its wait for unsent changes, PPNET_DRAIN_TENTHS) and Tailscale stopped; the
-#                         clock mark and the held-back starts dropped
+#                         shutdown first its wait for unsent changes, PPNET_DRAIN_TENTHS) and Tailscale stopped, then
+#                         any of their processes left without a pid file (netapps.sh na_sweep); the clock mark and the
+#                         held-back starts dropped
 #   ppnet release         from the frontend after a game: the starts held back during it, then Syncthing's rescan
-#   ppnet status          key=value lines, from files only: held=0|1, clock=0|1, pending=
+#   ppnet status          key=value lines, from files only: held=0|1, clock=0|1, pending=, loopback=up|down
 #
 # Nothing here runs at boot. On a test boot (pp_testlog=1), a service's start also starts the probe (netapps.sh
 # na_probe): one line a minute in run/paperplane/netapps.log while either runs, with memory, CPU and Syncthing's
@@ -51,6 +52,8 @@ cmd_stop() {
         PPSYNC_DRAIN_TENTHS=${PPNET_DRAIN_TENTHS:-50} "$LIB/ppsync" stop "$why" </dev/null >/dev/null 2>>"$ERR"
     fi
     [ -e "$TS_RUN/pid" ] && "$LIB/ppts" stop "$why" </dev/null >/dev/null 2>>"$ERR"
+    na_sweep
+    [ "$SWEPT" = 0 ] || na_log "$LOG" "stop why=$why swept=$SWEPT"
     return 0
 }
 
@@ -123,6 +126,12 @@ cmd_status() {
     na_pending_has ts && p="$p ts"
     na_pending_has sync && p="$p sync"
     printf 'pending=%s\n' "${p# }"
+    read_first_line "$NA_SYS/class/net/lo/flags"
+    case $LINE in
+        0x*) [ $(( LINE & 1 )) = 1 ] && p=up || p=down ;;
+        *) p=unknown ;;
+    esac
+    printf 'loopback=%s\n' "$p"
     return 0
 }
 

@@ -5,7 +5,8 @@
 #   ppsync follow [WHY]  Syncthing started when the choice is on and the network is ready (netapps.sh), stopped
 #                        otherwise; while a game runs, the start waits for the game's end (ppnet release)
 #   ppsync stop [WHY]    Syncthing stopped (its own shutdown call, then TERM, then KILL); the choice stays. WHY
-#                        suspend or shutdown: first the wait for unsent changes (drain), at most PPSYNC_DRAIN_TENTHS
+#                        suspend or shutdown: first the wait for unsent changes (drain), at most PPSYNC_DRAIN_TENTHS;
+#                        then, as for wifi_off, KILL at once (see cmd_stop)
 #   ppsync scan          every folder rescanned now (after a game, and Sync now); returns when the scan is done
 #   ppsync drain [TENTHS]  a rescan, then a wait while a connected device still needs something from this one
 #   ppsync rest PATH [DATA]  Syncthing's REST API on this device: GET PATH, or POST DATA to it; prints the answer
@@ -40,11 +41,14 @@ GUI_PORT=${PPSYNC_GUI_PORT:-8384}
 API=https://127.0.0.1:$GUI_PORT
 # Tenths of a second: a stop's wait after Syncthing's own shutdown call (REST), then after TERM before KILL; the wait
 # for the REST API at a start; the wait for unsent changes before a sleep or a power-off (shutdown.sh gives its own,
-# from what its watchdog leaves).
+# from what its watchdog leaves); the most a switch or a stop waits for another one's lock.
 T_ASK=${PPSYNC_T_ASK:-10}
 T_STOP=${PPSYNC_T_STOP:-5}
 T_START=${PPSYNC_T_START:-150}
 DRAIN_TENTHS=${PPSYNC_DRAIN_TENTHS:-50}
+T_LOCK=${PPSYNC_T_LOCK:-30}
+# Seconds: the most one REST call may take (BusyBox wget's -T, which bounds the connection and each read).
+REST_T=10
 
 failed() {
     na_put "$R/error" "$1"
@@ -54,17 +58,17 @@ failed() {
 }
 
 # rest PATH [DATA] [SECONDS]: one REST call with this start's key; POST when DATA is given (an empty DATA posts
-# nothing). The answer on stdout, wget's complaints on stderr.
+# nothing). At most SECONDS for a POST, REST_T for a GET. The answer on stdout, wget's complaints on stderr.
 rest() {
     local key
     read_first_line "$R/apikey"
     key=$LINE
     [ -n "$key" ] || return 1
     if [ "$#" -ge 2 ]; then
-        "$BUSYBOX" wget -q -T "${3:-10}" -O - --no-check-certificate --header "X-API-Key: $key" \
+        "$BUSYBOX" wget -q -T "${3:-$REST_T}" -O - --no-check-certificate --header "X-API-Key: $key" \
             --header 'Content-Type: application/json' --post-data "$2" "$API$1"
     else
-        "$BUSYBOX" wget -q -T 10 -O - --no-check-certificate --header "X-API-Key: $key" "$API$1"
+        "$BUSYBOX" wget -q -T "$REST_T" -O - --no-check-certificate --header "X-API-Key: $key" "$API$1"
     fi
 }
 
@@ -96,8 +100,16 @@ first_config() {
     na_log "$LOG" "config made"
 }
 
+# The pid file still names PID: no stop or newer start has taken over since this start wrote it.
+own_pid() {
+    read_first_line "$R/pid"
+    [ "$LINE" = "$1" ]
+}
+
+# Called with the lock held; it is let go once the pid file is written, so that a stop or a switch need not wait for
+# the REST API's first answer.
 cmd_start() {
-    local n t0 pid key level
+    local t0 pid key level answered
     mkdir -p "$R" 2>/dev/null
     na_pid "$R/pid" "$COMM"
     [ -n "$PID" ] && return 0
@@ -115,6 +127,7 @@ cmd_start() {
     na_put "$R/apikey" "$key"
     level=WARN
     testlog_on && level=INFO
+    na_loopback
     export STMONITORED=1 STNOUPGRADE=1 STGUIAPIKEY="$key" HOME="$R" GOMAXPROCS="${PPSYNC_GOMAXPROCS:-1}" \
         GOMEMLIMIT="${PPSYNC_GOMEMLIMIT:-48MiB}"
     na_spawn 19 /dev/null "$BIN" serve --config="$GAMES_DIR" --data="$DB" --no-browser --no-restart --no-upgrade \
@@ -122,22 +135,35 @@ cmd_start() {
     pid=$NA_PID
     na_put "$R/pid" "$pid"
     na_freeze_if_held "$pid" "$LOG"
-    n=0
-    while [ "$n" -lt "$T_START" ] && na_proc_of "$pid"; do
+    na_unlock
+    # Until the REST API answers, at most T_START from now; each look at most 2 s.
+    answered=no
+    REST_T=2
+    while na_proc_of "$pid" && own_pid "$pid"; do
         na_held && break
-        rest /rest/system/ping >/dev/null 2>&1 && break
+        rest /rest/system/ping >/dev/null 2>&1 && { answered=yes; break; }
+        na_now_ms
+        [ $(( NOW_MS - t0 )) -ge $(( T_START * 100 )) ] && break
         sleep 0.1
-        n=$(( n + 1 ))
     done
+    REST_T=10
+    # A stop, or a stop and a newer start, came meanwhile: the result is theirs.
+    na_lock "$T_LOCK"
+    if ! own_pid "$pid"; then
+        na_unlock
+        return 0
+    fi
     if ! na_proc_of "$pid"; then
         rm -f "$R/pid"
         failed exited
+        na_unlock
         return 1
     fi
     na_put "$R/state" on
     na_pending_drop sync
+    na_unlock
     na_now_ms
-    na_log "$LOG" "start pid=$pid ms=$(( NOW_MS - t0 )) db=games"
+    na_log "$LOG" "start pid=$pid ms=$(( NOW_MS - t0 )) db=games rest=$answered"
     na_probe
     return 0
 }
@@ -163,8 +189,19 @@ need() {
     done
 }
 
-# drain TENTHS: a rescan, then a wait while a connected device still needs something from this one, at most TENTHS
-# in all. Not while a game holds Syncthing frozen: it could send nothing then.
+# rest_left T0 LIMIT: REST_T set to the whole seconds left of LIMIT tenths from T0 (ms), at least 1; false when none
+# are left.
+rest_left() {
+    local left
+    na_now_ms
+    left=$(( $2 * 100 - (NOW_MS - $1) ))
+    [ "$left" -gt 0 ] || return 1
+    REST_T=$(( (left + 999) / 1000 ))
+}
+
+# drain TENTHS: when a device is connected, a rescan, then a wait while a connected device still needs something from
+# this one; at most TENTHS in all, every REST call included. With no device connected it is one call. Not while a game
+# holds Syncthing frozen: it could send nothing then.
 cmd_drain() {
     local limit t0 waited
     limit=${1:-$DRAIN_TENTHS}
@@ -173,20 +210,20 @@ cmd_drain() {
     [ -n "$PID" ] || return 0
     na_held && return 0
     na_now_ms; t0=$NOW_MS
-    rest /rest/db/scan '' $(( (limit + 9) / 10 )) >/dev/null 2>>"$ERR"
-    connected
     waited=0
     BUSY=0
-    if [ -n "$CONNECTED" ]; then
-        while :; do
+    CONNECTED=
+    rest_left "$t0" "$limit" && connected
+    if [ -n "$CONNECTED" ] && rest_left "$t0" "$limit"; then
+        rest /rest/db/scan '' "$REST_T" >/dev/null 2>>"$ERR"
+        while rest_left "$t0" "$limit"; do
             need
             [ "$BUSY" = 0 ] && break
-            na_now_ms
-            [ $(( NOW_MS - t0 )) -ge $(( limit * 100 )) ] && break
             waited=1
             sleep 0.2
         done
     fi
+    REST_T=10
     na_now_ms
     na_log "$LOG" "drain ms=$(( NOW_MS - t0 )) devices=$(set -- $CONNECTED; echo $#) waited=$waited left=$BUSY"
 }
@@ -201,15 +238,28 @@ cmd_stop() {
         [ -e "$R/state" ] && na_put "$R/state" off
         return 0
     fi
-    case $why in suspend|shutdown) cmd_drain "$DRAIN_TENTHS" ;; esac
     na_now_ms; t0=$NOW_MS
-    # Its own shutdown first (it closes the database), unless it is frozen; TERM after T_ASK, KILL after T_STOP more.
     asked=0
-    if na_proc_of "$PID" && [ "$ST_OF" != T ] && rest /rest/system/shutdown '' 2 >/dev/null 2>&1; then
-        asked=1
-        na_gone "$PID" "$COMM" "$T_ASK"
-    fi
-    na_stop "$PID" "$COMM" "$T_STOP"
+    case $why in
+        suspend|shutdown|wifi_off)
+            # A sleep, a power-off or Wi-Fi's off waits for this: after the drain (sleep and power-off only), KILL at
+            # once. Syncthing's own shutdown takes a second or more whatever it has to do (its TCP listener's 1 s
+            # accept deadline), and its database (SQLite with a write-ahead log) and folders are made to survive a
+            # killed process.
+            case $why in wifi_off) ;; *) cmd_drain "$DRAIN_TENTHS" ;; esac
+            na_now_ms; t0=$NOW_MS
+            na_stop "$PID" "$COMM" 0
+            ;;
+        *)
+            # Its own shutdown first (it closes the database), unless it is frozen; TERM after T_ASK, KILL after
+            # T_STOP more.
+            if na_proc_of "$PID" && [ "$ST_OF" != T ] && rest /rest/system/shutdown '' 2 >/dev/null 2>&1; then
+                asked=1
+                na_gone "$PID" "$COMM" "$T_ASK"
+            fi
+            na_stop "$PID" "$COMM" "$T_STOP"
+            ;;
+    esac
     rm -f "$R/pid" "$R/apikey" "$R/screen" "$R/scanning"
     na_put "$R/state" off
     na_now_ms
@@ -698,11 +748,13 @@ case $cmd in
     on|off)
         mkdir -p "$R" 2>/dev/null
         v=0; [ "$cmd" = on ] && v=1
-        na_save "$ENABLED" "$v" "$LOG" || exit 1
+        na_lock "$T_LOCK"
+        na_save "$ENABLED" "$v" "$LOG" || { na_unlock; exit 1; }
         cmd_follow "$cmd"
+        na_unlock
         ;;
-    follow) cmd_follow "${1:-follow}" ;;
-    stop) cmd_stop "${1:-request}" ;;
+    follow) na_lock "$T_LOCK"; cmd_follow "${1:-follow}"; na_unlock ;;
+    stop) na_lock "$T_LOCK"; cmd_stop "${1:-request}"; na_unlock ;;
     scan) cmd_scan "${1:-request}" ;;
     drain) cmd_drain "${1:-$DRAIN_TENTHS}" ;;
     screen) cmd_screen || exit 1 ;;

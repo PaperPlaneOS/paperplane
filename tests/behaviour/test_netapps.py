@@ -138,7 +138,8 @@ set -u
 B=/t/bb; L=/t/lib
 export PAPERPLANE_ROOT=/r PAPERPLANE_LIB=$L PAPERPLANE_PATH=$B PPNET_PIDPROC=/proc PPTS_TUN=/dev/net/tun \
     PPTS_DAEMON=/p/tailscaled PPTS_CLI=/p/tailscale PPTS_MODPROBE=$B/true PPTS_T_KEY=3 PPTS_T_LOGIN=20 \
-    PPSYNC_BIN=/p/syncthing PPSYNC_ETC=/t/etc/ppsync PAPERPLANE_BUSYBOX=$B/busybox PAPERPLANE_DEVICE_FACTS=/t/facts
+    PPSYNC_BIN=/p/syncthing PPSYNC_ETC=/t/etc/ppsync PAPERPLANE_BUSYBOX=$B/busybox PAPERPLANE_DEVICE_FACTS=/t/facts \
+    PPNET_SYS=/sys
 G=/r/mnt/games
 mkdir -p /r/proc /r/run/paperplane /r/run/ppwifi $G /r/dev
 truncate -s 384M /tmp/fat.img && mkfs.vfat -F 32 -n GAMES /tmp/fat.img >/dev/null &&
@@ -153,9 +154,19 @@ PC=
 procs() { local n=0 p c; for p in /proc/[0-9]*; do [ "${p#/proc/}" = "$PC" ] && continue; read -r c <"$p/comm" 2>/dev/null; [ "$c" = "$1" ] && n=$((n+1)); done; echo $n; }
 pstate() { local l; read -r l <"/proc/$1/stat"; set -- ${l##*) }; echo "$1"; }
 net_on() { echo on >/r/run/ppwifi/state; echo "ip=192.0.2.20/24" >/r/run/ppwifi/lease; }
+# The loopback interface's state.
+lo() { local f; read -r f </sys/class/net/lo/flags; [ $(( f & 1 )) = 1 ] && echo up || echo down; }
+# Open files on GAMES, in every process.
+openg() { local n=0 f; for f in /proc/[0-9]*/fd/*; do case $(readlink "$f" 2>/dev/null) in $G/*) n=$((n+1)) ;; esac; done; echo $n; }
+# The device's network: the loopback interface never brought up (nothing on the boot path does) and Wi-Fi's default
+# route, here through a dummy interface: a connection to 127.0.0.1 then leaves by that route and is never answered.
+ip addr flush dev lo; ip link set lo down
+{ ip link add wl0 type dummy && ip addr add 198.51.100.20/24 dev wl0 && ip link set wl0 up &&
+    ip route add default via 198.51.100.1; } || { echo "@@ fatal network"; exit 1; }
 
 # ---- switches and the conditions of a start
 say "default ts=[$(st ppts)] sync=[$(st ppsync)] net=[$("$L/ppnet" status | $B/tr '\n' ' ')]"
+say "loopback-before $(lo)"
 "$L/ppsync" on
 say "on-no-wifi [$(st ppsync)] saved=$(cat $G/PaperPlane/sync/enabled) procs=$(procs syncthing)"
 net_on
@@ -169,6 +180,7 @@ say "held [$(st ppsync)] net=[$("$L/ppnet" status | $B/tr '\n' ' ')] procs=$(pro
 kill $HP; wait $HP 2>/dev/null; rm -f /r/run/ppnet/held
 "$L/ppnet" release
 say "released [$(st ppsync)] procs=$(procs syncthing) net=[$("$L/ppnet" status | $B/tr '\n' ' ')]"
+say "first-start loopback=$(lo) $(grep ' start pid=' /r/run/paperplane/sync.log | head -n 1 | cut -d' ' -f3-)"
 # ---- a dead frontend's hold holds nothing
 "$L/ppsync" stop test
 sleep 0.1 & DP=$!; wait $DP; echo $DP >/r/run/ppnet/held
@@ -273,9 +285,31 @@ say "forget rc=$rf status=$(echo "$S" | sed -n 's/^status=//p') devices=$(echo "
 i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
 S=$(scr)
 say "pair rc=$rp device=[$(echo "$S" | grep "^device|$PCID|" | cut -d'|' -f3-)] asking=$(echo "$S" | grep -c '^asking|') saves_shared=$("$L/ppsync" rest /rest/config/folders/saves | grep -c "\"deviceID\": \"$PCID\"") log=$(grep -c ' change ' /r/run/paperplane/sync.log)"
+# ---- a power-off with a device connected and nothing to send: no wait, and quick
+"$L/ppsync" drain 100
+t0=$(ms); PPNET_DRAIN_TENTHS=50 "$L/ppnet" stop shutdown; t1=$(ms)
+say "poweroff-connected total=$((t1 - t0)) procs=$(procs syncthing) $(grep ' drain ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
+: >/r/run/ppnet/clock
 "$L/ppsync" off
 say "off procs=$(procs syncthing) saved=$(cat $G/PaperPlane/sync/enabled) [$(st ppsync)]"
 kill $PC 2>/dev/null
+# ---- a start overtaken while it waits for the REST API (a stop, then a newer start) leaves the newer one alone; a
+# service that lost its pid file is still stopped with Wi-Fi. The stand-in takes connections and never answers.
+mkdir -p /t3; printf '#!/t/bb/sh\nsleep 600 | /t/bb/nc -l -p 8384 >/dev/null\n' >/t3/syncthing; chmod 755 /t3/syncthing
+PPSYNC_BIN=/t3/syncthing PPSYNC_T_START=60 "$L/ppsync" on & A=$!
+i=0; while [ ! -s /r/run/ppsync/pid ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+X=$(cat /r/run/ppsync/pid)
+sleep 0.5
+setsid /t3/syncthing </dev/null >/dev/null 2>&1 & Y=$!
+echo $Y >/r/run/ppsync/pid
+kill -KILL -$X
+wait $A
+say "overtaken rc=$? newer=$([ "$(cat /r/run/ppsync/pid 2>/dev/null)" = $Y ] && [ -e /proc/$Y ] && echo kept || echo lost) failed=$(grep -c 'start failed' /r/run/paperplane/sync.log) [$(st ppsync)]"
+rm -f /r/run/ppsync/pid
+( PPWIFI_SOURCE_ONLY=1; . "$L/ppwifi"; stop_netapps wifi_off )
+say "lost-pid-file procs=$(procs syncthing) $(grep ' swept=' /r/run/paperplane/netapps.log | tail -n 1 | cut -d' ' -f2-)"
+"$L/ppsync" off
+: >/r/run/ppnet/clock
 # ---- a service that ignores TERM is killed after its limit
 mkdir -p /t2; printf '#!/t/bb/sh\ntrap "" TERM\nwhile :; do sleep 1; done\n' >/t2/syncthing; chmod 755 /t2/syncthing
 PPSYNC_BIN=/t2/syncthing PPSYNC_T_START=3 "$L/ppsync" on
@@ -293,6 +327,8 @@ say "ts-prefs $($T get 2>/dev/null | grep -E '^(hostname|accept-dns|accept-route
 say "ts-files state=$([ -e $G/PaperPlane/tailscale/tailscaled.state ] && echo 1) var=$([ -d /r/run/ppts/var ] && echo 1) logs=$(ls /r/run/ppts/logs 2>/dev/null | wc -l) tun=$(ip link show tailscale0 >/dev/null 2>&1 && echo 1 || echo 0)"
 TP=$(cat /r/run/ppts/pid)
 echo $$ >/r/run/ppnet/held; kill -STOP -$TP
+# A running process stops when it next handles the signal, not at once.
+i=0; while [ "$(pstate $TP)" != T ] && [ $i -lt 50 ]; do sleep 0.02; i=$((i+1)); done
 say "ts-frozen state=$(pstate $TP)"
 rm -f /r/run/ppnet/held; kill -CONT -$TP
 say "ts-continued state=$(pstate $TP)"
@@ -304,6 +340,13 @@ i=0; while ! grep -q ' authkey ' /r/run/paperplane/tailscale.log && [ $i -lt 150
 say "ts-authkey kept=$([ -s $G/PaperPlane/tailscale/authkey ] && echo 1 || echo 0) $(grep ' authkey ' /r/run/paperplane/tailscale.log | tail -n 1 | cut -d' ' -f2-)"
 "$L/ppnet" stop shutdown
 say "ts-shutdown procs=$(procs tailscaled)"
+# ---- a power-off with both services on and no device connected: quick, and GAMES unmounts with nothing open on it
+: >/r/run/ppnet/clock
+"$L/ppsync" on; "$L/ppts" on
+i=0; while [ ! -S /r/run/ppts/tailscaled.sock ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+running="$(procs syncthing)+$(procs tailscaled)"
+t0=$(ms); PPNET_DRAIN_TENTHS=50 "$L/ppnet" stop shutdown; t1=$(ms)
+say "poweroff total=$((t1 - t0)) running=$running sync=$(procs syncthing) ts=$(procs tailscaled) open=$(openg) umount=$(umount $G 2>/dev/null && echo ok || echo busy) $(grep ' drain ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
 say "logs"
 cat /r/run/paperplane/sync.log /r/run/paperplane/tailscale.log /r/run/paperplane/netapps.log 2>/dev/null
 say "errs"
@@ -382,7 +425,7 @@ class Services(unittest.TestCase):
         line = self.line("default")
         self.assertIn("ts=[enabled=0 state=off ]", line)
         self.assertIn("sync=[enabled=0 state=off ]", line)
-        self.assertIn("net=[held=0 clock=0 pending= ]", line)
+        self.assertIn("net=[held=0 clock=0 pending= loopback=down ]", line)
 
     def test_on_saves_the_switch_but_waits_for_wifi_a_lease_and_the_clock(self):
         self.assertEqual(self.kv("on-no-wifi"), {"enabled": "1", "state": "off", "saved": "1", "procs": "0"})
@@ -393,6 +436,13 @@ class Services(unittest.TestCase):
         self.assertEqual((held["state"], held["procs"], held["pending"], held["clock"]), ("pending", "0", "sync", "1"))
         released = self.kv("released")
         self.assertEqual((released["state"], released["procs"], released["pending"]), ("on", "1", ""))
+
+    def test_the_first_start_brings_the_loopback_up_and_the_rest_api_answers(self):
+        # Syncthing's REST API is on 127.0.0.1; with the loopback down every call ran to its time limit.
+        self.assertEqual(self.line("loopback-before"), "down")
+        kv = self.kv("first-start")
+        self.assertEqual((kv["loopback"], kv["rest"]), ("up", "yes"))
+        self.assertLess(int(kv["ms"]), 5000)
 
     def test_a_dead_frontend_s_hold_holds_nothing(self):
         self.assertEqual(self.kv("dead-hold")["state"], "on")
@@ -462,7 +512,7 @@ class Services(unittest.TestCase):
     def test_a_frozen_service_stops_at_once_without_the_wait(self):
         kv = self.kv("frozen-stop")
         self.assertEqual((kv["procs"], kv["state"], kv["clock"], kv["why"], kv["killed"]),
-                         ("0", "off", "0", "suspend", "0"))
+                         ("0", "off", "0", "suspend", "1"))
         self.assertLess(int(kv["ms"]), 3000)
 
     def test_restart_keeps_the_identity(self):
@@ -474,9 +524,31 @@ class Services(unittest.TestCase):
 
     def test_wifi_off_stops_and_the_clock_s_attempt_starts_again(self):
         off = self.kv("wifi-off")
-        self.assertEqual((off["procs"], off["clock"], off["why"]), ("0", "0", "wifi_off"))
+        self.assertEqual((off["procs"], off["clock"], off["why"], off["killed"]), ("0", "0", "wifi_off", "1"))
+        self.assertLess(int(off["ms"]), 1000)  # Wi-Fi's off waits for it
         self.assertEqual(self.kv("pptime"), {"procs": "1", "clock": "1"})
         self.assertEqual(self.kv("off"), {"procs": "0", "saved": "0", "enabled": "0", "state": "off"})
+
+    def test_a_power_off_with_nothing_to_send_is_quick(self):
+        kv = self.kv("poweroff-connected")
+        self.assertEqual((kv["procs"], kv["devices"], kv["waited"]), ("0", "1", "0"))
+        self.assertLess(int(kv["total"]), 1500)
+        kv = self.kv("poweroff")
+        self.assertEqual((kv["running"], kv["sync"], kv["ts"], kv["devices"]), ("1+1", "0", "0", "0"))
+        self.assertLess(int(kv["total"]), 1000)
+
+    def test_games_unmounts_after_a_power_off_with_both_services_on(self):
+        kv = self.kv("poweroff")
+        self.assertEqual((kv["open"], kv["umount"]), ("0", "ok"))
+
+    def test_an_overtaken_start_leaves_the_newer_one_alone(self):
+        kv = self.kv("overtaken")
+        self.assertEqual((kv["rc"], kv["newer"], kv["failed"]), ("0", "kept", "0"))
+        self.assertNotEqual(kv["state"], "failed")
+
+    def test_a_service_that_lost_its_pid_file_is_still_stopped(self):
+        kv = self.kv("lost-pid-file")
+        self.assertEqual((kv["procs"], kv["swept"]), ("0", "1"))
 
     def test_a_stubborn_service_is_killed_after_its_limit(self):
         kv = self.kv("stubborn")

@@ -154,11 +154,12 @@ stop_ssh() {
 
 # The network services (ppnet: Tailscale, Syncthing) stop with Wi-Fi; at a sleep or a power-off Syncthing first waits
 # a little for unsent changes. The clock's mark goes with the connection (the next lease's time sync writes it again).
-# ppnet runs only when a service runs or waits to start, so a sleep without them costs a few stats and one rm.
+# ppnet runs only on a boot where a service was switched or started (its run folder exists), so a sleep on any other
+# boot costs a few stats and one rm.
 NET_RUN=${PPNET_RUN:-$PAPERPLANE_ROOT/run/ppnet}
 stop_netapps() {
     [ -e "$NET_RUN/clock" ] && rm -f "$NET_RUN/clock"
-    [ -e "${PPTS_RUN:-$PAPERPLANE_ROOT/run/ppts}/pid" ] || [ -e "${PPSYNC_RUN:-$PAPERPLANE_ROOT/run/ppsync}/pid" ] ||
+    [ -d "${PPTS_RUN:-$PAPERPLANE_ROOT/run/ppts}" ] || [ -d "${PPSYNC_RUN:-$PAPERPLANE_ROOT/run/ppsync}" ] ||
         [ -d "$NET_RUN/pending" ] || return 0
     [ -x "$LIB/ppnet" ] || return 0
     "$LIB/ppnet" stop "$1" </dev/null >/dev/null 2>>"$ERR"

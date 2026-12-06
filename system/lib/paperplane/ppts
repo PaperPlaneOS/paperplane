@@ -35,9 +35,11 @@ SOCK=$R/tailscaled.sock
 LOG=$RUN_DIR/tailscale.log
 ERR=$RUN_DIR/ppts.err
 PORT=${PPTS_PORT:-41641}
-# Tenths of a second: a stop's TERM before KILL; the wait for the daemon's socket at a start.
+# Tenths of a second: a stop's TERM before KILL; the wait for the daemon's socket at a start; the most a switch or a
+# stop waits for another one's lock.
 T_STOP=${PPTS_T_STOP:-10}
 T_SOCKET=${PPTS_T_SOCKET:-50}
+T_LOCK=${PPTS_T_LOCK:-30}
 # Seconds: a sign-in with an auth key; how long a sign-in by link waits for the person.
 T_KEY=${PPTS_T_KEY:-60}
 T_LOGIN=${PPTS_T_LOGIN:-600}
@@ -175,6 +177,7 @@ job_setup() {
     fi
 }
 
+# Called with the lock held; it is let go once the pid file is written (the socket's wait runs without it).
 cmd_start() {
     local n t0 pid out
     mkdir -p "$R" "$R/var" "$R/logs" 2>/dev/null
@@ -197,18 +200,28 @@ cmd_start() {
     pid=$NA_PID
     na_put "$R/pid" "$pid"
     na_freeze_if_held "$pid" "$LOG"
+    na_unlock
     n=0
     while [ ! -S "$SOCK" ] && [ "$n" -lt "$T_SOCKET" ] && na_proc_of "$pid"; do
         sleep 0.1
         n=$(( n + 1 ))
     done
+    # A stop, or a stop and a newer start, came meanwhile: the result is theirs.
+    na_lock "$T_LOCK"
+    read_first_line "$R/pid"
+    if [ "$LINE" != "$pid" ]; then
+        na_unlock
+        return 0
+    fi
     if ! na_proc_of "$pid" || [ "$COMM_OF" != "$COMM" ]; then
         rm -f "$R/pid"
         failed exited
+        na_unlock
         return 1
     fi
     na_put "$R/state" on
     na_pending_drop ts
+    na_unlock
     na_now_ms
     na_log "$LOG" "start pid=$pid ms=$(( NOW_MS - t0 )) socket=$([ -S "$SOCK" ] && echo yes || echo no)"
     na_probe
@@ -288,11 +301,13 @@ case $cmd in
     on|off)
         mkdir -p "$R" 2>/dev/null
         v=0; [ "$cmd" = on ] && v=1
-        na_save "$ENABLED" "$v" "$LOG" || exit 1
+        na_lock "$T_LOCK"
+        na_save "$ENABLED" "$v" "$LOG" || { na_unlock; exit 1; }
         cmd_follow "$cmd"
+        na_unlock
         ;;
-    follow) cmd_follow "${1:-follow}" ;;
-    stop) cmd_stop "${1:-request}" ;;
+    follow) na_lock "$T_LOCK"; cmd_follow "${1:-follow}"; na_unlock ;;
+    stop) na_lock "$T_LOCK"; cmd_stop "${1:-request}"; na_unlock ;;
     login) cmd_login || exit 1 ;;
     logout) cmd_logout || exit 1 ;;
     refresh) na_pid "$R/pid" "$COMM"; [ -n "$PID" ] && refresh ;;

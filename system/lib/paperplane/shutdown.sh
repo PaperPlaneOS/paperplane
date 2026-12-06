@@ -39,8 +39,8 @@ GUARD_STEPS=${PAPERPLANE_GUARD_STEPS:-40}
 GAMES_BY_MS=$(( (SHUTDOWN_WATCHDOG_SECS - 4) * 1000 ))
 # The most a radio's stop may run past its budget, in tenths: its last look and its own work once the budget is spent.
 RADIO_SLACK=5
-# What the network services' wait leaves, in tenths: their own stops (at most Syncthing 2 s and Tailscale 1.5 s, usually
-# well under 0.5 s), then Bluetooth's and Wi-Fi's least with their slack.
+# What the network services' wait leaves, in tenths: their own stops (at most Syncthing's KILL 0.5 s, Tailscale 1.5 s and
+# a left-over process 0.5 s, usually well under 0.5 s in all), then Bluetooth's and Wi-Fi's least with their slack.
 NET_RESERVE=55
 # What Bluetooth leaves for Wi-Fi's stop, in tenths: Wi-Fi's own off took up to 1.75 s on the test boots.
 WIFI_SHARE=30
@@ -117,10 +117,11 @@ stop_ssh() {
 # The network services (Tailscale, Syncthing), before Bluetooth, Wi-Fi and GAMES: Syncthing first waits for unsent
 # changes, here at most what is left before GAMES_BY_MS but NET_RESERVE (the services' own stops, Bluetooth's and
 # Wi-Fi's least), and never more than 5 s. ppwifi's shutdown stops them too; this is for the case where it does not
-# run. Nothing runs when neither started.
+# run. Nothing runs on a boot where neither was switched or started (no run folder): ppnet also stops a process that
+# lost its pid file, so the pid files alone do not decide.
 stop_netapps() {
     local b
-    [ -e "$PAPERPLANE_ROOT/run/ppts/pid" ] || [ -e "$PAPERPLANE_ROOT/run/ppsync/pid" ] || return 0
+    [ -d "$PAPERPLANE_ROOT/run/ppts" ] || [ -d "$PAPERPLANE_ROOT/run/ppsync" ] || return 0
     left_tenths
     b=$(( LEFT - NET_RESERVE ))
     [ "$b" -gt 50 ] && b=50

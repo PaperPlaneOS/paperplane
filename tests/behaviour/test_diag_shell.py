@@ -1230,10 +1230,12 @@ class Logger(unittest.TestCase):
         fx.write("run/paperplane/sync.log", "5000 start pid=99 ms=310 db=games\n9000 stop why=shutdown ms=110 asked=1 "
                                             "killed=0\n")
         fx.write("run/paperplane/netapps.log", "6000 probe mem_available_kb=700000 sync_rss_kb=40000\n")
+        os.makedirs(os.path.join(fx.root, "sys/class/net/lo"), exist_ok=True)
+        fx.write("sys/class/net/lo/flags", "0x9\n")  # the loopback interface up (IFF_UP)
         self.assertEqual(self.once(fx, "again").returncode, 0)
         with open(os.path.join(self.logs, "boot-00001.txt")) as fh:
             text = fh.read()
-        self.assertIn("== network services status ==\nheld=0\nclock=0\npending=\ntailscale: enabled=0 state=off\n"
+        self.assertIn("== network services status ==\nheld=0\nclock=0\npending=\nloopback=up\ntailscale: enabled=0 state=off\n"
                       "syncthing: enabled=0 state=off\n", text)
         self.assertIn("== syncthing log (uptime ms, event), last 16 KiB ==\n5000 start pid=99", text)
         self.assertIn("== tailscale log (uptime ms, event), last 16 KiB ==\n(absent: not used this boot)\n", text)
