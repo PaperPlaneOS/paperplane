@@ -12,10 +12,10 @@
   <a href="#flashing">Flashing</a>
 </p>
 
-PaperPlane is a fast-booting custom firmware for small Linux handhelds. A Linux 7.2 kernel and a BusyBox `/init`
-start a read-only root file system and go straight to one frontend; games run in RetroArch. The game menu is the
-PaperPlane menu, maintained in its own repository (`paperplane-menu`). An image without a frontend boots to a text
-menu with system information, an input test and logs.
+PaperPlane is a fast-booting custom firmware for small Linux handhelds. A Linux 7.2 kernel and a BusyBox `/init` start
+a read-only root file system and go straight to one frontend; games run in RetroArch, PSP games in standalone PPSSPP.
+The game menu is the PaperPlane menu, maintained in its own repository (`paperplane-menu`). An image without a
+frontend boots to a text menu with system information, an input test and logs.
 
 ## Boot time
 
@@ -87,6 +87,8 @@ ROMs and BIOS files are not included.
 - **System:** a static BusyBox `/init`, a read-only ext4 root and a FAT32 `GAMES` partition. RetroArch, the cores and
   Ports use glibc 2.41 from Debian 13; PaperPlane's own programs are static musl binaries.
 - **Emulation:** RetroArch 1.22.2 on KMS with 14 libretro cores, the same set on every device.
+- **PSP:** standalone PPSSPP (SDL3, KMS) by default, on the device's screen and the TV; RetroArch's PPSSPP core in
+  Settings > PSP emulator.
 - **Services:** wpa_supplicant, Dropbear, BlueZ.
 - **Build:** 516 upstream files pinned by URL and SHA-256, built in Docker containers with no network access. Lock
   files record the expected hash of every package and are checked on each rebuild.
