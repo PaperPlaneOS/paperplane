@@ -1,5 +1,5 @@
 {
- "comment": "U-Boot proper from mainline U-Boot v2026.01 for the RK3326 devices (the A10 Mini V4 and the R36S: one build for both), built by tools/build_loader_rk3326.sh <loader>. It goes in the card's U-Boot slot (sectors 16384-24575) as uboot.img, packed by tools/rk_loaderimage.py at load: the rkbin DDR blob and miniloader (idbloader) and the trust image (rkbin BL31 and OP-TEE) stay as U-Boot D has them, byte for byte; U-Boot's own TPL and SPL are not used. The source is the H700 loader's pin (sources.u-boot); the build takes defconfig, copies files into the source (each to its path), applies patches (number order, no fuzz) and merges fragment into the .config (every line must reach it). loaders: the builds, each with the pins file its outputs are recorded in, the trust image it is for (optee: today's trust.img, BL31 and OP-TEE; bl31: the same BL31 without OP-TEE) and its own .config lines, merged after the fragment (m1 adds the OP-TEE reservation to its tree).",
+ "comment": "U-Boot proper from mainline U-Boot v2026.01 for the RK3326 devices (the A10 Mini V4 and the R36S: one build for both), built by tools/build_loader_rk3326.sh <loader>. It goes in the card's U-Boot slot (sectors 16384-24575) as uboot.img, packed by tools/rk_loaderimage.py at load: the rkbin DDR blob and miniloader (idbloader) stay as U-Boot D has them, byte for byte, and the trust image is the BL31-only one (today's trust.img without OP-TEE, the same BL31 bytes); U-Boot's own TPL and SPL are not used. The source is the H700 loader's pin (sources.u-boot); the build takes defconfig, copies files into the source (each to its path), applies patches (number order, no fuzz) and merges fragment into the .config (every line must reach it). loaders: the builds, each with the pins file its outputs are recorded in, the trust image it is for (bl31) and its own .config lines, merged after the fragment. t1, t2 and t3 differ only in how much of board_f is changed: t1 runs it with the instruction cache on (patch 1108); t2 also binds no device before relocation (CONFIG_PAPERPLANE_NO_PRERELOC_SCAN, patch 1109); t3 also runs it with the data cache on (CONFIG_PAPERPLANE_BOARD_F_DCACHE, patch 1110).",
  "format": 1,
  "sources": {
   "u-boot": "packages/u-boot-sunxi/package.json"
@@ -13,10 +13,6 @@
   {
    "file": "chips/rk3326/loader-mainline/rk3326-paperplane-u-boot.dtsi",
    "to": "arch/arm/dts/rk3326-paperplane-u-boot.dtsi"
-  },
-  {
-   "file": "chips/rk3326/loader-mainline/rk3326-paperplane-optee.dtsi",
-   "to": "arch/arm/dts/rk3326-paperplane-optee.dtsi"
   },
   {
    "file": "chips/rk3326/loader-mainline/paperplane.env",
@@ -53,7 +49,35 @@
    }
   },
   {
-   "file": "1105-rk8xx-read-only-register-stamps.patch",
+   "file": "1106-lz4-word-copies-in-u-boot-proper.patch",
+   "fuzz": 0,
+   "origin": {
+    "by": "ours"
+   }
+  },
+  {
+   "file": "1107-memmove-backward-in-words.patch",
+   "fuzz": 0,
+   "origin": {
+    "by": "ours"
+   }
+  },
+  {
+   "file": "1108-arm64-board-f-with-the-instruction-cache-on.patch",
+   "fuzz": 0,
+   "origin": {
+    "by": "ours"
+   }
+  },
+  {
+   "file": "1109-board-f-no-device-tree-scan-before-relocation.patch",
+   "fuzz": 0,
+   "origin": {
+    "by": "ours"
+   }
+  },
+  {
+   "file": "1110-arm64-data-cache-on-before-relocation.patch",
    "fuzz": 0,
    "origin": {
     "by": "ours"
@@ -68,17 +92,25 @@
   "copies": 4
  },
  "loaders": {
-  "m1": {
-   "pins": "chips/rk3326/loader-mainline/pins.json",
-   "trust": "optee",
-   "config": [
-    "CONFIG_DEVICE_TREE_INCLUDES=\"rk3326-paperplane-optee.dtsi\""
-   ]
-  },
-  "m1b": {
+  "t1": {
    "pins": "chips/rk3326/loader-mainline/pins.json",
    "trust": "bl31",
    "config": []
+  },
+  "t2": {
+   "pins": "chips/rk3326/loader-mainline/pins.json",
+   "trust": "bl31",
+   "config": [
+    "CONFIG_PAPERPLANE_NO_PRERELOC_SCAN=y"
+   ]
+  },
+  "t3": {
+   "pins": "chips/rk3326/loader-mainline/pins.json",
+   "trust": "bl31",
+   "config": [
+    "CONFIG_PAPERPLANE_NO_PRERELOC_SCAN=y",
+    "CONFIG_PAPERPLANE_BOARD_F_DCACHE=y"
+   ]
   }
  }
 }

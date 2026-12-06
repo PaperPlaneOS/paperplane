@@ -217,8 +217,8 @@ class Layout(ImageCase):
         self.assertEqual(self.manifest["u_boot"]["variant"], record["variant"])
         self.assertEqual(self.manifest["u_boot"]["malloc_clear"], record["malloc_clear"])
         self.assertEqual(PINS["u_boot"]["variants"][record["variant"]]["sha256"], record["slot_sha256"])
-        # D is the default piece; DB, M and MB go only into a test kit's image that names them.
-        self.assertEqual(sorted(PINS["u_boot"]["variants"]), ["D", "DB", "M", "MB"])
+        # D is the default piece; DB, T1, T2 and T3 go only into a test kit's image that names them.
+        self.assertEqual(sorted(PINS["u_boot"]["variants"]), ["D", "DB", "T1", "T2", "T3"])
         self.assertEqual(PINS["u_boot"]["variants"]["D"]["sha256"], UBOOT_D_SHA256)
         self.assertIn({"package": "u-boot-rockchip-bsp", "output": "uboot.img", "sector": builder.UBOOT_SLOT_SECTOR},
                       PINS["loader"]["pieces"])

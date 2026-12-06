@@ -1,0 +1,114 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] lib: LZ4 with word copies in U-Boot proper
+
+The H700 loader's patch (chips/h700/loader/patches/2005), and SCTLR.A cleared
+before unpacking.
+
+arm64 U-Boot is built with -mstrict-align (arch/arm/cpu/armv8/config.mk) and
+-fno-builtin, so lz4.c's get_unaligned()/put_unaligned() compiled to
+single-byte loads and stores and its fixed-size memcpy() calls of the hot path
+were calls to the generic lib/string.c memcpy, which copies byte by byte unless
+both pointers are 8-byte aligned. On the RK3326 at 600 MHz a 4.7 MB LZ4 kernel
+took about 450 ms to unpack this way.
+
+In U-Boot proper only:
+- lz4_wrapper.o (which includes lz4.c) is built with -mno-strict-align;
+- the five fixed-size copies of the hot path use __builtin_memcpy, expanded
+  inline;
+- ulz4fn() clears SCTLR_ELx.A (allow_unaligned()) before it starts, so the
+  unaligned word accesses do not depend on the state the trusted firmware
+  entered U-Boot with. U-Boot proper unpacks with the MMU and data cache on
+  (initr_caches), where unaligned accesses to Normal memory are allowed.
+SPL keeps -mstrict-align and memcpy(). The output is the same byte for byte.
+
+---
+--- a/lib/Makefile
++++ b/lib/Makefile
+@@ -91,6 +91,13 @@ obj-$(CONFIG_$(PHASE_)GZIP) += gunzip.o
+ obj-$(CONFIG_$(PHASE_)LZO) += lzo/
+ obj-$(CONFIG_$(PHASE_)LZMA) += lzma/
+ obj-$(CONFIG_$(PHASE_)LZ4) += lz4_wrapper.o
++# PaperPlane: U-Boot proper unpacks with the MMU and data cache on and SCTLR.A clear,
++# where unaligned loads and stores are allowed. Under -mstrict-align (arch/arm/cpu/
++# armv8/config.mk) every get_unaligned()/put_unaligned()/memcpy() copy in lz4.c is
++# compiled byte by byte. SPL keeps -mstrict-align (MMU off: Device memory).
++ifndef CONFIG_XPL_BUILD
++CFLAGS_lz4_wrapper.o += -mno-strict-align
++endif
+ 
+ obj-$(CONFIG_$(PHASE_)LIB_RATIONAL) += rational.o
+ 
+--- a/lib/lz4.c
++++ b/lib/lz4.c
+@@ -37,6 +37,20 @@
+ 
+ #define FORCE_INLINE inline __attribute__((always_inline))
+ 
++/*
++ * PaperPlane: U-Boot builds with -fno-builtin, so each memcpy() below was a call to
++ * the generic lib/string.c memcpy, which copies byte by byte unless both pointers are
++ * 8-byte aligned. In U-Boot proper (this file built with -mno-strict-align, see
++ * lib/Makefile) the fixed-size copies of the hot path are expanded inline instead: word
++ * loads and stores. Their source and destination never overlap (literals come from the
++ * input; matches are at least 8 bytes back, or 4 bytes copied from at least 4 back).
++ */
++#if !defined(CONFIG_XPL_BUILD)
++#define LZ4_memcpy(dst, src, size) __builtin_memcpy(dst, src, size)
++#else
++#define LZ4_memcpy(dst, src, size) memcpy(dst, src, size)
++#endif
++
+ __rcode static FORCE_INLINE u16 LZ4_readLE16(const void *src)
+ {
+ 	return get_unaligned_le16(src);
+@@ -226,7 +240,7 @@ __rcode static FORCE_INLINE int LZ4_decompress_generic(
+ 		   && likely((endOnInput ? ip < shortiend : 1) &
+ 			     (op <= shortoend))) {
+ 			/* Copy the literals */
+-			memcpy(op, ip, endOnInput ? 16 : 8);
++			LZ4_memcpy(op, ip, endOnInput ? 16 : 8);
+ 			op += length; ip += length;
+ 
+ 			/*
+@@ -245,9 +259,9 @@ __rcode static FORCE_INLINE int LZ4_decompress_generic(
+ 			    (offset >= 8) &&
+ 			    (dict == withPrefix64k || match >= lowPrefix)) {
+ 				/* Copy the match. */
+-				memcpy(op + 0, match + 0, 8);
+-				memcpy(op + 8, match + 8, 8);
+-				memcpy(op + 16, match + 16, 2);
++				LZ4_memcpy(op + 0, match + 0, 8);
++				LZ4_memcpy(op + 8, match + 8, 8);
++				LZ4_memcpy(op + 16, match + 16, 2);
+ 				op += length + MINMATCH;
+ 				/* Both stages worked, load the next token. */
+ 				continue;
+@@ -477,7 +491,7 @@ _copy_match:
+ 			op[2] = match[2];
+ 			op[3] = match[3];
+ 			match += inc32table[offset];
+-			memcpy(op + 4, match, 4);
++			LZ4_memcpy(op + 4, match, 4);
+ 			match -= dec64table[offset];
+ 		} else {
+ 			LZ4_copy8(op, match);
+--- a/lib/lz4_wrapper.c
++++ b/lib/lz4_wrapper.c
+@@ -24,6 +24,16 @@ __rcode int ulz4fn(const void *src, size_t srcn, void *dst, size_t *dstn)
+ 	int ret;
+ 	*dstn = 0;
+ 
++#if defined(CONFIG_ARM64) && !defined(CONFIG_XPL_BUILD)
++	/*
++	 * lz4.c is built with -mno-strict-align in U-Boot proper (lib/Makefile):
++	 * its copies may be unaligned, which needs SCTLR_ELx.A clear whatever
++	 * state the previous boot stage left it in. U-Boot proper runs this with
++	 * the MMU and data cache on (Normal memory).
++	 */
++	allow_unaligned();
++#endif
++
+ 	{ /* With in-place decompression the header may become invalid later. */
+ 		u32 magic;
+ 		u8 flags, version, independent_blocks, has_content_size;

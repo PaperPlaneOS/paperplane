@@ -1,0 +1,78 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] arm64: U-Boot proper runs board_f with the instruction cache on
+
+After the H700 loader's patch (chips/h700/loader/patches/2008), with the cache
+maintenance after relocation in architectural order.
+
+The trusted firmware enters U-Boot proper with SCTLR_EL2.I, C and M clear, and
+every instruction before relocation was an uncached DRAM fetch until
+initr_caches(). board_init_f() now turns the instruction cache on first (as
+arch_cpu_init() does on R-Car Gen3).
+
+relocate_code() invalidated the instruction cache only when the data cache was
+on, and before it cleaned the copy. It now cleans the copy first when the data
+cache is on, then invalidates the instruction cache whenever that is on
+(dsb; ic iallu; dsb; isb), since the copy was written with data accesses.
+
+---
+--- a/arch/arm/lib/relocate_64.S
++++ b/arch/arm/lib/relocate_64.S
+@@ -84,13 +84,29 @@ relocate_done:
+ 2:	mrs	x0, sctlr_el2
+ 	b	0f
+ 1:	mrs	x0, sctlr_el1
+-0:	tbz	w0, #2, 5f	/* skip flushing cache if disabled */
+-	tbz	w0, #12, 4f	/* skip invalidating i-cache if disabled */
+-	ic	iallu		/* i-cache invalidate all */
+-	isb	sy
+-4:	ldp	x0, x1, [sp, #16]
++	/*
++	 * PaperPlane: the copy above was written with data accesses. If the
++	 * data cache is on, clean the copy to the point of coherency first;
++	 * then, if the instruction cache is on (it may be on with the data
++	 * cache off: board_init_f() turns it on), invalidate it, so no stale
++	 * line of the destination can be fetched.
++	 */
++0:	tbz	w0, #2, 4f	/* skip flushing cache if disabled */
++	ldp	x0, x1, [sp, #16]
+ 	bl	__asm_flush_dcache_range
+ 	bl     __asm_flush_l3_dcache
++4:	switch_el x1, 3f, 2f, 1f
++	bl	hang
++3:	mrs	x0, sctlr_el3
++	b	0f
++2:	mrs	x0, sctlr_el2
++	b	0f
++1:	mrs	x0, sctlr_el1
++0:	tbz	w0, #12, 5f	/* skip invalidating i-cache if disabled */
++	dsb	sy
++	ic	iallu		/* i-cache invalidate all */
++	dsb	sy
++	isb	sy
+ 5:	ldp	x29, x30, [sp],#32
+ 	ret
+ ENDPROC(relocate_code)
+--- a/common/board_f.c
++++ b/common/board_f.c
+@@ -1049,6 +1049,20 @@ void board_init_f(ulong boot_flags)
+ 	gd->flags &= ~GD_FLG_HAVE_CONSOLE;
+ 	gd->boardf = &boardf;
+ 
++#if defined(CONFIG_ARM64) && !CONFIG_IS_ENABLED(SYS_ICACHE_OFF)
++	/*
++	 * PaperPlane: the instruction cache on before relocation. The trusted
++	 * firmware enters U-Boot proper with SCTLR_ELx.I, C and M clear, so
++	 * every instruction of board_f was an uncached DRAM fetch until
++	 * initr_caches(). ARMv8 allows SCTLR.I with the MMU off;
++	 * icache_enable() invalidates the cache first, as arch_cpu_init() does
++	 * on R-Car Gen3 (arch/arm/mach-renesas/cpu_info.c). relocate_code()
++	 * invalidates it after the copy (relocate_64.S), and initr_caches()
++	 * enables it again together with the data cache.
++	 */
++	icache_enable();
++#endif
++
+ 	initcall_run_f();
+ 
+ #if !defined(CONFIG_ARM) && !defined(CONFIG_SANDBOX) && \

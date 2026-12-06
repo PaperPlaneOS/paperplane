@@ -361,6 +361,16 @@
    "unittest": true
   },
   {
+   "name": "test_rk3326_mainline_code",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_rk3326_mainline_code.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
    "name": "test_rk3326_loader_variants",
    "argv": [
     "python3",

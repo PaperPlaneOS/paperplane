@@ -246,8 +246,8 @@ class Prebuilt(unittest.TestCase):
 
     def test_u_boot_variants_are_listed_with_matching_hashes(self):
         variants = locks.read(ROOT, "chips/rk3326/chip.json")["u_boot"]["variants"]
-        self.assertEqual(sorted(variants), ["D", "DB", "M", "MB"],
-                         "D, and D, M and MB (with and without OP-TEE) for a test kit that names them")
+        self.assertEqual(sorted(variants), ["D", "DB", "T1", "T2", "T3"],
+                         "D, and DB and the mainline T1, T2 and T3 for a test kit that names them")
         for name, entry in variants.items():
             self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$", name)
             if "config" in entry:

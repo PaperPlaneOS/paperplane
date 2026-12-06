@@ -7,7 +7,7 @@
 #
 #   tools/sim_uboot_mainline_boot.sh IMAGE OUT_DIR
 #
-# IMAGE: an RK3326 image whose kit names a mainline U-Boot (tests/kits/uboot-m). The sandbox is U-Boot proper from
+# IMAGE: an RK3326 image whose kit names a mainline U-Boot (tests/kits/uboot-t1). The sandbox is U-Boot proper from
 # the same pinned source (chips/rk3326/loader-mainline/loader.json), sandbox_defconfig, built in a throwaway
 # container (the glibc SDK's loader set, --network none). "mmc 0:1" becomes "host 0:1" (the sandbox's disk). OUT_DIR
 # gets the console logs and results.txt. Nothing is written to IMAGE.

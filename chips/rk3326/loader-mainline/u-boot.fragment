@@ -10,7 +10,8 @@ CONFIG_DEFAULT_DEVICE_TREE="rockchip/rk3326-paperplane"
 CONFIG_DEFAULT_FDT_FILE="rockchip/rk3326-paperplane.dtb"
 # CONFIG_DEBUG_UART is not set
 
-# Two DRAM banks: OP-TEE's no-map region splits the memory (patch 1104).
+# Two DRAM banks: a no-map region of the tree's /reserved-memory splits the memory (patch 1104). The tree has none
+# (the trust image is BL31 only), so U-Boot and the kernel get one bank.
 CONFIG_NR_DRAM_BANKS=2
 
 # The built-in boot command and environment (paperplane.env); no stored environment, no delay.
@@ -23,8 +24,17 @@ CONFIG_BOOTCOMMAND="run pp_boot"
 # CONFIG_BOOTSTD is not set
 
 # Silent console, as U-Boot D (silent=1 in the environment); the UART at the speed of the tree's stdout-path.
+# SILENT_U_BOOT_ONLY: the kernel's command line stays as extlinux.conf gives it (without it, bootm replaces
+# console=tty0 with console=ttynull and Linux finds no initial console).
 CONFIG_SILENT_CONSOLE=y
+CONFIG_SILENT_U_BOOT_ONLY=y
 CONFIG_BAUDRATE=1500000
+
+# As U-Boot D: the malloc area is not cleared at start (calloc still clears what it hands out), and no board
+# information is read and printed before relocation (the console is silent).
+# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
+# CONFIG_DISPLAY_BOARDINFO is not set
+# CONFIG_DISPLAY_BOARDINFO_LATE is not set
 
 # What pp_boot and extlinux use: sysboot, the LZ4 legacy uImage through bootm (64 MiB limit, as U-Boot D), the raw
 # Image through booti, setexpr with 64-bit reads for the SD tuning cache.
@@ -41,7 +51,7 @@ CONFIG_CMD_FS_GENERIC=y
 CONFIG_CMD_FAT=y
 CONFIG_FS_FAT=y
 
-# Boot-stage records for Linux (/proc/device-tree/bootstage; patches 1101, 1102, 1105).
+# Boot-stage records for Linux (/proc/device-tree/bootstage; patches 1101, 1102).
 CONFIG_BOOTSTAGE=y
 CONFIG_BOOTSTAGE_RECORD_COUNT=50
 CONFIG_BOOTSTAGE_FDT=y
@@ -65,3 +75,45 @@ CONFIG_ROCKCHIP_IODOMAIN=y
 # CONFIG_SOUND is not set
 CONFIG_NO_NET=y
 # CONFIG_EFI_LOADER is not set
+
+# A smaller U-Boot: the miniloader reads and checks the whole of it before it starts (about 0.1 ms per KiB on the
+# A10 Mini V4). None of these is used by the boot command or by a driver the boot needs: no SPI flash, PWM, ADC
+# (so no download-key check either; the tree enables no ADC), GPT, ext4, writing to FAT, gzip, LZO or regex, and
+# no interactive commands.
+# CONFIG_CMD_BDI is not set
+# CONFIG_CMD_CONSOLE is not set
+# CONFIG_CMD_HELP is not set
+# CONFIG_CMD_GO is not set
+# CONFIG_CMD_EXPORTENV is not set
+# CONFIG_CMD_IMPORTENV is not set
+# CONFIG_CMD_EDITENV is not set
+# CONFIG_CMD_SAVEENV is not set
+# CONFIG_CMD_ENV_EXISTS is not set
+# CONFIG_CMD_CRC32 is not set
+# CONFIG_CMD_RANDOM is not set
+# CONFIG_CMD_UNLZ4 is not set
+# CONFIG_CMD_BIND is not set
+# CONFIG_CMD_DM is not set
+# CONFIG_CMD_GPT is not set
+# CONFIG_CMD_PART is not set
+# CONFIG_CMD_MMC is not set
+# CONFIG_CMD_PINMUX is not set
+# CONFIG_CMD_SF is not set
+# CONFIG_CMD_BLOCK_CACHE is not set
+# CONFIG_CMD_CLS is not set
+# CONFIG_CMD_EXT2 is not set
+# CONFIG_CMD_EXT4 is not set
+# CONFIG_CMD_CYCLIC is not set
+# CONFIG_FS_EXT4 is not set
+# CONFIG_FAT_WRITE is not set
+# CONFIG_EFI_PARTITION is not set
+# CONFIG_SUPPORT_EMMC_RPMB is not set
+# CONFIG_ADC is not set
+# CONFIG_DM_PWM is not set
+# CONFIG_SPI is not set
+# CONFIG_DM_SPI_FLASH is not set
+# CONFIG_SPI_FLASH is not set
+# CONFIG_MTD is not set
+# CONFIG_REGEX is not set
+# CONFIG_GZIP is not set
+# CONFIG_LZO is not set

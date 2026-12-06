@@ -127,9 +127,19 @@ class Recipe(unittest.TestCase):
         self.assertEqual(self.recipe["slot"], {"load": "0x00200000", "copy_kib": 1024, "copies": 4})
         self.assertEqual(self.recipe["defconfig"], "evb-px30_defconfig")
         loaders = self.recipe["loaders"]
-        self.assertEqual({n: l["trust"] for n, l in loaders.items()}, {"m1": "optee", "m1b": "bl31"})
-        self.assertEqual(loaders["m1"]["config"], ['CONFIG_DEVICE_TREE_INCLUDES="rk3326-paperplane-optee.dtsi"'])
-        self.assertEqual(loaders["m1b"]["config"], [])
+        self.assertEqual({n: l["trust"] for n, l in loaders.items()}, {"t1": "bl31", "t2": "bl31", "t3": "bl31"})
+        self.assertEqual(loaders["t1"]["config"], [])
+        self.assertEqual(loaders["t2"]["config"], ["CONFIG_PAPERPLANE_NO_PRERELOC_SCAN=y"])
+        self.assertEqual(loaders["t3"]["config"], ["CONFIG_PAPERPLANE_NO_PRERELOC_SCAN=y",
+                                                   "CONFIG_PAPERPLANE_BOARD_F_DCACHE=y"])
+
+    def test_each_option_a_loader_sets_is_defined_by_a_patch_of_the_series(self):
+        series = "".join(read(f"{HERE}/patches/{p['file']}") for p in self.recipe["patches"])
+        for loader in self.recipe["loaders"].values():
+            for line in loader["config"]:
+                name = line.split("=", 1)[0][len("CONFIG_"):]
+                self.assertIn(f"\n+config {name}\n", series, line)
+        self.assertNotIn("1105-", " ".join(p["file"] for p in self.recipe["patches"]), "test-only stamps removed")
 
     def test_fragment_says_each_option_once_and_the_load_address(self):
         names = re.findall(r"^(?:# )?(CONFIG_[A-Z0-9_]+)", read(f"{HERE}/u-boot.fragment"), re.M)
@@ -137,6 +147,7 @@ class Recipe(unittest.TestCase):
         frag = read(f"{HERE}/u-boot.fragment")
         for line in ("CONFIG_TEXT_BASE=0x00200000", "CONFIG_NR_DRAM_BANKS=2", "CONFIG_ENV_IS_NOWHERE=y",
                      "CONFIG_BOOTDELAY=0", 'CONFIG_BOOTCOMMAND="run pp_boot"', "CONFIG_SILENT_CONSOLE=y",
+                     "CONFIG_SILENT_U_BOOT_ONLY=y", "# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set",
                      "CONFIG_ROCKCHIP_RK8XX_DISABLE_BOOT_ON_POWERON=y", "# CONFIG_DEBUG_UART is not set",
                      "# CONFIG_DM_RNG is not set", "# CONFIG_BOOTSTD is not set", 'CONFIG_ENV_SOURCE_FILE="paperplane"'):
             self.assertIn(line + "\n", frag)
@@ -170,12 +181,12 @@ class Tree(unittest.TestCase):
             self.assertNotIn(word, regs)
         self.assertNotRegex(self.dts, r"usb_midu|BOOST|vibrat|pwm")
 
-    def test_optee_window_is_no_map_only_in_the_optee_include(self):
+    def test_no_reserved_memory_and_no_clocks_before_relocation(self):
         self.assertNotIn("optee", self.dts)
-        node = re.search(r"optee@8400000 \{(.*?)\};", read(f"{HERE}/rk3326-paperplane-optee.dtsi"), re.S).group(1)
-        self.assertIn("reg = <0x0 0x08400000 0x0 0x00800000>;", node)
-        self.assertIn("no-map;", node)
-        self.assertIn((0x08400000, 0x08C00000, "OP-TEE"), bootini.MAINLINE_FORBIDDEN)
+        self.assertNotIn("reserved-memory", self.dts)
+        dtsi = re.sub(r"/\*.*?\*/", "", read(f"{HERE}/rk3326-paperplane-u-boot.dtsi"), flags=re.S)
+        for node in ("cru", "pmucru"):
+            self.assertRegex(dtsi, rf"&{node} \{{\s*/delete-property/ bootph-all;\s*\}};", node)
 
     def test_u_boot_dtsi_keeps_the_card_mmc_0(self):
         self.assertIn('#include "rk3326-u-boot.dtsi"', read(f"{HERE}/rk3326-paperplane-u-boot.dtsi"))
@@ -194,9 +205,10 @@ class Environment(unittest.TestCase):
         env.update(change)
         return fake_slot(env)
 
-    def test_only_silent_and_pp_boot(self):
-        self.assertEqual(sorted(self.env), ["pp_boot", "silent"])
+    def test_only_silent_verify_and_pp_boot(self):
+        self.assertEqual(sorted(self.env), ["pp_boot", "silent", "verify"])
         self.assertEqual(self.env["silent"], "1")
+        self.assertEqual(self.env["verify"], "n", "as U-Boot D's boot.ini: no CRC of the uImage's data")
         self.assertNotIn("#", read(f"{HERE}/paperplane.env").replace("#include", ""))
 
     def test_boot_command_matches_the_builders_addresses(self):
@@ -264,47 +276,47 @@ class Kits(unittest.TestCase):
     def test_kit_variant_names(self):
         base = {"format": 1, "name": "k", "devices": ["r36s"], "entries": [{"name": "t", "args": ["pp_testlog=1"]}]}
         self.assertIsNone(testkit.kit_u_boot_variant(self.kit(base)))
-        self.assertEqual(testkit.kit_u_boot_variant(self.kit(dict(base, u_boot_variant="M"))), "M")
+        self.assertEqual(testkit.kit_u_boot_variant(self.kit(dict(base, u_boot_variant="T2"))), "T2")
         for bad in ("m", "M M", 1, ""):
             with self.subTest(bad=bad), self.assertRaises(common.BuildError):
                 testkit.kit_u_boot_variant(self.kit(dict(base, u_boot_variant=bad)))
 
-    def test_the_four_kits_differ_in_the_variant_only(self):
-        kits = {v: json.loads(read(f"tests/kits/uboot-{v.lower()}/kit.json")) for v in ("D", "DB", "M", "MB")}
+    def test_the_kits_differ_in_the_variant_only(self):
+        kits = {v: json.loads(read(f"tests/kits/uboot-{v.lower()}/kit.json")) for v in ("D", "DB", "T1", "T2", "T3")}
         for v, kit in kits.items():
             self.assertEqual(kit["u_boot_variant"], v)
             for key in set(kit) | set(kits["D"]):
                 if key not in ("name", "comment", "u_boot_variant"):
                     self.assertEqual(kit.get(key), kits["D"].get(key), (v, key))
         chip = locks.read(ROOT, "chips/rk3326/chip.json")
-        self.assertEqual(sorted(chip["u_boot"]["variants"]), ["D", "DB", "M", "MB"])
+        self.assertEqual(sorted(chip["u_boot"]["variants"]), ["D", "DB", "T1", "T2", "T3"])
 
 
 class BuiltLoader(unittest.TestCase):
-    """The chip's variant M, its pins file and lock, and the build in work/ when present."""
+    """The chip's mainline variants T1, T2 and T3, their pins file and lock, and the builds in work/ when present."""
 
-    def test_variants_m_and_mb_are_their_pins_files_builds(self):
+    def test_variants_t1_t2_t3_are_their_pins_files_builds(self):
         chip = locks.read(ROOT, "chips/rk3326/chip.json")
         variants = chip["u_boot"]["variants"]
         self.assertEqual({v: bootini.variant_trust(e) for v, e in variants.items()},
-                         {"D": "optee", "DB": "bl31", "M": "optee", "MB": "bl31"})
+                         {"D": "optee", "DB": "bl31", "T1": "bl31", "T2": "bl31", "T3": "bl31"})
         self.assertEqual({k: variants["DB"][k] for k in ("package", "output", "config", "sha256")},
                          {k: variants["D"][k] for k in ("package", "output", "config", "sha256")}, "DB is D's U-Boot")
-        for name, loader in (("M", "m1"), ("MB", "m1b")):
+        for name, loader in (("T1", "t1"), ("T2", "t2"), ("T3", "t3")):
             m = variants[name]
             self.assertEqual((m["pins_file"], m["default_dir"], m["loader"]),
                              (f"{HERE}/pins.json", "work/loader-build/rk3326", loader))
             files = bootini.mainline_variant_files(name, m)
             self.assertEqual(files["slot_pin"]["path"], f"work/loader-build/rk3326/{loader}/uboot.img")
-            self.assertIs(m["malloc_clear"], True, "mainline's default: U-Boot proper clears its malloc area")
+            self.assertIs(m["malloc_clear"], False, "as U-Boot D: the malloc area is not cleared at start")
             with self.assertRaisesRegex(common.BuildError, "trust"):
-                bootini.mainline_variant_files(name, dict(m, trust="bl31" if name == "M" else "optee"))
+                bootini.mainline_variant_files(name, dict(m, trust="optee"))
         self.assertEqual(chip["device_defaults"]["boot"]["u_boot"]["variant"], "D", "D stays the default")
         for dev in ("a10mini-v4", "r36s"):
             self.assertEqual(json.loads(read(f"devices/{dev}/default.json"))["default"]["loader"]["variant"], "D")
 
     def test_the_builds_in_work_are_the_pinned_ones(self):
-        for name in ("M", "MB"):
+        for name in ("T1", "T2", "T3"):
             with self.subTest(name):
                 self.check_build(name)
 
@@ -315,11 +327,11 @@ class BuiltLoader(unittest.TestCase):
         if not os.path.isfile(os.path.join(folder, "uboot.img")):
             self.skipTest(f"no build in {folder} (tools/build_loader_rk3326.sh {m['loader']})")
         pins = locks.read(ROOT, m["pins_file"])["outputs"][m["loader"]]
-        for name in ("uboot.img", "u-boot-dtb.bin", ".config", "u-boot.dtb"):
-            with open(os.path.join(folder, name), "rb") as fh:
+        for file_name in ("uboot.img", "u-boot-dtb.bin", ".config", "u-boot.dtb"):
+            with open(os.path.join(folder, file_name), "rb") as fh:
                 data = fh.read()
-            self.assertEqual((hashlib.sha256(data).hexdigest(), len(data)), (pins[name]["sha256"], pins[name]["size"]),
-                             name)
+            self.assertEqual((hashlib.sha256(data).hexdigest(), len(data)),
+                             (pins[file_name]["sha256"], pins[file_name]["size"]), file_name)
         with open(os.path.join(folder, "uboot.img"), "rb") as fh:
             img = fh.read()
         with open(os.path.join(folder, "u-boot-dtb.bin"), "rb") as fh:
@@ -332,7 +344,14 @@ class BuiltLoader(unittest.TestCase):
         with open(os.path.join(folder, "u-boot.dtb"), "rb") as fh:
             dtb = fh.read()
         reserved = [(a, b) for a, b, _w in bootini.dtb_reserved_regions(dtb)]
-        self.assertEqual(reserved, [(0x08400000, 0x08C00000)] if m["trust"] == "optee" else [])
+        self.assertEqual(reserved, [])
+        self.assertIn(b"\0verify=n\0", img[:bootini.UBOOT_SLOT_COPY_BYTES])
+        with open(os.path.join(folder, ".config")) as fh:
+            config = fh.read()
+        for line in ("CONFIG_SILENT_U_BOOT_ONLY=y", "# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set"):
+            self.assertIn(line + "\n", config)
+        self.assertEqual("CONFIG_PAPERPLANE_NO_PRERELOC_SCAN=y\n" in config, name in ("T2", "T3"))
+        self.assertEqual("CONFIG_PAPERPLANE_BOARD_F_DCACHE=y\n" in config, name == "T3")
 
 
 if __name__ == "__main__":

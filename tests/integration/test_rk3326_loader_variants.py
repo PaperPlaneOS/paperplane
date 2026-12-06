@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""The RK3326 loader comparison images: the four test kits uboot-d, uboot-db, uboot-m and uboot-mb (U-Boot D or the
-mainline U-Boot, each with today's trust image or the BL31-only one) built for the R36S into a scratch folder.
+"""The RK3326 loader comparison images: the test kits uboot-d and uboot-db (U-Boot D with today's trust image or the
+BL31-only one) and uboot-t1, uboot-t2 and uboot-t3 (the mainline U-Boot builds with the BL31-only trust image) built for
+the R36S into a scratch folder.
 
 Run with: python3 -I tests/integration/test_rk3326_loader_variants.py
 
 Each image carries its variant's U-Boot slot and trust image and is byte for byte the same as the others outside
 sectors 16384-32767, so a card takes another variant by those sectors alone. The mainline images carry the extlinux
-files, their boot command reads what the builder wrote, and no load address touches BL31 or (with OP-TEE) OP-TEE's
-memory. Skipped when the mainline U-Boot builds are not in work/ (tools/build_loader_rk3326.sh).
+files, their boot command reads what the builder wrote, and no load address touches BL31. Skipped when the mainline U-Boot builds are not in work/ (tools/build_loader_rk3326.sh).
 
 Host only. Writes only its scratch folder (removed afterwards); no bytecode.
 """
@@ -31,7 +31,8 @@ from image.boot import bootini  # noqa: E402
 
 SECTOR = 512
 SWAP = (16384 * SECTOR, 32768 * SECTOR)
-VARIANTS = ("D", "DB", "M", "MB")
+VARIANTS = ("D", "DB", "T1", "T2", "T3")
+MAINLINE = ("T1", "T2", "T3")
 
 
 class LoaderVariants(unittest.TestCase):
@@ -39,7 +40,7 @@ class LoaderVariants(unittest.TestCase):
     def setUpClass(cls):
         chip = locks.read(ROOT, "chips/rk3326/chip.json")
         cls.variants = chip["u_boot"]["variants"]
-        for name in ("M", "MB"):
+        for name in MAINLINE:
             v = cls.variants[name]
             if not os.path.isfile(os.path.join(ROOT, v["default_dir"], v["loader"], "uboot.img")):
                 raise unittest.SkipTest(f"no mainline U-Boot build {v['loader']} in {v['default_dir']}")
@@ -70,7 +71,7 @@ class LoaderVariants(unittest.TestCase):
                 self.assertEqual(len(image), len(base))
                 self.assertEqual(image[:SWAP[0]], base[:SWAP[0]])
                 self.assertEqual(image[SWAP[1]:], base[SWAP[1]:])
-        self.assertEqual(len({self.images[n][SWAP[0]:SWAP[1]] for n in VARIANTS}), 4)
+        self.assertEqual(len({self.images[n][SWAP[0]:SWAP[1]] for n in VARIANTS}), len(VARIANTS))
         self.assertEqual(len({m["build_id"] for m in self.manifests.values()}), 1)
 
     def test_each_image_has_its_variants_slot_and_trust(self):
@@ -86,17 +87,17 @@ class LoaderVariants(unittest.TestCase):
                 self.assertEqual(m["u_boot"]["variant"], name)
 
     def test_mainline_images_boot_command_and_memory(self):
-        for name in ("M", "MB"):
+        for name in MAINLINE:
             with self.subTest(name):
                 m = self.manifests[name]["u_boot_mainline"]
                 self.assertIn("sysboot mmc 0:1 any ${scriptaddr} /extlinux/extlinux.conf", m["command"])
                 forbidden = [w for _a, _b, w in m["memory"]["forbidden"]]
-                self.assertEqual(forbidden, ["BL31", "OP-TEE"] if name == "M" else ["BL31"])
+                self.assertEqual(forbidden, ["BL31"])
                 files = self.manifests[name]["extlinux"]["files"]
                 self.assertEqual(sorted(files), ["extlinux/extlinux.conf", "extlinux/fallback.conf"])
                 self.assertIn("pp_testlog=1 ${pp_sdtune} pp_lz=1", files["extlinux/extlinux.conf"]["text"])
         self.assertIsNone(self.manifests["D"]["u_boot_mainline"])
-        self.assertEqual(self.manifests["D"]["extlinux"], self.manifests["M"]["extlinux"])
+        self.assertEqual(self.manifests["D"]["extlinux"], self.manifests["T1"]["extlinux"])
 
 
 if __name__ == "__main__":

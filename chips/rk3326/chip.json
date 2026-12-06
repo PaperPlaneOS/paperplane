@@ -217,15 +217,6 @@
         "role": "Every RK3326 device's variant (the chip's boot section, device_defaults boot.u_boot), and the only one. See rebuild.fastboot_d_status.",
         "trust": "optee"
       },
-      "M": {
-        "pins_file": "chips/rk3326/loader-mainline/pins.json",
-        "loader": "m1",
-        "default_dir": "work/loader-build/rk3326",
-        "built_by": "tools/build_loader_rk3326.sh m1",
-        "malloc_clear": true,
-        "role": "Mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline), one build for the A10 Mini V4 and the R36S, in the U-Boot slot of a test kit that names it (tests/kits/uboot-m); no device's default. It boots extlinux/extlinux.conf on BOOT, which the builder writes for such a kit.",
-        "trust": "optee"
-      },
       "DB": {
         "package": "u-boot-rockchip-bsp",
         "output": "uboot.img",
@@ -235,13 +226,31 @@
         "trust": "bl31",
         "role": "U-Boot D with the BL31-only trust image (chip.json loader trust bl31: trust.img without OP-TEE), for a test kit that names it (tests/kits/uboot-db); no device's default."
       },
-      "MB": {
+      "T1": {
         "pins_file": "chips/rk3326/loader-mainline/pins.json",
-        "loader": "m1b",
+        "loader": "t1",
         "default_dir": "work/loader-build/rk3326",
-        "built_by": "tools/build_loader_rk3326.sh m1b",
-        "malloc_clear": true,
-        "role": "Mainline U-Boot (chips/rk3326/loader-mainline, build m1b: no OP-TEE reservation in its tree) with the BL31-only trust image, for a test kit that names it (tests/kits/uboot-mb); no device's default.",
+        "built_by": "tools/build_loader_rk3326.sh t1",
+        "malloc_clear": false,
+        "role": "Mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline, build t1) with the BL31-only trust image, one build for the A10 Mini V4 and the R36S, for a test kit that names it (tests/kits/uboot-t1); no device's default. It boots extlinux/extlinux.conf on BOOT. board_f with the instruction cache on (patch 1108), the clock controllers not bound before relocation, and what every T loader has: no malloc clear, no uImage data CRC (verify=n), LZ4 and memmove in words, SILENT_U_BOOT_ONLY, a smaller build.",
+        "trust": "bl31"
+      },
+      "T2": {
+        "pins_file": "chips/rk3326/loader-mainline/pins.json",
+        "loader": "t2",
+        "default_dir": "work/loader-build/rk3326",
+        "built_by": "tools/build_loader_rk3326.sh t2",
+        "malloc_clear": false,
+        "role": "Mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline, build t2) with the BL31-only trust image, one build for the A10 Mini V4 and the R36S, for a test kit that names it (tests/kits/uboot-t2); no device's default. It boots extlinux/extlinux.conf on BOOT. T1, and no device bound before relocation (CONFIG_PAPERPLANE_NO_PRERELOC_SCAN, patch 1109).",
+        "trust": "bl31"
+      },
+      "T3": {
+        "pins_file": "chips/rk3326/loader-mainline/pins.json",
+        "loader": "t3",
+        "default_dir": "work/loader-build/rk3326",
+        "built_by": "tools/build_loader_rk3326.sh t3",
+        "malloc_clear": false,
+        "role": "Mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline, build t3) with the BL31-only trust image, one build for the A10 Mini V4 and the R36S, for a test kit that names it (tests/kits/uboot-t3); no device's default. It boots extlinux/extlinux.conf on BOOT. T2, and board_f with the MMU and data cache on (CONFIG_PAPERPLANE_BOARD_F_DCACHE, patch 1110).",
         "trust": "bl31"
       }
     },

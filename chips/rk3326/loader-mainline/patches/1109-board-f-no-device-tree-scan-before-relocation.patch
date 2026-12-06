@@ -1,0 +1,106 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] board_f: no device-tree scan before relocation on the PX30
+
+After the H700 loader's patch (chips/h700/loader/patches/2009), behind a new
+option, CONFIG_PAPERPLANE_NO_PRERELOC_SCAN (ARM64, PX30/RK3326).
+
+initf_dm() scanned the whole control tree, uncached, against every driver's
+compatible list, to bind the nodes the PX30 and RK3326 U-Boot trees mark for
+U-Boot proper before relocation (rk3326-u-boot.dtsi: CRU, GRFs, DMC, pinctrl,
+UART2, OTP, SD). With the option, board_f binds nothing:
+- the console UART is bound on demand by serial_check_stdout()
+  (drivers/serial/serial-uclass.c) from /chosen/stdout-path, under the root;
+  its clock comes from its clock-frequency property, and a pinctrl state it
+  cannot set is ignored (device_probe());
+- dram_init() reads the DRAM size from PMUGRF OS_REG2, where the DRAM
+  initialisation leaves it, with rockchip_sdram_size(), as the PX30 DMC driver
+  does (drivers/ram/rockchip/sdram_px30.c);
+- print_resetinfo() finds no sysreset device, so the CRU is no longer probed
+  before relocation.
+The whole tree is scanned after relocation in initr_dm(), as before.
+
+---
+--- a/arch/arm/mach-rockchip/sdram.c
++++ b/arch/arm/mach-rockchip/sdram.c
+@@ -541,12 +541,27 @@ size_t rockchip_sdram_size(phys_addr_t reg)
+ 	return (size_t)size_mb << 20;
+ }
+ 
++/* PX30/RK3326: PMUGRF OS_REG2, where the DRAM initialisation leaves the DRAM size */
++#define PX30_PMUGRF_OS_REG2	0xff010208
++
+ int dram_init(void)
+ {
+ 	struct ram_info ram;
+ 	struct udevice *dev;
+ 	int ret;
+ 
++#if CONFIG_IS_ENABLED(PAPERPLANE_NO_PRERELOC_SCAN)
++	/*
++	 * PaperPlane: no device is bound before relocation, so the RAM device
++	 * is not either. Read the size as the PX30 DMC driver does
++	 * (drivers/ram/rockchip/sdram_px30.c, px30_dmc_probe()).
++	 */
++	if (IS_ENABLED(CONFIG_ROCKCHIP_PX30)) {
++		gd->ram_base = CFG_SYS_SDRAM_BASE;
++		gd->ram_size = rockchip_sdram_size(PX30_PMUGRF_OS_REG2);
++		return 0;
++	}
++#endif
+ 	ret = uclass_get_device(UCLASS_RAM, 0, &dev);
+ 	if (ret) {
+ 		debug("DRAM init failed: %d\n", ret);
+--- a/common/Kconfig
++++ b/common/Kconfig
+@@ -1274,3 +1274,18 @@ config IO_TRACE
+ 	  confirm that the driver behaves the same way before and after a code
+ 	  change. To add support for your architecture, add '#include
+ 	  <iotrace.h>' to the bottom of arch/<arch>/include/asm/io.h and test.
++
++menu "PaperPlane boot-time options"
++
++config PAPERPLANE_NO_PRERELOC_SCAN
++	bool "No device-tree scan before relocation"
++	depends on ARM64 && ROCKCHIP_PX30
++	help
++	  U-Boot proper binds no device from the control device tree before
++	  relocation. board_f then needs none: the console UART is bound on
++	  demand from /chosen/stdout-path (drivers/serial/serial-uclass.c),
++	  and dram_init() reads the DRAM size the DRAM initialisation left in
++	  PMUGRF OS_REG2, as the PX30 DMC driver does. The whole tree is
++	  scanned after relocation (initr_dm), as before.
++
++endmenu
+--- a/common/board_f.c
++++ b/common/board_f.c
+@@ -835,9 +835,29 @@ static int initf_dm(void)
+ 		return 0;
+ 
+ 	bootstage_start(BOOTSTAGE_ID_ACCUM_DM_F, "dm_f");
++#if CONFIG_IS_ENABLED(PAPERPLANE_NO_PRERELOC_SCAN)
++	/*
++	 * PaperPlane: no device-tree scan before relocation (the H700 loader's
++	 * chips/h700/loader/patches/2009). It walked the whole control tree,
++	 * uncached, against every driver's compatible list, to bind the nodes
++	 * marked for U-Boot proper before relocation; nothing in board_f needs
++	 * them here (CONFIG_PAPERPLANE_NO_PRERELOC_SCAN). The console UART is
++	 * bound on demand by serial_check_stdout(), under the root. The tree is
++	 * scanned after relocation in initr_dm(), as before.
++	 */
++	ret = dm_init(CONFIG_IS_ENABLED(OF_LIVE));
++	if (ret)
++		return ret;
++	if (CONFIG_IS_ENABLED(DM_EVENT)) {
++		ret = event_notify_null(EVT_DM_POST_INIT_F);
++		if (ret)
++			return ret;
++	}
++#else
+ 	ret = dm_init_and_scan(true);
+ 	if (ret)
+ 		return ret;
++#endif
+ 
+ 	ret = dm_autoprobe();
+ 	if (ret)

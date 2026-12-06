@@ -2,6 +2,18 @@
 /*
  * U-Boot's additions to rk3326-paperplane.dts: the RK3326 ones (rk3326-u-boot.dtsi), as the ODROID-GO2 tree takes
  * them. Without this file the build would take px30-u-boot.dtsi, which names the eMMC mmc 0.
+ *
+ * The clock controllers are not bound before relocation: nothing U-Boot proper does before relocation needs them
+ * (the console UART takes its clock from clock-frequency), and print_resetinfo() then does not probe the CRU, its
+ * reset controller's parent, with the caches off. They are bound and probed after relocation as before.
  */
 
 #include "rk3326-u-boot.dtsi"
+
+&cru {
+	/delete-property/ bootph-all;
+};
+
+&pmucru {
+	/delete-property/ bootph-all;
+};

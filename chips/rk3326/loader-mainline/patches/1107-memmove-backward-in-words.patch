@@ -1,0 +1,68 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] lib: memmove copies backwards in aligned words
+
+The H700 loader's patch (chips/h700/loader/patches/2010), unchanged.
+
+The generic memmove() copied an overlapping upward move one byte at a time.
+libfdt makes room for every new node and property this way, moving the rest
+of the tree: in the FDT set-up before the kernel starts and about 100 times
+for the /bootstage report, where /bootstage goes in after the root's
+properties, so each move takes most of the kernel's tree. In U-Boot proper
+only, the backward copy now uses 8-byte (or 4-byte) aligned words when both
+ends have the same alignment; leading and trailing bytes are copied singly.
+Only aligned accesses are made (correct with the MMU off).
+
+---
+--- a/lib/string.c
++++ b/lib/string.c
+@@ -616,6 +616,49 @@ __rcode __used void *memmove(void *dest, const void *src, size_t count)
+ 	} else {
+ 		tmp = (char *) dest + count;
+ 		s = (char *) src + count;
++#if !defined(CONFIG_XPL_BUILD)
++		/*
++		 * PaperPlane: the backward copy (an overlapping move upwards,
++		 * e.g. libfdt making room for a new node or property) in
++		 * aligned words when both ends allow it: 8-byte words if dest
++		 * and src have the same alignment modulo 8, else 4-byte words if
++		 * modulo 4. Only aligned accesses are made, so this is also
++		 * correct with the MMU off. U-Boot proper only.
++		 */
++		if (!(((ulong)tmp ^ (ulong)s) & (sizeof(ulong) - 1))) {
++			ulong *dl;
++			const ulong *sl;
++
++			while (count && ((ulong)s & (sizeof(ulong) - 1))) {
++				*--tmp = *--s;
++				count--;
++			}
++			dl = (ulong *)tmp;
++			sl = (const ulong *)s;
++			while (count >= sizeof(ulong)) {
++				*--dl = *--sl;
++				count -= sizeof(ulong);
++			}
++			tmp = (char *)dl;
++			s = (char *)sl;
++		} else if (!(((ulong)tmp ^ (ulong)s) & 3)) {
++			u32 *dw;
++			const u32 *sw;
++
++			while (count && ((ulong)s & 3)) {
++				*--tmp = *--s;
++				count--;
++			}
++			dw = (u32 *)tmp;
++			sw = (const u32 *)s;
++			while (count >= 4) {
++				*--dw = *--sw;
++				count -= 4;
++			}
++			tmp = (char *)dw;
++			s = (char *)sw;
++		}
++#endif
+ 		while (count--)
+ 			*--tmp = *--s;
+ 		}

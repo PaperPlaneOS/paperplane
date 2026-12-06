@@ -1,0 +1,160 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] arm64: data cache on before relocation on the PX30
+
+Behind a new option, CONFIG_PAPERPLANE_BOARD_F_DCACHE (ARM64, PX30/RK3326).
+
+With the instruction cache on (patch 1108), board_f's data accesses (the
+device-tree reads of driver model, the console set-up) and the relocation
+copy were still uncached DRAM accesses. With the option, board_init_f() turns
+the MMU and data cache on before its first initcall:
+- the page tables are made from the SoC's memory map (mem_map, as
+  initr_caches() makes them) at CONFIG_PAPERPLANE_BOARD_F_TLB_ADDR
+  (0x03e00000 by default: below the pre-relocation stack at 0x03f00000, which
+  a build-time check keeps 256 KiB clear; nothing else uses that memory before
+  initr_caches()); if the map needs more than CONFIG_PAPERPLANE_BOARD_F_TLB_SIZE,
+  the cache stays off as before;
+- the caches stay on through relocation: relocate_code() cleans the copy and
+  then invalidates the instruction cache (patch 1108); everything else
+  written before relocation is still in the cache and read through it;
+- initr_caches() first cleans, invalidates and turns off the data cache and
+  MMU (dcache_disable(), as before the kernel starts), then enable_caches()
+  makes the page tables at the address arch_reserve_mmu() reserved, as
+  without the option.
+Peripherals (0xff000000 and up) are Device memory in the map, as after
+relocation.
+
+---
+--- a/arch/arm/cpu/armv8/cache_v8.c
++++ b/arch/arm/cpu/armv8/cache_v8.c
+@@ -15,6 +15,8 @@
+ #include <asm/system.h>
+ #include <asm/armv8/mmu.h>
+ #include <linux/errno.h>
++#include <linux/sizes.h>
++#include <system-constants.h>
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+@@ -916,6 +918,48 @@ void dcache_disable(void)
+ 	__asm_invalidate_tlb_all();
+ }
+ 
++#if CONFIG_IS_ENABLED(PAPERPLANE_BOARD_F_DCACHE)
++_Static_assert(!(CONFIG_PAPERPLANE_BOARD_F_TLB_ADDR & 0xfff),
++	       "page tables before relocation must be 4 KiB aligned");
++_Static_assert(CONFIG_PAPERPLANE_BOARD_F_TLB_ADDR > CONFIG_TEXT_BASE &&
++	       CONFIG_PAPERPLANE_BOARD_F_TLB_ADDR + CONFIG_PAPERPLANE_BOARD_F_TLB_SIZE +
++	       SZ_256K <= SYS_INIT_SP_ADDR - CONFIG_SYS_MALLOC_F_LEN,
++	       "page tables before relocation must leave the stack 256 KiB");
++
++/*
++ * PaperPlane: the MMU and data cache on at the start of board_init_f(), with
++ * page tables at CONFIG_PAPERPLANE_BOARD_F_TLB_ADDR made from mem_map, as
++ * initr_caches() would make them. arch_reserve_mmu() later sets tlb_addr and
++ * tlb_size to the tables' place after relocation; tlb_fillptr still points
++ * into these tables until board_f_dcache_disable().
++ */
++void board_f_dcache_enable(void)
++{
++	u64 size = PGTABLE_SIZE;
++
++	if (mmu_status() || size > CONFIG_PAPERPLANE_BOARD_F_TLB_SIZE)
++		return;
++	gd->arch.tlb_addr = CONFIG_PAPERPLANE_BOARD_F_TLB_ADDR;
++	gd->arch.tlb_size = size;
++	gd->arch.tlb_fillptr = 0;
++	dcache_enable();
++}
++
++/*
++ * PaperPlane: called by initr_caches() before enable_caches(). Cleans and
++ * invalidates the data cache and turns the MMU off (dcache_disable(), as
++ * before the kernel starts), so dcache_enable() builds the page tables again
++ * at the tlb_addr that arch_reserve_mmu() reserved.
++ */
++void board_f_dcache_disable(void)
++{
++	if (!mmu_status())
++		return;
++	dcache_disable();
++	gd->arch.tlb_fillptr = 0;
++}
++#endif
++
+ int dcache_status(void)
+ {
+ 	return (get_sctlr() & CR_C) != 0;
+--- a/common/Kconfig
++++ b/common/Kconfig
+@@ -1288,4 +1288,32 @@ config PAPERPLANE_NO_PRERELOC_SCAN
+ 	  PMUGRF OS_REG2, as the PX30 DMC driver does. The whole tree is
+ 	  scanned after relocation (initr_dm), as before.
+ 
++config PAPERPLANE_BOARD_F_DCACHE
++	bool "Data cache on before relocation"
++	depends on ARM64 && ROCKCHIP_PX30 && !SYS_DCACHE_OFF && !SYS_ICACHE_OFF
++	help
++	  board_init_f() turns the MMU and data cache on at its start, with
++	  page tables at PAPERPLANE_BOARD_F_TLB_ADDR made from the SoC's memory
++	  map, so board_f and the relocation copy run cached. The caches stay
++	  on through relocation (relocate_code() cleans the copy); initr_caches()
++	  cleans and turns them off, then enables them again with page tables
++	  where arch_reserve_mmu() reserved them, as without this option.
++
++config PAPERPLANE_BOARD_F_TLB_ADDR
++	hex "Page tables for the data cache before relocation"
++	depends on PAPERPLANE_BOARD_F_DCACHE
++	default 0x03e00000
++	help
++	  DRAM that nothing uses before initr_caches(): below the
++	  pre-relocation stack, global data and early malloc area
++	  (SYS_INIT_SP_ADDR) and above U-Boot proper's load address.
++
++config PAPERPLANE_BOARD_F_TLB_SIZE
++	hex "Room for the page tables before relocation"
++	depends on PAPERPLANE_BOARD_F_DCACHE
++	default 0x80000
++	help
++	  If the SoC's memory map needs more (get_page_table_size()), the
++	  data cache stays off until initr_caches().
++
+ endmenu
+--- a/common/board_f.c
++++ b/common/board_f.c
+@@ -1082,6 +1082,10 @@ void board_init_f(ulong boot_flags)
+ 	 */
+ 	icache_enable();
+ #endif
++#if CONFIG_IS_ENABLED(PAPERPLANE_BOARD_F_DCACHE)
++	/* PaperPlane: and the MMU and data cache (arch/arm/cpu/armv8/cache_v8.c) */
++	board_f_dcache_enable();
++#endif
+ 
+ 	initcall_run_f();
+ 
+--- a/common/board_r.c
++++ b/common/board_r.c
+@@ -110,6 +110,10 @@ static int initr_reloc(void)
+  */
+ static int initr_caches(void)
+ {
++#if CONFIG_IS_ENABLED(PAPERPLANE_BOARD_F_DCACHE)
++	/* PaperPlane: off first if board_f turned it on, to use the reserved page tables */
++	board_f_dcache_disable();
++#endif
+ 	/* Enable caches */
+ 	enable_caches();
+ 	return 0;
+--- a/include/cpu_func.h
++++ b/include/cpu_func.h
+@@ -58,6 +58,9 @@ void icache_disable(void);
+ int dcache_status(void);
+ void dcache_enable(void);
+ void dcache_disable(void);
++/* The data cache before relocation (CONFIG_PAPERPLANE_BOARD_F_DCACHE) */
++void board_f_dcache_enable(void);
++void board_f_dcache_disable(void);
+ void mmu_disable(void);
+ int mmu_status(void);
+ 

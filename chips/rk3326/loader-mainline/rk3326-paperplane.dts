@@ -13,8 +13,7 @@
  * The SD slot has no vmmc/vqmmc supply, so U-Boot never powers the card down or changes its signalling voltage
  * (ROCKNIX's rk3326-common-handheld.dts found that some cards then fail to start). The slot runs at High Speed.
  *
- * With a trust image that loads OP-TEE, the build adds rk3326-paperplane-optee.dtsi (CONFIG_DEVICE_TREE_INCLUDES),
- * which reserves OP-TEE's memory; with a BL31-only trust image there is nothing to reserve.
+ * The trust image is BL31 only (no OP-TEE), so there is no memory to reserve.
  *
  * Written from rk3326-odroid-go.dtsi (Hardkernel, Theobroma Systems; U-Boot dts/upstream) and ROCKNIX's
  * rk3326-common-handheld.dts (ROCKNIX/distribution, GPL-2.0+ OR MIT); pins and addresses as PaperPlane's Linux
