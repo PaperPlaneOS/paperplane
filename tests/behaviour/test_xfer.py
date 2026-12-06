@@ -1163,9 +1163,9 @@ class WebKit(unittest.TestCase):
 
 def load_builder():
     import importlib.util
-    spec = importlib.util.spec_from_file_location("image.boot.bootini", os.path.join(ROOT, "image", "boot", "bootini.py"))
+    spec = importlib.util.spec_from_file_location("image.boot.rockchip", os.path.join(ROOT, "image", "boot", "rockchip.py"))
     module = importlib.util.module_from_spec(spec)
-    sys.modules["image.boot.bootini"] = module
+    sys.modules["image.boot.rockchip"] = module
     spec.loader.exec_module(module)
     return module
 

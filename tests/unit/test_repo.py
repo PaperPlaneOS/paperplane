@@ -25,9 +25,9 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
 import fetch  # noqa: E402
 GITHUB_LIMIT = 100 * 1000 * 1000
-# Upstream source and binaries: their text is not checked here. The upstream files kept byte for byte: U-Boot's tree
-# sources (Linux 4.4 BSP) and the U-Boot files the image builders read.
-VENDORED = ("devices/a10mini-v4/u-boot-tree/", "devices/r36s/u-boot-tree/", "tools/uboot-lz4-host/u-boot/")
+# Upstream source and binaries: their text is not checked here. The upstream files kept byte for byte: the U-Boot
+# files the image builders read.
+VENDORED = ("tools/uboot-lz4-host/u-boot/",)
 IDENTITY = "xpank@" + "outlook.com"
 # Other projects' kernel and loader patches and device trees, kept unchanged: they carry their
 # authors' addresses (From: and Signed-off-by: lines), which stay. Only the address check is
@@ -227,67 +227,34 @@ class Prebuilt(unittest.TestCase):
 
     def test_loader_is_only_what_the_builder_uses(self):
         """The loader range's pieces: the blobs with no source in prebuilt/bootloader/ (each one there is a piece), and
-        U-Boot from the build cache (packages/u-boot-rockchip-bsp), the slot of the variants a device's
-        boot section may pick (D, the only one, is also the default piece)."""
+        the U-Boot slot, where the image builder puts the build of the variant a device's boot section (or a test kit)
+        picks (tools/build_loader_rk3326.sh)."""
         pins = locks.read(ROOT, "chips/rk3326/chip.json")
         pieces = {os.path.relpath(p["path"], "prebuilt") for p in pins["loader"]["pieces"] if "path" in p}
         self.assertEqual(pieces, {rel for rel in self.listing if rel.startswith("bootloader/")})
-        built = [(p["package"], p["output"]) for p in pins["loader"]["pieces"] if "package" in p]
-        variants = {(v["package"], v["output"]) for v in pins["u_boot"]["variants"].values() if "package" in v}
-        self.assertEqual(built, [("u-boot-rockchip-bsp", "uboot.img")])
-        self.assertEqual(variants, set(built))
+        self.assertEqual([p for p in pins["loader"]["pieces"] if "path" not in p],
+                         [{"u_boot_slot": True, "sector": 16384}])
+        self.assertTrue(all("pins_file" in v for v in pins["u_boot"]["variants"].values()))
 
     def test_only_blobs_with_no_source_are_here(self):
         """prebuilt/ keeps only the rkbin loader blobs (idbloader, trust) and the FAT sectors that
-        come with them. PaperPlane's programs, the Wi-Fi tools and U-Boot come from the build cache, Debian's
+        come with them. PaperPlane's programs and the Wi-Fi tools come from the build cache, U-Boot from
+        tools/build_loader_rk3326.sh, Debian's
         BusyBox, the CA bundle and linux-firmware's files from the download cache."""
         self.assertEqual(sorted(self.listing), ["bootloader/idbloader.img", "bootloader/leftover-fat-sectors-2048-4566.bin",
                                                 "bootloader/trust.img"])
 
     def test_u_boot_variants_are_listed_with_matching_hashes(self):
         variants = locks.read(ROOT, "chips/rk3326/chip.json")["u_boot"]["variants"]
-        self.assertEqual(sorted(variants), ["D", "DB", "T1", "T2", "T3"],
-                         "D, and DB and the mainline T1, T2 and T3 for a test kit that names them")
+        self.assertEqual(sorted(variants), ["T2", "T3"], "T2, every device's, and T3 for a test kit that names it")
         for name, entry in variants.items():
             self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$", name)
-            if "config" in entry:
-                self.assertEqual(sha256_file(os.path.join(ROOT, entry["config"])), entry["config_sha256"], name)
-            else:  # a build of tools/build_loader_rk3326.sh: its .config pinned in its pins file
-                pinned = locks.read(ROOT, entry["pins_file"])["outputs"][entry["loader"]]
-                self.assertEqual(pinned[".config"]["sha256"], entry["config_sha256"], name)
-                self.assertEqual(pinned["uboot.img"]["sha256"], entry["sha256"], name)
-        self.assertFalse(variants["D"]["malloc_clear"])
-        self.assertEqual(sorted(os.listdir(os.path.join(ROOT, "chips", "rk3326", "loader"))),
-                         ["fastboot-d.config", "loader.json", "patches", "u-boot.fragment"])
-
-    def test_variant_d_config_has_its_layers_options(self):
-        """D's options (packages/u-boot-rockchip-bsp/build.sh checks the same after olddefconfig): the former B's
-        silent console, C's malloc clear off, D's environment nowhere and no vendor storage; CONFIG_ENV_OFFSET leaves
-        with the MMC environment it belongs to. Each is a line of D's one fragment."""
-        with open(os.path.join(ROOT, "chips", "rk3326", "loader", "fastboot-d.config")) as fh:
-            d = set(fh.read().splitlines())
-        for line in ("CONFIG_SILENT_CONSOLE=y", "# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set", "CONFIG_ENV_IS_NOWHERE=y",
-                     "# CONFIG_ENV_IS_IN_MMC is not set", "# CONFIG_ROCKCHIP_VENDOR_PARTITION is not set"):
-            self.assertIn(line, d)
-        self.assertFalse([line for line in d if line.startswith("CONFIG_ENV_OFFSET=")])
-        with open(os.path.join(ROOT, "chips", "rk3326", "loader", "u-boot.fragment")) as fh:
-            frag = set(fh.read().splitlines())
-        for line in ("CONFIG_SILENT_CONSOLE=y", "CONFIG_SILENT_U_BOOT_ONLY=y", "# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set",
-                     "CONFIG_ENV_IS_NOWHERE=y", "# CONFIG_ENV_IS_IN_MMC is not set",
-                     "# CONFIG_ROCKCHIP_VENDOR_PARTITION is not set"):
-            self.assertIn(line, frag)
-            self.assertIn(line, d)
-
-    def test_variant_d_patches_are_the_pinned_ones(self):
-        """D's inputs (the series chips/rk3326/loader/patches and its fragment) are pinned, every one."""
-        rebuild = locks.read(ROOT, "chips/rk3326/chip.json")["u_boot"]["rebuild"]
-        folder = os.path.join(ROOT, "chips", "rk3326", "loader", "patches")
-        self.assertEqual(sorted(rebuild["inputs_sha256"]),
-                         sorted([f"chips/rk3326/loader/patches/{name}" for name in os.listdir(folder)]
-                                + ["chips/rk3326/loader/u-boot.fragment"]))
-        for rel, pinned in rebuild["inputs_sha256"].items():
-            self.assertEqual(sha256_file(os.path.join(ROOT, rel)), pinned, rel)
-
+            # A build of tools/build_loader_rk3326.sh: its slot image and .config pinned in its pins file.
+            pinned = locks.read(ROOT, entry["pins_file"])["outputs"][entry["loader"]]
+            self.assertEqual(pinned[".config"]["sha256"], entry["config_sha256"], name)
+            self.assertEqual(pinned["uboot.img"]["sha256"], entry["sha256"], name)
+            self.assertFalse(entry["malloc_clear"], name)
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "chips", "rk3326", "loader")))
 
 class Committed(unittest.TestCase):
     """What the next commit will hold: the index (git add first). Paths and contents come from the
@@ -363,18 +330,8 @@ class Committed(unittest.TestCase):
 
 
 class SourcePins(unittest.TestCase):
-    """The upstream trees are not in the repository: U-Boot's source is a download-cache entry pinned by
-    its git tree, and no two paths differ only by case (so any checkout, a Mac's too, holds every file)."""
-
-    def test_u_boot_source_is_its_pinned_tree(self):
-        u_boot = locks.read(ROOT, "chips/rk3326/chip.json")["u_boot"]
-        source = u_boot["source"]
-        self.assertEqual(source["tree"], "05c9a316cc169fc2fac5affddfe9a078b8c32e7d")
-        self.assertIn(u_boot["commit"], source["url"])
-        archive = fetch.entry_path(source["sha256"])
-        if not os.path.isfile(archive):
-            self.skipTest(f"{source['file']} is not in the download cache: tools/pkg.py build u-boot-rockchip-bsp gets it")
-        self.assertEqual(fetch.git_tree_of_tar(archive), source["tree"])
+    """The upstream trees are not in the repository, and no two paths differ only by case (so any checkout, a Mac's
+    too, holds every file)."""
 
     def test_no_upstream_trees_and_no_case_collisions(self):
         paths = tracked()

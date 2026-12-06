@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * PaperPlane, RK3326 mainline: the A10 Mini V4's buttons, sticks, volume keys, backlight and LED.
- * Written by tools/rk3326ml_board.py from the device's 4.4 device tree,
+ * Taken from the device's 4.4 device tree as the vendor U-Boot loaded it,
  * rk3326-a10mini-v4-60hz-30m.dtb (SHA-256 c1350824f700ca7dbcee33b377cb94e0fb4042bd3938a67e0b39fe6f99818ff6), value for value: /odroidgo3-joypad
- * and its pin group, /odroidgo3-keys, /backlight, /arkos4clone-leds. Do not edit: rerun the tool; the
- * kernel build checks this file against the DTB.
+ * and its pin group, /odroidgo3-keys, /backlight, /arkos4clone-leds.
  */
 
 / {

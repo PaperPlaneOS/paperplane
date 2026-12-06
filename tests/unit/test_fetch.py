@@ -249,19 +249,6 @@ class SourceArchive(CacheCase):
             out = fetch.get_tree(self.path("o", "u.tar.gz"), [base + "/good.tar.gz"], tree, "0" * 64)
         self.assertTrue(fetch.has(fetch.sha256_file(out)))
 
-    def test_the_u_boot_recipe_is_pinned_by_its_tree(self):
-        u_boot = locks.read(ROOT, "chips/rk3326/chip.json")["u_boot"]
-        src = u_boot["source"]
-        self.assertEqual((src["tree"], src["file"]), ("05c9a316cc169fc2fac5affddfe9a078b8c32e7d",
-                                                       "Clone-u-boot-dd9a5b9.tar.gz"))
-        self.assertEqual(src["url"], f"https://github.com/lcdyk0517/Clone-u-boot/archive/{u_boot['commit']}.tar.gz")
-        # Its build (packages/u-boot-rockchip-bsp, tools/pkg.py) takes it by that tree, checked every time.
-        with open(os.path.join(ROOT, "tools", "pkg.py")) as fh:
-            self.assertIn('fetch.get_tree(out, s["urls"], s["tree"], s["sha256"], s["strip"])', fh.read())
-        with open(os.path.join(ROOT, "packages", "u-boot-rockchip-bsp", "package.json")) as fh:
-            self.assertEqual(json.load(fh)["sources"], [{"from": "chips/rk3326/chip.json", "key": "u_boot.source"}])
-
-
 class Entries(unittest.TestCase):
     """What the cache holds: every pinned upstream file of manifest/ (and the menu's third_party/pins.json)."""
 

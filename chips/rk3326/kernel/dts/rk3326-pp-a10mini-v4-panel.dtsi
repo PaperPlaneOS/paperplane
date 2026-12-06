@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * PaperPlane, RK3326 mainline: the A10 Mini V4 panel for ROCKNIX's generic-dsi driver.
- * Written by tools/rk3326ml_panel.py from the device's 4.4 device tree,
+ * Taken from the device's 4.4 device tree as the vendor U-Boot loaded it,
  * rk3326-a10mini-v4-60hz-30m.dtb (SHA-256 c1350824f700ca7dbcee33b377cb94e0fb4042bd3938a67e0b39fe6f99818ff6), node /dsi@ff450000/panel@0:
  * 19 init commands as 4.4 sends them, waits after command(s) 17 (120 ms), 18 (10 ms);
  * timing 'original' (native-mode), 30000000 Hz, 59.98 Hz refresh; 2 lanes; flags 0xa03;
@@ -11,7 +11,6 @@
  * prepare; at unprepare it sends display off and enter sleep with no waits (4.4: the exit sequence with
  * 20 and 10 ms). display-timings: 4.4's native timing, value for value, as data only: generic-dsi reads
  * panel_description alone.
- * Do not edit: rerun the tool; the kernel build checks this file against the DTB.
  */
 
 &internal_display {

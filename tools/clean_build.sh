@@ -223,6 +223,7 @@ step debs-ppbt-build debs packages/ppbt-agent/build-debs.json work/ppbt-agent/sy
 step kernel-rk3326 tools/build_kernel.sh rk3326 g7
 step kernel-h700 tools/build_kernel.sh h700 h1
 step loader-h700 tools/build_loader_h700.sh
+step loader-rk3326 tools/build_loader_rk3326.sh
 step mesa tools/build_mesa.sh
 step portlibs tools/build_portlibs.sh
 step ports tools/build_ports.sh

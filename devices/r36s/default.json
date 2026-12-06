@@ -2,10 +2,13 @@
   "format": 2,
   "default": {
     "loader": {
-      "variant": "D",
-      "slot_sha256": "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd",
-      "loader_range_sha256": "dd2bece44ad940b6ea7b4a87caf961680c1e2eee447c779ba4e4553b83a1bbc5",
-      "evidence": "Hardware verified"
+      "variant": "T2",
+      "slot_sha256": "224611489813b83fd17b2a1417b84b552e11f8e56a1f284380fa608b0c2f00bf",
+      "trust_sha256": "6121995388043d191590bc324a18c034e6771ae3938c147939c391c17303b7a4",
+      "loader_range_sha256": "e0f4252fc3868830232edf4bb26e270f05aa5c4dd363e9a7d99108b969e56821",
+      "evidence": "Hardware verified",
+      "records": "t2: boots to the menu from both system partitions.",
+      "agreed": "In place of U-Boot D."
     },
     "kernel": {
       "release": "7.2.0-pp1-g7",
@@ -18,11 +21,6 @@
     "device_tree": {
       "file": "rk3326-pp-r36s-g7.dtb",
       "sha256": "840e1a9d8da78ca72e77aaee3b45b7697ced7b107c5436738f6783000e680b35",
-      "evidence": "Hardware verified"
-    },
-    "u_boot_tree": {
-      "file": "rk3326-r36s-v30.dtb",
-      "sha256": "b5c080edd9d540e251cffc3378617a6b9ad45363ade275dd00f35ddf4f65959a",
       "evidence": "Hardware verified"
     }
   },

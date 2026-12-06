@@ -322,31 +322,6 @@ class DeviceTreeReport(unittest.TestCase):
             self.assertIn(line + "\n", text)
 
 
-class Rk3326Includes(unittest.TestCase):
-    """The RK3326 trees' generated panel and board includes against the 4.4 DTBs boot.ini loads (the 4.4 DTBs made
-    from devices/<name>/ with the image builder's own edit code and the device data's u_boot_dtb). It checks sources,
-    so it is a test, not a step of the kernel build."""
-
-    @unittest.skipUnless(shutil.which(os.environ.get("FDTGET", "fdtget")), "needs fdtget (dtc: brew install dtc, "
-                         "apt install device-tree-compiler)")
-    def test_the_includes_match_the_4_4_trees(self):
-        from image.boot import bootini as rb
-        with tempfile.TemporaryDirectory() as tmp:
-            for dev, src, model, board, inc in (
-                    ("r36s", "rk3326-r36s-linux.dtb", "R36S V30 (panel 4)", "R36S V30", "r36s"),
-                    ("a10mini-v4", "rk3326-a10mini-v4-linux.dtb", "A10 Mini V4", "A10 Mini V4", "a10mini-v4")):
-                spec = rb.common.device_data(ROOT, dev)["data"][rb.DTB_SPEC_KEY]
-                with open(os.path.join(ROOT, "devices", dev, src), "rb") as fh:
-                    blob = rb.apply_dtb_edits(fh.read(), spec)
-                self.assertEqual(hashlib.sha256(blob).hexdigest(), spec["output"]["sha256"], dev)
-                path = os.path.join(tmp, spec["output"]["file"])
-                with open(path, "wb") as fh:
-                    fh.write(blob)
-                for tool, name, kind in (("rk3326ml_panel.py", model, "panel"), ("rk3326ml_board.py", board, "board")):
-                    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", tool), "check", path, name,
-                                        os.path.join(ROOT, "chips", "rk3326", "kernel", "dts", f"rk3326-pp-{inc}-{kind}.dtsi")],
-                                       capture_output=True, text=True)
-                    self.assertEqual(r.returncode, 0, (dev, tool, r.stdout[-400:], r.stderr[-400:]))
 
 
 if __name__ == "__main__":

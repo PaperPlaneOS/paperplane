@@ -34,7 +34,7 @@ def load(name, rel):
     return module
 
 
-v4 = load("image.boot.bootini", "image/boot/bootini.py")
+v4 = load("image.boot.rockchip", "image/boot/rockchip.py")
 common = sys.modules["image.common"]
 ci = load("compare_images", "tools/compare_images.py")
 

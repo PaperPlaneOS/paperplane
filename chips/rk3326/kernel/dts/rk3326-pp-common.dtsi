@@ -3,11 +3,11 @@
  * PaperPlane, RK3326 mainline: what the R36S V30 and the A10 Mini V4 share, on top of ROCKNIX's
  * rk3326-gameconsole-r3xs.dtsi (included first by each device's tree).
  *
- * Every board value here is the one of the 4.4 trees (devices/r36s/rk3326-r36s-linux.dtb and
- * devices/a10mini-v4/rk3326-a10mini-v4-linux.dtb with the edits their device.json applies;
- * decompiled and compared node by node). Where ROCKNIX's base differs, the 4.4 value is set here; where 7.2 has no
+ * Every board value here is the one of the 4.4 trees as the vendor U-Boot loaded them (rk3326-r36s-v30.dtb,
+ * SHA-256 b5c080ed..., and rk3326-a10mini-v4-60hz-30m.dtb, SHA-256 c1350824...; decompiled and
+ * compared node by node). Where ROCKNIX's base differs, the 4.4 value is set here; where 7.2 has no
  * such setting, the notes say so. No voltage, PMIC, DRAM or clock rate beyond what the 4.4 trees use; the two SD
- * rail values are the V4's tested ones for both devices (vccio_sd and slot 2, below). Labels are ROCKNIX's (r3xs)
+ * rail values are the V4's for both devices (vccio_sd and slot 2, below). Labels are ROCKNIX's (r3xs)
  * and mainline's (px30.dtsi).
  */
 
@@ -18,8 +18,8 @@
 		mmc1 = &sdio;
 	};
 
-	/* U-Boot D reads /config bootdelay from the tree it loads for itself; boot.ini keeps that the 4.4 tree.
-	 * Here too, so this tree behaves the same if a loader ever reads it. */
+	/* /config bootdelay 0, as the vendor 4.4 trees: a U-Boot that reads its settings from this tree autoboots
+	 * at once. */
 	config {
 		bootdelay = <0>;
 	};

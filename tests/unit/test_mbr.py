@@ -34,10 +34,10 @@ def load(name, rel):
     return module
 
 
-bootini = load("image.boot.bootini", "image/boot/bootini.py")
+rockchip = load("image.boot.rockchip", "image/boot/rockchip.py")
 extlinux = load("image.boot.extlinux", "image/boot/extlinux.py")
 common = sys.modules["image.common"]
-FAMILIES = {"rk3326-bootini": bootini, "h700-extlinux": extlinux}
+FAMILIES = {"rk3326-extlinux": rockchip, "h700-extlinux": extlinux}
 BSDTAR = shutil.which("bsdtar")
 OCTAL = set(b"01234567 \0")
 

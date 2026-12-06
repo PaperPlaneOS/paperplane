@@ -15,21 +15,6 @@
   },
   "u_boot": {
    "variants": {
-    "D": {
-     "sha256": "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd",
-     "loader_range_sha256": "dd2bece44ad940b6ea7b4a87caf961680c1e2eee447c779ba4e4553b83a1bbc5",
-     "config_sha256": "ce43313d4c263b27d4d2b2c11088e56fea52721f4e4aef1e68c2f80570c5c26d"
-    },
-    "DB": {
-     "sha256": "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd",
-     "loader_range_sha256": "f4ad02712d070d815131221c1997b36f57c3abee8a7b76c09028e32682774be6",
-     "config_sha256": "ce43313d4c263b27d4d2b2c11088e56fea52721f4e4aef1e68c2f80570c5c26d"
-    },
-    "T1": {
-     "sha256": "70d8a657b3aa621a1b480a9a1fceb78a47e518b8a8a1653e38b4b11b62be0ea5",
-     "loader_range_sha256": "a56ee4e3bb8da8aaa012dcebd51c5e999f693fd8e7facf57cf8eafcf8e0aeb4b",
-     "config_sha256": "8ae096d78f2e11ea68a1e3f1e4ed8a327147f5f9f18eff4f8e5d1daa6e1a8dcf"
-    },
     "T2": {
      "sha256": "224611489813b83fd17b2a1417b84b552e11f8e56a1f284380fa608b0c2f00bf",
      "loader_range_sha256": "e0f4252fc3868830232edf4bb26e270f05aa5c4dd363e9a7d99108b969e56821",
@@ -40,21 +25,10 @@
      "loader_range_sha256": "d701091264d90e536ab0bb685026b06788cb6f189a4e2aacf8d9c563fade7d2e",
      "config_sha256": "56535f7096e5bb546a5e3da5a4d812ad80f5884a53b817bc6ee3429df696d488"
     }
-   },
-   "rebuild": {
-    "inputs_sha256": {
-     "chips/rk3326/loader/patches/1001-odroidgoa-no-logo-file-no-panel-power-up.patch": "5106c45362135664a5d8dde40c9b1349dacf45e715d10eade3b8c95a3315df8d",
-     "chips/rk3326/loader/patches/1002-rockchip-display-show_bmp-needs-the-lcd.patch": "52ff35b2b218dd372226148f1efd0eae1a0aebca586d1d14c2ec5647833cd49c",
-     "chips/rk3326/loader/patches/1003-odroidgoa-silent-console-by-default.patch": "2cc065498c3a879171949fc620cf5490ee6b213f2693aaf65b8efc7cbe8abb6f",
-     "chips/rk3326/loader/patches/1004-rockchip-no-mmc-rescan-before-boot.ini.patch": "6decb4f4cf7fc6d9a649de6b1c01a546db2c5fc3e7afd4a674b39e0c599e2cbc",
-     "chips/rk3326/loader/patches/1005-odroidgoa-no-emulationstation-lookup.patch": "ceca1981d0657af3b7e4245ca804abd44e760c9957de47258c6d2b170d7e5060",
-     "chips/rk3326/loader/patches/1006-cfgload-run-the-copy-of-boot.ini.patch": "8dd83c9306273f2dd6729caceb5aa98c4a3735762f6b909f720875701c2531c6",
-     "chips/rk3326/loader/u-boot.fragment": "75bdbad8faeb6e9c59734415f9abd8190fffbec7bac55e6e53cadf4cda26c098"
-    }
    }
   },
   "loader": {
-   "range_sha256": "dd2bece44ad940b6ea7b4a87caf961680c1e2eee447c779ba4e4553b83a1bbc5"
+   "range_sha256": "e0f4252fc3868830232edf4bb26e270f05aa5c4dd363e9a7d99108b969e56821"
   },
   "games": {
    "modules": {

@@ -3,7 +3,7 @@
 
 Run with: python3 -I tests/integration/test_r36s_image.py
 
-The R36S is built by the RK3326 boot module (image/boot/bootini.py) with its own folder and pins
+The R36S is built by the RK3326 boot module (image/boot/rockchip.py) with its own folder and pins
 (manifest/r36s-image-inputs.json), merged with the chip part (chips/rk3326/chip.json). These tests check its pins,
 device trees, default.json, the builder's per-device values (never applied to the A10 Mini V4), its Wi-Fi, and one
 built text-menu image (needs the 7.2 kernel from tools/build_kernel.sh rk3326 g7), modelled on
@@ -26,19 +26,6 @@ DEVICE = os.path.join(ROOT, "devices", "r36s")
 V4_PINS_FILE = os.path.join(ROOT, "manifest", "a10mini-v4-image-inputs.json")
 PINS_FILE = os.path.join(ROOT, "manifest", "r36s-image-inputs.json")
 CHIP_FILE = os.path.join(ROOT, "chips", "rk3326", "chip.json")
-# The BSP tree source U-Boot's device tree is built from (devices/<name>/u-boot-tree: the files of lcdyk0517/arkos.bsp.4.4
-# at 99784a9f it needs, at their paths there, byte for byte).
-DTS_PATH = os.path.join("arch", "arm64", "boot", "dts", "rockchip")
-DTS = os.path.join(DEVICE, "u-boot-tree", DTS_PATH, "rk3326-r36s-panel4-type1-linux.dts")
-V4_DTS = os.path.join(ROOT, "devices", "a10mini-v4", "u-boot-tree", DTS_PATH, "rk3326-a10mini-v4-linux.dts")
-PANEL = "/dsi@ff450000/panel@0"
-TIMINGS = PANEL + "/display-timings"
-# The two DCS short writes (sleep out, display on) the tree has and the V30's stock card has not,
-# and the commands they sit before.
-EXTRA_COMMANDS = bytes.fromhex("15 00 02 11 00 15 00 02 29 00")
-LAST_COMMANDS = bytes.fromhex("05 c8 01 11 05 14 01 29")
-# The loaded DTB's last commands: 10 ms after display on instead of 20 (devices/r36s/device.json u_boot_dtb).
-LOADED_LAST_COMMANDS = bytes.fromhex("05 c8 01 11 05 0a 01 29")
 WIFI_DRIVER = "kernel/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.ko"
 # 4.4's patch 0020, carried into the 7.2 joypad driver (the 4.4 driver on 7.2).
 STICK_PATCH = os.path.join(ROOT, "chips", "rk3326", "kernel", "patches",
@@ -49,7 +36,7 @@ sys.path.insert(0, ROOT)  # image/
 sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 import needs  # noqa: E402  (a missing build output: a skip, or a failure in CI)
 import build_image  # noqa: E402
-from image.boot import bootini as builder  # noqa: E402
+from image.boot import rockchip as builder  # noqa: E402
 root_lib = sys.modules["image.root"]
 wireless_lib = sys.modules["image.wireless"]
 from image import common  # noqa: E402
@@ -144,103 +131,12 @@ class Pins(unittest.TestCase):
         for name in pinned:
             with self.subTest(file=name):
                 self.assertTrue(os.path.isfile(os.path.join(DEVICE, name)))
-        # Files the builder never reads: the DTB is named under dtb, default.json is the device's default record, and
-        # u-boot-tree is the source the .input.dtb is built from (DeviceTree checks that build).
-        self.assertEqual(sorted(set(os.listdir(DEVICE)) - set(pinned)),
-                         ["default.json", "rk3326-r36s-linux.dtb", "u-boot-tree"])
-        self.assertEqual(sorted(pinned), ["device.json", "rk3326-r36s-linux.input.dtb"])
+        # The one file the builder never reads: default.json, the device's default record.
+        self.assertEqual(sorted(set(os.listdir(DEVICE)) - set(pinned)), ["default.json"])
+        self.assertEqual(sorted(pinned), ["device.json"])
 
 
 class DeviceTree(unittest.TestCase):
-    def setUp(self):
-        self.pins = read_json(PINS_FILE)
-        self.input = read_bytes(os.path.join(DEVICE, "rk3326-r36s-linux.input.dtb"))
-        self.dtb = read_bytes(os.path.join(ROOT, self.pins["dtb"]["path"]))
-        self.spec = scratch_data.data("r36s")[builder.DTB_SPEC_KEY]
-
-    def test_the_input_is_the_tree_built_from_the_unchanged_source(self):
-        # The recipe in the pins: it gives the V4's .input.dtb too.
-        if not (shutil.which("clang") and shutil.which("dtc")):
-            self.skipTest("no clang or dtc on this host")
-        with tempfile.TemporaryDirectory() as tmp:
-            for dts, want in ((DTS, sha256(self.input)),
-                              (V4_DTS, sha256(read_bytes(os.path.join(ROOT, "devices", "a10mini-v4",
-                                                                 "rk3326-a10mini-v4-linux.input.dtb"))))):
-                k = dts[:-len(os.path.join(DTS_PATH, os.path.basename(dts))) - 1]
-                pre, out = os.path.join(tmp, "pp.dts"), os.path.join(tmp, "out.dtb")
-                subprocess.run(["clang", "-E", "-nostdinc", "-I", f"{k}/include", "-I", f"{k}/arch/arm64/boot/dts",
-                                "-I", f"{k}/arch/arm64/boot/dts/rockchip",
-                                "-undef", "-D__DTS__", "-x", "assembler-with-cpp", "-P", dts, "-o", pre], check=True)
-                subprocess.run(["dtc", "-q", "-I", "dts", "-O", "dtb", "-@", "-o", out, pre], check=True)
-                with self.subTest(dts=os.path.basename(dts)):
-                    self.assertEqual(sha256(read_bytes(out)), want)
-
-    def test_the_dtb_adds_bootdelay_and_the_v30s_panel_commands_only(self):
-        added, removed = changed_lines(self.input, self.dtb)
-        old, new = panel_sequence(self.input), panel_sequence(self.dtb)
-        self.assertEqual([l for l in added if not l.startswith("panel-init-sequence")],
-                         ["config {", "bootdelay = <0x00>;"])
-        self.assertEqual([l for l in removed if not l.startswith("panel-init-sequence")], [])
-        self.assertEqual(len([l for l in added if l.startswith("panel-init-sequence")]), 1)
-        # Exactly the two extra commands are gone, from their place before the last two.
-        self.assertTrue(old.endswith(EXTRA_COMMANDS + LAST_COMMANDS))
-        self.assertEqual(old.count(EXTRA_COMMANDS), 1)
-        self.assertEqual(new, old[:-len(EXTRA_COMMANDS + LAST_COMMANDS)] + LAST_COMMANDS)
-        self.assertEqual((len(old), len(new)), (773, 763))
-        self.assertEqual(new.hex(" "), self.pins["dtb"]["panel_init_sequence"])
-        self.assertEqual(self.pins["dtb"]["derived_from"], "devices/r36s/rk3326-r36s-linux.input.dtb")
-
-    def test_the_loaded_dtb_makes_the_5994_hz_timing_native_shortens_two_panel_waits_and_caps_the_cpu(self):
-        out, spec = builder.make_boot_dtb(DEVICE, self.pins, self.dtb)
-        self.assertEqual(spec["output"]["file"], "rk3326-r36s-v30.dtb")
-        self.assertEqual(sha256(out), spec["output"]["sha256"])
-        path, props = builder.native_timing(out)
-        self.assertEqual(path, TIMINGS + "/adjust")
-        self.assertEqual(builder.timing_refresh_mhz(out, props, path), 59935)
-        self.assertEqual(builder.native_timing(self.dtb)[0], TIMINGS + "/original")
-        added, removed = changed_lines(self.dtb, out)
-        self.assertEqual(sorted(l for l in added if not l.startswith("panel-init-sequence")),
-                         ["enable-delay-ms = <0x11>;", "native-mode = <0x10d>;",
-                          "rockchip,max-volt = <0x149970>;"])
-        self.assertEqual(sorted(l for l in removed if not l.startswith("panel-init-sequence")),
-                         ["enable-delay-ms = <0x78>;", "native-mode = <0x9f>;",
-                          "rockchip,max-volt = <0x155cc0>;"])
-        # The init sequence: only the wait byte after display on, 20 -> 10 ms; the 200 ms after sleep out stays.
-        old, new = panel_sequence(self.dtb), panel_sequence(out)
-        self.assertEqual(len(new), len(old))
-        self.assertTrue(old.endswith(LAST_COMMANDS))
-        self.assertEqual(new, old[:-len(LAST_COMMANDS)] + LOADED_LAST_COMMANDS)
-        nodes = dict(builder.fdt_nodes(out))
-        waits = {k: builder.fdt_u32(out, nodes[PANEL], k) for k in (
-            "prepare-delay-ms", "reset-delay-ms", "init-delay-ms", "enable-delay-ms", "disable-delay-ms",
-            "unprepare-delay-ms")}
-        self.assertEqual(waits, {"prepare-delay-ms": 2, "reset-delay-ms": 1, "init-delay-ms": 20,
-                                 "enable-delay-ms": 17, "disable-delay-ms": 50, "unprepare-delay-ms": 20})
-        # The adjust timing is the only timing of the V30's stock card, value for value.
-        nodes = dict(builder.fdt_nodes(out))
-        cells = {k: builder.fdt_u32(out, nodes[path], k) for k in (
-            "clock-frequency", "hactive", "vactive", "hfront-porch", "hsync-len", "hback-porch", "vfront-porch",
-            "vsync-len", "vback-porch", "pixelclk-active")}
-        self.assertEqual(cells, {"clock-frequency": 29000000, "hactive": 640, "vactive": 480, "hfront-porch": 46,
-                                 "hsync-len": 2, "hback-porch": 44, "vfront-porch": 165, "vsync-len": 2,
-                                 "vback-porch": 14, "pixelclk-active": 1})
-
-    def test_the_vendor_wait_dtb_is_the_previous_output(self):
-        # A test image's switch back (a --boot-extra kit): this file's output before the panel-wait edits.
-        native = [e for e in self.spec["edits"] if e["property"] == "native-mode"]
-        self.assertEqual(len(native), 1)
-        before = builder.apply_dtb_edits(self.dtb, {"edits": native})
-        self.assertEqual(sha256(before), "963a5a2ad9ffe2ded791ccf94369e83440a8a00852dece003b6597e2af401ef3")
-        self.assertEqual(panel_sequence(before), panel_sequence(self.dtb))
-
-    def test_the_pinned_dtb_keeps_the_vendors_panel_waits(self):
-        nodes = dict(builder.fdt_nodes(self.dtb))
-        waits = {k: builder.fdt_u32(self.dtb, nodes[PANEL], k) for k in (
-            "prepare-delay-ms", "reset-delay-ms", "init-delay-ms", "enable-delay-ms", "disable-delay-ms",
-            "unprepare-delay-ms")}
-        self.assertEqual(waits, {"prepare-delay-ms": 2, "reset-delay-ms": 1, "init-delay-ms": 20,
-                                 "enable-delay-ms": 120, "disable-delay-ms": 50, "unprepare-delay-ms": 20})
-
     def test_the_sd_power_cut_resolves_in_the_7_2_tree(self):
         pins = merged(PINS_FILE)
         record = scratch_data.data("r36s")["boot"]["reboot_sd_powercut"]
@@ -258,7 +154,6 @@ class DefaultRecord(unittest.TestCase):
         record = read_json(os.path.join(ROOT, "devices", device, "default.json"))
         pins = merged(pins_file)
         boot = scratch_data.data(device)["boot"]
-        spec = scratch_data.data(device)[builder.DTB_SPEC_KEY]
         default = record["default"]
         self.assertIsNone(record["candidate"])
         self.assertNotIn("fallback", default)
@@ -275,8 +170,9 @@ class DefaultRecord(unittest.TestCase):
         self.assertEqual(default["device_tree"]["file"], builder.kernel_tree_name(pins))
         self.assertEqual(default["device_tree"]["sha256"], kp["pins"][kp["tree"]])
         self.assertEqual(kp["tree"], "g7/" + tree)
-        self.assertEqual(default["u_boot_tree"], {"file": spec["output"]["file"], "sha256": spec["output"]["sha256"],
-                                                  "evidence": default["u_boot_tree"]["evidence"]})
+        self.assertNotIn("u_boot_tree", default, "U-Boot reads no tree from BOOT")
+        self.assertEqual(default["loader"]["trust_sha256"],
+                         "6121995388043d191590bc324a18c034e6771ae3938c147939c391c17303b7a4")
         self.assertEqual(record["format"], 2)
         self.assertEqual({p: record["default"][p]["evidence"] for p in ("loader", "kernel", "device_tree")},
                          dict.fromkeys(("loader", "kernel", "device_tree"), "Hardware verified"))
@@ -284,15 +180,11 @@ class DefaultRecord(unittest.TestCase):
 
     def test_r36s(self):
         record = self.check("r36s", PINS_FILE, "r36s-g7.dtb")
-        self.assertEqual(record["default"]["u_boot_tree"]["sha256"],
-                         "b5c080edd9d540e251cffc3378617a6b9ad45363ade275dd00f35ddf4f65959a")
         self.assertEqual(record["default"]["device_tree"]["sha256"],
                          "840e1a9d8da78ca72e77aaee3b45b7697ced7b107c5436738f6783000e680b35")
 
     def test_a10mini_v4(self):
         record = self.check("a10mini-v4", V4_PINS_FILE, "a10mini-v4-g7.dtb")
-        self.assertEqual(record["default"]["u_boot_tree"]["sha256"],
-                         "c1350824f700ca7dbcee33b377cb94e0fb4042bd3938a67e0b39fe6f99818ff6")
         self.assertEqual(record["default"]["device_tree"]["sha256"],
                          "cc3819d707beaa581447be51b90e569de65a3efbdb7448797d2850afa079fa18")
 
@@ -300,17 +192,12 @@ class DefaultRecord(unittest.TestCase):
 class PerDevice(unittest.TestCase):
     """The builder's per-device parts, and the A10 Mini V4's values giving what they gave before."""
 
-    def test_dtb_name_and_image_prefix(self):
+    def test_tree_name_and_image_prefix(self):
         v4, r36s = read_json(V4_PINS_FILE), read_json(PINS_FILE)
-        self.assertEqual(builder.dtb_name(v4), "rk3326-a10mini-v4-linux.dtb")
         self.assertEqual(builder.kernel_tree_name(merged(V4_PINS_FILE)), "rk3326-pp-a10mini-v4-g7.dtb")
         self.assertEqual(builder.kernel_tree_name(merged(PINS_FILE)), "rk3326-pp-r36s-g7.dtb")
-        self.assertEqual(builder.dtb_name(r36s), "rk3326-r36s-linux.dtb")
         self.assertEqual(root_lib.image_prefix(v4), "a10-v4")
         self.assertEqual(root_lib.image_prefix(r36s), "r36s")
-        for bad in ({"path": "devices/other/x.dtb"}, {"path": "devices/r36s/x.txt"}):
-            with self.subTest(dtb=bad), self.assertRaises(builder.BuildError):
-                builder.dtb_name(dict(r36s, dtb=bad))
         for bad in ("R36S", "", "a/b", 7):
             with self.subTest(prefix=bad), self.assertRaises(builder.BuildError):
                 root_lib.image_prefix(dict(r36s, image_prefix=bad))
@@ -389,10 +276,13 @@ class SticksAndWifi(unittest.TestCase):
             record = scratch_data.data(device)["boot"]
             self.assertFalse([a for a in record.get("kernel_args", []) if a.startswith("pp_stick_samples=")])
         # The A10 Mini V4 has no sticks: its joypad has amux-count 0, so the kernel never centres one.
-        v4 = read_bytes(os.path.join(ROOT, "devices", "a10mini-v4", "rk3326-a10mini-v4-linux.dtb"))
+        v4_pins, r36s_pins = merged(V4_PINS_FILE), merged(PINS_FILE)
+        if not os.path.exists(kernel_file(v4_pins, v4_pins["kernel"]["tree"])):
+            needs.missing("no kernel trees: tools/build_kernel.sh rk3326 g7")
+        v4 = read_bytes(kernel_file(v4_pins, v4_pins["kernel"]["tree"]))
         joypad = dict(builder.fdt_nodes(v4))["/odroidgo3-joypad"]
         self.assertEqual(builder.fdt_u32(v4, joypad, "amux-count"), 0)
-        r36s_dtb = read_bytes(os.path.join(DEVICE, "rk3326-r36s-linux.dtb"))
+        r36s_dtb = read_bytes(kernel_file(r36s_pins, r36s_pins["kernel"]["tree"]))
         self.assertEqual(builder.fdt_u32(r36s_dtb, dict(builder.fdt_nodes(r36s_dtb))["/odroidgo3-joypad"],
                                          "amux-count"), 4)
 
@@ -448,24 +338,12 @@ class SticksAndWifi(unittest.TestCase):
                 self.assertEqual(loaded["facts"]["PP_CAP_WIFI"], value)
                 self.assertEqual("wireless" in loaded["data"], value == "1")
 
-    def test_boot_ini_gives_u_boot_its_tree_first(self):
-        ini = builder.boot_ini_text("a=b", "rk3326-r36s-v30.dtb", "rk3326-pp-r36s-g7.dtb", kernel="raw").decode()
-        loads = [l for l in ini.splitlines() if l.startswith("load mmc 1:1 ${dtb_loadaddr} ")]
-        self.assertEqual(loads, ["load mmc 1:1 ${dtb_loadaddr} rk3326-r36s-v30.dtb",
-                                 "load mmc 1:1 ${dtb_loadaddr} rk3326-pp-r36s-g7.dtb"])
-
     def test_games_readme_names_the_device(self):
         self.assertEqual(root_lib.games_readme_text(False, "A10 Mini V4"), root_lib.GAMES_README)
         self.assertEqual(root_lib.games_readme_text(True, "A10 Mini V4"), root_lib.GAMES_README_FRONTEND)
         self.assertEqual(root_lib.games_readme_text(False, "R36S").split("\n")[0],
                          "R36S game partition. Safe to read and write from a Mac.")
 
-    def test_the_logo_cannot_be_on_without_a_logo_file(self):
-        fam = build_image.select("r36s")
-        with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(builder.BuildError) as caught:
-                fam.build(os.path.join(tmp, "out"), os.path.join(tmp, "work"), logo="on")
-        self.assertIn("devices/r36s has no logo.bmp", str(caught.exception))
 
 
 class BuiltImage(unittest.TestCase):
@@ -501,29 +379,21 @@ class BuiltImage(unittest.TestCase):
 
     def test_boot_files(self):
         self.assertEqual(sorted(self.boot), sorted([
-            "/Image", "/rk3326-pp-r36s-g7.dtb", "/README.txt", "/boot.ini", "/boot.ini.nosdtune",
-            "/rk3326-r36s-v30.dtb", "/Image-lz4.uimg"]))
-        spec = scratch_data.data("r36s")[builder.DTB_SPEC_KEY]
-        self.assertEqual(sha256(self.boot["/rk3326-r36s-v30.dtb"]), spec["output"]["sha256"])
+            "/Image", "/rk3326-pp-r36s-g7.dtb", "/README.txt", "/EXTLINUX/extlinux.conf", "/EXTLINUX/fallback.conf",
+            "/Image-lz4.uimg"]))
         self.assertEqual(sha256(self.boot["/rk3326-pp-r36s-g7.dtb"]),
                          "840e1a9d8da78ca72e77aaee3b45b7697ced7b107c5436738f6783000e680b35")
-        self.assertIsNone(self.manifest["boot_logo"]["file"])
 
-    def test_boot_ini(self):
-        ini = self.boot["/boot.ini"].decode()
-        args = [l for l in ini.splitlines() if l.startswith('setenv bootargs "root=')]
-        self.assertEqual(len(args), 1)
-        words = args[0].split('"')[1].split()
-        self.assertIn("fbcon=rotate:0", words)
-        self.assertNotIn("fbcon=rotate:2", words)
-        self.assertEqual(words[words.index("frontend=diag"):], ["frontend=diag", "pp_rotate=0", "pp_screen=640x480",
-                                                                "pp_stick_samples=10", builder.TESTLOG_WORD])
-        self.assertLessEqual(len(self.boot["/boot.ini"]), builder.BOOT_INI_FILE_MAX)
-        loads = [l for l in ini.splitlines() if l.startswith("load mmc 1:1 ${dtb_loadaddr} ")]
-        self.assertEqual(loads, ["load mmc 1:1 ${dtb_loadaddr} rk3326-r36s-v30.dtb"]
-                         + ["load mmc 1:1 ${dtb_loadaddr} rk3326-pp-r36s-g7.dtb"] * 2)
-        self.assertIn("pp_rotate=0", self.boot["/boot.ini.nosdtune"].decode())
-        self.assertNotIn("sdtune.bin", self.boot["/boot.ini.nosdtune"].decode())
+    def test_extlinux_files(self):
+        for name, lz in (("/EXTLINUX/extlinux.conf", "1"), ("/EXTLINUX/fallback.conf", "fallback")):
+            text = self.boot[name].decode()
+            self.assertIn("  FDT /rk3326-pp-r36s-g7.dtb\n", text)
+            words = [l for l in text.splitlines() if l.startswith("  APPEND ")][0].split()[1:]
+            self.assertIn("fbcon=rotate:0", words)
+            self.assertNotIn("fbcon=rotate:2", words)
+            self.assertEqual(words[words.index("frontend=diag"):],
+                             ["frontend=diag", "pp_rotate=0", "pp_screen=640x480", "pp_stick_samples=10",
+                              builder.TESTLOG_WORD, "${pp_sdtune}", f"pp_lz={lz}"])
 
     def test_device_facts_and_files(self):
         facts = self.root_file("/etc/paperplane-device").decode()

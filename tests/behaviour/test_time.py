@@ -45,7 +45,7 @@ def load(name, rel):
     return module
 
 
-builder = load("image.boot.bootini", "image/boot/bootini.py")
+builder = load("image.boot.rockchip", "image/boot/rockchip.py")
 
 
 common = sys.modules["image.common"]

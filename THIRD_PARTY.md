@@ -11,15 +11,18 @@ cores and the Art Book Next theme are for non-commercial use only.
 
 | Component | Licence | Source |
 | --- | --- | --- |
-| U-Boot 2017.09, Rockchip BSP (RK3326) | GPL-2.0-or-later | https://github.com/lcdyk0517/Clone-u-boot |
-| Rockchip DDR init, miniloader, BL31 and BL32 (RK3326) | Rockchip binary licence, `prebuilt/bootloader/LICENSE.rkbin` | https://github.com/rockchip-linux/rkbin |
-| Linux 4.4 BSP device-tree sources, `devices/*/u-boot-tree/` | GPL-2.0; device trees GPL-2.0-or-later OR MIT | https://github.com/lcdyk0517/arkos.bsp.4.4 |
+| Rockchip DDR init, miniloader and BL31 (RK3326), `prebuilt/bootloader/` | Rockchip binary licence, `prebuilt/bootloader/LICENSE.rkbin` | https://github.com/rockchip-linux/rkbin |
 | Empty FAT sectors, `prebuilt/bootloader/` | No copyrightable content | — |
-| U-Boot 2026.01 (H700; RK3326 test loaders) | GPL-2.0-or-later | https://github.com/u-boot/u-boot |
+| U-Boot 2026.01 (H700 and RK3326 loaders; its LZ4 decoder in `tools/uboot-lz4-host/u-boot/` for host checks) | GPL-2.0-or-later; `lib/lz4.c` GPL-2.0-or-later OR BSD-2-Clause, `lib/lz4_wrapper.c` GPL-2.0-or-later OR BSD-3-Clause | https://github.com/u-boot/u-boot |
 | RK3326 U-Boot device tree written from ROCKNIX's `rk3326-common-handheld.dts`, `chips/rk3326/loader-mainline/` | GPL-2.0-or-later OR MIT | https://github.com/ROCKNIX/distribution |
 | Trusted Firmware-A 2.12 (H700) | BSD-3-Clause | https://github.com/TrustedFirmware-A/trusted-firmware-a |
 | h700-suspend-stub | GPL-2.0-or-later | https://github.com/MagnominusGit/h700-suspend-stub |
 | ROCKNIX U-Boot and TF-A patches and configurations | GPL-2.0-or-later; BSD-3-Clause | https://github.com/ROCKNIX/distribution |
+
+The U-Boot in every image is built from the U-Boot 2026.01 source archive pinned by SHA-256 in
+`packages/u-boot-sunxi/package.json`, with the patches, configurations and files in `packages/u-boot-sunxi/`,
+`chips/h700/loader/` and `chips/rk3326/loader-mainline/`, by `tools/build_loader_h700.sh` and
+`tools/build_loader_rk3326.sh`. That archive and this repository at the image's commit are its complete source.
 
 ## Kernel
 
@@ -66,7 +69,6 @@ Not installed on the device.
 | Component | Licence | Source |
 | --- | --- | --- |
 | Build environments, `sdk/`: Debian, Alpine and Linaro toolchains | As stated by each package | https://snapshot.debian.org, https://alpinelinux.org, https://www.linaro.org |
-| Rockchip tools in the U-Boot source, `tools/rk_tools/` | No licence stated | https://github.com/lcdyk0517/Clone-u-boot |
 | LLVM 19 | Apache-2.0 WITH LLVM-exception | https://llvm.org |
 | litmus | GPL-2.0 | https://github.com/notroj/litmus |
 | Playwright with WebKit | Apache-2.0; LGPL-2.1 and BSD | https://playwright.dev |

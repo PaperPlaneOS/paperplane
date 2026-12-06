@@ -24,7 +24,7 @@ sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, ROOT)  # image/
-from image.boot import bootini as builder  # noqa: E402
+from image.boot import rockchip as builder  # noqa: E402
 common = sys.modules["image.common"]
 
 TEST_IMAGE = "a10cfw-gamestest:trixie-1"

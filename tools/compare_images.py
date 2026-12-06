@@ -12,7 +12,7 @@ after the last partition.
     disk-signature    MBR bytes 440-443 (the builders derive them from the build id)
     loader            the range before the first partition
     /lib/paperplane/x a root path (the same as root:/lib/paperplane/x); shell patterns allowed (*, ?, [])
-    boot:/boot.ini    a path on BOOT, the first FAT partition (matched without case)
+    boot:/README.txt  a path on BOOT, the first FAT partition (matched without case)
     p3:/x             a path on partition 3
 Exit status: 0 identical, or only what was allowed; 1 anything else differs (listed under "NOT EXPECTED"); 2 an image
 could not be read, or bad arguments.

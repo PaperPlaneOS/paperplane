@@ -15,7 +15,7 @@ then the payload, zero-filled to the end of the copy. Header, little-endian 32-b
   rounded payload, load address, load size and hash length   0x40 JS hash (below) of the rounded payload
   0x44-0x7ff zero (no signature).
 
-The vendor's x86 loaderimage binary (the one that packed U-Boot D's slot) writes the JS hash at 0x40; its
+The vendor's x86 loaderimage binary (the one that packed the vendor U-Boot's slot) writes the JS hash at 0x40; its
 published source does not, but every slot image of the vendor binary carries it, and this packer matches those bytes.
 
 Rockchip's CRC (crc32_rk): polynomial 0x04c10db7, most significant bit first, initial value 0, no final XOR. Its

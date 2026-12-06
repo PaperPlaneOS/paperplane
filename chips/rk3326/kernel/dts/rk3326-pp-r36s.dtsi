@@ -3,7 +3,7 @@
  * PaperPlane, RK3326 mainline: the R36S V30 (panel 4), shared by its SD trees (rk3326-pp-r36s-uhs.dts and the
  * trees that include it). ROCKNIX's R3xS base (rk3326-gameconsole-r3xs.dtsi, unchanged) with PaperPlane's 4.4
  * values on top: rk3326-pp-common.dtsi (both devices), the panel and the board includes written from its 4.4 DTB
- * (rk3326-r36s-v30.dtb, SHA-256 b5c080ed..., the R36S default's tree, devices/r36s/default.json).
+ * (rk3326-r36s-v30.dtb, SHA-256 b5c080ed..., the tree the vendor U-Boot loaded on the R36S).
  */
 
 /dts-v1/;

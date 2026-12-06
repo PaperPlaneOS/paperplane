@@ -23,20 +23,20 @@ CONFIG_USE_BOOTCOMMAND=y
 CONFIG_BOOTCOMMAND="run pp_boot"
 # CONFIG_BOOTSTD is not set
 
-# Silent console, as U-Boot D (silent=1 in the environment); the UART at the speed of the tree's stdout-path.
+# Silent console, as the vendor U-Boot (silent=1 in the environment); the UART at the speed of the tree's stdout-path.
 # SILENT_U_BOOT_ONLY: the kernel's command line stays as extlinux.conf gives it (without it, bootm replaces
 # console=tty0 with console=ttynull and Linux finds no initial console).
 CONFIG_SILENT_CONSOLE=y
 CONFIG_SILENT_U_BOOT_ONLY=y
 CONFIG_BAUDRATE=1500000
 
-# As U-Boot D: the malloc area is not cleared at start (calloc still clears what it hands out), and no board
+# As the vendor U-Boot: the malloc area is not cleared at start (calloc still clears what it hands out), and no board
 # information is read and printed before relocation (the console is silent).
 # CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
 # CONFIG_DISPLAY_BOARDINFO is not set
 # CONFIG_DISPLAY_BOARDINFO_LATE is not set
 
-# What pp_boot and extlinux use: sysboot, the LZ4 legacy uImage through bootm (64 MiB limit, as U-Boot D), the raw
+# What pp_boot and extlinux use: sysboot, the LZ4 legacy uImage through bootm (64 MiB limit, as the vendor U-Boot), the raw
 # Image through booti, setexpr with 64-bit reads for the SD tuning cache.
 CONFIG_CMD_SYSBOOT=y
 CONFIG_CMD_BOOTM=y
@@ -67,7 +67,7 @@ CONFIG_ROCKCHIP_IODOMAIN=y
 # CONFIG_REGULATOR_PWM is not set
 # CONFIG_DM_REGULATOR_FIXED is not set
 
-# Nothing the boot does not use: no random seed for the kernel (U-Boot D gives none), no USB, display, sound,
+# Nothing the boot does not use: no random seed for the kernel (the vendor U-Boot gave none), no USB, display, sound,
 # network or EFI.
 # CONFIG_DM_RNG is not set
 # CONFIG_USB is not set

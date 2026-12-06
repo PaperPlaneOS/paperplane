@@ -3,14 +3,14 @@
 # arm64 Docker container, and pack it as the card's U-Boot slot image (uboot.img).
 #
 #   tools/build_loader_rk3326.sh              # every loader of the recipe, each built twice and compared
-#   tools/build_loader_rk3326.sh m1           # one loader, built once
+#   tools/build_loader_rk3326.sh t2           # one loader, built once
 #   tools/build_loader_rk3326.sh check DIR    # the structure of a build's outputs, read as data
 #
 # The recipe is chips/rk3326/loader-mainline/loader.json: the U-Boot source pin (the H700 loader's), the defconfig,
 # the files copied into the source (U-Boot's tree, its -u-boot.dtsi, the environment with the boot command), the
 # patches (no fuzz) and the fragment (every line must reach the .config). Only U-Boot proper is built (make
 # u-boot-dtb.bin); tools/rk_loaderimage.py packs it on the host at the recipe's slot load address. The rkbin DDR blob,
-# miniloader and trust image are not built here: the image builder keeps U-Boot D's bytes for them.
+# miniloader and the BL31-only trust image are not built here: they are in prebuilt/bootloader/.
 #
 # The source comes from the download cache (tools/fetch.py) and is built only inside the container (--rm, --network
 # none, name pp-rk3326-loader-*); nothing else is touched. Build path, time, user, host, TZ and locale are fixed.
@@ -78,8 +78,8 @@ if loader is None:
 else:
     has_optee = b"optee@8400000" in open(os.path.join(d, "u-boot.dtb"), "rb").read()
     out.append(f"trust {loader['trust']}: OP-TEE reservation in the tree {has_optee}")
-    if has_optee != (loader["trust"] == "optee"):
-        bad.append(f"the tree's OP-TEE reservation ({has_optee}) does not match trust {loader['trust']}")
+    if loader["trust"] != "bl31" or has_optee:
+        bad.append(f"trust {loader['trust']} with an OP-TEE reservation {has_optee}: only bl31, with none")
 banner = payload.find(b"U-Boot 2026.01")
 if banner < 0:
     bad.append("no U-Boot 2026.01 banner in u-boot-dtb.bin")

@@ -2,9 +2,9 @@
 """SD tuning cache (Linux 7.2's kernel patch 1010), checked on the host.
 
 The patch's own functions compiled on the host (the word, the record, the known phase's checks, the short data
-timeout, which path a tuning takes), and boot.ini's SD tuning cache lines (tools/sim_uboot_sdtune_cases.py's model of
-setexpr.l, which tools/sim_uboot_sdtune.sh checks against the real U-Boot sandbox). Nothing here runs on or reads from
-a device. Linux 7.2 shortens the data timeout in the driver's own set_data_timeout (test_register_value), and scans
+timeout, which path a tuning takes), fed the word U-Boot's boot command makes from BOOT/sdtune.bin (setexpr.q of the
+three 64-bit words, printed as hex digits; chips/rk3326/loader-mainline/paperplane.env, image/boot/rockchip.py
+check_boot_command). Nothing here runs on or reads from a device. Linux 7.2 shortens the data timeout in the driver's own set_data_timeout (test_register_value), and scans
 again with the normal timeout when no phase passed (test_no_phase_with_the_short_timeout_scans_again_with_the_normal_one).
 """
 
@@ -21,8 +21,36 @@ sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, ROOT)  # image/
-from image.boot import bootini as builder  # noqa: E402
-import sim_uboot_sdtune_cases as cases  # noqa: E402
+from image.boot import rockchip as builder  # noqa: E402
+
+
+class cases:
+    """The SD tuning record and the word U-Boot passes for it. The record is synthetic (made-up CID), in the kernel's
+    layout."""
+    BASE = "root=/dev/mmcblk0p2 frontend=x"
+    CID = (0x1b534d30, 0x30303030, 0x10a0b1c2, 0xd3e4f500)  # made up
+    RECORD = b"PPST" + struct.pack("<HH", 240, 150) + struct.pack("<4I", *CID)
+    # Quotes, spaces, a semicolon and a newline: none may reach the command line as such.
+    HOSTILE = b'" init=/bin/sh; reset\nbootcmd=reset\n'
+
+    @staticmethod
+    def words(blob):
+        """What the boot command's setexpr.q gives for the three 8-byte words (after the 24 bytes are zeroed and the
+        file loaded over them): little-endian 64-bit values through env_set_hex, hex digits without 0x."""
+        blob = blob[:builder.SDTUNE_BYTES].ljust(builder.SDTUNE_BYTES, b"\0")
+        return ",".join(f"{struct.unpack('<Q', blob[i:i + 8])[0]:x}" for i in (0, 8, 16))
+
+
+cases.CASES = [
+    # name, file content or None for no file, expected command line
+    ("missing", None, cases.BASE),
+    ("valid", cases.RECORD, f"{cases.BASE} pp_sdtune={cases.words(cases.RECORD)}"),
+    ("longer", cases.RECORD + b"X" * 100, f"{cases.BASE} pp_sdtune={cases.words(cases.RECORD)}"),
+    ("short", cases.RECORD[:10], f"{cases.BASE} pp_sdtune={cases.words(cases.RECORD[:10])}"),
+    ("empty", b"", f"{cases.BASE} pp_sdtune={cases.words(b'')}"),
+    ("hostile", cases.HOSTILE, f"{cases.BASE} pp_sdtune={cases.words(cases.HOSTILE)}"),
+]
+assert len(cases.RECORD) == builder.SDTUNE_BYTES
 
 # Linux 7.2's SD tuning cache: the RK3326 kernel's patch 1010 (chips/rk3326/kernel/kernels.json lists it).
 PATCH = os.path.join(ROOT, "chips", "rk3326", "kernel", "patches",
@@ -378,35 +406,6 @@ class Tuning(Harness):
         self.assertIn("wake=120", out.split("tuning retune=")[3])
 
 
-class BootIniLines(unittest.TestCase):
-    def test_lines_and_record_size_agree(self):
-        lines = builder.SDTUNE_BOOT_INI_LINES
-        self.assertEqual(builder.SDTUNE_BYTES, 24)
-        self.assertIn(f"mw.l 0x{builder.SDTUNE_ADDR:08x} 0 6", lines)
-        self.assertIn(f"{builder.SDTUNE_NAME} 0x18; then", lines[2])
-        for off in (0, 8, 16):
-            self.assertIn(f"*0x{builder.SDTUNE_ADDR + off:08x}", lines[2])
-        # board.c load_dtb_from_boot_ini takes the first line starting "load" with ".dtb".
-        for line in lines:
-            self.assertFalse(line.startswith("load"), line)
-            self.assertNotIn(".dtb", line)
-            self.assertLessEqual(len(line), builder.BOOT_INI_LINE_MAX)
-
-    def test_boot_ini_with_and_without(self):
-        args = builder.compose_bootargs("diag", [], False)
-        plain = builder.boot_ini_text(args, "u.dtb", "k.dtb")
-        cached = builder.boot_ini_text(args, "u.dtb", "k.dtb", sdtune=True)
-        self.assertEqual(len(plain), builder.BOOT_INI_SIZE)
-        self.assertIn(len(cached), (builder.BOOT_INI_SIZE, builder.BOOT_INI_SIZE_MAX))
-        lines = cached.decode().split("\n")
-        at = next(i for i, line in enumerate(lines) if line.startswith("setenv bootargs "))
-        self.assertEqual(tuple(lines[at + 1:at + 4]), builder.SDTUNE_BOOT_INI_LINES)
-        without = "\n".join(lines[:at + 1] + lines[at + 4:]).rstrip("\n")
-        self.assertEqual(without, plain.decode().rstrip("\n"))
-        # The SD lines come before anything is loaded at their address or above it, and pp_sdtune= is added only when
-        # sdtune.bin loads (inside its if), never in the bootargs line.
-        self.assertLess(cached.index(b"sdtune.bin"), cached.index(b"load mmc 1:1 ${loadaddr} Image"))
-        self.assertNotIn("pp_sdtune", lines[at])
 
 
 if __name__ == "__main__":

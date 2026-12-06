@@ -122,8 +122,8 @@ APPEND_MAX = 1023
 # no "." to init as an environment variable (init/main.c:503-548 at 7.2, unknown_bootoption), as
 # it does frontend=; system/init and boot.sh read neither from the environment.
 ARG_RESERVED = ("frontend", "pp_entry", "pp_screen")
-# Rockchip-only words, and the V4's own boot.ini words: never for this device. The V4's BOOTARGS
-# and its boot.ini words (KERNEL_ARG_RESERVED), both in image/boot/bootini.py. fbcon only
+# Rockchip-only words, and the RK3326's own boot words: never for this device. The RK3326's BOOTARGS
+# and its boot words (KERNEL_ARG_RESERVED), both in image/boot/rockchip.py. fbcon only
 # with a rotate option (the V4's fbcon=rotate:2; the RG SP's panel is not mounted rotated): the boot
 # words have fbcon=logo-pos:center,logo-count:1 for the boot logo (kernel logo1).
 NOT_FOR_H700 = ("fiq_debugger.console_enable", "swiotlb", "max_cpufreq", "boot_cpufreq", "max_gpufreq",
@@ -855,9 +855,9 @@ def gunzip_one_member(blob: bytes, label: str, limit: int) -> bytes:
 
 
 def unlz4_with_uboot(blob: bytes, label: str, limit: int, work_dir: str) -> tuple:
-    """The LZ4 frame checked with the V4's own checker (common.check_lz4_frame: magic, version 1,
+    """The LZ4 frame checked with the RK3326's checker (common.check_lz4_frame: magic, version 1,
     independent blocks, the flags its tests used) and unpacked with U-Boot's ulz4fn built for the
-    host (lib/lz4_wrapper.c of the V4's U-Boot, tools/uboot-lz4-host). Returns (data, frame)."""
+    host (lib/lz4_wrapper.c of U-Boot v2026.01, tools/uboot-lz4-host). Returns (data, frame)."""
     try:
         frame = common.check_lz4_frame(blob)
     except BuildError as exc:

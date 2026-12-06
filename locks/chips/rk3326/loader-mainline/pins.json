@@ -4,24 +4,6 @@
  "comment": "The expected outputs of chips/rk3326/loader-mainline/pins.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
  "locked": {
   "outputs": {
-   "t1": {
-    "uboot.img": {
-     "sha256": "70d8a657b3aa621a1b480a9a1fceb78a47e518b8a8a1653e38b4b11b62be0ea5",
-     "size": 4194304
-    },
-    "u-boot-dtb.bin": {
-     "sha256": "80256e73ec2503c513ad48578d19e95bf07b5ba1571754d03df844502075b259",
-     "size": 355336
-    },
-    ".config": {
-     "sha256": "8ae096d78f2e11ea68a1e3f1e4ed8a327147f5f9f18eff4f8e5d1daa6e1a8dcf",
-     "size": 46908
-    },
-    "u-boot.dtb": {
-     "sha256": "32c68eb51d5f66d9514aa96ab35b03110d7cc86ff7cddd94919390e0b35040c0",
-     "size": 46128
-    }
-   },
    "t2": {
     "uboot.img": {
      "sha256": "224611489813b83fd17b2a1417b84b552e11f8e56a1f284380fa608b0c2f00bf",

@@ -10,6 +10,7 @@ Class RealBusyBox runs the supervisor under the pinned aarch64 BusyBox in an arm
 process-group kill, ash's wait); it is skipped without Docker.
 """
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -42,19 +43,26 @@ BUILD_ID = "d1-testtest"
 _V4_FACTS = []
 
 
-def uboot_d() -> str:
-    """U-Boot D's uboot.img, every RK3326 device's: packages/u-boot-rockchip-bsp's build in the build cache (tools/pkg.py
-    builds it when the cache lacks it)."""
+def uboot_slot() -> str:
+    """The uboot.img of variant T2, every RK3326 device's U-Boot: tools/build_loader_rk3326.sh's build in
+    work/loader-build/rk3326/t2/, checked against its pin; the test is skipped without it."""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
-    import pkg
-    return pkg.path("u-boot-rockchip-bsp", "uboot.img")
+    import locks
+    variant = locks.read(ROOT, "chips/rk3326/chip.json")["u_boot"]["variants"]["T2"]
+    path = os.path.join(ROOT, variant["default_dir"], variant["loader"], "uboot.img")
+    if not os.path.isfile(path):
+        raise unittest.SkipTest(f"no {path}: tools/build_loader_rk3326.sh {variant['loader']}")
+    with open(path, "rb") as fh:
+        if hashlib.sha256(fh.read()).hexdigest() != variant["sha256"]:
+            raise unittest.SkipTest(f"{path} is not the pinned build: tools/build_loader_rk3326.sh {variant['loader']}")
+    return path
 
 
 def v4_facts():
     """The V4's facts file and hooks as tools/build_image.py writes them on the root: (facts text, hooks text). Every
     fixture holds both, as the V4 image does."""
     if not _V4_FACTS:
-        spec = importlib.util.spec_from_file_location("bdi_facts", os.path.join(ROOT, "image", "boot", "bootini.py"))
+        spec = importlib.util.spec_from_file_location("bdi_facts", os.path.join(ROOT, "image", "boot", "rockchip.py"))
         bdi = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bdi)
         pins = bdi.load_pins()
@@ -1437,9 +1445,9 @@ printf 'bssid={ap}\\nip={ip}/24\\nrouter={router}\\ndns={dns} {router}\\nconnect
             self.assertEqual(fx.read("run/paperplane/log_status"), "saved boot-00001 (test)\n")
 
     def uboot_disk(self, fx, crc=None):
-        """The card as a sparse file: U-Boot D's first sector in the slot at sector 16384, its header's payload CRC
-        field (offset 0x18) set to crc if given (D is the only RK3326 loader)."""
-        with open(uboot_d(), "rb") as fh:
+        """The card as a sparse file: U-Boot T2's first sector in the slot at sector 16384, its header's payload CRC
+        field (offset 0x18) set to crc if given."""
+        with open(uboot_slot(), "rb") as fh:
             header = fh.read(512)
         if crc is not None:
             header = header[:0x18] + struct.pack("<I", crc) + header[0x1c:]
@@ -1450,9 +1458,9 @@ printf 'bssid={ap}\\nip={ip}/24\\nrouter={router}\\ndns={dns} {router}\\nconnect
             fh.truncate(24576 * 512)
 
     def test_record_names_the_u_boot_in_the_slot(self):
-        # The loader header's payload CRC: D b6b50730 (the build cache's uboot.img), and a changed field read as written.
+        # The loader header's payload CRC: T2 ae7e616e (its pinned uboot.img), and a changed field read as written.
         for shell in SHELLS:
-            for field, crc in ((None, "b6b50730"), (0x0BADCAFE, "0badcafe")):
+            for field, crc in ((None, "ae7e616e"), (0x0BADCAFE, "0badcafe")):
                 fx = self.fixture(shell)
                 self.uboot_disk(fx, field)
                 self.assertEqual(self.once(fx).returncode, 0)
@@ -1983,7 +1991,7 @@ class TestBootGate(unittest.TestCase):
             text = fh.read()
         # A test boot's header also has the loader's boot stages (none in the V4's device tree), the card's entry and
         # its sequence (none on this device).
-        self.assertRegex(text, r"\nu_boot_slot=crc32:b6b50730\nu_boot_slot_read=[^\n]*\n"
+        self.assertRegex(text, r"\nu_boot_slot=crc32:ae7e616e\nu_boot_slot_read=[^\n]*\n"
                                r"bootstage=absent \(no /proc/device-tree/bootstage: a loader without stamps\)\n"
                                r"bootstage_read=[^\n]*\npp_entry=none\ntestlog=on\nrecord_why=testlog\n"
                                r"sequence=none on this device\nfat_dirty=")
@@ -2126,7 +2134,7 @@ class FailureRecord(unittest.TestCase):
             why = "failure (frontend-not-found,menu-exit,fatal)"
             wait_until(lambda: f"\nrecord_why={why}\n" in self.record(), "the fatal record")
             text = self.record()
-            self.assertRegex(text, r"\nu_boot_slot=crc32:b6b50730\nu_boot_slot_read=[^\n]*\ntestlog=off\n"
+            self.assertRegex(text, r"\nu_boot_slot=crc32:ae7e616e\nu_boot_slot_read=[^\n]*\ntestlog=off\n"
                                    + re.escape(f"record_why={why}\n") + "fat_dirty=")
             self.assertIn("\nfatal=Menu failed 5 times in a row, last rc=7. Not restarting.\n", text)
             # The .csv follows the .txt in the same write.
@@ -4605,7 +4613,7 @@ class StaticScriptRules(unittest.TestCase):
         self.assertNotIn("$(", body)
         main = text[text.rindex("\nquiet_kernel_console\n"):]
         self.assertLess(main.index("quiet_kernel_console"), main.index("mount_early"))
-        with open(os.path.join(ROOT, "image", "boot", "bootini.py")) as fh:
+        with open(os.path.join(ROOT, "image", "boot", "rockchip.py")) as fh:
             self.assertIn("console=tty0", fh.read())
 
     def test_no_set_e_anywhere(self):
@@ -5121,10 +5129,10 @@ sh /x/t.sh
         result = self.run_in_container(self.UBOOT_SLOT_SCENARIO, {
             "boot-record.sh": os.path.join(SYSTEM, "lib", "paperplane", "boot-record.sh"),
             "common.sh": os.path.join(SYSTEM, "lib", "paperplane", "common.sh"),
-            "uboot.img": uboot_d()})
+            "uboot.img": uboot_slot()})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RC 0", result.stdout)
-        self.assertIn("SLOT u_boot_slot=crc32:b6b50730\n", result.stdout)
+        self.assertIn("SLOT u_boot_slot=crc32:ae7e616e\n", result.stdout)
 
     def test_sdtune_save_under_busybox(self):
         # Its own file per run: two runs at once must not remove each other's.
@@ -5147,7 +5155,7 @@ sh /x/t.sh
         if subprocess.run(["docker", "image", "inspect", "debian:trixie-slim"],
                           capture_output=True).returncode != 0:
             self.skipTest("no local debian:trixie-slim image, and nothing is pulled here")
-        spec = importlib.util.spec_from_file_location("bdi", os.path.join(ROOT, "image", "boot", "bootini.py"))
+        spec = importlib.util.spec_from_file_location("bdi", os.path.join(ROOT, "image", "boot", "rockchip.py"))
         builder = importlib.util.module_from_spec(spec)
         sys.modules["bdi"] = builder
         spec.loader.exec_module(builder)
@@ -5350,7 +5358,7 @@ exit 0
         if subprocess.run(["docker", "image", "inspect", "debian:trixie-slim"],
                           capture_output=True).returncode != 0:
             self.skipTest("no local debian:trixie-slim image, and nothing is pulled here")
-        spec = importlib.util.spec_from_file_location("bdi", os.path.join(ROOT, "image", "boot", "bootini.py"))
+        spec = importlib.util.spec_from_file_location("bdi", os.path.join(ROOT, "image", "boot", "rockchip.py"))
         builder = importlib.util.module_from_spec(spec)
         sys.modules["bdi"] = builder
         spec.loader.exec_module(builder)

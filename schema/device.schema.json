@@ -29,7 +29,6 @@
     "record": {"$ref": "#/$defs/record"},
     "boot": {"$ref": "#/$defs/boot"},
     "wireless": {"$ref": "#/$defs/wireless"},
-    "u_boot_dtb": {"$ref": "#/$defs/u_boot_dtb"},
     "boot_files": {"$ref": "#/$defs/boot_files"}
   },
   "$defs": {
@@ -193,21 +192,16 @@
     "kernel_word": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,40}(=[A-Za-z0-9_./,:-]{1,64})?$"},
     "boot": {
       "type": "object", "additionalProperties": false,
-      "description": "How the loader starts the kernel. RK3326: boot.ini (image/boot/bootini.py); H700: extlinux (image/boot/extlinux.py).",
+      "description": "How the loader starts the kernel: extlinux on both chips (RK3326: image/boot/rockchip.py; H700: image/boot/extlinux.py).",
       "properties": {
         "kernel_format": {"enum": ["raw", "lz4"]},
         "kernel_addr_c": {"$ref": "#/$defs/hex32"},
         "u_boot": {
           "type": "object", "additionalProperties": false,
           "properties": {
-            "variant": {"type": "string", "pattern": "^[A-Z]$"},
+            "variant": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9]{0,7}$"},
             "slot_sha256": {"$ref": "#/$defs/sha256"},
-            "malloc_clear": {"type": "boolean"},
-            "sys_bootm_len": {"type": "integer", "minimum": 0},
-            "sys_bootm_len_header": {"type": "string", "pattern": "^u-boot/[A-Za-z0-9_./-]{1,127}\\.h$"},
-            "lz4": {"type": "boolean"},
-            "cmd_bootm": {"type": "boolean"},
-            "legacy_image": {"type": "boolean"}
+            "malloc_clear": {"type": "boolean"}
           }
         },
         "soak": {"type": "object", "additionalProperties": false, "required": ["status"],
@@ -291,36 +285,6 @@
              }}
           ]
         }
-      }
-    },
-    "dtb_edit": {
-      "type": "object", "additionalProperties": false, "required": ["node", "property", "type", "old"],
-      "properties": {
-        "node": {"type": "string", "pattern": "^/[A-Za-z0-9_,.@/-]{0,200}$"},
-        "property": {"type": "string", "pattern": "^[A-Za-z0-9_,.#+-]{1,63}$"},
-        "type": {"enum": ["u32", "bytes", "delete"]},
-        "old": {},
-        "new": {},
-        "old_phandle_of": {"type": "string", "pattern": "^/[A-Za-z0-9_,.@/-]{0,200}$"}
-      }
-    },
-    "u_boot_dtb": {
-      "type": "object", "additionalProperties": false, "required": ["input", "output", "edits"],
-      "description": "RK3326: U-Boot's own tree on BOOT, as edits to the device folder's BSP tree, both hashes checked.",
-      "properties": {
-        "input": {"type": "object", "additionalProperties": false, "required": ["file", "sha256"],
-                  "properties": {"file": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}\\.dtb$"},
-                                 "sha256": {"$ref": "#/$defs/sha256"}}},
-        "output": {"type": "object", "additionalProperties": false, "required": ["file", "sha256", "refresh_millihertz"],
-                   "properties": {"file": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}\\.dtb$"},
-                                  "sha256": {"$ref": "#/$defs/sha256"},
-                                  "refresh_millihertz": {"type": "integer", "minimum": 1000, "maximum": 999999}}},
-        "edits": {"type": "array", "items": {"$ref": "#/$defs/dtb_edit"}},
-        "unchanged": {"type": "array",
-                      "items": {"type": "object", "additionalProperties": false, "required": ["node", "property", "value"],
-                                "properties": {"node": {"type": "string", "pattern": "^/[A-Za-z0-9_,.@/-]{0,200}$"},
-                                               "property": {"type": "string", "pattern": "^[A-Za-z0-9_,.#+-]{1,63}$"},
-                                               "value": {}}}}
       }
     },
     "boot_files": {

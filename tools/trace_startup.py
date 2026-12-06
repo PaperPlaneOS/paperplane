@@ -55,7 +55,7 @@ def load(name, rel):
     return module
 
 
-v4 = load("image.boot.bootini", "image/boot/bootini.py")
+v4 = load("image.boot.rockchip", "image/boot/rockchip.py")
 games_lib = sys.modules["image.games"]
 wireless_lib = sys.modules["image.wireless"]
 root_lib = sys.modules["image.root"]

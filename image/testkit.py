@@ -18,11 +18,11 @@ from image import common
 from image.common import BuildError, sha256_bytes, sha256_file
 from image.games import frontend_folder
 
-# A kernel or test word: one plain word, letters, digits, _ . , : - / and one "=" (U-Boot's extlinux APPEND and the
-# RK3326's boot.ini line: no "$", quote or space comes from a record).
+# A kernel or test word: one plain word, letters, digits, _ . , : - / and one "=" (U-Boot's extlinux APPEND: no "$",
+# quote or space comes from a record).
 ARG_WORD = re.compile(r"([a-z][a-z0-9_.-]{0,40})(=[A-Za-z0-9_./,:-]{1,64})?")
-# The test word every test image of the RK3326 carries in boot.ini (the one test word the RK3326 takes: each boot
-# writes its record to BOOT/logs).
+# The test word every test image of the RK3326 carries in its extlinux files (the one test word the RK3326 takes: each
+# boot writes its record to BOOT/logs).
 TESTLOG_WORD = "pp_testlog=1"
 TESTLOG_CHOICES = ("on", "off")
 # A kit's name and an entry's name: lower-case letters, digits and -.
@@ -208,15 +208,15 @@ def load_kit(kit_dir: str, device: str) -> dict:
 
 
 def kit_test_words(kit: dict, testlog_word: str) -> tuple:
-    """An RK3326 kit: one entry, whose args are the test words of boot.ini (only testlog_word: each boot writes
+    """An RK3326 kit: one entry, whose args are the test words of its extlinux files (only testlog_word: each boot writes
     its record), no boots and none of the H700's keys; the test files for BOOT are the kit folder's BOOT_EXTRA_SPEC,
     if it has one. Returns (test image?, the boot extra folder or None)."""
     spec, where = kit["spec"], kit["where"]
     h700 = sorted(KIT_H700_KEYS & set(spec))
     if h700:
-        raise BuildError(f"{where}: {', '.join(h700)}: an H700 kit's keys (this device boots one boot.ini)")
+        raise BuildError(f"{where}: {', '.join(h700)}: an H700 kit's keys (this device boots one extlinux entry)")
     if len(spec["entries"]) != 1:
-        raise BuildError(f"{where}: one entry: this device boots one boot.ini, no sequence")
+        raise BuildError(f"{where}: one entry: this device boots one extlinux entry, no sequence")
     entry = spec["entries"][0]
     if not isinstance(entry, dict) or set(entry) - {"name", "args", "comment"}:
         raise BuildError(f"{where}: the entry has name, args and comment only")
@@ -233,8 +233,8 @@ U_BOOT_VARIANT_NAME = re.compile(r"[A-Z][A-Za-z0-9]{0,7}")
 
 def kit_u_boot_variant(kit: dict):
     """An RK3326 kit's u_boot_variant: the U-Boot variant its image carries in place of the device's (the boot
-    module checks it against the chip's variants), or None. A kit that names one also gets the extlinux files on
-    BOOT beside boot.ini, so its images differ from each other in the U-Boot slot only."""
+    module checks it against the chip's variants), or None. The images of two variants differ in the U-Boot slot
+    only."""
     if kit is None or "u_boot_variant" not in kit["spec"]:
         return None
     name = kit["spec"]["u_boot_variant"]
@@ -560,13 +560,13 @@ BOOT_EXTRA_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9][A-Za
 
 def load_boot_extra(extra_dir: str, reserved: set) -> dict:
     """Reads boot-extra.json: test files that go on BOOT beside the image's own, such as a
-    test DTB or a ready-made boot.ini under another name, so a test needs no hand edits
+    test DTB or a ready-made extlinux file under another name, so a test needs no hand edits
     after the flash. Each file is listed with its SHA-256 and none may replace one of the
-    image's own files (reserved, compared without case, as FAT does): the image has one boot.ini, the builder's.
+    image's own files or go in one of its folders (reserved, compared without case, as FAT does).
     Names may have one folder level, such as logs/X.
 
         {"format": 1, "label": "sdtest", "status": "...",
-         "files": [{"name": "boot.ini.test", "source": "boot.ini.test", "sha256": "..."}]}
+         "files": [{"name": "test.dtb", "source": "test.dtb", "sha256": "..."}]}
     """
     path = os.path.join(extra_dir, BOOT_EXTRA_SPEC)
     if not os.path.isfile(path):
@@ -581,8 +581,8 @@ def load_boot_extra(extra_dir: str, reserved: set) -> dict:
         raise BuildError(f"{BOOT_EXTRA_SPEC}: bad label {label!r}")
     root = os.path.realpath(extra_dir)
     if "boot_ini" in spec or "system_default" in spec:
-        raise BuildError(f"{BOOT_EXTRA_SPEC}: boot_ini and system_default are gone: the image has one boot.ini, "
-                         "the builder's")
+        raise BuildError(f"{BOOT_EXTRA_SPEC}: boot_ini and system_default are gone: the image's boot files are the "
+                         "builder's")
     file_names = {name.lower() for name in reserved}
     folder_names = set()
     files, dirs = [], []
@@ -635,11 +635,11 @@ def find_test_words(text: str, names) -> list:
 
 
 def check_test_words(on_boot: dict, testlog: bool, names) -> dict:
-    """A plain image carries no test word: every boot.ini and boot.ini.* on BOOT (a --boot-extra
-    kit's too) is refused if it has one. Returns {script: [test words]} for the manifest."""
+    """A plain image carries no test word: every file of BOOT's extlinux folder (only the builder's: a --boot-extra
+    file may not go there) is refused if it has one. Returns {file: [test words]} for the manifest."""
     found = {}
     for name in sorted(on_boot):
-        if name != "boot.ini" and not name.startswith("boot.ini."):
+        if not name.lower().startswith("extlinux/"):
             continue
         words = find_test_words(on_boot[name].decode("ascii", "replace"), names)
         if words and not testlog:

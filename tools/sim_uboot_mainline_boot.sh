@@ -7,7 +7,7 @@
 #
 #   tools/sim_uboot_mainline_boot.sh IMAGE OUT_DIR
 #
-# IMAGE: an RK3326 image whose kit names a mainline U-Boot (tests/kits/uboot-t1). The sandbox is U-Boot proper from
+# IMAGE: an RK3326 image (every U-Boot variant has the same boot command). The sandbox is U-Boot proper from
 # the same pinned source (chips/rk3326/loader-mainline/loader.json), sandbox_defconfig, built in a throwaway
 # container (the glibc SDK's loader set, --network none). "mmc 0:1" becomes "host 0:1" (the sandbox's disk). OUT_DIR
 # gets the console logs and results.txt. Nothing is written to IMAGE.
@@ -28,13 +28,13 @@ python3 -I - "$ROOT" "$IMG" "$OUT" <<'PY'
 import os, struct, sys
 root, img, out = sys.argv[1:]
 sys.path.insert(0, root)
-from image.boot import bootini
+from image.boot import rockchip
 with open(img, "rb") as fh:
-    fh.seek(bootini.UBOOT_SLOT_SECTOR * 512)
-    slot = fh.read(bootini.UBOOT_SLOT_SECTORS * 512)
+    fh.seek(rockchip.UBOOT_SLOT_SECTOR * 512)
+    slot = fh.read(rockchip.UBOOT_SLOT_SECTORS * 512)
     fh.seek(0)
     head = fh.read(300 * 1024 * 1024)
-cmd = bootini.mainline_boot_command(slot)
+cmd = rockchip.boot_command(slot)
 with open(os.path.join(out, "pp_boot.txt"), "w") as fh:
     fh.write(cmd + "\n")
 sim = cmd.replace("mmc 0:1", "host 0:1")

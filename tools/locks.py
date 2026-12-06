@@ -25,7 +25,6 @@ _CHIP = [
     ("busybox_boot", "sha256"), ("busybox_boot", "bytes"),
     ("u_boot", "variants", "*", "sha256"), ("u_boot", "variants", "*", "loader_range_sha256"),
     ("u_boot", "variants", "*", "config_sha256"),
-    ("u_boot", "rebuild", "inputs_sha256"),
     ("loader", "range_sha256"),
     ("games", "modules", "*", "archive_sha256"), ("games", "modules", "*", "files"),
     ("games", "modules", "*", "sets", "*", "files"),

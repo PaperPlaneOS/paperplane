@@ -9,8 +9,8 @@
   "properties": {
     "comment": {"type": "string"},
     "format": {"const": 1},
-    "family": {"enum": ["rk3326-bootini", "h700-extlinux"],
-               "description": "The boot module of image/boot/ that writes this chip's BOOT and loader range (image/boot/bootini.py, image/boot/extlinux.py; common.FAMILIES)."},
+    "family": {"enum": ["rk3326-extlinux", "h700-extlinux"],
+               "description": "The boot module of image/boot/ that writes this chip's BOOT and loader range (image/boot/rockchip.py, image/boot/extlinux.py; common.FAMILIES)."},
     "device_defaults": {
       "type": "object", "additionalProperties": false,
       "properties": {

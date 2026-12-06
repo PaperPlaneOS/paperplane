@@ -29,7 +29,6 @@ SERIES = (
     ("packages/u-boot-sunxi/patches", "packages/u-boot-sunxi/package.json", 1, 999),
     ("packages/tf-a/patches", "packages/tf-a/package.json", 1, 999),
     ("chips/h700/loader/patches", "chips/h700/loader/loader.json", 2001, 2999),
-    ("chips/rk3326/loader/patches", "chips/rk3326/loader/loader.json", 1001, 1999),
     ("chips/rk3326/loader-mainline/patches", "chips/rk3326/loader-mainline/loader.json", 1001, 1999),
     ("packages/sdl2/patches", "packages/sdl2/package.json", 1, 999),
     ("packages/mesa/patches", "packages/mesa/package.json", 1, 999),
@@ -182,7 +181,7 @@ class SourcePins(unittest.TestCase):
 
     def test_rk3326_mainline_u_boot(self):
         """The mainline U-Boot's source is the H700 loader's pin (one U-Boot version for both chips), and its builder
-        reads every pin from the recipe; U-Boot D's series and the mainline series never share a number."""
+        reads every pin from the recipe; the series is numbered 1101-1199."""
         loader = load("chips/rk3326/loader-mainline/loader.json")
         self.assertEqual(loader["sources"]["u-boot"], load("chips/h700/loader/loader.json")["sources"]["u-boot"])
         script = read("tools/build_loader_rk3326.sh")
@@ -190,25 +189,8 @@ class SourcePins(unittest.TestCase):
                          "the archive's pin is the recipe's, not the script's")
         self.assertIn("$(recipe source sha256)", script)
         self.assertIn("patch -p1 --fuzz=0", script)
-        d = {n[:4] for n in os.listdir(os.path.join(ROOT, "chips/rk3326/loader/patches"))}
         m = {n[:4] for n in os.listdir(os.path.join(ROOT, "chips/rk3326/loader-mainline/patches"))}
-        self.assertFalse(d & m)
         self.assertTrue(all(1101 <= int(n) <= 1199 for n in m))
-
-    def test_rk3326_u_boot(self):
-        loader = load("chips/rk3326/loader/loader.json")
-        self.assertEqual(loader["source"], "chips/rk3326/chip.json u_boot.source")
-        self.assertRegex(load("chips/rk3326/chip.json")["u_boot"]["source"]["tree"], r"^[0-9a-f]{40}$")
-        # The build: packages/u-boot-rockchip-bsp, its source the chip's pin, its inputs the series and
-        # fragment, applied from /in by its script in number order.
-        recipe = load("packages/u-boot-rockchip-bsp/package.json")
-        self.assertEqual(recipe["sources"], [{"from": "chips/rk3326/chip.json", "key": "u_boot.source"}])
-        self.assertEqual(recipe["build"]["inputs"], ["chips/rk3326/loader/patches", "chips/rk3326/loader/u-boot.fragment"])
-        script = read("packages/u-boot-rockchip-bsp/build.sh")
-        self.assertIn("for p in /in/chips/rk3326/loader/patches/*.patch; do", script)
-        self.assertIn("patch -p1 --fuzz=0", script)
-        self.assertIn("merge_config.sh -m .config /in/chips/rk3326/loader/u-boot.fragment", script)
-
 
 if __name__ == "__main__":
     unittest.main()

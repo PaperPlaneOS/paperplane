@@ -137,24 +137,6 @@ class Pack(unittest.TestCase):
             self.assertEqual(run.returncode, 1)
 
 
-class RepackUBootD(unittest.TestCase):
-    def test_d_repacks_to_its_slot_image_byte_for_byte(self):
-        with open(os.path.join(ROOT, "locks", "chips", "rk3326", "chip.json")) as fh:
-            want = json.load(fh)["locked"]["u_boot"]["variants"]["D"]["sha256"]
-        try:
-            entry = os.path.join(pkg.build_dir(), pkg.key("u-boot-rockchip-bsp", ROOT))
-        except Exception as exc:  # noqa: BLE001 (any reason the key cannot be made: no D build to compare)
-            self.skipTest(f"no build cache key for u-boot-rockchip-bsp: {exc}")
-        if not os.path.isfile(os.path.join(entry, "u-boot.bin")):
-            self.skipTest(f"the build cache has no U-Boot D build ({entry})")
-        with open(os.path.join(entry, "u-boot.bin"), "rb") as fh:
-            payload = fh.read()
-        with open(os.path.join(entry, "uboot.img"), "rb") as fh:
-            built = fh.read()
-        self.assertEqual(hashlib.sha256(built).hexdigest(), want)
-        packed = rk.pack(payload, 0x00200000, 1024, 4)
-        self.assertEqual(hashlib.sha256(packed).hexdigest(), want)
-        self.assertEqual(rk.unpack(built)[:len(payload)], payload)
 
 
 if __name__ == "__main__":

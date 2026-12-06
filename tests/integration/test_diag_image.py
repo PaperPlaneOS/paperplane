@@ -41,16 +41,13 @@ import scratch_data  # noqa: E402  (the device data)
 # Linux 7.2's EXT4_FEATURE_{COMPAT,INCOMPAT,RO_COMPAT}_SUPP (fs/ext4/ext4.h of the pinned source): the root's
 # features must be within them.
 EXT4_SUPP = {"COMPAT": 0x1008, "INCOMPAT": 0x3e7d6, "RO_COMPAT": 0x1a77f}
-# Variant D (packages/u-boot-rockchip-bsp): the chip's patches and fragment, five boot steps less. The V4 record names
-# it. The only variant.
-UBOOT_D_SHA256 = "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd"
+# Variant T2 (mainline U-Boot v2026.01, tools/build_loader_rk3326.sh t2): every RK3326 device's U-Boot, the V4
+# record's.
+UBOOT_T2_SHA256 = "224611489813b83fd17b2a1417b84b552e11f8e56a1f284380fa608b0c2f00bf"
 UBOOT_SLOT = (16384 * 512, 24576 * 512)  # 8 MiB to 12 MiB
-# Sectors 64-32767 with the U-Boot slot zeroed. The same for ArkOS4Clone 20261008's range
-# (5b7cfe71... with A in the slot) and for this one, so nothing else in it changed.
-LOADER_WITHOUT_UBOOT_SHA256 = "e52ced87aeec1735ab3fbb15d64b1374c3afa78afe544ac78ccc462e4607bec7"
-# U-Boot's own tree, the first .dtb boot.ini loads: 59.98 Hz plus the Lexar SD fix
-# (rk3326-a10mini-v4-60hz-lexrf.dtb).
-LOADED_DTB_SHA256 = "c1350824f700ca7dbcee33b377cb94e0fb4042bd3938a67e0b39fe6f99818ff6"
+# Sectors 64-32767 with the U-Boot slot zeroed: ArkOS4Clone 20261008's range with its trust image repacked without
+# OP-TEE (prebuilt/bootloader/trust.img), so nothing else in it changed.
+LOADER_WITHOUT_UBOOT_SHA256 = "3f605ebe9d3981111457aac1c0e29ea75c3df164a406f01bdfc2b1d7946a3a91"
 # The Linux 7.2 pair, the default (devices/a10mini-v4/default.json).
 KERNEL_SHA256 = "3b038e757568b0727e9aaacad5c43cc4f01858ab4e395c32635ad4c3529ac66d"
 KERNEL_TREE_SHA256 = "cc3819d707beaa581447be51b90e569de65a3efbdb7448797d2850afa079fa18"
@@ -64,7 +61,7 @@ def load(name, rel):
     return module
 
 
-builder = load("image.boot.bootini", "image/boot/bootini.py")
+builder = load("image.boot.rockchip", "image/boot/rockchip.py")
 games_lib = sys.modules["image.games"]
 root_lib = sys.modules["image.root"]
 wireless_lib = sys.modules["image.wireless"]
@@ -128,12 +125,8 @@ class ImageCase(unittest.TestCase):
         cls.load_image(find_manifest())
 
     def is_test_image(self):
-        """A test image (pp_testlog=1 in boot.ini)."""
+        """A test image (pp_testlog=1 in the extlinux files)."""
         return bool((self.manifest.get("testlog") or {}).get("test_image"))
-
-    def boot_ini_size(self):
-        """1024 bytes, or 2048 with the SD tuning cache or the LZ4 lines."""
-        return builder.boot_ini_padded_size(len(self.fat_files["/boot.ini"].rstrip(b"\n")) + 1)
 
     def games_entries(self):
         """GAMES as the first boot makes it: the skeleton on the root, {path: {"dir": bool}}."""
@@ -201,13 +194,14 @@ class Layout(ImageCase):
         self.assertEqual(self.image[SECTOR:64 * SECTOR], bytes(63 * SECTOR))
 
     def test_loader_bytes_are_the_pinned_range(self):
-        # ArkOS4Clone 20261008's sectors 64-32767, with the device's U-Boot variant in its slot.
+        # ArkOS4Clone 20261008's sectors 64-32767 with the BL31-only trust image, the device's U-Boot variant in its
+        # slot.
         variant = PINS["u_boot"]["variants"][self.manifest["u_boot"]["variant"]]
         self.assertEqual(hashlib.sha256(self.image[64 * SECTOR:32768 * SECTOR]).hexdigest(),
                          variant["loader_range_sha256"])
         self.assertEqual(PINS["loader"]["range_sha256"],
-                         "dd2bece44ad940b6ea7b4a87caf961680c1e2eee447c779ba4e4553b83a1bbc5")
-        self.assertEqual(PINS["u_boot"]["variants"]["D"]["loader_range_sha256"], PINS["loader"]["range_sha256"])
+                         "e0f4252fc3868830232edf4bb26e270f05aa5c4dd363e9a7d99108b969e56821")
+        self.assertEqual(PINS["u_boot"]["variants"]["T2"]["loader_range_sha256"], PINS["loader"]["range_sha256"])
 
     def test_u_boot_slot_holds_the_recorded_variant(self):
         slot = self.image[UBOOT_SLOT[0]:UBOOT_SLOT[1]]
@@ -217,16 +211,11 @@ class Layout(ImageCase):
         self.assertEqual(self.manifest["u_boot"]["variant"], record["variant"])
         self.assertEqual(self.manifest["u_boot"]["malloc_clear"], record["malloc_clear"])
         self.assertEqual(PINS["u_boot"]["variants"][record["variant"]]["sha256"], record["slot_sha256"])
-        # D is the default piece; DB, T1, T2 and T3 go only into a test kit's image that names them.
-        self.assertEqual(sorted(PINS["u_boot"]["variants"]), ["D", "DB", "T1", "T2", "T3"])
-        self.assertEqual(PINS["u_boot"]["variants"]["D"]["sha256"], UBOOT_D_SHA256)
-        self.assertIn({"package": "u-boot-rockchip-bsp", "output": "uboot.img", "sector": builder.UBOOT_SLOT_SECTOR},
-                      PINS["loader"]["pieces"])
-        self.assertEqual(record["slot_sha256"], UBOOT_D_SHA256)
-
-    def test_u_boot_environment_area_is_not_a_valid_environment(self):
-        env = self.image[builder.UBOOT_ENV_OFFSET:builder.UBOOT_ENV_OFFSET + builder.UBOOT_ENV_SIZE]
-        self.assertNotEqual(struct.unpack("<I", env[:4])[0], __import__("zlib").crc32(env[4:]))
+        # T2 is every device's; T3 goes only into a test kit's image that names it.
+        self.assertEqual(sorted(PINS["u_boot"]["variants"]), ["T2", "T3"])
+        self.assertEqual(PINS["u_boot"]["variants"]["T2"]["sha256"], UBOOT_T2_SHA256)
+        self.assertIn({"u_boot_slot": True, "sector": builder.UBOOT_SLOT_SECTOR}, PINS["loader"]["pieces"])
+        self.assertEqual(record["slot_sha256"], UBOOT_T2_SHA256)
 
     def test_slot_header_crc_is_what_the_logger_prints(self):
         slot = self.image[UBOOT_SLOT[0]:UBOOT_SLOT[1]]
@@ -234,17 +223,18 @@ class Layout(ImageCase):
         self.assertEqual(f"{struct.unpack('<I', slot[0x18:0x1c])[0]:08x}",
                          self.manifest["u_boot"]["slot_header_crc32"])
 
-    def test_only_the_u_boot_slot_differs_from_the_release_loader(self):
+    def test_only_the_u_boot_slot_differs_from_the_loader_without_u_boot(self):
         loader = bytearray(self.image[64 * SECTOR:32768 * SECTOR])
         start, end = UBOOT_SLOT[0] - 64 * SECTOR, UBOOT_SLOT[1] - 64 * SECTOR
         loader[start:end] = bytes(end - start)
         self.assertEqual(hashlib.sha256(loader).hexdigest(), LOADER_WITHOUT_UBOOT_SHA256)
 
     def test_each_piece_is_at_its_sector(self):
-        """prebuilt/'s blobs and U-Boot from the build cache (common.pinned_file), each at its sector."""
-        variant = PINS["u_boot"]["variants"][self.manifest["u_boot"]["variant"]]
+        """prebuilt/'s blobs and the variant's U-Boot build (common.pinned_file), each at its sector."""
+        name = self.manifest["u_boot"]["variant"]
+        slot_pin = builder.variant_files(name, PINS["u_boot"]["variants"][name])["slot_pin"]
         for piece in PINS["loader"]["pieces"]:
-            pin = variant if piece["sector"] == builder.UBOOT_SLOT_SECTOR else piece
+            pin = slot_pin if piece.get("u_boot_slot") else piece
             with open(common.pinned_file(ROOT, pin), "rb") as fh:
                 data = fh.read()
             at = piece["sector"] * SECTOR
@@ -252,9 +242,9 @@ class Layout(ImageCase):
 
     def test_loader_markers_present(self):
         loader = self.image[64 * SECTOR:32768 * SECTOR]
-        self.assertIn(b"U-Boot 2017.09-gdd9a5b9-pp1", loader)
-        self.assertIn(b"no logo file: panel left to the kernel", loader)
+        self.assertIn(b"U-Boot 2026.01", loader)
         self.assertIn(b"bl31-v1.34", loader)
+        self.assertNotIn(b"U-Boot 2017.09", loader)
 
 
 class GamesSetup(ImageCase):
@@ -304,23 +294,16 @@ class GamesSetup(ImageCase):
 
 
 class BootPartition(ImageCase):
-    def logo_file(self):
-        return self.manifest["boot_logo"]["file"]
 
     def test_exact_contents_and_no_macos_junk(self):
         paths = sorted(e["path"] for e in self.fat_entries)
-        # No logo file (ArkOS4Clone's artwork is not carried): the V4 pins none.
-        self.assertIsNone(self.logo_file())
-        expected = ["/Image", f"/{self.manifest['dtb']['kernel']}", f"/{self.manifest['dtb']['u_boot']}",
-                    "/boot.ini", "/.console", "/README.txt"]
-        if self.manifest.get("sd_tuning_cache"):
-            expected.append(f"/{builder.NOSDTUNE_BOOT_INI_NAME}")
-        if self.manifest.get("kernel_format") == "lz4":
-            expected.append(f"/{builder.UIMAGE_NAME}")
+        # The extlinux folder has an 8.3 name only, in capitals (mtools); FAT lookups ignore case.
+        expected = ["/Image", f"/{builder.UIMAGE_NAME}", f"/{self.manifest['dtb']['kernel']}", "/EXTLINUX",
+                    "/EXTLINUX/extlinux.conf", "/EXTLINUX/fallback.conf", "/.console", "/README.txt"]
         self.assertEqual(paths, sorted(expected))
-        # One kernel: no older kernel, rollback kernel, selector or second boot.ini.
-        for gone in ("/Image.orig", "/boot.ini.normal", "/boot-44", "/boot-ml-uhs", "/Image-ml", "/Image-ml.lz4u",
-                     f"/{builder.dtb_name(PINS)}"):
+        # One kernel and one tree: no boot.ini, no U-Boot tree and no logo.
+        for gone in ("/boot.ini", "/boot.ini.nosdtune", "/rk3326-a10mini-v4-60hz-30m.dtb", "/logo.bmp",
+                     "/logo.bmp.off", "/Image.orig"):
             self.assertNotIn(gone, paths)
         # The device writes the cache file; an image never carries one.
         self.assertNotIn(f"/{builder.SDTUNE_NAME}", paths)
@@ -360,90 +343,6 @@ class BootPartition(ImageCase):
         self.assertEqual(self.manifest["dtb"]["kernel"], "rk3326-pp-a10mini-v4-g7.dtb")
         self.assertEqual(hashlib.sha256(self.fat_files["/rk3326-pp-a10mini-v4-g7.dtb"]).hexdigest(), KERNEL_TREE_SHA256)
 
-    def test_u_boot_tree_input_differs_from_its_own_input_only_by_bootdelay(self):
-        def dts(blob):
-            return subprocess.run(["dtc", "-q", "-s", "-I", "dtb", "-O", "dts", "-"], input=blob,
-                                  capture_output=True, check=True).stdout.decode().splitlines()
-        if not shutil.which("dtc"):
-            self.skipTest("dtc not installed")
-        with open(os.path.join(DEVICE, "rk3326-a10mini-v4-linux.input.dtb"), "rb") as fh:
-            original = dts(fh.read())
-        with open(os.path.join(DEVICE, builder.dtb_name(PINS)), "rb") as fh:
-            patched = dts(fh.read())
-        added = [line for line in patched if line not in original]
-        self.assertEqual([line.strip() for line in added if line.strip()],
-                         ["config {", "bootdelay = <0x00>;"])
-        self.assertEqual([line for line in original if line not in patched], [])
-
-    def test_u_boot_tree_is_the_tested_one(self):
-        name = self.manifest["dtb"]["u_boot"]
-        self.assertEqual(name, "rk3326-a10mini-v4-60hz-30m.dtb")
-        self.assertEqual(hashlib.sha256(self.fat_files[f"/{name}"]).hexdigest(), LOADED_DTB_SHA256)
-        with open(os.path.join(DEVICE, builder.dtb_name(PINS)), "rb") as fh:
-            self.assertEqual(builder.make_boot_dtb(DEVICE, PINS, fh.read())[0], self.fat_files[f"/{name}"])
-
-    def test_refresh_rates_on_the_v4_totals(self):
-        with open(os.path.join(DEVICE, builder.dtb_name(PINS)), "rb") as fh:
-            default = fh.read()
-        for name, blob, h_v, mhz in ((builder.dtb_name(PINS), default, (824, 590), 61708),
-                                     (self.manifest["dtb"]["u_boot"], self.fat_files[f"/{self.manifest['dtb']['u_boot']}"],
-                                      (824, 607), 59979)):
-            path, props = builder.native_timing(blob)
-            get = lambda k: struct.unpack(">I", blob[props[k][0]:props[k][0] + 4])[0]
-            h = get("hactive") + get("hfront-porch") + get("hsync-len") + get("hback-porch")
-            v = get("vactive") + get("vfront-porch") + get("vsync-len") + get("vback-porch")
-            self.assertEqual((get("hactive"), get("vactive"), h, v), (720, 540) + h_v, name)
-            self.assertEqual(get("clock-frequency"), 30000000, name)
-            self.assertEqual(builder.timing_refresh_mhz(blob, props, path), mhz, name)
-
-    def root_short_names(self):
-        """The 8.3 names in BOOT's root directory, as U-Boot's get_name() builds them."""
-        root_cluster = struct.unpack("<I", self.p1[44:48])[0]
-        self.assertEqual(root_cluster, 2)
-        fat = self.bpb["reserved_sectors"] * SECTOR
-        self.assertGreaterEqual(struct.unpack("<I", self.p1[fat + 8:fat + 12])[0] & 0x0FFFFFFF, 0x0FFFFFF8,
-                                "the root directory is one cluster")
-        at = self.bpb["first_data_sector"] * SECTOR
-        names = []
-        for offset in range(at, at + common.FAT_SECTORS_PER_CLUSTER * SECTOR, 32):
-            entry = self.p1[offset:offset + 32]
-            if entry[0] == 0:
-                break
-            if entry[0] == 0xE5 or entry[11] == 0x0F or entry[11] & 0x08:
-                continue
-            base, ext = entry[:8].decode("ascii").rstrip(), entry[8:11].decode("ascii").rstrip()
-            names.append(base + ("." + ext if ext else ""))
-        return names
-
-    def test_u_boot_finds_no_logo_bmp(self):
-        # U-Boot (patch 1001, in variant D): file_exists(..., "logo.bmp"). fat_itr_resolve() compares the whole
-        # name, case-insensitively, with the long name and with the 8.3 name. No device has a logo file, so no name
-        # on BOOT may match; a device's logo would go there as LOGO_OFF_NAME when off.
-        src = PINS["u_boot"]["source"]
-        archive = sys.modules["fetch"].entry_path(src["sha256"])
-        if not os.path.isfile(archive):
-            self.skipTest(f"{src['file']} is not in the download cache: tools/pkg.py build u-boot-rockchip-bsp gets it")
-        files = sys.modules["fetch"].tar_files(archive, ("fs/fat/fat.c", "include/rockchip_display_cmds.h"))
-        source = files["fs/fat/fat.c"].decode()
-        self.assertIn("unsigned n = max(strlen(itr->name), (size_t)(next - path));", source)
-        self.assertIn("!strncasecmp(path, itr->s_name, n)", source)
-        with open(os.path.join(ROOT, "chips", "rk3326", "loader", "patches",
-                               "1001-odroidgoa-no-logo-file-no-panel-power-up.patch")) as fh:
-            self.assertIn('return file_exists(devtype ? devtype : "mmc", part, name, FS_TYPE_FAT);', fh.read())
-        self.assertRegex(files["include/rockchip_display_cmds.h"].decode(),
-                         rf'#define\s+LCD_LOGO_FILENAME\s+"{re.escape(builder.LOGO_NAME)}"')
-        names = [p.lstrip("/") for p in self.fat_files] + self.root_short_names()
-        self.assertEqual([n for n in names if n.lower() == builder.LOGO_NAME], [], names)
-        self.assertFalse(self.manifest["boot_logo"]["shown_by_u_boot"])
-        self.assertIsNone(self.logo_file())
-        self.assertFalse(os.path.exists(os.path.join(DEVICE, builder.LOGO_NAME)))
-        # The names a pinned logo would get: shown, not shown, or none without one.
-        self.assertEqual(builder.boot_logo_name(True, True), builder.LOGO_NAME)
-        self.assertEqual(builder.boot_logo_name(True, False), builder.LOGO_OFF_NAME)
-        self.assertIsNone(builder.boot_logo_name(False, False))
-        self.assertNotEqual(builder.LOGO_OFF_NAME.lower(), builder.LOGO_NAME)
-
-
 class Kernel(ImageCase):
     """Linux 7.2 on BOOT as data. None of this shows that it boots."""
 
@@ -473,7 +372,7 @@ class Kernel(ImageCase):
             builder.inspect_kernel(bytes(64) + self.kernel[64:], 1000)
 
     def test_load_regions_do_not_overlap(self):
-        dtb = max(len(self.tree_blob), len(self.fat_files[f"/{self.manifest['dtb']['u_boot']}"]))
+        dtb = len(self.tree_blob)
         self.assertEqual(builder.DTB_LOADADDR, 0x01F00000)
         self.assertEqual(builder.LOADADDR, 0x02080000)
         self.assertLessEqual(builder.DTB_LOADADDR + dtb, builder.LOADADDR)
@@ -482,7 +381,7 @@ class Kernel(ImageCase):
         self.assertEqual(int(info["booti_run_address"], 16), 0x02200000)
         self.assertLess(int(info["booti_run_end"], 16), 0x40000000)
 
-    def test_the_patches_boot_ini_and_the_record_rely_on_are_in(self):
+    def test_the_patches_the_boot_and_the_record_rely_on_are_in(self):
         for needle in (b"pp_boot: cntfrq=", b"pp_boot: mmc tuning", b"pp_sdtune=", b"pp_sdtune: scan",
                        b"pp_boot: panel prepare", b"pp_boot: panel enable", b"dwmmc_rockchip"):
             self.assertIn(needle, self.kernel, needle)
@@ -498,87 +397,62 @@ class Kernel(ImageCase):
             self.assertRegex(config, rf"(?m)^CONFIG_{option}=m$", option)
 
 
-class BootIni(ImageCase):
+class Extlinux(ImageCase):
     def setUp(self):
-        self.raw = self.fat_files["/boot.ini"]
-        self.text = self.raw.decode("ascii")
+        self.main = self.fat_files["/EXTLINUX/extlinux.conf"].decode("ascii")
+        self.fallback = self.fat_files["/EXTLINUX/fallback.conf"].decode("ascii")
 
-    def test_size_and_magic(self):
-        self.assertIn(len(self.raw), (builder.BOOT_INI_SIZE, builder.BOOT_INI_SIZE_MAX, 3072))
-        self.assertTrue(self.text.startswith("odroidgoa-uboot-config\n"))
-        self.assertTrue(self.text.endswith("\n\n"))
+    def append(self, text):
+        return re.search(r"^  APPEND (.*)$", text, re.M).group(1).split()
 
     def test_bootargs_exact(self):
-        found = re.search(r'^setenv bootargs "(.*)"$', self.text, re.M).group(1).split()
+        found = self.append(self.main)
         self.assertEqual(found, [
             "root=/dev/mmcblk0p2", "rootfstype=ext4", "rootwait", "ro", "init=/init", "net.ifnames=0",
             "fbcon=rotate:2", "console=tty0", "quiet", "loglevel=3", "print-fatal-signals=1", "consoleblank=0",
             "vt.global_cursor_default=0", "fbcon=logo-pos:center,logo-count:1", "log_buf_len=256K",
-            "frontend=diag", "pp_screen=720x540"] + (["pp_testlog=1"] if self.is_test_image() else []))
-        # Not carried: pp_ml=, firmware_class.path= and the words only Linux 4.4 read.
+            "frontend=diag", "pp_screen=720x540"] + (["pp_testlog=1"] if self.is_test_image() else []) +
+            (["${pp_sdtune}"] if self.manifest.get("sd_tuning_cache") else []) + ["pp_lz=1"])
+        self.assertEqual(self.append(self.fallback), found[:-1] + ["pp_lz=fallback"])
         for gone in ("pp_ml=", "firmware_class.path", "fiq_debugger", "swiotlb", "max_cpufreq", "boot_cpufreq",
                      "max_gpufreq", "max_ddrfreq", "pp_sdpw"):
-            self.assertNotIn(gone, self.text)
+            self.assertNotIn(gone, self.main)
         self.assertEqual(self.manifest["boot_record"]["kernel_args"], [])
+        self.assertEqual(" ".join(found[:found.index("frontend=diag") + 2 + self.is_test_image()]),
+                         self.manifest["bootargs"])
 
-    def test_one_boot_ini_that_starts_7_2(self):
-        loads = re.findall(r"load mmc 1:1 (\S+) (\S+)", self.text)
-        dtbs = [name for _addr, name in loads if name.endswith(".dtb")]
-        uboot, kernel = self.manifest["dtb"]["u_boot"], self.manifest["dtb"]["kernel"]
-        # U-Boot's own tree first (board.c load_dtb_from_boot_ini takes the first .dtb line), then Linux's.
-        first = next(l for l in self.text.split("\n") if l.startswith("load") and ".dtb" in l)
-        self.assertEqual(first, f"load mmc 1:1 ${{dtb_loadaddr}} {uboot}")
-        self.assertEqual(dtbs[0], uboot)
-        self.assertEqual(set(dtbs[1:]), {kernel})
-        self.assertIn("booti ${loadaddr} - ${dtb_loadaddr}\n", self.text)
-        self.assertIn('setenv loadaddr "0x02080000"\n', self.text)
-        self.assertIn('setenv dtb_loadaddr "0x01f00000"\n', self.text)
-        for gone in ("uInitrd", "source", "gpio input", "boot-44", "boot.ini.normal", "test -e"):
-            self.assertNotIn(gone, self.text)
+    def test_the_lz4_kernel_then_the_raw_image_with_the_7_2_tree(self):
+        tree = self.manifest["dtb"]["kernel"]
+        self.assertEqual(self.main.splitlines()[:3],
+                         ["LABEL paperplane", f"  LINUX /{builder.UIMAGE_NAME}", f"  FDT /{tree}"])
+        self.assertEqual(self.fallback.splitlines()[:3], ["LABEL paperplane", "  LINUX /Image", f"  FDT /{tree}"])
+        on_boot = {p.lstrip("/").replace("EXTLINUX/", "extlinux/"): data for p, data in self.fat_files.items()}
+        self.assertEqual(builder.check_extlinux_files(on_boot)["extlinux/extlinux.conf"]["fdt"], tree)
 
-    def test_files_named_by_boot_ini_exist(self):
-        for name in re.findall(r"load mmc 1:1 \S+ (\S+?)(?: 0x[0-9a-f]+)?(?:;|$)", self.text, re.M):
-            if name != builder.SDTUNE_NAME:
-                self.assertIn(f"/{name}", self.fat_files)
-
-    def test_u_boot_limits_hold(self):
-        # cmd/source.c uses filesize. board.c load_dtb_from_boot_ini reads 4095 bytes looking for the first .dtb
-        # load line.
-        at = self.text.index(f"load mmc 1:1 ${{dtb_loadaddr}} {self.manifest['dtb']['u_boot']}")
-        self.assertLess(at + 100, 4095)
-        bootargs = re.search(r'^setenv bootargs "(.*)"$', self.text, re.M).group(1)
-        self.assertLess(len(bootargs), 2048, "arm64 COMMAND_LINE_SIZE")
-        self.assertLessEqual(max(len(l) for l in self.text.split("\n")), builder.BOOT_INI_LINE_MAX)
-
-    def test_sd_tuning_cache_lines_and_rollback(self):
+    def test_sd_tuning_cache_word(self):
+        # pp_sdtune= comes from U-Boot's boot command only when sdtune.bin loads; the files carry the variable.
         if not self.manifest.get("sd_tuning_cache"):
-            self.assertNotIn(builder.SDTUNE_NAME, self.text)
+            self.assertNotIn("pp_sdtune", self.main)
             return
-        lines = self.text.split("\n")
-        at = next(i for i, line in enumerate(lines) if line.startswith("setenv bootargs "))
-        self.assertEqual(tuple(lines[at + 1:at + 4]), builder.SDTUNE_BOOT_INI_LINES)
-        self.assertEqual(self.text.count(builder.SDTUNE_NAME), 2, "the comment and the load")
-        # pp_sdtune= only when sdtune.bin loads: it is added inside the load's if, never in the bootargs line.
-        self.assertNotIn("pp_sdtune", re.search(r'^setenv bootargs "(.*)"$', self.text, re.M).group(1))
-        rollback = self.fat_files[f"/{builder.NOSDTUNE_BOOT_INI_NAME}"]
-        self.assertNotIn(builder.SDTUNE_NAME.encode(), rollback)
-        self.assertEqual("\n".join(lines[:at + 1] + lines[at + 4:]).rstrip("\n"),
-                         rollback.decode().rstrip("\n"))
-        self.assertEqual(self.manifest["sd_tuning_cache"]["nosdtune_boot_ini_sha256"],
-                         hashlib.sha256(rollback).hexdigest())
-
-    def test_frontend_word_is_not_quoted_or_split(self):
-        self.assertEqual(re.findall(r"frontend=\S+", self.text), ["frontend=diag"])
-        last = " pp_testlog=1" if self.is_test_image() else ""
-        self.assertIn(f'frontend=diag pp_screen=720x540{last}"\n', self.text)
+        for text in (self.main, self.fallback):
+            self.assertEqual(text.count("${pp_sdtune}"), 1)
+            self.assertEqual(text.count("$"), 1)
 
     def test_is_the_builders_text(self):
-        text = builder.boot_ini_text(self.manifest["bootargs"], self.manifest["dtb"]["u_boot"],
-                                     self.manifest["dtb"]["kernel"], sdtune=bool(self.manifest.get("sd_tuning_cache")),
-                                     kernel=self.manifest["kernel_format"],
-                                     uimage_size=len(self.fat_files.get(f"/{builder.UIMAGE_NAME}", b"")) or None,
-                                     kernel_addr_c=0x03E80000, device_name="A10 Mini V4")
-        self.assertEqual(text, self.raw)
+        sdtune = bool(self.manifest.get("sd_tuning_cache"))
+        tree = self.manifest["dtb"]["kernel"]
+        self.assertEqual(builder.extlinux_conf(self.manifest["bootargs"], builder.UIMAGE_NAME, tree, "1", sdtune),
+                         self.fat_files["/EXTLINUX/extlinux.conf"])
+        self.assertEqual(builder.extlinux_conf(self.manifest["bootargs"], "Image", tree, "fallback", sdtune),
+                         self.fat_files["/EXTLINUX/fallback.conf"])
+        self.assertEqual(self.manifest["extlinux"]["files"]["extlinux/extlinux.conf"]["text"], self.main)
+
+    def test_the_slot_boots_these_files(self):
+        command = self.manifest["u_boot"]["boot_command"]["command"]
+        self.assertIn("sysboot mmc 0:1 any ${scriptaddr} /extlinux/extlinux.conf;", command)
+        self.assertIn("sysboot mmc 0:1 any ${scriptaddr} /extlinux/fallback.conf", command)
+        slot = self.image[UBOOT_SLOT[0]:UBOOT_SLOT[1]]
+        self.assertEqual(builder.boot_command(slot), command)
 
 
 class BootLz4(ImageCase):
@@ -586,8 +460,7 @@ class BootLz4(ImageCase):
     themselves are in tests/integration/test_boot_speed.py; this reads the built image."""
 
     def setUp(self):
-        if self.manifest.get("kernel_format") != "lz4":
-            self.skipTest("image built with --kernel raw")
+        self.assertEqual(self.manifest.get("kernel_format"), "lz4")
         self.uimg = self.fat_files[f"/{builder.UIMAGE_NAME}"]
         self.kernel = self.fat_files["/Image"]
 
@@ -600,17 +473,6 @@ class BootLz4(ImageCase):
         self.assertEqual(self.manifest["lz4_kernel"]["sha256"], hashlib.sha256(self.uimg).hexdigest())
         self.assertEqual(self.manifest["lz4_kernel"]["kernel_sha256"], digest)
         builder.check_lz4_frame(self.uimg[64:])
-
-    def test_every_boot_script_passes_the_bootm_rules(self):
-        on_boot = {p.lstrip("/"): data for p, data in self.fat_files.items()}
-        for name in ("boot.ini", builder.NOSDTUNE_BOOT_INI_NAME):
-            if name in on_boot:
-                report = builder.check_bootm_rules(name, on_boot[name].decode().split("\n"), on_boot,
-                                                   self.manifest["dtb"]["u_boot"])
-                self.assertEqual((report["kernel_dtb"], report["u_boot_dtb"]),
-                                 (self.manifest["dtb"]["kernel"], self.manifest["dtb"]["u_boot"]))
-                self.assertEqual(report["size_check"], f"0x{len(self.uimg):x}")
-                self.assertEqual(report["fallback_kernel"], "Image")
 
     def test_headroom_is_in_the_manifest_and_within_the_margin(self):
         room = self.manifest["lz4_kernel"]["headroom"]
@@ -1125,8 +987,8 @@ class FrontendRehearsal(unittest.TestCase):
         p1 = image[LAYOUT.p1_start * SECTOR:(LAYOUT.p1_start + LAYOUT.p1_sectors) * SECTOR]
         img = inspector.Image(os.path.join(out, cls.manifest["image"]))
         reader = inspector.FatReader(img, LAYOUT.p1_start * SECTOR, inspector.parse_bpb(p1[:SECTOR]), [])
-        cls.boot_ini = next(b"".join(reader.read_file(e["first_cluster"], e["size"])) for e in reader.walk()
-                            if e["path"] == "/boot.ini")
+        cls.extlinux = next(b"".join(reader.read_file(e["first_cluster"], e["size"])) for e in reader.walk()
+                            if e["path"] == "/EXTLINUX/extlinux.conf")
         cls.games_pins = g
         cls.release = PINS["kernel"]["uname_r"][PINS["kernel"]["image"]]
         cls.modules = f"/lib/modules/{cls.release}"
@@ -1225,31 +1087,17 @@ class FrontendRehearsal(unittest.TestCase):
             self.assertEqual((hashlib.sha256(data).hexdigest(), len(data)), (pin["sha256"], pin["bytes"]), name)
             licence = os.path.join(os.path.dirname(pin["image_path"]), pin["licence"])
             self.assertIn(licence, self.tree, f"{name}: its licence beside it")
-        self.assertNotIn(b"firmware_class.path", self.boot_ini)
+        self.assertNotIn(b"firmware_class.path", self.extlinux)
         self.assertEqual([p for p in self.tree if p.startswith("/frontend/") and "firmware" in p], [])
 
-    def test_the_frontend_s_logo_off_ships_the_logo_off(self):
-        self.assertEqual(self.manifest["boot_logo"]["chosen_by"], "frontend.json")
-        self.assertFalse(self.manifest["boot_logo"]["shown_by_u_boot"])
-        self.assertIsNone(self.manifest["boot_logo"]["file"], "no device has a logo file")
+    def test_no_u_boot_logo(self):
+        # The RK3326 U-Boot shows nothing: the frontend's logo off asks for nothing, and no logo is on BOOT.
+        self.assertNotIn("boot_logo", self.manifest)
+        self.assertFalse([w for w in self.manifest["warnings"] if "logo" in w])
 
 
 class LogoChoice(unittest.TestCase):
-    """Who turns U-Boot's logo on (choose_logo), and the frontend's "logo" field (common.load_frontend)."""
-
-    def test_the_logo_is_off_unless_the_frontend_or_the_option_asks(self):
-        self.assertEqual(builder.DEFAULT_LOGO, "off")
-        self.assertEqual(builder.choose_logo(None, None), (False, "default"))
-        self.assertEqual(builder.choose_logo(None, {"name": REHEARSAL_FRONTEND}), (False, "default"))
-        self.assertEqual(builder.choose_logo(None, {"logo": "on"}), (True, "frontend.json"))
-        self.assertEqual(builder.choose_logo(None, {"logo": "off"}), (False, "frontend.json"))
-        # --logo decides for one build, whatever the frontend says.
-        self.assertEqual(builder.choose_logo("off", {"logo": "on"}), (False, "--logo"))
-        self.assertEqual(builder.choose_logo("on", {"logo": "off"}), (True, "--logo"))
-        self.assertEqual(builder.choose_logo("on", None), (True, "--logo"))
-        for asked in ("yes", "ON", ""):
-            with self.assertRaisesRegex(builder.BuildError, r"--logo must be on or off"):
-                builder.choose_logo(asked, None)
+    """The frontend's "logo" field (common.load_frontend): on or off; the RK3326 U-Boot shows no logo either way."""
 
     def test_a_frontend_logo_field_is_on_or_off(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1713,195 +1561,6 @@ def command_words(path):
     return words
 
 
-class UBootTreeEdits(unittest.TestCase):
-    """The device folder's DTB edits (u_boot_dtb). No image needed."""
-
-    def default_dtb(self):
-        with open(os.path.join(DEVICE, builder.dtb_name(PINS)), "rb") as fh:
-            return fh.read()
-
-    def spec(self):
-        """The V4's u_boot_dtb (devices/a10mini-v4/device.json)."""
-        return copy.deepcopy(scratch_data.data("a10mini-v4")[builder.DTB_SPEC_KEY])
-
-    # The DTBs this one replaced.
-    PREVIOUS_SHA256 = "7cea18b9c2b24cfa0dcb593a8bf1fc0a4608e7791d0101f5114a3d53f7713fa1"
-    BEFORE_THAT_SHA256 = "707c3a0aa047ab51168c8e4ee2679fc9a6edb5dca52dbb7d3ae7902452a70a69"
-
-    def test_spec_reproduces_the_tested_dtb(self):
-        spec = self.spec()
-        self.assertIn("device.json", PINS["device"]["files"])
-        out, got = builder.make_boot_dtb(DEVICE, PINS, self.default_dtb())
-        self.assertEqual(hashlib.sha256(out).hexdigest(), LOADED_DTB_SHA256)
-        self.assertEqual(got["output"]["file"], "rk3326-a10mini-v4-60hz-30m.dtb")
-        # The panel waits are the pw2 variant: edits 1-3.
-        panel = [e["property"] for e in spec["edits"][1:4]]
-        self.assertEqual(panel, ["init-delay-ms", "panel-init-sequence", "enable-delay-ms"])
-        props = dict(builder.fdt_nodes(out))[self.PANEL]
-        waits = {k: builder.fdt_u32(out, props, k, self.PANEL)
-                 for k in ("prepare-delay-ms", "reset-delay-ms", "init-delay-ms", "enable-delay-ms")}
-        self.assertEqual(waits, {"prepare-delay-ms": 10, "reset-delay-ms": 10, "init-delay-ms": 20,
-                                 "enable-delay-ms": 17})
-        self.assertEqual(self.panel_sequence(out)[-8:], bytes.fromhex("05780111050a0129"))
-        self.assertEqual(self.panel_sequence(out)[:-8], self.panel_sequence(self.default_dtb())[:-8])
-        # Without the panel edits it is the Lexar-fix DTB images carried before them,
-        # and without the SD edits too, the 59.98 Hz DTB before that.
-        edits = spec["edits"]
-        spec["edits"] = edits[:1] + edits[4:]
-        self.assertEqual(hashlib.sha256(builder.apply_dtb_edits(self.default_dtb(), spec)).hexdigest(),
-                         self.PREVIOUS_SHA256)
-        spec["edits"] = edits[:1]
-        self.assertEqual(hashlib.sha256(builder.apply_dtb_edits(self.default_dtb(), spec)).hexdigest(),
-                         self.BEFORE_THAT_SHA256)
-
-    def delete_edit(self, prop, old, node="/dwmmc@ff380000"):
-        return {"node": node, "property": prop, "type": "delete", "old": old}
-
-    def test_delete_edits_equal_fdtput_d(self):
-        fdtput = shutil.which("fdtput")
-        if not fdtput:
-            self.skipTest("fdtput not installed")
-        # One property of each shape: empty, one cell, four cells (reg), from two nodes.
-        edits = [self.delete_edit("sd-uhs-sdr50", []), self.delete_edit("vqmmc-supply", [74]),
-                 self.delete_edit("reg", [0, 0xFF370000, 0, 0x4000], "/dwmmc@ff370000")]
-        out = builder.apply_dtb_edits(self.default_dtb(), {"edits": edits})
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "t.dtb")
-            with open(path, "wb") as fh:
-                fh.write(self.default_dtb())
-            for e in edits:
-                subprocess.run([fdtput, "-d", path, e["node"], e["property"]], check=True)
-            with open(path, "rb") as fh:
-                self.assertEqual(out, fh.read())
-        self.assertEqual(len(self.default_dtb()) - len(out), 12 + 16 + 28)
-        nodes = dict(builder.fdt_nodes(out))
-        self.assertNotIn("vqmmc-supply", nodes["/dwmmc@ff380000"])
-        self.assertIn("vqmmc-supply", nodes["/dwmmc@ff370000"])
-        self.assertNotIn("reg", nodes["/dwmmc@ff370000"])
-        builder.fdt_packed_layout(out)
-
-    def test_delete_edits_refuse_what_they_do_not_expect(self):
-        dtb = self.default_dtb()
-        cases = [
-            ([self.delete_edit("vqmmc-supply", [75])], r"vqmmc-supply is \[74\], expected \[75\]"),
-            ([self.delete_edit("sd-uhs-sdr12", [0])], r"sd-uhs-sdr12 is \[\], expected \[0\]"),
-            ([self.delete_edit("nope", [])], "no nope"),
-            ([self.delete_edit("status", [])], "status is 5 bytes, not whole cells"),
-            ([self.delete_edit("vqmmc-supply", 74)], "list of u32 cells"),
-            ([self.delete_edit("sd-uhs-sdr12", [True])], "list of u32 cells"),
-            ([dict(self.delete_edit("vqmmc-supply", [74]), new=0)], "a delete has no new value"),
-            ([self.delete_edit("sd-uhs-sdr12", [])] * 2, "edited twice"),
-            ([dict(self.delete_edit("vqmmc-supply", [74]),
-                   old_phandle_of="/i2c@ff180000/pmic@20/regulators/LDO_REG6")], "not the phandle of"),
-            ([dict(self.delete_edit("vqmmc-supply", [74]), old_phandle_of="/nope")], "no node /nope"),
-        ]
-        for edits, message in cases:
-            with self.subTest(message):
-                with self.assertRaisesRegex(builder.BuildError, message):
-                    builder.apply_dtb_edits(dtb, {"edits": edits})
-        # A u32 write and a delete of the same property.
-        spec = self.spec()
-        spec["edits"].append(self.delete_edit("regulator-max-microvolt", [1800000],
-                                              "/i2c@ff180000/pmic@20/regulators/LDO_REG5"))
-        with self.assertRaisesRegex(builder.BuildError, "edited twice"):
-            builder.apply_dtb_edits(dtb, spec)
-
-    def test_delete_needs_a_packed_blob(self):
-        dtb = bytearray(self.default_dtb() + bytes(64))  # free space at the end, as dtc -p leaves
-        struct.pack_into(">I", dtb, 4, len(dtb))
-        edits = [self.delete_edit("sd-uhs-sdr12", [])]
-        with self.assertRaisesRegex(builder.BuildError, "not packed"):
-            builder.apply_dtb_edits(bytes(dtb), {"edits": edits})
-        # u32 writes don't move anything, so they don't care.
-        spec = self.spec()
-        spec["edits"] = spec["edits"][:2]
-        self.assertEqual(len(builder.apply_dtb_edits(bytes(dtb), spec)), len(dtb))
-        with self.assertRaisesRegex(builder.BuildError, "not a packed v17 blob"):
-            builder.apply_dtb_edits(self.default_dtb() + bytes(4), {"edits": edits})
-
-    PANEL = "/dsi@ff450000/panel@0"
-
-    def panel_sequence(self, blob):
-        props = dict(builder.fdt_nodes(blob))[self.PANEL]
-        offset, length = props["panel-init-sequence"]
-        return blob[offset:offset + length]
-
-    def bytes_edit(self, old, new, prop="panel-init-sequence"):
-        return {"node": self.PANEL, "property": prop, "type": "bytes", "old": old, "new": new}
-
-    def test_bytes_edit_equals_fdtput_bx(self):
-        fdtput = shutil.which("fdtput")
-        if not fdtput:
-            self.skipTest("fdtput not installed")
-        dtb = self.default_dtb()
-        old = self.panel_sequence(dtb)
-        self.assertEqual(len(old), 130)
-        self.assertEqual(old[-8:], bytes.fromhex("0578011105780129"))
-        new = old[:-3] + b"\x14\x01\x29"  # display on: 120 -> 20 ms
-        out = builder.apply_dtb_edits(dtb, {"edits": [self.bytes_edit(old.hex(" "), new.hex())]})
-        self.assertEqual(len(out), len(dtb))
-        self.assertEqual(self.panel_sequence(out), new)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "t.dtb")
-            with open(path, "wb") as fh:
-                fh.write(dtb)
-            subprocess.run([fdtput, "-t", "bx", path, self.PANEL, "panel-init-sequence"]
-                           + [f"{b:02x}" for b in new], check=True)
-            with open(path, "rb") as fh:
-                self.assertEqual(out, fh.read())
-        # A bytes edit and a u32 edit of other properties in one list.
-        spec = {"edits": [self.bytes_edit(old.hex(), new.hex()),
-                          {"node": self.PANEL, "property": "init-delay-ms", "type": "u32",
-                           "old": 80, "new": 20}]}
-        out = builder.apply_dtb_edits(dtb, spec)
-        self.assertEqual(builder.fdt_u32(out, dict(builder.fdt_nodes(out))[self.PANEL], "init-delay-ms"), 20)
-
-    def test_bytes_edit_refuses_what_it_does_not_expect(self):
-        dtb = self.default_dtb()
-        old = self.panel_sequence(dtb)
-        wrong = bytearray(old)
-        wrong[-3] = 0x77
-        cases = [
-            ([self.bytes_edit(bytes(wrong).hex(), old.hex())], "not the expected 130 bytes"),
-            ([self.bytes_edit(old[:-1].hex(), old[:-1].hex())], r"not the expected 129 bytes \(found 130\)"),
-            ([self.bytes_edit(old.hex(), old[:-1].hex())], "new is 129 bytes, old 130"),
-            ([self.bytes_edit(old.hex(), old.hex() + "00")], "new is 131 bytes, old 130"),
-            ([self.bytes_edit(old.hex(), "zz")], "new is not a string of hex byte pairs"),
-            ([self.bytes_edit(old.hex()[:-1], old.hex())], "old is not a string of hex byte pairs"),
-            ([self.bytes_edit(list(old), old.hex())], "old is not a string of hex byte pairs"),
-            ([self.bytes_edit(old.hex(), "")], "new is not a string of hex byte pairs"),
-            ([self.bytes_edit("00", "01", "nope")], "no nope"),
-            ([self.bytes_edit(old.hex(), old.hex())] * 2, "edited twice"),
-        ]
-        for edits, message in cases:
-            with self.subTest(message):
-                with self.assertRaisesRegex(builder.BuildError, message):
-                    builder.apply_dtb_edits(dtb, {"edits": edits})
-
-    def test_edits_refuse_an_unexpected_old_value_or_missing_node(self):
-        spec = self.spec()
-        spec["edits"][0]["old"] = 21
-        with self.assertRaisesRegex(builder.BuildError, "vback-porch is 20, expected 21"):
-            builder.apply_dtb_edits(self.default_dtb(), spec)
-        spec = self.spec()
-        spec["unchanged"][0]["value"] = 29169600
-        with self.assertRaisesRegex(builder.BuildError, "clock-frequency is 30000000"):
-            builder.apply_dtb_edits(self.default_dtb(), spec)
-        spec = self.spec()
-        spec["edits"][0]["node"] = "/nope"
-        with self.assertRaisesRegex(builder.BuildError, "no node /nope"):
-            builder.apply_dtb_edits(self.default_dtb(), spec)
-        spec = self.spec()
-        spec["edits"][0]["type"] = "string"
-        with self.assertRaisesRegex(builder.BuildError, "only u32"):
-            builder.apply_dtb_edits(self.default_dtb(), spec)
-
-    def test_make_boot_dtb_checks_both_hashes(self):
-        tmp = scratch_data.scratch_device(self, "a10mini-v4", device_changes={"u_boot_dtb.output.sha256": "0" * 64})
-        with self.assertRaisesRegex(builder.BuildError, "edited DTB hash"):
-            builder.make_boot_dtb(tmp, PINS, self.default_dtb())
-        with self.assertRaisesRegex(builder.BuildError, "input hash"):
-            builder.make_boot_dtb(tmp, PINS, self.default_dtb()[:-1] + b"\x01")
 
 
 class Safety(unittest.TestCase):
@@ -2006,9 +1665,9 @@ class Safety(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(tmp, "dist")))
 
     def test_build_refuses_a_boot_file_named_as_a_builder_file(self):
-        # A data boot_files entry never replaces a file the builder writes on BOOT (U-Boot's tree here, in other
-        # capitals: FAT has no case).
-        for name in ("RK3326-A10MINI-V4-60HZ-30M.DTB", "rk3326-pp-a10mini-v4-g7.dtb", "sdtune.bin"):
+        # A data boot_files entry never replaces a file the builder writes on BOOT (Linux's tree here, in other
+        # capitals: FAT has no case), nor takes the extlinux folder's name.
+        for name in ("RK3326-PP-A10MINI-V4-G7.DTB", "image-lz4.uimg", "sdtune.bin", "EXTLINUX"):
             with self.subTest(name=name):
                 self.refuses(lambda dev, chip: None, f"boot_files: {re.escape(name)} is a file the builder writes",
                              device_change=lambda record: record["boot_files"].update({name: "x\n"}))
@@ -2023,51 +1682,19 @@ class Safety(unittest.TestCase):
         self.refuses(lambda dev, chip: dev["kernel"]["pins"].update({dev["kernel"]["tree"]: "0" * 64}),
                      "a10mini-v4-g7.dtb: hash")
 
-    def test_build_refuses_a_missing_dtb(self):
-        # U-Boot's input tree is in git, read by its path (no pinned hash; the build id has its hash).
-        self.refuses(lambda dev, chip: dev["dtb"].update({"path": "devices/a10mini-v4/missing-linux.dtb"}),
-                     r"missing-linux\.dtb: no such file")
-
     def test_build_refuses_a_changed_bootloader(self):
         self.refuses(lambda dev, chip: chip["loader"].update({"range_sha256": "0" * 64}), "bootloader sectors")
         # The variant the V4 record names: its own range hash is the one checked.
-        self.refuses(lambda dev, chip: chip["u_boot"]["variants"]["D"].update({"loader_range_sha256": "0" * 64}),
+        self.refuses(lambda dev, chip: chip["u_boot"]["variants"]["T2"].update({"loader_range_sha256": "0" * 64}),
                      "bootloader sectors")
-
-    def test_build_refuses_a_slot_that_is_not_the_recorded_u_boot(self):
-        # The record says D; the manifest's D entry now points at another pinned file (with that range's hash).
-        other = "prebuilt/bootloader/idbloader.img"
-        loader = bytearray(builder.assemble_loader(ROOT, PINS["loader"]))
-        with open(os.path.join(ROOT, other), "rb") as fh:
-            data = fh.read()
-        at, size = (builder.UBOOT_SLOT_SECTOR - 64) * SECTOR, builder.UBOOT_SLOT_SECTORS * SECTOR
-        loader[at:at + size] = data + bytes(size - len(data))
-        found = hashlib.sha256(bytes(loader[at:at + size])).hexdigest()
-
-        def swap(dev, chip):
-            # The default piece's range hash is D's, checked first: both name the other file's range.
-            d = chip["u_boot"]["variants"]["D"]
-            d.pop("package")
-            d.pop("output")
-            d.update(path=other, loader_range_sha256=hashlib.sha256(loader).hexdigest())
-            chip["loader"]["range_sha256"] = hashlib.sha256(loader).hexdigest()
-        self.refuses(swap, f"U-Boot slot holds {found}")
 
     def test_build_refuses_a_key_of_the_chip_in_the_device_part(self):
         self.refuses(lambda dev, chip: dev.update({"busybox": chip["busybox"]}), "busybox: not a key of a device part")
 
-    def test_boot_ini_text_refuses_unexpected_input(self):
-        with self.assertRaises(builder.BuildError):
-            builder.boot_ini_text("x", "u.dtb", "k.dtb", kernel="gzip")
-        with self.assertRaises(builder.BuildError):
-            builder.boot_ini_text("x", "u.dtb", "k.dtb", kernel="lz4")
-
-
 class BootExtra(unittest.TestCase):
     """--boot-extra: test files for BOOT, each with its hash, never replacing the image's own."""
 
-    MAGIC = builder.BOOT_INI_MAGIC + "\n"
-    RESERVED = {"Image", "boot.ini", "rk3326-a10mini-v4-60hz-30m.dtb", "rk3326-pp-a10mini-v4-g7.dtb", ".console"}
+    RESERVED = {"Image", "Image-lz4.uimg", "extlinux", "rk3326-pp-a10mini-v4-g7.dtb", ".console"}
 
     def make(self, tmp, files, **spec):
         listing = []
@@ -2083,9 +1710,9 @@ class BootExtra(unittest.TestCase):
 
     def test_accepts_listed_files_with_one_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.make(tmp, {"logs/SLOT.BIN": b"\0" * 512, "boot.ini.test": self.MAGIC.encode()})
+            self.make(tmp, {"logs/SLOT.BIN": b"\0" * 512, "test.conf": b"LABEL t\n"})
             extra = testkit.load_boot_extra(tmp, self.RESERVED)
-            self.assertEqual([name for _full, name, _sha in extra["files"]], ["logs/SLOT.BIN", "boot.ini.test"])
+            self.assertEqual([name for _full, name, _sha in extra["files"]], ["logs/SLOT.BIN", "test.conf"])
             self.assertEqual(extra["dirs"], ["logs"])
 
     def test_refuses_a_wrong_hash(self):
@@ -2098,7 +1725,7 @@ class BootExtra(unittest.TestCase):
                 testkit.load_boot_extra(tmp, self.RESERVED)
 
     def test_never_replaces_an_image_file_whatever_the_case(self):
-        for name in ("image", "BOOT.INI", "rk3326-A10MINI-v4-60hz-30m.dtb", "RK3326-pp-a10mini-v4-g7.dtb"):
+        for name in ("image", "IMAGE-LZ4.UIMG", "RK3326-pp-a10mini-v4-g7.dtb"):
             with tempfile.TemporaryDirectory() as tmp:
                 self.make(tmp, {name: b"x"})
                 with self.assertRaisesRegex(builder.BuildError, "already on BOOT", msg=name):
@@ -2127,31 +1754,25 @@ class BootExtra(unittest.TestCase):
             with self.assertRaisesRegex(builder.BuildError, "not a file in"):
                 testkit.load_boot_extra(inner, self.RESERVED)
 
-    def test_no_kit_replaces_the_builders_boot_ini(self):
-        """Round "7.2 root": one boot.ini, the builder's; the kits' boot_ini (and boot.ini.normal) are gone."""
+    def test_no_kit_replaces_the_builders_boot_files(self):
+        """The kits' boot_ini and system_default are gone, and nothing goes in the extlinux folder."""
         for key, value in (("boot_ini", "boot.ini.test"), ("system_default", True)):
             with tempfile.TemporaryDirectory() as tmp:
-                self.make(tmp, {"boot.ini.test": b"x"}, **{key: value})
-                with self.assertRaisesRegex(builder.BuildError, "the image has one boot.ini"):
+                self.make(tmp, {"x.conf": b"x"}, **{key: value})
+                with self.assertRaisesRegex(builder.BuildError, "the image's boot files are the builder's"):
                     testkit.load_boot_extra(tmp, self.RESERVED)
-
-    def test_every_boot_script_loads_only_files_on_boot(self):
-        good = (self.MAGIC + "load mmc 1:1 ${loadaddr} Image\nload mmc 1:1 ${x} LOGS/Slot.bin\n").encode()
-        files = {"boot.ini": good, "Image": b"", "logs/SLOT.BIN": b"", "notes.txt": b"load mmc 1:1 a missing\n"}
-        self.assertEqual(builder.check_boot_scripts(files), ["boot.ini"])
-        for name, text in (("boot.ini.test", self.MAGIC + "load mmc 1:1 ${a} missing.dtb\n"),
-                           ("boot.ini.test", "no magic\n"),
-                           ("boot.ini.test", self.MAGIC + "setenv x " + "y" * 1100 + "\n")):
-            with self.assertRaises(builder.BuildError, msg=text[:40]):
-                builder.check_boot_scripts(dict(files, **{name: text.encode()}))
+        for name in ("extlinux/extlinux.conf", "EXTLINUX/test.conf"):
+            with tempfile.TemporaryDirectory() as tmp:
+                self.make(tmp, {name: b"x"})
+                with self.assertRaisesRegex(builder.BuildError, "also a file name", msg=name):
+                    testkit.load_boot_extra(tmp, self.RESERVED)
 
     def test_build_puts_the_files_on_boot_beside_its_own(self):
         with tempfile.TemporaryDirectory() as tmp:
             extra = os.path.join(tmp, "extra")
             os.mkdir(extra)
-            test_ini = (self.MAGIC + "load mmc 1:1 ${dtb_loadaddr} rk3326-a10mini-v4-60hz-30m.dtb\n"
-                        "load mmc 1:1 ${loadaddr} Image\nbooti ${loadaddr} - ${dtb_loadaddr}\n").encode()
-            self.make(extra, {"boot.ini.test": test_ini, "logs/SLOT.BIN": b"\0" * 4096}, status="test status")
+            test_conf = b"LABEL test\n  LINUX /Image\n  FDT /test.dtb\n  APPEND pp_testlog=1\n"
+            self.make(extra, {"test.conf": test_conf, "logs/SLOT.BIN": b"\0" * 4096}, status="test status")
             manifest = builder.build(os.path.join(tmp, "dist"), os.path.join(tmp, "build"), boot_extra_dir=extra)
             self.assertIn("-base-test-sdtest-p1-", manifest["image"])
             self.assertTrue(manifest["testlog"]["test_image"])
@@ -2164,17 +1785,15 @@ class BootExtra(unittest.TestCase):
             reader = inspector.FatReader(img, LAYOUT.p1_start * SECTOR, bpb, [])
             got = {e["path"].lstrip("/").lower(): b"".join(reader.read_file(e["first_cluster"], e["size"]))
                    for e in reader.walk() if not e["dir"]}
-            self.assertEqual(got["boot.ini.test"], test_ini)
-            self.assertEqual(hashlib.sha256(got["boot.ini"]).hexdigest(), manifest["generated_boot_ini_sha256"])
+            self.assertEqual(got["test.conf"], test_conf)
+            self.assertEqual(hashlib.sha256(got["extlinux/extlinux.conf"]).hexdigest(),
+                             manifest["extlinux"]["files"]["extlinux/extlinux.conf"]["sha256"])
             self.assertEqual(got["logs/slot.bin"], b"\0" * 4096)
-            self.assertNotIn("boot.ini.normal", got)
 
 
 class TestBoots(unittest.TestCase):
-    """A test image has pp_testlog=1 last in boot.ini; a plain image has no test word on BOOT, and the builder
-    refuses one. The root is the same either way."""
-
-    MAGIC = builder.BOOT_INI_MAGIC + "\n"
+    """A test image has pp_testlog=1 in its extlinux files, after the other words of the command line; a plain image
+    has none there, and the builder refuses one. The root is the same either way."""
 
     def test_defaults_per_kind_and_the_option(self):
         self.assertEqual(testkit.choose_testlog(None, None, False)[0], True, "the text menu image")
@@ -2192,9 +1811,9 @@ class TestBoots(unittest.TestCase):
         self.assertEqual(builder.TESTLOG_WORD, "pp_testlog=1")
 
     def test_test_words_are_found_wherever_they_are(self):
-        text = (self.MAGIC + 'setenv bootargs "root=/dev/mmcblk0p2 pp_sdpw=1 pp_testlog=1"\n'
-                'setenv bootargs "${bootargs} pp_hwtest=1 pp_lz=${pp_lz} pp_sleeploop_gap=900"\n'
-                "# pp_sleeploop=5 in a comment counts too\nsetenv x xpp_testlog=1\n")
+        text = ("LABEL x\n  APPEND root=/dev/mmcblk0p2 pp_sdpw=1 pp_testlog=1\n"
+                "  APPEND ${pp_sdtune} pp_hwtest=1 pp_lz=1 pp_sleeploop_gap=900\n"
+                "# pp_sleeploop=5 in a comment counts too\n  APPEND xpp_testlog=1\n")
         self.assertEqual(testkit.find_test_words(text, builder.TEST_WORD_NAMES),
                          ["pp_testlog=1", "pp_hwtest=1", "pp_sleeploop_gap=900", "pp_sleeploop=5"])
         # pp_sdpw is a kernel word, not a test word (manifest/test-words.json).
@@ -2202,16 +1821,18 @@ class TestBoots(unittest.TestCase):
         for name in ("pp_testlog", "pp_hwtest", "pp_sleeploop", "pp_sleeploop_gap"):
             self.assertIn(name, builder.TEST_WORD_NAMES)
 
-    def test_a_plain_image_refuses_a_test_word_in_any_boot_script(self):
-        good = (self.MAGIC + 'setenv bootargs "root=/dev/mmcblk0p2 frontend=demo pp_sdpw=1"\n').encode()
-        self.assertEqual(testkit.check_test_words({"boot.ini": good, "Image": b"pp_testlog=1"}, False, builder.TEST_WORD_NAMES),
-                         {"boot.ini": []})
-        for name in ("boot.ini", "boot.ini.normal", "boot.ini.test", "boot.ini.nosdtune"):
+    def test_a_plain_image_refuses_a_test_word_in_any_extlinux_file(self):
+        main = "extlinux/extlinux.conf"
+        good = b"LABEL paperplane\n  APPEND root=/dev/mmcblk0p2 frontend=demo pp_sdpw=1\n"
+        self.assertEqual(testkit.check_test_words({main: good, "Image": b"pp_testlog=1"}, False,
+                                                  builder.TEST_WORD_NAMES), {main: []})
+        for name in (main, "extlinux/fallback.conf", "EXTLINUX/other.conf"):
             for word in ("pp_testlog=1", "pp_testlog=0", "pp_hwtest=1", "pp_sleeploop=5"):
-                bad = good.replace(b'pp_sdpw=1"', f'pp_sdpw=1 {word}"'.encode())
+                bad = good.replace(b"pp_sdpw=1\n", f"pp_sdpw=1 {word}\n".encode())
                 with self.assertRaisesRegex(builder.BuildError, "a plain image carries no test word", msg=word):
-                    testkit.check_test_words({"boot.ini": good, name: bad}, False, builder.TEST_WORD_NAMES)
-                self.assertEqual(testkit.check_test_words({"boot.ini": good, name: bad}, True, builder.TEST_WORD_NAMES)[name], [word])
+                    testkit.check_test_words({main: good, name: bad}, False, builder.TEST_WORD_NAMES)
+                self.assertEqual(testkit.check_test_words({main: good, name: bad}, True,
+                                                          builder.TEST_WORD_NAMES)[name], [word])
 
     def test_a_device_record_never_carries_a_test_word(self):
         for arg in ("pp_testlog=1", "pp_hwtest=1", "pp_sleeploop=3"):
@@ -2219,31 +1840,28 @@ class TestBoots(unittest.TestCase):
                 builder.check_kernel_args_record([arg], "t")
         self.assertEqual(builder.check_kernel_args_record(["pp_sdpw=1"], "t"), ["pp_sdpw=1"])
 
-    def test_a_plain_build_with_a_test_word_on_boot_is_refused(self):
+    def test_a_plain_build_writes_no_test_word(self):
         with tempfile.TemporaryDirectory() as tmp:
             extra = os.path.join(tmp, "extra")
             os.mkdir(extra)
-            test_ini = (self.MAGIC + 'setenv bootargs "root=/dev/mmcblk0p2 pp_testlog=1"\n'
-                        "load mmc 1:1 ${dtb_loadaddr} rk3326-a10mini-v4-60hz-30m.dtb\n"
-                        "load mmc 1:1 ${loadaddr} Image\nbooti ${loadaddr} - ${dtb_loadaddr}\n").encode()
-            BootExtra().make(extra, {"boot.ini.test": test_ini})
-            with self.assertRaisesRegex(builder.BuildError, "a plain image carries no test word"):
-                builder.build(os.path.join(tmp, "dist"), os.path.join(tmp, "build"), boot_extra_dir=extra,
-                              testlog="off")
-            self.assertFalse(os.path.exists(os.path.join(tmp, "dist")) and os.listdir(os.path.join(tmp, "dist")))
+            BootExtra().make(extra, {"notes.txt": b"x\n"})
+            manifest = builder.build(os.path.join(tmp, "dist"), os.path.join(tmp, "build"), boot_extra_dir=extra,
+                                     testlog="off")
+            self.assertEqual(manifest["testlog"]["test_words_on_boot"],
+                             {"extlinux/extlinux.conf": [], "extlinux/fallback.conf": []})
+            self.assertNotIn("pp_testlog", manifest["bootargs"])
 
 
 class PlainTwin(ImageCase):
-    """The plain build of the image in dist/: the same root byte for byte, and BOOT differs only in
-    boot.ini (and boot.ini.nosdtune, which has the same bootargs)."""
+    """The plain build of the image in dist/: the same root byte for byte, and BOOT differs only in the two extlinux
+    files, which have the same command line."""
 
     def test_plain_and_test_images_differ_only_in_the_boot_entry(self):
         if self.manifest.get("frontend"):
             self.skipTest("the base image only")
         test = self.is_test_image()
-        logo = "on" if self.manifest["boot_logo"]["shown_by_u_boot"] else "off"
         with tempfile.TemporaryDirectory() as tmp:
-            twin = builder.build(os.path.join(tmp, "dist"), os.path.join(tmp, "build"), logo=logo,
+            twin = builder.build(os.path.join(tmp, "dist"), os.path.join(tmp, "build"),
                                  testlog="off" if test else "on")
             self.assertEqual(twin["build_id"], self.manifest["build_id"], "the word is not in the build id")
             self.assertEqual(twin["testlog"]["test_image"], not test)
@@ -2259,12 +1877,10 @@ class PlainTwin(ImageCase):
                      for e in reader.walk() if not e["dir"]}
         self.assertEqual(set(files), set(self.fat_files))
         differ = sorted(name for name in files if files[name] != self.fat_files[name])
-        self.assertEqual(differ, sorted(["/boot.ini"] + (["/" + builder.NOSDTUNE_BOOT_INI_NAME]
-                                                         if self.manifest.get("sd_tuning_cache") else [])))
+        self.assertEqual(differ, ["/EXTLINUX/extlinux.conf", "/EXTLINUX/fallback.conf"])
         for name in differ:
             plain, with_word = (files[name], self.fat_files[name]) if test else (self.fat_files[name], files[name])
-            self.assertEqual(len(with_word), len(plain), "both padded to the same size")
-            self.assertEqual(with_word.replace(b" pp_testlog=1\"", b'"').rstrip(b"\n"), plain.rstrip(b"\n"), name)
+            self.assertEqual(with_word.replace(b" pp_testlog=1 ", b" "), plain, name)
 
 
 class RootExtras(unittest.TestCase):

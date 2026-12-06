@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 spec = importlib.util.spec_from_file_location("sdk", os.path.join(ROOT, "tools", "sdk.py"))
 sdk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sdk)
-SDKS = ("glibc", "musl", "uboot-legacy")
+SDKS = ("glibc", "musl")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
@@ -59,13 +59,6 @@ class Sdks(unittest.TestCase):
         self.assertNotEqual(sdk.tag("glibc", "kernel"), sdk.tag("glibc", "loader"))
         with self.assertRaises(sdk.SdkError):
             sdk.tag("glibc", "no-such-set")
-
-    def test_the_toolchain_is_the_chips_pin(self):
-        tc = load("sdk/uboot-legacy/sdk.json")["files"]["toolchain"]
-        chip = load("chips/rk3326/chip.json")["u_boot"]["toolchain"]
-        self.assertEqual((tc["commit"], tc["tree"]), (chip["commit"], chip["tree"]))
-        self.assertRegex(tc["sha256"], HEX64)
-
 
 class Builders(unittest.TestCase):
     def test_images_come_from_tools_sdk_py_only(self):

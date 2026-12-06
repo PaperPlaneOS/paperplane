@@ -169,7 +169,7 @@ EXTRA_TOOL_DIRS = ("/opt/homebrew/bin", "/opt/homebrew/opt/e2fsprogs/sbin", "/us
                    "/usr/local/opt/e2fsprogs/sbin", "/usr/sbin", "/sbin")
 
 # The repository: two folders above image/. Each boot module keeps its own REPO_ROOT (tests point
-# bootini's at a copy); of the code here only build_lz4_host_decoder reads this one, when its caller
+# rockchip's at a copy); of the code here only build_lz4_host_decoder reads this one, when its caller
 # names no root.
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -411,10 +411,9 @@ def check_lz4_frame(payload: bytes) -> dict:
 # U-Boot's own decoder, built for the host: lib/lz4_wrapper.c (which includes lib/lz4.c)
 # with tools/uboot-lz4-host/ standing in for the U-Boot headers it includes.
 LZ4_HOST_SOURCE = os.path.join("tools", "uboot-lz4-host", "decode.c")
-# The U-Boot files the image builders read, byte for byte from the RK3326 U-Boot source
-# (chips/rk3326/chip.json u_boot.source; THIRD_PARTY.md): UBOOT_FILES/u-boot/<path> is <path> in
-# that source, so a record's "u-boot/<path>" is UBOOT_FILES/u-boot/<path>. lib/lz4_wrapper.c and
-# lib/lz4.c (the decoder above), include/configs/px30_common.h (SYS_BOOTM_LEN, boot/bootini.py).
+# The U-Boot files the decoder is built from, byte for byte from U-Boot v2026.01, the source of both chips' loaders
+# (packages/u-boot-sunxi/package.json source; THIRD_PARTY.md): UBOOT_FILES/u-boot/<path> is <path> in that source
+# (lib/lz4_wrapper.c, lib/lz4.c, include/u-boot/lz4.h).
 UBOOT_FILES = os.path.join("tools", "uboot-lz4-host")
 
 
@@ -425,6 +424,7 @@ def build_lz4_host_decoder(work_dir: str, cc: str, repo_root: str = None) -> str
     out = os.path.join(work_dir, "uboot-lz4-decode")
     shim = os.path.join(root, "tools", "uboot-lz4-host")
     result = subprocess.run([cc, "-std=gnu99", "-O2", "-w", "-I", shim,
+                             "-I", os.path.join(root, UBOOT_FILES, "u-boot", "include"),
                              "-I", os.path.join(root, UBOOT_FILES, "u-boot", "lib"),
                              "-o", out, os.path.join(root, LZ4_HOST_SOURCE)],
                             capture_output=True, text=True, stdin=subprocess.DEVNULL)
@@ -699,7 +699,7 @@ DEVICE_FACTS_CONF = "etc/paperplane-device"
 DEVICE_HOOKS_PATH = "lib/paperplane/device-hooks.sh"
 # chips/<chip>/chip.json's "family" (the chip device.json names): the boot module of image/boot/ that writes the
 # device's BOOT and loader range (tools/build_image.py).
-FAMILIES = {"rk3326-bootini": "bootini", "h700-extlinux": "extlinux"}
+FAMILIES = {"rk3326-extlinux": "rockchip", "h700-extlinux": "extlinux"}
 # device.json's "pins": the device's own pins file, a .json file of manifest/
 # (manifest/a10mini-v4-image-inputs.json for the A10 Mini V4, manifest/rg-sp-image-inputs.json for the RG SP). Its
 # device.path must be the device's folder. A family builds any device that names its own pins, and refuses one
@@ -1903,7 +1903,7 @@ def copy_sparse(source: str, image, offset: int) -> None:
 # The screen's size for the custom menu (display.width_px and height_px, required of every device;
 # check_display_size_record): SCREEN_WORD on the kernel command line after frontend=, which the menu reads as the
 # panel size it expects (the A10 Mini V4's 720x540, the R36S V30's and the RG40XXH's 640x480, the RG SP's 720x480).
-# Each family's builder checks it: boot.ini's against the loaded DTB's native timing (bootini.py), extlinux's
+# Each family's builder checks it: the RK3326's against the kernel tree's native timing (rockchip.py), the H700's
 # against each panel table's preferred timing (extlinux.py check_panels).
 DISPLAY_SIZE_KEYS = ("width_px", "height_px")
 DISPLAY_SIZE_MAX = 4096

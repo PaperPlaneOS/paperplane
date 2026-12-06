@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * PaperPlane, RK3326 mainline: the R36S V30 (panel 4) panel for ROCKNIX's generic-dsi driver.
- * Written by tools/rk3326ml_panel.py from the device's 4.4 device tree,
+ * Taken from the device's 4.4 device tree as the vendor U-Boot loaded it,
  * rk3326-r36s-v30.dtb (SHA-256 b5c080edd9d540e251cffc3378617a6b9ad45363ade275dd00f35ddf4f65959a), node /dsi@ff450000/panel@0:
  * 153 init commands as 4.4 sends them, waits after command(s) 151 (200 ms), 152 (10 ms);
  * timing 'adjust' (native-mode), 29000000 Hz, 59.94 Hz refresh; 4 lanes; flags 0xa03;
@@ -11,7 +11,6 @@
  * prepare; at unprepare it sends display off and enter sleep with no waits (4.4: the exit sequence with
  * 20 and 10 ms). display-timings: 4.4's native timing, value for value, as data only: generic-dsi reads
  * panel_description alone.
- * Do not edit: rerun the tool; the kernel build checks this file against the DTB.
  */
 
 &internal_display {

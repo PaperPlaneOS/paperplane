@@ -1,5 +1,5 @@
 {
- "comment": "Every binary file committed under prebuilt/: the files with no source to build them from, with where they came from. tools/build_image.py --device a10mini-v4|r36s checks these hashes before each build, and tests/unit/test_repo.py checks that nothing is unlisted. Licences are in THIRD_PARTY.md. public_origin was checked by comparing bytes with the release image, SHA-256 7d44cdf190e282e964521500e2cc76545552cef453f4f5b14543951a3467b2cb, unpacked from the release's three .7z volumes, whose hashes matched GitHub's digests. What is not here: PaperPlane's programs and U-Boot are built from source into the build cache (tools/pkg.py, packages/<name>/package.json: ppsntp, ppxferd, ppgrow, dropbear, openssh-sftp, dosfstools, busybox (busybox-boot), u-boot-rockchip-bsp, wpa-supplicant), and downloads come from the download cache by their pins (tools/fetch.py: Debian's busybox-static, chips/<chip>/chip.json busybox; curl's CA bundle, tls.ca_bundle; linux-firmware's files, packages/linux-firmware).",
+ "comment": "Every binary file committed under prebuilt/, which has no source to build it from, with its origin; tools/build_image.py checks these hashes before each build. Licences are in THIRD_PARTY.md. public_origin: compared byte for byte with the release image, SHA-256 7d44cdf190e282e964521500e2cc76545552cef453f4f5b14543951a3467b2cb, unpacked from the release's three .7z volumes, whose hashes match GitHub's digests.",
  "files": {
   "bootloader/idbloader.img": {
    "sha256": "44300348ec207e4a3824a4a225b814b0ce549c4f5441f0931e28de611b089757",
@@ -14,10 +14,10 @@
    "public_origin": "Byte identical in ArkOS4Clone 20261008 (github.com/lcdyk0517/arkos4clone/releases/tag/20261008), sectors 2048-4566."
   },
   "bootloader/trust.img": {
-   "sha256": "7e5e7174134436f44eaa84dc2682b0fe7461a3a5f5ecc6b3b1b607ec799a64ea",
+   "sha256": "6121995388043d191590bc324a18c034e6771ae3938c147939c391c17303b7a4",
    "bytes": 4194304,
-   "origin": "Sectors 24576-32767 of an ArkOS4Clone card",
-   "public_origin": "Byte identical in ArkOS4Clone 20261008 (github.com/lcdyk0517/arkos4clone/releases/tag/20261008), sectors 24576-32767. Also uboot/trust.img in github.com/lcdyk0517/arkos4clone at 0e7d6060. Holds the five load segments of rk3326_bl31_v1.34.elf (rkbin 11c6b64c) and all of rk3326_bl32_v2.19.bin (rkbin dbcd77f4), byte identical."
+   "origin": "The BL31-only trust image: ArkOS4Clone's trust.img (sectors 24576-32767 of an ArkOS4Clone card, SHA-256 7e5e7174134436f44eaa84dc2682b0fe7461a3a5f5ecc6b3b1b607ec799a64ea) repacked without its BL32 (OP-TEE) component by tools/rk_trustimage.py repack --drop BL32. Every BL31 byte is unchanged and at the same place; only the header's component count, signature offset and component table differ.",
+   "public_origin": "ArkOS4Clone 20261008 (github.com/lcdyk0517/arkos4clone/releases/tag/20261008), sectors 24576-32767, also uboot/trust.img in github.com/lcdyk0517/arkos4clone at 0e7d6060: the five load segments of rk3326_bl31_v1.34.elf (rkbin 11c6b64c), byte identical; that image's BL32 (rk3326_bl32_v2.19.bin) is left out."
   }
  }
 }

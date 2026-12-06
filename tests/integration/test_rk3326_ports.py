@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
 sys.path.insert(0, ROOT)  # image/
-from image.boot import bootini as builder  # noqa: E402
+from image.boot import rockchip as builder  # noqa: E402
 root_lib = sys.modules["image.root"]
 from image import ports, common  # noqa: E402
 

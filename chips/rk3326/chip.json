@@ -1,7 +1,7 @@
 {
-  "comment": "Chip-wide pinned inputs of the RK3326 image builder (image/boot/bootini.py, run by tools/build_image.py --device a10mini-v4|r36s): what every RK3326 device's image takes. Each device's own part (manifest/<device>-image-inputs.json, named by its devices/<device>/device.json) names this file as \"chip\"; the builder merges the two (common.load_pins_parts), a key in both refused. Linux 7.2 only: no other kernel, its modules or prebuilt libraries. PaperPlane's programs are built from source into the build cache (tools/pkg.py, packages/<name>/package.json): a pin naming package and output is that build's expected hash, checked by the builder at every use; the files with no source are in prebuilt/ (prebuilt/PREBUILT.json); licences in THIRD_PARTY.md.",
+  "comment": "Chip-wide pins of the RK3326 image builder; common.load_pins_parts merges them with each device's manifest/<device>-image-inputs.json, a key in both refused.",
   "format": 1,
-  "family": "rk3326-bootini",
+  "family": "rk3326-extlinux",
   "device_defaults": {
     "input": {
       "joypad": "GO-Super Gamepad",
@@ -94,14 +94,9 @@
       "kernel_format": "lz4",
       "kernel_addr_c": "0x03e80000",
       "u_boot": {
-        "variant": "D",
-        "slot_sha256": "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd",
-        "malloc_clear": false,
-        "sys_bootm_len": 67108864,
-        "sys_bootm_len_header": "u-boot/include/configs/px30_common.h",
-        "lz4": true,
-        "cmd_bootm": true,
-        "legacy_image": true
+        "variant": "T2",
+        "slot_sha256": "224611489813b83fd17b2a1417b84b552e11f8e56a1f284380fa608b0c2f00bf",
+        "malloc_clear": false
       },
       "soak": {
         "status": "pending"
@@ -175,8 +170,7 @@
         "sector": 2048
       },
       {
-        "package": "u-boot-rockchip-bsp",
-        "output": "uboot.img",
+        "u_boot_slot": true,
         "sector": 16384
       },
       {
@@ -184,65 +178,18 @@
         "sector": 24576
       }
     ],
-    "range_note": "Sectors 64-32767 with U-Boot variant D in its slot, 16384-24575. Everything else in the range is byte identical to ArkOS4Clone 20261008. The builder puts the device's variant from u_boot.variants in its place (the boot section's u_boot.variant, device_defaults) and checks the range against that variant's loader_range_sha256; range_sha256 is D's. A U-Boot variant with trust bl31 (u_boot.variants) puts the trust image at sector 24576 repacked without its BL32 (OP-TEE) component by tools/rk_trustimage.py: the same BL31 bytes at the same place; its loader_range_sha256 is the range with that image."
+    "range_note": "Sectors 64-32767: the rkbin DDR blob and miniloader (idbloader, sector 64), sectors 2048-4566 as ArkOS4Clone 20261008 has them, the U-Boot slot (sectors 16384-24575, the piece u_boot_slot: the slot image of the device's U-Boot variant, u_boot.variants, built by tools/build_loader_rk3326.sh) and the BL31-only trust image (sector 24576, prebuilt/bootloader/trust.img). The builder checks the range against the variant's loader_range_sha256; range_sha256 is the default variant T2's."
   },
   "u_boot": {
-    "repo": "https://github.com/lcdyk0517/Clone-u-boot",
-    "ref": "refs/pull/3/head",
-    "commit": "dd9a5b954a772be15f5a970d182fd3ab6f67f1a4",
-    "source": {
-      "name": "Clone-u-boot",
-      "version": "dd9a5b9",
-      "file": "Clone-u-boot-dd9a5b9.tar.gz",
-      "url": "https://github.com/lcdyk0517/Clone-u-boot/archive/dd9a5b954a772be15f5a970d182fd3ab6f67f1a4.tar.gz",
-      "tree": "05c9a316cc169fc2fac5affddfe9a078b8c32e7d",
-      "sha256": "d17980c43407d3aa4f6f67257dd5360737c6c306b008cbe6f09c4f974652d651",
-      "size": 17896541,
-      "licence": "GPL-2.0+ (Licenses/README); tools/rk_tools/ has no licence",
-      "pin": "tree is the pin: the git tree of the archive's files (first path part dropped), the commit's tree. tools/pkg.py (packages/u-boot-rockchip-bsp) gets the archive with tools/fetch.py get_tree, which checks it every time. sha256 and size are the archive in the download cache, made from that tree: git archive --format=tar --prefix=Clone-u-boot-dd9a5b954a772be15f5a970d182fd3ab6f67f1a4/ --mtime=1791091503 05c9a316cc169fc2fac5affddfe9a078b8c32e7d, compressed by python3 gzip.compress(data, 9, mtime=0) (1791091503 is the commit's time). GitHub's archive of the commit (url) holds the same tree in other bytes (another archiver and compressor; not downloaded, so its SHA-256 is Unknown): without the cache entry, fetch.py takes it from url, keeps it only if its files are tree, and caches it under its own hash."
-    },
-    "note": "Variant D, the RK3326 boot loader of every device, is built from source (the archive above) into the build cache by tools/pkg.py (packages/u-boot-rockchip-bsp: the chip's series chips/rk3326/loader/patches/ and chips/rk3326/loader/u-boot.fragment); the image builder takes uboot.img from there. See rebuild and variants.",
-    "rebuild": {
-      "built_by": "tools/pkg.py build u-boot-rockchip-bsp (variant D)",
-      "fastboot_d_status": "Its .config (chips/rk3326/loader/fastboot-d.config) has CONFIG_ENV_IS_NOWHERE=y in place of CONFIG_ENV_IS_IN_MMC=y, CONFIG_ROCKCHIP_VENDOR_PARTITION off and no CONFIG_ENV_OFFSET. What it switches off, and what a device with internal eMMC would lose: the descriptions of patches 1004-1006 and the comments of chips/rk3326/loader/u-boot.fragment.",
-      "inputs_note": "inputs_sha256: variant D's series and fragment (packages/u-boot-rockchip-bsp, tools/pkg.py): patches 1001-1006, each with an Origin: line, and the fragment."
-    },
+    "note": "The RK3326 U-Boot: mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline: recipe loader.json, built by tools/build_loader_rk3326.sh <loader> into work/loader-build/rk3326/<loader>/, outputs pinned in loader-mainline/pins.json), one build for the A10 Mini V4 and the R36S, in the card's U-Boot slot behind the rkbin DDR blob and miniloader, with the BL31-only trust image. Its built-in boot command boots extlinux/extlinux.conf on BOOT. variants: the builds a device (boot.u_boot.variant) or a test kit (u_boot_variant) can name. docs/design/rk3326-loader.md describes the chain, the patches and the variants.",
     "variants": {
-      "D": {
-        "package": "u-boot-rockchip-bsp",
-        "output": "uboot.img",
-        "built_by": "tools/pkg.py (packages/u-boot-rockchip-bsp)",
-        "config": "chips/rk3326/loader/fastboot-d.config",
-        "malloc_clear": false,
-        "role": "Every RK3326 device's variant (the chip's boot section, device_defaults boot.u_boot), and the only one. See rebuild.fastboot_d_status.",
-        "trust": "optee"
-      },
-      "DB": {
-        "package": "u-boot-rockchip-bsp",
-        "output": "uboot.img",
-        "built_by": "tools/pkg.py (packages/u-boot-rockchip-bsp)",
-        "config": "chips/rk3326/loader/fastboot-d.config",
-        "malloc_clear": false,
-        "trust": "bl31",
-        "role": "U-Boot D with the BL31-only trust image (chip.json loader trust bl31: trust.img without OP-TEE), for a test kit that names it (tests/kits/uboot-db); no device's default."
-      },
-      "T1": {
-        "pins_file": "chips/rk3326/loader-mainline/pins.json",
-        "loader": "t1",
-        "default_dir": "work/loader-build/rk3326",
-        "built_by": "tools/build_loader_rk3326.sh t1",
-        "malloc_clear": false,
-        "role": "Mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline, build t1) with the BL31-only trust image, one build for the A10 Mini V4 and the R36S, for a test kit that names it (tests/kits/uboot-t1); no device's default. It boots extlinux/extlinux.conf on BOOT. board_f with the instruction cache on (patch 1108), the clock controllers not bound before relocation, and what every T loader has: no malloc clear, no uImage data CRC (verify=n), LZ4 and memmove in words, SILENT_U_BOOT_ONLY, a smaller build.",
-        "trust": "bl31"
-      },
       "T2": {
         "pins_file": "chips/rk3326/loader-mainline/pins.json",
         "loader": "t2",
         "default_dir": "work/loader-build/rk3326",
         "built_by": "tools/build_loader_rk3326.sh t2",
         "malloc_clear": false,
-        "role": "Mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline, build t2) with the BL31-only trust image, one build for the A10 Mini V4 and the R36S, for a test kit that names it (tests/kits/uboot-t2); no device's default. It boots extlinux/extlinux.conf on BOOT. T1, and no device bound before relocation (CONFIG_PAPERPLANE_NO_PRERELOC_SCAN, patch 1109).",
-        "trust": "bl31"
+        "role": "Every RK3326 device's U-Boot (device_defaults boot.u_boot): build t2. board_f with the instruction cache on (patch 1108) and no device bound before relocation (CONFIG_PAPERPLANE_NO_PRERELOC_SCAN, patch 1109); no malloc clear, no uImage data CRC (verify=n), LZ4 and memmove in words, SILENT_U_BOOT_ONLY, a smaller build."
       },
       "T3": {
         "pins_file": "chips/rk3326/loader-mainline/pins.json",
@@ -250,27 +197,9 @@
         "default_dir": "work/loader-build/rk3326",
         "built_by": "tools/build_loader_rk3326.sh t3",
         "malloc_clear": false,
-        "role": "Mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline, build t3) with the BL31-only trust image, one build for the A10 Mini V4 and the R36S, for a test kit that names it (tests/kits/uboot-t3); no device's default. It boots extlinux/extlinux.conf on BOOT. T2, and board_f with the MMU and data cache on (CONFIG_PAPERPLANE_BOARD_F_DCACHE, patch 1110).",
-        "trust": "bl31"
+        "role": "Build t3: t2 with the MMU and data cache on in board_f (CONFIG_PAPERPLANE_BOARD_F_DCACHE, patch 1110); no device's default."
       }
-    },
-    "toolchain": {
-      "name": "gcc-linaro-6.3.1-2017.05-x86_64_aarch64-linux-gnu",
-      "repo": "https://github.com/christianhaitian/gcc-linaro-6.3.1-2017.05-x86_64_aarch64-linux-gnu",
-      "branch": "Linaro_6.3.1",
-      "commit": "cb13553920ca235b3bf568900779dc349e0ebce4",
-      "tree": "d6667a14cb6323bd07fba914a3596d656f5b5762",
-      "in_sdk": "sdk/uboot-legacy/sdk.json files.toolchain: the archive of this tree in the download cache, installed in the SDK at /opt/gcc-linaro-6.3.1"
-    },
-    "build_container": {
-      "sdk": "uboot-legacy",
-      "set": "u-boot",
-      "dockerfile": "sdk/uboot-legacy/Dockerfile",
-      "base_image": "mirror.gcr.io/library/debian@sha256:e5b6442dd2e9684cf5e87d8338b5968f3b348636fc0be6d7850a381e3731a2bd",
-      "debian_snapshot": "20260824T000000Z",
-      "image": "tools/sdk.py image uboot-legacy u-boot"
-    },
-    "build_container_note": "packages/u-boot-rockchip-bsp/build.sh builds U-Boot in the uboot-legacy SDK above, with the toolchain it carries (tools/sdk.py makes the image offline from the download cache when it is missing)."
+    }
   },
   "busybox": {
     "package": "busybox-static",

@@ -1,15 +1,16 @@
 /*
- * U-Boot's own LZ4 decoder (lib/lz4_wrapper.c and lib/lz4.c of the RK3326 U-Boot source, unchanged
- * copies in u-boot/lib/ here) on the host.
+ * U-Boot's own LZ4 decoder (lib/lz4_wrapper.c and lib/lz4.c of U-Boot v2026.01, the source of both chips' loaders:
+ * unchanged copies in u-boot/ here) on the host.
  * image/common.py builds and runs it on every Image-lz4.uimg it puts on BOOT and
- * compares the output with the kernel (image/boot/bootini.py check_lz4_uimage).
+ * compares the output with the kernel (image/boot/rockchip.py and image/boot/extlinux.py).
  *
  *     decode PAYLOAD OUT_LIMIT OUTPUT
  *
  * PAYLOAD is the uImage's data (the LZ4 frame). OUT_LIMIT is the output room, as bootm gives
  * it (CONFIG_SYS_BOOTM_LEN). Writes what ulz4fn wrote to OUTPUT. Exit status 0 only if
- * ulz4fn returned 0: any other result makes bootm reset the board (common/bootm.c).
- * Build: cc -std=gnu99 -I tools/uboot-lz4-host -I tools/uboot-lz4-host/u-boot/lib -o decode decode.c
+ * ulz4fn returned 0: any other result makes bootm reset the board (boot/bootm.c).
+ * Build: cc -std=gnu99 -I tools/uboot-lz4-host -I tools/uboot-lz4-host/u-boot/include
+ *        -I tools/uboot-lz4-host/u-boot/lib -o decode decode.c
  */
 #include <stdio.h>
 #include <stdlib.h>

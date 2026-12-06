@@ -65,12 +65,13 @@ class TestWords(unittest.TestCase):
         record = common.load_test_words()
         names = set(record["words"])
         word = record["words"][0]
-        script = {"boot.ini": f"setenv bootargs root=/dev/mmcblk0p2 {word}=1\n".encode()}
+        name = "extlinux/extlinux.conf"
+        script = {name: f"LABEL x\n  APPEND root=/dev/mmcblk0p2 {word}=1\n".encode()}
         with self.assertRaises(BuildError):
             testkit.check_test_words(script, False, names)
-        self.assertEqual(testkit.check_test_words(script, True, names), {"boot.ini": [f"{word}=1"]})
-        self.assertEqual(testkit.check_test_words({"boot.ini": b"setenv bootargs quiet\n"}, False, names),
-                         {"boot.ini": []})
+        self.assertEqual(testkit.check_test_words(script, True, names), {name: [f"{word}=1"]})
+        self.assertEqual(testkit.check_test_words({name: b"LABEL x\n  APPEND quiet\n"}, False, names),
+                         {name: []})
 
 
 class TheRootIsTheBuilders(Tmp):

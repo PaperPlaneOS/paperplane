@@ -1,8 +1,8 @@
 {
-  "comment": "The RK3326 kernel recipe for tools/build_kernel.sh rk3326 <kernel>, read as chips/h700/kernel/kernels.json is (its comment). trees: the chip's own trees, chips/rk3326/kernel/dts/rk3326-pp-<tree>.dts, built as <tree>.dtb with every file of that folder beside them. g7 is the default on the A10 Mini V4 and the R36S. Its config is the resolved config: ROCKNIX's RK3326 config with PaperPlane's changes. U-Boot's trees (devices/<device>/u-boot-tree, the BSP's) and the generated panel and board includes are checked against each other by tests/unit/test_kernels.py.",
+  "comment": "The RK3326 kernel recipe for tools/build_kernel.sh rk3326 <kernel>, read as the H700's is; g7 is every RK3326 device's kernel, its config ROCKNIX's RK3326 config with PaperPlane's changes.",
   "format": 2,
   "chip": {
-    "family": "rk3326-bootini",
+    "family": "rk3326-extlinux",
     "dts_arch": "rockchip",
     "dts_prefix": "rk3326-pp-",
     "out_dir": "work/kernel-build/rk3326ml",

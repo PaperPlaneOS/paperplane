@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * PaperPlane, RK3326 mainline: the R36S V30's buttons, sticks, volume keys, backlight and LED.
- * Written by tools/rk3326ml_board.py from the device's 4.4 device tree,
+ * Taken from the device's 4.4 device tree as the vendor U-Boot loaded it,
  * rk3326-r36s-v30.dtb (SHA-256 b5c080edd9d540e251cffc3378617a6b9ad45363ade275dd00f35ddf4f65959a), value for value: /odroidgo3-joypad
- * and its pin group, /odroidgo3-keys, /backlight, /arkos4clone-leds. Do not edit: rerun the tool; the
- * kernel build checks this file against the DTB.
+ * and its pin group, /odroidgo3-keys, /backlight, /arkos4clone-leds.
  */
 
 / {

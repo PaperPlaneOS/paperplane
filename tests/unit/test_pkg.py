@@ -23,8 +23,7 @@ import pkg  # noqa: E402
 # Every package the images take from the build cache, and its outputs.
 BUILT = {"ppsntp": ["ppsntp"], "ppgrow": ["ppgrow"], "ppxferd": ["ppxferd"], "dropbear": ["dropbear", "dbclient-test"],
          "openssh-sftp": ["sftp-server"], "dosfstools": ["fsck.fat"], "busybox": ["busybox-boot", ".config"],
-         "wpa-supplicant": ["wpa_supplicant", "wpa_cli"],
-         "u-boot-rockchip-bsp": ["uboot.img", "u-boot.bin", "config"]}
+         "wpa-supplicant": ["wpa_supplicant", "wpa_cli"]}
 # Every package built per chip (build.chips: rk3326 and h700), the frontends': RetroArch and the libretro
 # cores, which the custom menu packs from the build cache (its scripts/stage_packages.py).
 CORES = {"libretro-gpsp": "gpsp_libretro.so", "libretro-gambatte": "gambatte_libretro.so",
@@ -65,12 +64,6 @@ class Recipes(unittest.TestCase):
             for s in pkg.sources(pkg.load(name)):
                 self.assertTrue(s["tree"] or pkg.fetch.HEX64.fullmatch(s["sha256"]), name)
 
-    def test_a_source_kept_where_it_is(self):
-        """U-Boot's source stays chips/rk3326/chip.json u_boot.source, a git tree pin."""
-        (src,) = pkg.sources(pkg.load("u-boot-rockchip-bsp"))
-        chip = load("chips/rk3326/chip.json")["u_boot"]["source"]
-        self.assertEqual((src["file"], src["tree"], src["sha256"]), (chip["file"], chip["tree"], chip["sha256"]))
-
     def test_every_output_pin_names_a_known_output(self):
         pins = pkg.pins()
         self.assertTrue(pins)
@@ -88,9 +81,6 @@ class Recipes(unittest.TestCase):
         self.assertEqual(sorted(locks["dropbear"]), ["dropbear"])
         self.assertEqual(sorted(locks["wpa-supplicant"]), ["wpa_cli", "wpa_supplicant"])
         self.assertEqual(sorted(locks["busybox"]), ["busybox-boot"])
-        self.assertEqual(sorted(locks["u-boot-rockchip-bsp"]), ["uboot.img"])
-        self.assertEqual(locks["u-boot-rockchip-bsp"]["uboot.img"][0],
-                         "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd")
 
     def test_linux_firmware_has_every_file_the_images_take(self):
         recipe = load("packages/linux-firmware/package.json")
@@ -333,8 +323,8 @@ class Locks(unittest.TestCase):
             self.assertEqual(locks.missing(locks.read(ROOT, rel), spec), [], rel)
 
     def test_a_value_in_both_is_refused(self):
-        self.edit(self.REL, lambda d: d["u_boot"]["variants"]["D"].update(sha256="0" * 64))
-        with self.assertRaisesRegex(locks.LockError, r"u_boot\.variants\.D\.sha256 is in the pins file and in its lock"):
+        self.edit(self.REL, lambda d: d["u_boot"]["variants"]["T2"].update(sha256="0" * 64))
+        with self.assertRaisesRegex(locks.LockError, r"u_boot\.variants\.T2\.sha256 is in the pins file and in its lock"):
             locks.read(self.root, self.REL)
         self.assertTrue(any("locked values in the pins file" in p for p in locks.check(self.root)))
 

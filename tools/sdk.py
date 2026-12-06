@@ -109,16 +109,6 @@ def build(sdk, name=None):
             with open(os.path.join(pins_dir, unit + ".sha256"), "w") as fh:
                 fh.write(pins_text(files))
             args += ["--build-context", f"{stage}-{unit}={files_dir}", "--build-context", f"{stage}-pins={pins_dir}"]
-        for key, pin in sorted((spec.get("files") or {}).items()):
-            d = os.path.join(tmp, "files", key)
-            os.makedirs(d)
-            r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "fetch.py"), "get", "--url", pin["url"],
-                                "--sha256", pin["sha256"], "--out", os.path.join(d, pin["file"])], stderr=sys.stderr)
-            if r.returncode:
-                raise SdkError(f"sdk/{sdk}: {pin['file']} is not in the download cache")
-            with open(os.path.join(d, key + ".sha256"), "w") as fh:
-                fh.write(f"{pin['sha256']}  {pin['file']}\n")
-            args += ["--build-context", f"{key}={d}"]
         if not name:
             args += ["--target", "sdk"]
         args += ["-t", image, "-f", os.path.join(folder, "Dockerfile"), folder]

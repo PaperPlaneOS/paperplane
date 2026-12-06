@@ -80,7 +80,7 @@ class Differences(unittest.TestCase):
         want = {
             "rk3326": {"name", "title", "display.backlight_fallback", "display.rotation_degrees", "display.width_px",
                        "display.height_px", "capabilities.sticks", "boot.kernel_args", "wireless.chip",
-                       "wireless.usb_id", "wireless.firmware_files", "u_boot_dtb", "boot_files"},
+                       "wireless.usb_id", "wireless.firmware_files", "boot_files"},
             # The H700 stick models' gamepad is another input device (the joypad driver: its name, its identity, L3, R3
             # and the four axes).
             "h700": {"name", "title", "memory.type", "memory.vdd_dram_mv", "display.panels", "display.width_px",
@@ -97,8 +97,8 @@ class Differences(unittest.TestCase):
                 for b in data:
                     la, lb = leaves(a), leaves(b)
                     differ |= {k for k in set(la) | set(lb) if la.get(k) != lb.get(k)}
-            # u_boot_dtb and boot_files: whole per-device sections.
-            differ = {("u_boot_dtb" if k.startswith("u_boot_dtb.") else "boot_files" if k.startswith("boot_files.")
+            # boot_files: a whole per-device section.
+            differ = {("boot_files" if k.startswith("boot_files.")
                        else "display.panels" if k.startswith("display.panels") else k) for k in differ}
             with self.subTest(chip=chip):
                 self.assertEqual(differ, want[chip])

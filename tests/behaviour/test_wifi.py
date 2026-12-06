@@ -37,7 +37,7 @@ def load(name, rel):
     return module
 
 
-builder = load("image.boot.bootini", "image/boot/bootini.py")
+builder = load("image.boot.rockchip", "image/boot/rockchip.py")
 sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 import scratch_data  # noqa: E402  (the device data)
 import lifeline  # noqa: E402  (a container that ends with this process)

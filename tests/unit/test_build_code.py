@@ -25,7 +25,7 @@ TOOLS = os.path.join(ROOT, "tools")
 sys.path.insert(0, TOOLS)
 import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
 # image/common.py FAMILIES: each family's boot module (image/boot/).
-FAMILIES = {"rk3326-bootini": "image/boot/bootini.py", "h700-extlinux": "image/boot/extlinux.py"}
+FAMILIES = {"rk3326-extlinux": "image/boot/rockchip.py", "h700-extlinux": "image/boot/extlinux.py"}
 
 # In the build's own process: build, then name the repository's Python files it imported and what the id covers.
 PROBE = """
@@ -112,15 +112,15 @@ class BuildCode(unittest.TestCase):
         # a fake device). Refused: no pins, another device's pins, a missing file, a name outside manifest/.
         probe = ("import os, sys\nsys.dont_write_bytecode = True\nsys.path.insert(0, os.path.join(sys.argv[1], 'tools'))\n"
                  "import build_image\nbuild_image.DEVICES_DIR = os.path.join(sys.argv[2], 'devices')\n"
-                 "from image.boot import bootini, extlinux\n"
-                 "extlinux.REPO_ROOT = bootini.REPO_ROOT = sys.argv[2]\n"
+                 "from image.boot import rockchip, extlinux\n"
+                 "extlinux.REPO_ROOT = rockchip.REPO_ROOT = sys.argv[2]\n"
                  "try:\n    m = build_image.select(sys.argv[3])\nexcept build_image.common.BuildError:\n    pass\n"
                  "else:\n    print('PINS', m.FAMILY, m.MANIFEST, m.load_pins()['device']['path'])\n"
                  "sys.exit(build_image.main(['--device', sys.argv[3], '--help']))\n")
         # The H700 family's pins are a device part and the chip part it names.
-        real = {"h700-extlinux": "rg-sp-image-inputs.json", "rk3326-bootini": "a10mini-v4-image-inputs.json"}
+        real = {"h700-extlinux": "rg-sp-image-inputs.json", "rk3326-extlinux": "a10mini-v4-image-inputs.json"}
         # device.json names the chip, whose chip.json names the family.
-        chips = {"h700-extlinux": "h700", "rk3326-bootini": "rk3326"}
+        chips = {"h700-extlinux": "h700", "rk3326-extlinux": "rk3326"}
         cases = {  # device: (device.json, refusal or None)
             "other-h700": ({"chip": "h700", "pins": "manifest/other-h700.json"}, None),
             "other-rk3326": ({"chip": "rk3326", "pins": "manifest/other-rk3326.json"}, None),
