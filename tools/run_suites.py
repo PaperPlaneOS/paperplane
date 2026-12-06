@@ -21,12 +21,32 @@ from the repository's root), and optionally "env" ({repo}, {base} and {out} expa
 "layer", "unittest", "shards", "fast_shards", "full_only", "exclude", "lock" (jobs with the same lock never run at
 once), "alone" (runs with no other job: the timing tests) and "slots" (how many of -j it takes).
 
-Every job runs in a session of its own, and every process it started ends with it (Tracker)."""
+A step or job may also have "limit" (seconds: a few times its usual time; past it the job is ended as TIMEOUT,
+with its processes and its Docker containers), "needs" and "uses" (names of "inputs"). "inputs" (top level):
+{"name": {"paths": [...], "build": "the command that makes them"}}, the built files that are not in git and that no
+prepare step makes; a path is relative to the repository and may name an environment variable ($NAME). Before
+anything runs, the preflight checks the selected steps' and jobs' inputs: a missing "needs" input stops the run at
+once (exit status 3), listing each missing path and its build command; a missing "uses" input only warns (its tests
+skip), or stops the run too with PP_TEST_NEED_BUILDS=1.
+
+  --preflight      the preflight only;  --no-preflight   none
+  --fail-fast      the first failed or timed-out step or job stops the run: the running ones are ended (STOPPED),
+                   the rest not started, and the failed one's log tail is printed
+  --limit-scale F  every "limit" times F (0: no limits), for a slow or busy host
+
+Each step's and job's result line is printed as it ends and appended to <out>/progress.txt (a watcher can tail it).
+
+Every job runs in a session of its own, and every process it started ends with it (Tracker). Its Docker containers
+too: the job's PATH starts with a docker wrapper that labels every container it creates with the job (LABEL), and
+those still running when the job ends, or when it is ended, are stopped (never removed or pruned)."""
 import argparse
 import importlib.util
 import json
 import os
+import re
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -46,10 +66,71 @@ def expand(value, repo, out=""):
 def load(repo):
     with open(os.path.join(repo, "tests", "suites.json")) as fh:
         spec = json.load(fh)
+    inputs = spec.setdefault("inputs", {})
+    for name, inp in inputs.items():
+        if not inp.get("paths") or not inp.get("build"):
+            raise SystemExit(f"run_suites: input {name}: needs \"paths\" and \"build\"")
     for item in spec.get("prepare", []) + spec["jobs"]:
         if item.get("tier", "full") not in TIERS + ("manual",):
             raise SystemExit(f"run_suites: {item['name']}: tier must be fast, full or manual")
+        for name in item.get("needs", []) + item.get("uses", []):
+            if name not in inputs:
+                raise SystemExit(f"run_suites: {item['name']}: no input {name!r} in \"inputs\"")
+        if "limit" in item and not (isinstance(item["limit"], (int, float)) and item["limit"] > 0):
+            raise SystemExit(f"run_suites: {item['name']}: limit must be a number of seconds")
     return spec
+
+
+# ---- the preflight: the built inputs the selected steps and jobs read ----
+
+VAR = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?")
+
+
+def input_path(path, repo):
+    """The path made absolute (None if it names an environment variable that is not set) and the unset names."""
+    unset = [v for v in VAR.findall(path) if not os.environ.get(v)]
+    if unset:
+        return None, unset
+    return os.path.join(repo, os.path.expandvars(expand(path, repo))), []
+
+
+def preflight(spec, repo, items):
+    """[(input name, kind, [missing path or unset variable], [step or job names])] for the inputs of items that are
+    missing. kind is "needs" or "uses"; with PP_TEST_NEED_BUILDS=1 every input counts as "needs"."""
+    strict = os.environ.get("PP_TEST_NEED_BUILDS") == "1"
+    wanted = {}
+    for item in items:
+        for kind in ("needs", "uses"):
+            for name in item.get(kind, []):
+                was, users = wanted.get(name, ("uses", []))
+                hard = strict or kind == "needs" or was == "needs"
+                wanted[name] = ("needs" if hard else "uses", users + [item["name"]])
+    missing = []
+    for name, (kind, users) in wanted.items():
+        gone = []
+        for path in spec["inputs"][name]["paths"]:
+            full, unset = input_path(path, repo)
+            if unset:
+                gone += [f"{path} (${v} is not set)" for v in unset]
+            elif not os.path.exists(full):
+                gone.append(path)
+        if gone:
+            missing.append((name, kind, gone, sorted(set(users))))
+    return missing
+
+
+def preflight_report(spec, missing):
+    lines = []
+    for kind, head in (("needs", "missing, the run cannot pass without them"),
+                       ("uses", "missing, the tests that read them skip")):
+        group = [m for m in missing if m[1] == kind]
+        if group:
+            lines.append(f"run_suites: preflight: built inputs {head}:")
+        for name, _, gone, users in group:
+            lines.append(f"  {name} (for {', '.join(users)})")
+            lines += [f"    missing: {path}" for path in gone]
+            lines.append(f"    build:   {spec['inputs'][name]['build']}")
+    return "\n".join(lines)
 
 
 def in_tier(item, tier, only=()):
@@ -228,8 +309,54 @@ class Tracker:
                 pass
         return list(names.values())
 
+    def commands(self, root):
+        """The command lines of the job's processes now running (its own first)."""
+        self.scan()
+        with self.lock:
+            pids = [root] + list(self.roots.get(root, {}))
+        r = subprocess.run(["ps", "-o", "command=", "-p", ",".join(map(str, pids))], capture_output=True, text=True)
+        return r.stdout.splitlines()
+
 
 TRACKER = Tracker()
+
+
+# ---- the jobs' Docker containers ----
+
+LABEL = "org.paperplane.run-suites.job"
+DOCKER = shutil.which("docker")
+# The job's docker: labels each container it creates (docker run, create, container run, container create) with the
+# job, and marks the job as one that used Docker. Global options before the command pass through unlabelled.
+WRAPPER = """#!/bin/sh
+: > {used}
+case ${{1:-}} in
+run | create) c=$1; shift; exec {docker} "$c" --label {label} "$@" ;;
+container) case ${{2:-}} in run | create) c=$2; shift 2; exec {docker} container "$c" --label {label} "$@" ;; esac ;;
+esac
+exec {docker} "$@"
+"""
+NAMED = re.compile(r"(?:^|\s)--name(?:=|\s+)([A-Za-z0-9][A-Za-z0-9_.-]*)")
+
+
+def containers(label, names=()):
+    """The IDs of the running containers with the job's label or one of the names."""
+    ids = set()
+    for f in [f"label={LABEL}={label}"] + [f"name=^/?{re.escape(n)}$" for n in names]:
+        try:
+            r = subprocess.run([DOCKER, "ps", "-q", "--filter", f], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        ids.update(r.stdout.split())
+    return sorted(ids)
+
+
+def stop_containers(ids):
+    """docker stop: SIGTERM, then SIGKILL after 2 s. A container started with --rm goes away with it."""
+    if ids:
+        try:
+            subprocess.run([DOCKER, "stop", "-t", "2", *ids], capture_output=True, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 
 # ---- the jobs ----
@@ -242,8 +369,11 @@ class Job:
         self.slots = item.get("slots", 1)
         self.alone = item.get("alone", False)
         self.lock = item.get("lock")
+        self.limit = None
         self.rc = self.secs = None
+        self.ended_as = None  # "TIMEOUT" (past its limit) or "STOPPED" (--fail-fast, or the runner was stopped)
         self.leftover = []
+        self.stopped = []  # the containers stopped
 
     def argv(self, weights):
         argv = [expand(a, self.repo) for a in self.item["argv"]]
@@ -261,6 +391,16 @@ class Job:
         # The job's own temporary folder: its tests' temp files, stand-ins included, live there (Tracker.end).
         tmpdir = tempfile.mkdtemp(prefix="pps-" + "".join(c if c.isalnum() else "-" for c in self.name)[:24] + "-")
         env["TMPDIR"] = tmpdir + "/"
+        label = f"{os.getpid()}.{os.path.basename(tmpdir)}"
+        used = os.path.join(tmpdir, ".run-suites-bin", "used")
+        if DOCKER:
+            os.mkdir(os.path.dirname(used))
+            wrapper = os.path.join(os.path.dirname(used), "docker")
+            with open(wrapper, "w") as fh:
+                fh.write(WRAPPER.format(docker=shlex.quote(DOCKER), label=shlex.quote(f"{LABEL}={label}"),
+                                        used=shlex.quote(used)))
+            os.chmod(wrapper, 0o755)
+            env["PATH"] = os.path.dirname(used) + os.pathsep + env.get("PATH", os.defpath)
         t0 = time.monotonic()
         with open(self.log, "w") as fh:
             fh.write(f"== {self.name}: {' '.join(self.argv(weights))}\n")
@@ -268,24 +408,90 @@ class Job:
             p = subprocess.Popen(self.argv(weights), cwd=self.repo, env=env, stdout=fh, stderr=subprocess.STDOUT,
                                  stdin=subprocess.DEVNULL, start_new_session=True)
             TRACKER.add(p.pid)
+            ending = False
             try:
-                self.rc = p.wait()
+                while True:
+                    try:
+                        self.rc = p.wait(timeout=0.2)
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+                    if self.ended_as is None and self.limit and time.monotonic() - t0 >= self.limit:
+                        self.ended_as = "TIMEOUT"
+                    if self.ended_as and not ending:
+                        ending = True
+                        self.end(p, fh, label, time.monotonic() - t0)
             finally:
+                if DOCKER and os.path.exists(used):
+                    left = containers(label)
+                    if left:
+                        stop_containers(left)
+                        self.stopped += left
+                        fh.write(f"\n== {self.name}: stopped {len(left)} container(s) left running after the job: "
+                                 f"{' '.join(left)}\n")
                 self.leftover = TRACKER.end(p.pid, tmpdir)
                 shutil.rmtree(tmpdir, ignore_errors=True)
             if self.leftover:
-                fh.write(f"== {self.name}: ended {len(self.leftover)} process(es) left running after the job:\n")
+                fh.write(f"\n== {self.name}: ended {len(self.leftover)} process(es) left running after the job:\n")
                 fh.writelines(f"   {line}\n" for line in self.leftover)
         self.secs = time.monotonic() - t0
         return self.rc
 
+    def end(self, p, fh, label, secs):
+        """Ends the running job (TIMEOUT or STOPPED): its containers first, so that their docker clients return, then
+        its process group, SIGTERM and after 3 s SIGKILL. Tracker.end then ends whatever left the group."""
+        why = f"past its limit of {self.limit:.0f}s" if self.ended_as == "TIMEOUT" else "stopped by the runner"
+        fh.write(f"\n== {self.name}: {self.ended_as} after {secs:.0f}s ({why}): ending it\n")
+        fh.flush()
+        if DOCKER:
+            names = set()
+            for cmd in TRACKER.commands(p.pid):
+                if "docker" in cmd and (" run " in cmd or " create " in cmd):
+                    names.update(NAMED.findall(cmd))
+            ids = containers(label, sorted(names))
+            stop_containers(ids)
+            self.stopped += ids
+            if ids:
+                fh.write(f"\n== {self.name}: stopped {len(ids)} container(s): {' '.join(ids)}\n")
+                fh.flush()
+        for sig, wait in ((signal.SIGTERM, 3), (signal.SIGKILL, 0)):
+            try:
+                os.killpg(p.pid, sig)
+            except OSError:
+                return
+            try:
+                p.wait(timeout=wait or None)
+                return
+            except subprocess.TimeoutExpired:
+                pass
+
+    def failed(self):
+        return self.ended_as is not None or self.rc != 0
+
     def leftover_note(self):
-        return f" [ended {len(self.leftover)} leftover process(es), see the log]" if self.leftover else ""
+        note = f" [ended {len(self.leftover)} leftover process(es), see the log]" if self.leftover else ""
+        if self.stopped:
+            note += f" [stopped {len(self.stopped)} container(s), see the log]"
+        return note
+
+    def line(self):
+        """The job's result line: name rc=<exit status, TIMEOUT or STOPPED> <seconds>s <the log's result line>."""
+        if self.secs is None:
+            return f"{self.name} not run (the run stopped first)"
+        limit = f" (limit {self.limit:.0f}s)" if self.ended_as == "TIMEOUT" else ""
+        return f"{self.name} rc={self.ended_as or self.rc} {self.secs:.0f}s{limit} {self.result_line()}{self.leftover_note()}"
+
+    def tail(self, n=40):
+        try:
+            with open(self.log, errors="replace") as fh:
+                return fh.readlines()[-n:]
+        except OSError:
+            return []
 
     def result_line(self):
         try:
             with open(self.log, errors="replace") as fh:
-                lines = [l.strip() for l in fh if l.strip()]
+                lines = [l.strip() for l in fh if l.strip() and not l.startswith(f"== {self.name}:")]
         except OSError:
             return ""
         for line in reversed(lines):
@@ -331,11 +537,32 @@ def main(argv):
     ap.add_argument("--no-alone", action="store_true", help="leave out the timing jobs (\"alone\"): for a run beside "
                                                              "other work; run them by --only on a quiet host")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--fail-fast", action="store_true", help="the first failed or timed-out step or job stops the run")
+    ap.add_argument("--limit-scale", type=float, default=1.0, help="every job's time limit times this (0: no limits)")
+    pf = ap.add_mutually_exclusive_group()
+    pf.add_argument("--preflight", action="store_true", help="only check the built inputs the selected jobs read")
+    pf.add_argument("--no-preflight", action="store_true", help="do not check them")
     args = ap.parse_args(argv)
     repo = os.path.abspath(args.repo)
     spec = load(repo)
     out = os.path.abspath(args.out or os.path.join(repo, spec.get("out", "out/suites"), args.tier))
     args.j = args.j or spec.get("j", 8)
+    only = set(filter(None, args.only.split(",")))
+    steps = [s for s in spec.get("prepare", []) if in_tier(s, args.tier)]
+    items = [j for j in spec["jobs"] if in_tier(j, args.tier, only) and (not only or j["name"] in only)
+             and (not args.layer or layer_of(j) == args.layer) and not (args.no_alone and j.get("alone"))]
+    if only - {j["name"] for j in spec["jobs"]}:
+        raise SystemExit(f"run_suites: no such job: {', '.join(sorted(only - {j['name'] for j in spec['jobs']}))}")
+    if not args.no_preflight and not args.list:
+        missing = preflight(spec, repo, steps + items)
+        if missing:
+            print(preflight_report(spec, missing), file=sys.stderr, flush=True)
+        if any(m[1] == "needs" for m in missing):
+            print("run_suites: preflight FAILED: nothing was run", file=sys.stderr)
+            return 3
+        if args.preflight:
+            print(f"run_suites: preflight OK ({len(steps)} steps, {len(items)} jobs)")
+            return 0
     os.makedirs(out, exist_ok=True)
     times_path = os.path.join(out, "times.json")
     try:
@@ -343,12 +570,6 @@ def main(argv):
             last = json.load(fh)
     except (OSError, ValueError):
         last = {}
-    only = set(filter(None, args.only.split(",")))
-    steps = [s for s in spec.get("prepare", []) if in_tier(s, args.tier)]
-    items = [j for j in spec["jobs"] if in_tier(j, args.tier, only) and (not only or j["name"] in only)
-             and (not args.layer or layer_of(j) == args.layer) and not (args.no_alone and j.get("alone"))]
-    if only - {j["name"] for j in spec["jobs"]}:
-        raise SystemExit(f"run_suites: no such job: {', '.join(sorted(only - {j['name'] for j in spec['jobs']}))}")
     jobs = []
     for item in items:
         # "fast_shards": the fast tier's count; "full_only": classes the fast tier leaves out (run as a shard of 1).
@@ -364,78 +585,131 @@ def main(argv):
         for j in jobs:
             print(f"{j.item.get('tier', 'full'):6} {layer_of(j.item) or '-':11} {j.name}")
         return 0
+    prepared = [Job(s, repo, out) for s in steps]
+    for job in prepared + jobs:
+        if job.item.get("limit") and args.limit_scale > 0:
+            job.limit = job.item["limit"] * args.limit_scale
     # A job that runs alone first (while nothing else has started), then the rest longest first.
     jobs.sort(key=lambda j: (not j.alone, -last.get("jobs", {}).get(j.name, 0)))
     t_start = time.monotonic()
     summary = []
-    failed = False
-    # The prepare steps at once (each is one build of its own), all before any job.
-    prepared = [Job(s, repo, out) for s in steps]
-    threads = [threading.Thread(target=step.run, args=("",)) for step in prepared]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    for step in prepared:
-        summary.append(f"prepare {step.name} rc={step.rc} {step.secs:.0f}s {step.result_line()}")
-        print(summary[-1], flush=True)
-        failed = failed or step.rc != 0
-    if not failed:
-        lock = threading.Condition()
-        free = [max(1, args.j)]
-        running = [0]
-        alone_running = [False]
-        locks = set()
+    lock = threading.Condition()
+    running = set()
+    state = {"stop": None, "first": None}  # why the run stops early ("--fail-fast", a signal), the first failure
+    progress_path = os.path.join(out, "progress.txt")
+    with open(progress_path, "w") as fh:
+        fh.write(f"== tier={args.tier} -j {args.j}: {len(prepared)} steps, {len(jobs)} jobs, started "
+                 f"{time.strftime('%Y-%m-%d %H:%M:%S')}\n")
 
-        def worker(job):
-            job.run(times_path if os.path.exists(times_path) else "")
+    def progress(line):
+        """Prints a result line as its step or job ends and appends it to progress.txt (under lock)."""
+        print(line, flush=True)
+        with open(progress_path, "a") as fh:
+            fh.write(line + "\n")
+
+    def stop_all(why):
+        """Ends every running step or job (STOPPED); none starts after this (under lock)."""
+        if state["stop"] is None:
+            state["stop"] = why
+            for job in running:
+                if job.ended_as is None:
+                    job.ended_as = "STOPPED"
+            lock.notify_all()
+
+    def finished(job, prefix=""):
+        """A step or job has ended (under lock): its line, and with --fail-fast the run stops at its failure."""
+        running.discard(job)
+        progress(prefix + job.line())
+        if job.failed() and job.ended_as != "STOPPED" and state["first"] is None:
+            state["first"] = job
+            if args.fail_fast:
+                stop_all("--fail-fast")
+        lock.notify_all()
+
+    def on_signal(signum, _frame):
+        with lock:
+            stop_all(signal.Signals(signum).name)
+
+    old_handlers = {sig: signal.signal(sig, on_signal) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    failed = False
+    try:
+        # The prepare steps at once (each is one build of its own), all before any job.
+        def prepare(step):
+            step.run("")
             with lock:
-                free[0] += job.slots
-                running[0] -= 1
-                alone_running[0] = alone_running[0] and not job.alone
-                locks.discard(job.lock)
-                line = f"{job.name} rc={job.rc} {job.secs:.0f}s {job.result_line()}{job.leftover_note()}"
-                print(line, flush=True)
-                lock.notify_all()
+                finished(step, "prepare ")
 
         threads = []
-        pending = list(jobs)
         with lock:
-            while pending:
-                pick = None
-                for j in pending:
-                    if alone_running[0]:
-                        break
-                    if j.lock and j.lock in locks:
-                        continue
-                    if j.alone and running[0] == 0:
-                        pick = j
-                        break
-                    if not j.alone and free[0] >= min(j.slots, args.j):
-                        pick = j
-                        break
-                if pick is None:
-                    lock.wait()
-                    continue
-                pending.remove(pick)
-                free[0] -= pick.slots
-                running[0] += 1
-                alone_running[0] = pick.alone
-                if pick.lock:
-                    locks.add(pick.lock)
-                t = threading.Thread(target=worker, args=(pick,))
-                t.start()
-                threads.append(t)
+            for step in prepared:
+                running.add(step)
+                threads.append(threading.Thread(target=prepare, args=(step,)))
+                threads[-1].start()
         for t in threads:
             t.join()
-        for job in sorted(jobs, key=lambda j: j.name):
-            summary.append(f"{job.name} rc={job.rc} {job.secs:.0f}s {job.result_line()}{job.leftover_note()}")
-            failed = failed or job.rc != 0
+        for step in prepared:
+            summary.append("prepare " + step.line())
+            failed = failed or step.failed()
+        if not failed and state["stop"] is None:
+            free = [max(1, args.j)]
+            alone_running = [False]
+            locks = set()
+
+            def worker(job):
+                job.run(times_path if os.path.exists(times_path) else "")
+                with lock:
+                    free[0] += job.slots
+                    alone_running[0] = alone_running[0] and not job.alone
+                    locks.discard(job.lock)
+                    finished(job)
+
+            threads = []
+            pending = list(jobs)
+            with lock:
+                while pending and state["stop"] is None:
+                    pick = None
+                    for j in pending:
+                        if alone_running[0]:
+                            break
+                        if j.lock and j.lock in locks:
+                            continue
+                        if j.alone and not running:
+                            pick = j
+                            break
+                        if not j.alone and free[0] >= min(j.slots, args.j):
+                            pick = j
+                            break
+                    if pick is None:
+                        lock.wait(1)
+                        continue
+                    pending.remove(pick)
+                    free[0] -= pick.slots
+                    running.add(pick)
+                    alone_running[0] = pick.alone
+                    if pick.lock:
+                        locks.add(pick.lock)
+                    t = threading.Thread(target=worker, args=(pick,))
+                    t.start()
+                    threads.append(t)
+            for t in threads:
+                t.join()
+            for job in sorted(jobs, key=lambda j: j.name):
+                summary.append(job.line())
+                failed = failed or job.failed()
+    finally:
+        for sig, handler in old_handlers.items():
+            signal.signal(sig, handler)
+    failed = failed or state["stop"] is not None
+    if state["first"] is not None and state["stop"] == "--fail-fast":
+        first = state["first"]
+        print(f"run_suites: --fail-fast: {first.name} {first.ended_as or 'failed'}; the end of {first.log}:")
+        sys.stdout.writelines("  | " + line for line in first.tail())
+        sys.stdout.flush()
     wall = time.monotonic() - t_start
     summary.append(f"tier={args.tier} wall={wall:.0f}s -j {args.j} {'FAILED' if failed else 'ALL OK'}")
     with open(os.path.join(out, "summary.txt"), "w") as fh:
         fh.write("\n".join(summary) + "\n")
-    print(summary[-1])
+    progress(summary[-1] + (f" (stopped: {state['stop']})" if state["stop"] else ""))
     if not failed:
         new = {"jobs": dict(last.get("jobs", {})), "tests": dict(last.get("tests", {}))}
         for job in jobs:

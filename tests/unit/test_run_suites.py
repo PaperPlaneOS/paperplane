@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-"""tools/run_suites.py: every process a job starts ends with the job. Run with: python3 -I tests/unit/test_run_suites.py
+"""tools/run_suites.py: every process a job starts ends with the job; a job past its time limit ends as TIMEOUT, with
+its Docker containers; --fail-fast stops the run at the first failure; the preflight stops a run whose built inputs
+are missing before anything runs; progress.txt has each result line as it comes. And this repository's
+tests/suites.json: every step and job has a time limit, and the image builders' work/ inputs are preflight inputs.
+Run with: python3 -I tests/unit/test_run_suites.py
 
 A test's stand-ins once outlived it for hours, two of them spinning at 100 % CPU and deaf to SIGTERM,
 which slowed every timing test after them. Here one job leaves three behind: one in its own process group that
 ignores SIGTERM, one in a session of its own (out of the job's process group), and an orphan of an orphan.
 A second job runs a stand-in from its TMPDIR, detached at once: found by that path. After the run none of
 them is left, the jobs' logs name them and their summary lines say so."""
+import glob
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -99,6 +106,253 @@ class LeftoversEnd(unittest.TestCase):
         with open(os.path.join(self.repo, "out", "fast", "detached.log")) as fh:
             self.assertRegex(fh.read(), r"left running after the job:\n(   .*\n)*   \d+ sh \S+/stub-\S+/spin\.sh\n")
         self.assertRegex(r.stdout, r"detached rc=0 \d+s OK \[ended [1-9] leftover process\(es\), see the log\]")
+
+
+def make_repo(spec, files=None):
+    """A repository of the runner's shape in a temporary folder: tests/suites.json and the given files."""
+    repo = tempfile.mkdtemp(prefix="pp-runner-")
+    os.makedirs(os.path.join(repo, "tests"))
+    with open(os.path.join(repo, "tests", "suites.json"), "w") as fh:
+        json.dump(spec, fh)
+    for rel, text in (files or {}).items():
+        os.makedirs(os.path.dirname(os.path.join(repo, rel)), exist_ok=True)
+        with open(os.path.join(repo, rel), "w") as fh:
+            fh.write(text)
+    return repo
+
+
+def run(repo, *args, env=None, timeout=90):
+    t0 = time.monotonic()
+    r = subprocess.run([sys.executable, "-I", RUNNER, "--repo", repo, "--tier", "fast", *args], capture_output=True,
+                       text=True, timeout=timeout, env=env)
+    return r, time.monotonic() - t0
+
+
+def job(name, script, **kw):
+    return dict(name=name, tier="fast", argv=["sh", "-c", script], **kw)
+
+
+class TimeLimit(unittest.TestCase):
+    def setUp(self):
+        self.repo = make_repo({"j": 3, "out": "out", "jobs": [
+            job("slow", f"echo started; sleep {MARK}.5", limit=2),
+            job("quick", "echo OK", limit=30)]})
+
+    def tearDown(self):
+        for line in left(MARK):
+            os.kill(int(line.split()[0]), 9)
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def test_a_job_past_its_limit_ends_as_timeout(self):
+        r, secs = run(self.repo)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertLess(secs, 15)
+        self.assertRegex(r.stdout, r"slow rc=TIMEOUT [2-9]s \(limit 2s\) ")
+        self.assertRegex(r.stdout, r"quick rc=0 \d+s OK\n")
+        self.assertEqual(left(MARK), [])
+        with open(os.path.join(self.repo, "out", "fast", "slow.log")) as fh:
+            self.assertIn("== slow: TIMEOUT after 2s (past its limit of 2s): ending it", fh.read())
+        with open(os.path.join(self.repo, "out", "fast", "summary.txt")) as fh:
+            self.assertTrue(fh.read().rstrip().endswith("FAILED"))
+
+    def test_the_limit_scales_and_zero_turns_it_off(self):
+        spec = {"out": "out", "jobs": [job("a", "sleep 1.5; echo OK", limit=1)]}
+        with open(os.path.join(self.repo, "tests", "suites.json"), "w") as fh:
+            json.dump(spec, fh)
+        r, _ = run(self.repo, "--limit-scale", "3")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        r, _ = run(self.repo, "--limit-scale", "0")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        r, _ = run(self.repo)
+        self.assertRegex(r.stdout, r"a rc=TIMEOUT 1s \(limit 1s\)")
+
+    def test_progress_has_each_line_as_it_comes(self):
+        r, _ = run(self.repo)
+        with open(os.path.join(self.repo, "out", "fast", "progress.txt")) as fh:
+            lines = fh.read().splitlines()
+        self.assertRegex(lines[0], r"^== tier=fast -j 3: 0 steps, 2 jobs, started ")
+        # quick ends first, then slow at its limit; the last line is the run's.
+        self.assertRegex(lines[1], r"^quick rc=0 ")
+        self.assertRegex(lines[2], r"^slow rc=TIMEOUT ")
+        self.assertRegex(lines[3], r"^tier=fast wall=\d+s -j 3 FAILED$")
+
+
+def docker_image():
+    """The musl SDK's image (tools/sdk.py), if Docker runs and has it; else None."""
+    if not shutil.which("docker"):
+        return None
+    tag = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "sdk.py"), "tag", "musl"],
+                         capture_output=True, text=True).stdout.strip()
+    ok = tag and subprocess.run(["docker", "image", "inspect", tag], capture_output=True).returncode == 0
+    return tag if ok else None
+
+
+IMAGE = docker_image()
+
+
+def containers_running(text):
+    """The running containers whose command has text."""
+    out = subprocess.run(["docker", "ps", "--no-trunc", "--format", "{{.ID}} {{.Command}}"], capture_output=True,
+                         text=True).stdout
+    return [l for l in out.splitlines() if text in l]
+
+
+@unittest.skipUnless(IMAGE, "needs Docker and the musl SDK's image (tools/sdk.py image musl)")
+class Containers(unittest.TestCase):
+    """A job's containers end with it: by the label the job's docker adds, or by --name when the job's PATH lost
+    the runner's docker."""
+
+    def setUp(self):
+        self.name = f"pp-run-suites-test-{os.getpid()}"
+        drun = f"docker run --rm --pull=never --network none --platform linux/arm64"
+        self.repo = make_repo({"j": 3, "out": "out", "jobs": [
+            job("named", f"PATH=/usr/bin:/bin:/usr/local/bin:$PATH {drun} --name {self.name} {IMAGE} sleep {MARK}1",
+                limit=6),
+            job("labelled", f"{drun} {IMAGE} sleep {MARK}2", limit=6),
+            job("detached", f"{drun} -d {IMAGE} sleep {MARK}3 >/dev/null; echo OK", limit=60)]})
+
+    def tearDown(self):
+        for mark in (1, 2, 3):
+            for line in containers_running(f"sleep {MARK}{mark}"):
+                subprocess.run(["docker", "stop", "-t", "0", line.split()[0]], capture_output=True)
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def test_a_jobs_containers_are_stopped_with_it(self):
+        r, secs = run(self.repo, timeout=120)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertLess(secs, 40)
+        self.assertRegex(r.stdout, r"named rc=TIMEOUT \d+s \(limit 6s\) .*\[stopped 1 container\(s\), see the log\]")
+        self.assertRegex(r.stdout, r"labelled rc=TIMEOUT \d+s \(limit 6s\) .*\[stopped 1 container\(s\)")
+        self.assertRegex(r.stdout, r"detached rc=0 \d+s OK \[stopped 1 container\(s\), see the log\]")
+        # docker stop's container is gone (--rm) within a moment.
+        end = time.time() + 10
+        while any(containers_running(f"sleep {MARK}{k}") for k in (1, 2, 3)) and time.time() < end:
+            time.sleep(0.2)
+        for k in (1, 2, 3):
+            self.assertEqual(containers_running(f"sleep {MARK}{k}"), [], k)
+
+
+class FailFast(unittest.TestCase):
+    def setUp(self):
+        self.repo = make_repo({"j": 2, "out": "out", "jobs": [
+            job("bad", "sleep 1; echo boom-detail; exit 3"),
+            job("long", f"sleep {MARK}.6"),
+            job("waiting", "echo OK")]})
+
+    def tearDown(self):
+        for line in left(MARK):
+            os.kill(int(line.split()[0]), 9)
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def test_the_first_failure_stops_the_run(self):
+        r, secs = run(self.repo, "--fail-fast")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertLess(secs, 15)
+        self.assertRegex(r.stdout, r"bad rc=3 \d+s boom-detail")
+        self.assertRegex(r.stdout, r"long rc=STOPPED \d+s ")
+        self.assertIn("run_suites: --fail-fast: bad failed; the end of ", r.stdout)
+        self.assertIn("  | boom-detail\n", r.stdout)
+        self.assertRegex(r.stdout, r"tier=fast wall=\d+s -j 2 FAILED \(stopped: --fail-fast\)")
+        self.assertEqual(left(MARK), [])
+        with open(os.path.join(self.repo, "out", "fast", "summary.txt")) as fh:
+            self.assertIn("waiting not run (the run stopped first)\n", fh.read())
+
+    def test_without_it_every_job_runs(self):
+        spec = {"j": 2, "out": "out", "jobs": [job("bad", "exit 3"), job("short", "sleep 1; echo OK"),
+                                               job("waiting", "echo OK")]}
+        with open(os.path.join(self.repo, "tests", "suites.json"), "w") as fh:
+            json.dump(spec, fh)
+        r, _ = run(self.repo)
+        self.assertEqual(r.returncode, 1)
+        self.assertRegex(r.stdout, r"short rc=0 \d+s OK")
+        self.assertRegex(r.stdout, r"waiting rc=0 \d+s OK")
+
+
+class Preflight(unittest.TestCase):
+    def setUp(self):
+        self.repo = make_repo({"out": "out", "inputs": {
+            "thing": {"paths": ["out/thing/bin", "out/thing/data"], "build": "make thing"},
+            "setting": {"paths": ["$PP_RUN_SUITES_TEST_TREE/root"], "build": "set PP_RUN_SUITES_TEST_TREE"}},
+            "prepare": [dict(job("step", "echo OK"), needs=["thing"])],
+            "jobs": [job("a", "echo OK", uses=["setting"]), job("b", "echo OK")]})
+        self.env = {k: v for k, v in os.environ.items() if k not in ("PP_RUN_SUITES_TEST_TREE", "PP_TEST_NEED_BUILDS")}
+
+    def tearDown(self):
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def touch(self, rel):
+        os.makedirs(os.path.dirname(os.path.join(self.repo, rel)), exist_ok=True)
+        open(os.path.join(self.repo, rel), "w").close()
+
+    def test_a_missing_input_stops_the_run_before_anything_runs(self):
+        self.touch("out/thing/data")
+        r, secs = run(self.repo, env=self.env)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertLess(secs, 5)
+        self.assertIn("run_suites: preflight: built inputs missing, the run cannot pass without them:\n"
+                      "  thing (for step)\n"
+                      "    missing: out/thing/bin\n"
+                      "    build:   make thing\n", r.stderr)
+        self.assertIn("  setting (for a)\n    missing: $PP_RUN_SUITES_TEST_TREE/root ($PP_RUN_SUITES_TEST_TREE is not "
+                      "set)\n    build:   set PP_RUN_SUITES_TEST_TREE\n", r.stderr)
+        self.assertIn("run_suites: preflight FAILED: nothing was run", r.stderr)
+        self.assertEqual(glob.glob(os.path.join(self.repo, "out", "fast", "*.log")), [])
+
+    def test_a_missing_uses_input_only_warns_unless_builds_are_required(self):
+        self.touch("out/thing/bin")
+        self.touch("out/thing/data")
+        r, _ = run(self.repo, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("preflight: built inputs missing, the tests that read them skip:\n  setting (for a)", r.stderr)
+        r, _ = run(self.repo, env=dict(self.env, PP_TEST_NEED_BUILDS="1"))
+        self.assertEqual(r.returncode, 3)
+        os.makedirs(os.path.join(self.repo, "tree", "root"))
+        r, _ = run(self.repo, env=dict(self.env, PP_TEST_NEED_BUILDS="1",
+                                       PP_RUN_SUITES_TEST_TREE=os.path.join(self.repo, "tree")))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("preflight", r.stderr)
+
+    def test_only_the_selected_jobs_count_and_it_can_run_alone_or_not_at_all(self):
+        self.touch("out/thing/bin")
+        self.touch("out/thing/data")
+        r, _ = run(self.repo, "--preflight", env=self.env)
+        self.assertEqual((r.returncode, r.stdout), (0, "run_suites: preflight OK (1 steps, 2 jobs)\n"))
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "out", "fast")))
+        r, _ = run(self.repo, "--only", "b", env=dict(self.env, PP_TEST_NEED_BUILDS="1"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        os.remove(os.path.join(self.repo, "out", "thing", "bin"))
+        r, _ = run(self.repo, "--no-preflight", env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_an_unknown_input_is_refused(self):
+        with open(os.path.join(self.repo, "tests", "suites.json"), "w") as fh:
+            json.dump({"jobs": [job("a", "echo OK", needs=["nothing"])]}, fh)
+        r, _ = run(self.repo, env=self.env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("run_suites: a: no input 'nothing' in \"inputs\"", r.stderr)
+
+
+class ThisRepository(unittest.TestCase):
+    """PaperPlane's own tests/suites.json."""
+
+    def setUp(self):
+        with open(os.path.join(ROOT, "tests", "suites.json")) as fh:
+            self.spec = json.load(fh)
+
+    def test_every_step_and_job_has_a_time_limit(self):
+        for item in self.spec.get("prepare", []) + self.spec["jobs"]:
+            self.assertIsInstance(item.get("limit"), (int, float), item["name"])
+
+    def test_every_work_folder_the_image_builders_read_is_a_preflight_input(self):
+        paths = [p for inp in self.spec["inputs"].values() for p in inp["paths"]]
+        dirs = set()
+        for top in ("manifest", "chips", "devices"):
+            for f in glob.glob(os.path.join(ROOT, top, "**", "*.json"), recursive=True):
+                with open(f) as fh:
+                    dirs.update(re.findall(r'"default_dir": "(work/[^"]+)"', fh.read()))
+        self.assertTrue(dirs)
+        for d in sorted(dirs):
+            self.assertTrue(any(p == d or p.startswith(d + "/") or d.startswith(p + "/") for p in paths), d)
 
 
 if __name__ == "__main__":

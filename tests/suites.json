@@ -1,6 +1,82 @@
 {
  "j": 12,
  "out": "work/suites",
+ "inputs": {
+  "kernel-rk3326": {
+   "paths": [
+    "work/kernel-build/rk3326ml/g7/Image",
+    "work/kernel-build/rk3326ml/g7/modules.tgz",
+    "work/kernel-build/rk3326ml/g7/a10mini-v4-g7.dtb",
+    "work/kernel-build/rk3326ml/g7/r36s-g7.dtb"
+   ],
+   "build": "tools/build_kernel.sh rk3326 g7"
+  },
+  "kernel-h700": {
+   "paths": [
+    "work/kernel-build/h700/h1/Image",
+    "work/kernel-build/h700/h1/Image.lz4",
+    "work/kernel-build/h700/h1/modules.tgz",
+    "work/kernel-build/h700/h1/rg-sp-hdmi-wifi-gpu.dtb"
+   ],
+   "build": "tools/build_kernel.sh h700 h1"
+  },
+  "loader-h700": {
+   "paths": [
+    "work/loader-build/h700"
+   ],
+   "build": "tools/build_loader_h700.sh"
+  },
+  "mesa": {
+   "paths": [
+    "work/mesa-build/h700/install",
+    "work/mesa-build/h700/mesa-install.tar.gz"
+   ],
+   "build": "tools/build_mesa.sh"
+  },
+  "games-libs": {
+   "paths": [
+    "work/h700-libs/root"
+   ],
+   "build": "LIBS_MANIFEST=$PWD/packages/debian-sets/games-libs.json OUT_ROOT=$PWD/work/h700-libs tools/fetch_debian_set.sh"
+  },
+  "glvnd": {
+   "paths": [
+    "work/h700-glvnd/root"
+   ],
+   "build": "LIBS_MANIFEST=$PWD/packages/debian-sets/games-glvnd.json OUT_ROOT=$PWD/work/h700-glvnd tools/fetch_debian_set.sh"
+  },
+  "ports-libs": {
+   "paths": [
+    "work/h700-ports-libs/root"
+   ],
+   "build": "LIBS_MANIFEST=$PWD/packages/debian-sets/ports-libs.json OUT_ROOT=$PWD/work/h700-ports-libs tools/fetch_debian_set.sh"
+  },
+  "bt-libs": {
+   "paths": [
+    "work/h700-bt-libs/root"
+   ],
+   "build": "LIBS_MANIFEST=$PWD/packages/debian-sets/bt-libs.json OUT_ROOT=$PWD/work/h700-bt-libs tools/fetch_debian_set.sh"
+  },
+  "ppbt-agent": {
+   "paths": [
+    "work/ppbt-agent/sysroot/root",
+    "work/ppbt-agent/out/ppbt-agent"
+   ],
+   "build": "LIBS_MANIFEST=$PWD/packages/ppbt-agent/build-debs.json OUT_ROOT=$PWD/work/ppbt-agent/sysroot tools/fetch_debian_set.sh && tools/build_ppbt_agent.sh"
+  },
+  "portlibs": {
+   "paths": [
+    "work/portlibs-build/h700/install"
+   ],
+   "build": "tools/build_portlibs.sh"
+  },
+  "ports": {
+   "paths": [
+    "work/ports-build/aarch64/install"
+   ],
+   "build": "tools/build_ports.sh"
+  }
+ },
  "prepare": [
   {
    "name": "dist-base-build",
@@ -11,7 +87,11 @@
     "--device",
     "a10mini-v4"
    ],
-   "tier": "fast"
+   "tier": "fast",
+   "limit": 600,
+   "needs": [
+    "kernel-rk3326"
+   ]
   }
  ],
  "jobs": [
@@ -23,7 +103,11 @@
     "tests/integration/test_boot_speed.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120,
+   "uses": [
+    "kernel-rk3326"
+   ]
   },
   {
    "name": "test_build_code",
@@ -33,7 +117,8 @@
     "tests/unit/test_build_code.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_device_data",
@@ -43,7 +128,8 @@
     "tests/unit/test_device_data.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_refusals",
@@ -53,7 +139,8 @@
     "tests/integration/test_refusals.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_compare_images",
@@ -63,7 +150,8 @@
     "tests/unit/test_compare_images.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_mbr",
@@ -73,7 +161,8 @@
     "tests/unit/test_mbr.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_run_suites",
@@ -83,7 +172,8 @@
     "tests/unit/test_run_suites.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_fetch",
@@ -93,7 +183,8 @@
     "tests/unit/test_fetch.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_diag_image",
@@ -103,7 +194,21 @@
     "tests/integration/test_diag_image.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120,
+   "uses": [
+    "kernel-rk3326",
+    "kernel-h700",
+    "loader-h700",
+    "mesa",
+    "games-libs",
+    "glvnd",
+    "ports-libs",
+    "portlibs",
+    "ports",
+    "bt-libs",
+    "ppbt-agent"
+   ]
   },
   {
    "name": "test_diag_shell",
@@ -119,7 +224,8 @@
    "exclude": [
     "ServicesTimer",
     "ShutdownWorstCase"
-   ]
+   ],
+   "limit": 210
   },
   {
    "name": "test_soak",
@@ -142,7 +248,8 @@
    ],
    "tier": "full",
    "unittest": true,
-   "alone": true
+   "alone": true,
+   "limit": 240
   },
   {
    "name": "test_fat_repair",
@@ -153,7 +260,8 @@
    ],
    "tier": "fast",
    "unittest": true,
-   "lock": "loop"
+   "lock": "loop",
+   "limit": 120
   },
   {
    "name": "test_games_setup",
@@ -164,7 +272,8 @@
    ],
    "tier": "full",
    "unittest": true,
-   "lock": "loop"
+   "lock": "loop",
+   "limit": 120
   },
   {
    "name": "test_h700_image",
@@ -176,7 +285,20 @@
    "tier": "full",
    "unittest": true,
    "shards": 4,
-   "split": "classes"
+   "split": "classes",
+   "limit": 180,
+   "uses": [
+    "kernel-h700",
+    "loader-h700",
+    "mesa",
+    "games-libs",
+    "glvnd",
+    "ports-libs",
+    "portlibs",
+    "ports",
+    "bt-libs",
+    "ppbt-agent"
+   ]
   },
   {
    "name": "test_kernels",
@@ -186,7 +308,12 @@
     "tests/unit/test_kernels.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120,
+   "uses": [
+    "kernel-rk3326",
+    "kernel-h700"
+   ]
   },
   {
    "name": "test_patch_series",
@@ -196,7 +323,8 @@
     "tests/unit/test_patch_series.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_sdk",
@@ -206,7 +334,8 @@
     "tests/unit/test_sdk.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_pkg",
@@ -216,7 +345,8 @@
     "tests/unit/test_pkg.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_h700_sequence",
@@ -228,7 +358,18 @@
    "tier": "full",
    "unittest": true,
    "shards": 2,
-   "split": "tests"
+   "split": "tests",
+   "limit": 240,
+   "uses": [
+    "kernel-h700",
+    "loader-h700",
+    "mesa",
+    "games-libs",
+    "glvnd",
+    "ports-libs",
+    "portlibs",
+    "ports"
+   ]
   },
   {
    "name": "test_h700_startup",
@@ -238,7 +379,18 @@
     "tests/behaviour/test_h700_startup.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 210,
+   "uses": [
+    "kernel-h700",
+    "loader-h700",
+    "mesa",
+    "games-libs",
+    "glvnd",
+    "ports-libs",
+    "portlibs",
+    "ports"
+   ]
   },
   {
    "name": "test_h700_wifi",
@@ -248,7 +400,8 @@
     "tests/behaviour/test_h700_wifi.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_inspect_image",
@@ -258,7 +411,8 @@
     "tests/unit/test_inspect_image.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_ppbt",
@@ -273,6 +427,11 @@
    "split": "tests",
    "exclude": [
     "WorstCase"
+   ],
+   "limit": 180,
+   "uses": [
+    "bt-libs",
+    "ppbt-agent"
    ]
   },
   {
@@ -285,7 +444,12 @@
    ],
    "tier": "full",
    "unittest": true,
-   "alone": true
+   "alone": true,
+   "limit": 120,
+   "uses": [
+    "bt-libs",
+    "ppbt-agent"
+   ]
   },
   {
    "name": "test_r36s_image",
@@ -295,7 +459,11 @@
     "tests/integration/test_r36s_image.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120,
+   "uses": [
+    "kernel-rk3326"
+   ]
   },
   {
    "name": "test_repo",
@@ -308,7 +476,8 @@
    "unittest": true,
    "env": {
     "PP_REPO_VIEW": "worktree"
-   }
+   },
+   "limit": 120
   },
   {
    "name": "test_rg34xx",
@@ -318,7 +487,18 @@
     "tests/integration/test_rg34xx.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120,
+   "uses": [
+    "kernel-h700",
+    "loader-h700",
+    "mesa",
+    "games-libs",
+    "glvnd",
+    "ports-libs",
+    "portlibs",
+    "ports"
+   ]
   },
   {
    "name": "test_rg40xxh",
@@ -328,7 +508,18 @@
     "tests/integration/test_rg40xxh.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120,
+   "uses": [
+    "kernel-h700",
+    "loader-h700",
+    "mesa",
+    "games-libs",
+    "glvnd",
+    "ports-libs",
+    "portlibs",
+    "ports"
+   ]
   },
   {
    "name": "test_rk3326_ports",
@@ -338,7 +529,8 @@
     "tests/integration/test_rk3326_ports.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_rk_loaderimage",
@@ -398,7 +590,8 @@
     "tests/behaviour/test_sdtune.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_first_frame_budget",
@@ -408,7 +601,8 @@
     "tests/unit/test_first_frame_budget.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_ssh",
@@ -418,7 +612,8 @@
     "tests/behaviour/test_ssh.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_startup_trace",
@@ -428,7 +623,8 @@
     "tests/behaviour/test_startup_trace.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_time",
@@ -441,7 +637,8 @@
    "unittest": true,
    "exclude": [
     "Ppsntp.test_total_time_is_a_hard_limit"
-   ]
+   ],
+   "limit": 120
   },
   {
    "name": "test_time_timing",
@@ -453,7 +650,8 @@
    ],
    "tier": "full",
    "unittest": true,
-   "alone": true
+   "alone": true,
+   "limit": 120
   },
   {
    "name": "test_wifi",
@@ -475,7 +673,8 @@
     "PpwifiStateMachine.test_off_gives_wpa_supplicant_0_3_s_then_kills_it",
     "PpwifiStateMachine.test_shutdown_with_every_step_hung_ends_within_its_budget",
     "PpwifiStateMachine.test_a_sleep_whose_rmmod_hangs_ends_stuck_within_its_budget_and_try"
-   ]
+   ],
+   "limit": 210
   },
   {
    "name": "test_wifi_timing",
@@ -494,7 +693,8 @@
    ],
    "tier": "full",
    "unittest": true,
-   "alone": true
+   "alone": true,
+   "limit": 150
   },
   {
    "name": "test_xfer",
@@ -510,7 +710,8 @@
    "lock": "loop",
    "exclude": [
     "Fuzz"
-   ]
+   ],
+   "limit": 180
   },
   {
    "name": "test_xfer_fuzz",
@@ -521,7 +722,8 @@
     "Fuzz"
    ],
    "tier": "full",
-   "unittest": true
+   "unittest": true,
+   "limit": 270
   }
  ]
 }
