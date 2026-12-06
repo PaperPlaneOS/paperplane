@@ -23,8 +23,8 @@ From the SoC's timer start at power-on (boot ROM included) to the menu's first f
 
 | Device | Boot loader | Linux to menu | Total |
 | --- | --- | --- | --- |
-| A10 Mini V4 | 0.9 s | 0.8 s | 1.7 s |
-| R36S V30 | 1.0 s | 0.9 s | 1.9 s |
+| A10 Mini V4 | 0.8 s | 0.8 s | 1.5-1.6 s |
+| R36S V30 | 0.8 s | 0.9 s | 1.7 s |
 | Anbernic RG SP | 0.8-0.9 s | 0.7 s | 1.5-1.6 s |
 | Anbernic RG34XX | 0.9 s | 0.6 s | 1.5-1.6 s |
 
@@ -78,7 +78,7 @@ ROMs and BIOS files are not included.
 | | RK3326 | Allwinner H700 |
 | --- | --- | --- |
 | Kernel | Mainline Linux 7.2, 23 patches | Mainline Linux 7.2, 20 patches |
-| Boot loader | U-Boot 2017.09 (Rockchip BSP) | U-Boot 2026.01, TF-A 2.12 |
+| Boot loader | U-Boot 2026.01, rkbin BL31 | U-Boot 2026.01, TF-A 2.12 |
 | GPU | Mali-G31, Mesa 26.2 Panfrost | Mali-G31, Mesa 26.2 Panfrost |
 | Wi-Fi and Bluetooth | RTL8188FU or RTL8188EUS (Wi-Fi) | RTL8821CS (Wi-Fi and Bluetooth) |
 
@@ -90,7 +90,7 @@ ROMs and BIOS files are not included.
 - **PSP:** standalone PPSSPP (SDL3, KMS) by default, on the device's screen and the TV; RetroArch's PPSSPP core in
   Settings > PSP emulator.
 - **Services:** wpa_supplicant, Dropbear, BlueZ.
-- **Build:** 516 upstream files pinned by URL and SHA-256, built in Docker containers with no network access. Lock
+- **Build:** 466 upstream files pinned by URL and SHA-256, built in Docker containers with no network access. Lock
   files record the expected hash of every package and are checked on each rebuild.
 
 ## Build
