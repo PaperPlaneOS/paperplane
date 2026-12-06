@@ -177,7 +177,7 @@ say "dead-hold [$(st ppsync)]"
 rm -f /r/run/ppnet/held
 # ---- the first start's configuration, the web page, the database on FAT32
 C=$G/PaperPlane/sync/config.xml
-say "config name=$(grep -c 'name="paperplane-rg-sp"' $C) tls=$(grep -c '<gui enabled="true" tls="true"' $C) addr=$(grep -c '<address>0.0.0.0:8384</address>' $C) user=$(grep -c '<user>paperplane</user>' $C) hashed=$(grep -c '<password>\$2' $C) plain=$(grep -c '<password>paperplane' $C) left=$(grep -c '@[A-Z]*@' $C) ignores=$(grep -c '<line>PSP/SYSTEM</line>' $C) keep=$(grep -c '<param key="keep" val="5">' $C) path=$(grep -c 'path="/mnt/games"' $C) global=$(grep -c '<globalAnnounceEnabled>false' $C) relays=$(grep -c '<relaysEnabled>false' $C) ur=$(grep -c '<urAccepted>-1' $C)"
+say "config name=$(grep -c 'name="paperplane-rg-sp"' $C) tls=$(grep -c '<gui enabled="true" tls="true"' $C) addr=$(grep -c '<address>0.0.0.0:8384</address>' $C) user=$(grep -c '<user>paperplane</user>' $C) hashed=$(grep -c '<password>\$2' $C) plain=$(grep -c '<password>paperplane' $C) left=$(grep -c '@[A-Z]*@' $C) ignores=$(grep -c '<line>PSP/SYSTEM</line>' $C) states=$(grep -c '<line>PSP/PPSSPP_STATE</line>' $C) keep=$(grep -c '<param key="keep" val="5">' $C) path=$(grep -c 'path="/mnt/games"' $C) global=$(grep -c '<globalAnnounceEnabled>false' $C) relays=$(grep -c '<relaysEnabled>false' $C) ur=$(grep -c '<urAccepted>-1' $C)"
 say "keys cert=$([ -s $G/PaperPlane/sync/cert.pem ] && echo 1) key=$([ -s $G/PaperPlane/sync/key.pem ] && echo 1)"
 say "ping $("$L/ppsync" rest /rest/system/ping | $B/tr -d ' \n')"
 W="$B/wget -q -T 10 -O /dev/null --no-check-certificate --header Content-Type:application/json"
@@ -362,7 +362,7 @@ class Services(unittest.TestCase):
 
     def test_first_start_configuration(self):
         ones = ("name", "tls", "addr", "user", "hashed", "ignores", "keep", "path", "global", "relays", "ur")
-        self.assertEqual(self.kv("config"), {k: "1" for k in ones} | {"plain": "0", "left": "0"})
+        self.assertEqual(self.kv("config"), {k: "1" for k in ones} | {"plain": "0", "left": "0", "states": "0"})
         self.assertEqual(self.kv("keys"), {"cert": "1", "key": "1"})
 
     def test_rest_and_the_web_page_login(self):
