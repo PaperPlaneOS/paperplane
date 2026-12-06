@@ -132,7 +132,7 @@ note() {
 }
 
 # card_partition N: sets PART_DEV to partition N of the card that holds root=,
-# which is /dev/mmcblk0p2 in boot.ini. No fork.
+# which is /dev/mmcblk0p2 on the kernel command line. No fork.
 card_partition() {
     local word root
     PART_DEV=

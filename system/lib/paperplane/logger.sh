@@ -17,7 +17,7 @@ LIB=${PAPERPLANE_LIB:-/lib/paperplane}
 device_facts
 
 LOCK_TRIES=${PAPERPLANE_LOCK_TRIES:-50}
-# SD tuning cache (kernel patch 0012). boot.ini hands BOOT's file to the next boot.
+# SD tuning cache (kernel patch 1010). The loader hands BOOT's file to the next boot.
 SDTUNE_NAME=sdtune.bin
 SDTUNE_TEMP=sdtune.tmp
 SDTUNE_STATUS=$RUN_DIR/sdtune
@@ -43,7 +43,7 @@ release_lock() {
     rmdir "$LOG_LOCK" 2>/dev/null
 }
 
-# The p1 device follows root=, which is /dev/mmcblk0p2 in boot.ini.
+# The p1 device follows root=, which is /dev/mmcblk0p2 on the kernel command line.
 boot_partition() {
     card_partition 1
     BOOT_DEV=$PART_DEV
