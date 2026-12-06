@@ -1,0 +1,984 @@
+Origin: ours (PaperPlane).
+UI, SDL: the frontend's saves at a quit, its resume load, and the hold until it shows
+
+PaperPlane's menu runs standalone PPSSPP as one of its games, and asks it for
+saves and loads through the same files and variables as its RetroArch
+(PaperPlane's RetroArch patches 0003 and 0008), so a PSP game in either
+emulator is saved and resumed alike. UI/PaperPlane.h has the whole contract.
+
+- A quit (SDL's quit event: SIGTERM; Exit App; the pause menu's Exit) is held
+  while a save runs. $PAPERPLANE_RUN/resume-request (the state's path, an
+  optional "label=<x>,<y>,<file>" line; read and removed) asks for a resume
+  save: the state to that path, the game's last frame to "screen" beside it
+  (an old one removed first), the result in $PAPERPLANE_RUN/resume-result.
+  Without it, PP_SWITCHER_FRAME asks for the game switcher's save: the auto
+  state "<game file name>.auto.ppst" in the memory stick's PPSSPP_STATE and
+  the frame to that path, the result in $PAPERPLANE_RUN/switcher-result
+  ("... state=<path>" last). With neither, a quit is a quit.
+- The save: the game's sound off, then between two frames the display
+  framebuffer read back as the save state's screenshot is (1x, RGB565, with
+  the size it is shown at and the screen's) and the state taken
+  (SaveState::SaveToRam); the game stands still while a thread compresses the
+  state (zstd level 1, in up to four parts at once, each a frame of its own,
+  which PPSSPP's loader reads as one stream), writes it to <path>.tmp,
+  fsyncs, renames it and fsyncs the folder, then writes the frame the same
+  way. A save that runs 0.5 s shows the Saving screen as RetroArch does: the
+  game's frame under black at alpha 77 with the menu's label (a frame file,
+  placed for this screen), fading in over 0.15 s. Buffer effects skipped: no
+  frame to draw again, so the screen keeps its last frame (no swaps) and no
+  label. In hardcore mode no state ("fresh"; the switcher keeps the frame).
+  No game running: "none". A resume load not applied yet: "failed
+  why=loading", so the state being loaded is never replaced by a fresh start.
+  Results as RetroArch's: "ok bytes= raw= ms= serialize_ms= compress_ms=
+  write_ms= sync_ms= threads= muted=1 saving= label_ms= screen= ...",
+  "failed why=<step> ...", "fresh ...", "none", also on stderr
+  ("PP_RESUME save=", "PP_SWITCHER save=").
+- PP_RESUME_LOAD names a state to load once the game has booted (not
+  --state: that one shows a message, and a failed load goes on with the game
+  fresh). Until the frame after the load nothing is swapped (at most 10 s),
+  so the menu's Resuming screen stays on the CRTC: SDL's KMSDRM sets the mode
+  at its first swap. A state that cannot be loaded: "PP_RESUME load=failed"
+  and exit code 75 before anything is written. "PP_RESUME load=ok" and the
+  hold's end are logged, and $PAPERPLANE_RUN/ppsspp-resume says load=ok or
+  load=failed for the menu.
+- PP_SWITCHER_TEST_MS, with PP_RESUME_TESTLOG=1 only: the save takes at least
+  that long (the menu's test runs).
+
+Common/Serialize: CChunkFileReader::ZstdFileHead, SaveFile's header and
+title for a caller that writes the file itself.
+
+--- a/Common/Serialize/Serializer.cpp
++++ b/Common/Serialize/Serializer.cpp
+@@ -576,6 +576,20 @@
+ }
+ 
+ // Takes ownership of buffer.
++std::string CChunkFileReader::ZstdFileHead(const std::string &title, const char *gitVersion, u32 compressedSize, u32 uncompressedSize) {
++	SChunkHeader header{};
++	header.Compress = (int)SerializeCompressType::ZSTD;
++	header.Revision = REVISION_CURRENT;
++	header.ExpectedSize = compressedSize;
++	header.UncompressedSize = uncompressedSize;
++	truncate_cpy(header.GitVersion, gitVersion);
++	char titleFixed[128]{};
++	truncate_cpy(titleFixed, title.c_str());
++	std::string head((const char *)&header, sizeof(header));
++	head.append(titleFixed, sizeof(titleFixed));
++	return head;
++}
++
+ CChunkFileReader::Error CChunkFileReader::SaveFile(const Path &filename, const std::string &title, const char *gitVersion, u8 *buffer, size_t sz) {
+ 	INFO_LOG(Log::SaveState, "ChunkReader: Writing %s", filename.c_str());
+ 
+--- a/Common/Serialize/Serializer.h
++++ b/Common/Serialize/Serializer.h
+@@ -365,6 +365,9 @@
+ 	// compressed (old) states.
+ 	static Error LoadFileStart(const Path &filename, u8 *out, size_t size);
+ 	static Error SaveFile(const Path &filename, const std::string &title, const char *gitVersion, u8 *buffer, size_t sz);
++	// PaperPlane: SaveFile's header and title for a state of uncompressedSize bytes stored as compressedSize bytes of
++	// zstd data (one frame or several in a row), for a caller that compresses and writes the file itself.
++	static std::string ZstdFileHead(const std::string &title, const char *gitVersion, u32 compressedSize, u32 uncompressedSize);
+ 
+ private:
+ 	struct SChunkHeader
+--- a/SDL/SDLGLGraphicsContext.cpp
++++ b/SDL/SDLGLGraphicsContext.cpp
+@@ -7,6 +7,7 @@
+ #include <fcntl.h>
+ #include <unistd.h>
+ #include "Common/GPU/OpenGL/GLCommon.h"
++#include "UI/PaperPlane.h"
+ 
+ // PaperPlane: before each swap the back buffer's alpha channel is set to 1. SDL's KMSDRM driver scans out ARGB8888
+ // buffers, and a display engine that blends an opaque plane by its pixels' alpha (the H700's sun8i, ALPHA_MODE_PIXEL)
+@@ -564,6 +565,9 @@
+ 		else
+ 			SDL_GL_SwapWindow(window_);
+ #else
++		// PaperPlane: a held frame (UI/PaperPlane.h) is drawn but never shown or counted.
++		if (!PP_SwapShown())
++			return;
+ 		PPOpaqueBackBuffer();
+ 		SDL_GL_SwapWindow(window_);
+ #endif
+--- a/SDL/SDLMain.cpp
++++ b/SDL/SDLMain.cpp
+@@ -75,6 +75,7 @@
+ #include "Core/ConfigValues.h"
+ #include "Core/HLE/sceUsbMic.h"
+ #include "UI/AudioCommon.h"
++#include "UI/PaperPlane.h"
+ #include "SDLGLGraphicsContext.h"
+ #include "SDLUtil.h"
+ 
+@@ -538,6 +539,10 @@
+ 
+ 	std::vector<int16_t> mixBuf(frames * 2);
+ 	NativeMix(mixBuf.data(), frames, g_sampleRate, userdata);
++	if (PP_AudioMuted()) {
++		// PaperPlane: the game's sound is off while a quit saves it.
++		std::fill(mixBuf.begin(), mixBuf.end(), 0);
++	}
+ 	SDL_PutAudioStreamData(stream, mixBuf.data(), (int)(mixBuf.size() * sizeof(int16_t)));
+ }
+ 
+@@ -819,6 +824,9 @@
+ 		// TODO: Also save param1 and then split it into an argv.
+ 		return true;
+ 	case SystemRequestType::EXIT_APP:
++		// PaperPlane: a save the frontend asked for runs first (UI/PaperPlane.h), then this comes again.
++		if (PP_QuitHeld())
++			return true;
+ 		// Do a clean exit
+ 		g_QuitRequested = true;
+ 		return true;
+@@ -1562,7 +1570,9 @@
+ 	}
+ 	switch (event.type) {
+ 	case SDL_EVENT_QUIT:
+-		g_QuitRequested = 1;
++		// PaperPlane: SIGTERM's quit too waits for the save the frontend asked for (UI/PaperPlane.h).
++		if (!PP_QuitHeld())
++			g_QuitRequested = 1;
+ 		break;
+ 
+ 	case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+--- a/UI/CMakeLists.txt
++++ b/UI/CMakeLists.txt
+@@ -49,6 +49,8 @@
+ 	DisplayLayoutScreen.h
+ 	EmuScreen.h
+ 	EmuScreen.cpp
++	PaperPlane.h
++	PaperPlane.cpp
+ 	ImposeHome.h
+ 	ImposeHome.cpp
+ 	GameInfoCache.h
+--- a/UI/EmuScreen.cpp
++++ b/UI/EmuScreen.cpp
+@@ -81,6 +81,7 @@
+ 
+ #include "UI/BackgroundAudio.h"
+ #include "UI/GamepadEmu.h"
++#include "UI/PaperPlane.h"
+ #include "UI/PauseScreen.h"
+ #include "UI/LoadStateConfirmScreen.h"
+ #include "UI/MainScreen.h"
+@@ -778,6 +779,9 @@
+ 
+ // Synchronized processing of virtkeys.
+ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
++	// PaperPlane: while a quit saves the game (UI/PaperPlane.h), nothing changes it.
++	if (PP_QuitSaving())
++		return;
+ 	auto mc = GetI18NCategory(I18NCat::MAPPABLECONTROLS);
+ 	auto sc = GetI18NCategory(I18NCat::SCREEN);
+ 
+@@ -1729,6 +1733,9 @@
+ }
+ 
+ void EmuScreen::darken() {
++	// PaperPlane: the Saving screen has its own darkening (UI/PaperPlane.h).
++	if (PP_QuitSaving())
++		return;
+ 	if (screenManager()->topScreen()->wantBrightBackground()) {
+ 		return;
+ 	}
+@@ -1768,6 +1775,9 @@
+ }
+ 
+ bool EmuScreen::ShouldRunEmulation(ScreenRenderMode mode) const {
++	// PaperPlane: the game stands still while a quit saves it; its last frame is drawn again (UI/PaperPlane.h).
++	if (PP_QuitSaving())
++		return false;
+ 	if (!(mode & ScreenRenderMode::TOP) && !ShouldRunBehind() && strcmp(screenManager()->topScreen()->tag(), "DevMenu") != 0) {
+ 		return false;
+ 	}
+@@ -1978,6 +1988,9 @@
+ }
+ 
+ ScreenRenderFlags EmuScreen::RunEmulation(bool skipBufferEffects) {
++	// PaperPlane: no emulation while a quit saves the game (UI/PaperPlane.h).
++	if (PP_QuitSaving())
++		return ScreenRenderFlags::NONE;
+ 	using namespace Draw;
+ 	ScreenRenderFlags flags = ScreenRenderFlags::NONE;
+ 
+--- a/UI/NativeApp.cpp
++++ b/UI/NativeApp.cpp
+@@ -162,6 +162,7 @@
+ #include "UI/Theme.h"
+ #include "UI/PauseScreen.h"
+ #include "UI/UIAtlas.h"
++#include "UI/PaperPlane.h"
+ #if PPSSPP_PLATFORM(UWP)
+ #include <dwrite_3.h>
+ #include "UWP/UWPHelpers/InputHelpers.h"
+@@ -955,6 +956,8 @@
+ 	if (!boot_filename.empty() && cmdLineOptions.stateToLoad.has_value()) {
+ 		SaveState::Load(Path(cmdLineOptions.stateToLoad.value()), -1, &ShowMessageAfterSaveStateAction);
+ 	}
++	// PaperPlane: the frontend's resume state (PP_RESUME_LOAD), and the hold until it is shown.
++	PP_ResumeStart(!boot_filename.empty());
+ 
+ 	if (g_Config.bAchievementsEnable && !g_iconCacheLoad) {
+ 		const Path iconCachePath = GetSysDirectory(DIRECTORY_CACHE) / "icon.cache";
+@@ -1542,6 +1545,9 @@
+ 	{
+ 		std::lock_guard<std::mutex> emuStateGuard(g_frameMutex);
+ 
++		// PaperPlane: a quit's save, taken between two frames (UI/PaperPlane.h).
++		PP_QuitFrame();
++
+ 		// Apply the UIContext bounds as a 2D transformation matrix.
+ 		// NOTE: We compensate for the Y and Z conventions in the shaders, so we can use the same matrices in all backends.
+ 		Matrix4x4 ortho = ComputeOrthoMatrix(g_display.dp_xres, g_display.dp_yres, g_draw->GetDeviceCaps().coordConvention);
+@@ -1563,6 +1569,7 @@
+ 			runImDebugger(g_draw);
+ 		});
+ 		renderImDebugger(g_draw);
++		PP_QuitDraw(g_screenManager->getUIContext());
+ 		int cursorX, cursorY, cursorW, cursorH;
+ 		if (IsVREnabled() && GetVRMouseCursorRect(&cursorX, &cursorY, &cursorW, &cursorH)) {
+ 			UIContext *uiContext = g_screenManager->getUIContext();
+@@ -1589,6 +1596,7 @@
+ 	}
+ 
+ 	g_draw->Present(g_frameTiming.PresentMode());
++	PP_FramePresented();
+ 
+ 	// Not done if we resized at the start of the frame, the swapchain is new.
+ 	if (!resizedThisFrame) {
+--- /dev/null
++++ b/UI/PaperPlane.cpp
+@@ -0,0 +1,688 @@
++// PaperPlane: standalone PPSSPP as one of the frontend's games (PaperPlane.h).
++#include <algorithm>
++#include <atomic>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <zstd.h>
++
++#include "Common/Data/Color/RGBAUtil.h"
++#include "Common/File/Path.h"
++#include "Common/GPU/thin3d.h"
++#include "Common/Render/DrawBuffer.h"
++#include "Common/Serialize/Serializer.h"
++#include "Common/System/Display.h"
++#include "Common/System/Request.h"
++#include "Common/TimeUtil.h"
++#include "Common/UI/Context.h"
++#include "Core/Config.h"
++#include "Core/Core.h"
++#include "Core/ELF/ParamSFO.h"
++#include "Core/RetroAchievements.h"
++#include "Core/SaveState.h"
++#include "Core/Screenshot.h"
++#include "Core/System.h"
++#include "GPU/GPUCommon.h"
++#include "GPU/Common/GPUDebugInterface.h"
++#include "GPU/Common/PresentationCommon.h"
++#include "UI/PaperPlane.h"
++
++// The Saving screen, as RetroArch's (its patch 0008): nothing changes for a save done within the delay; then the
++// darkening (black at alpha 77) and the label fade in together.
++static constexpr double PP_SAVE_LABEL_DELAY_S = 0.5;
++static constexpr double PP_SAVE_LABEL_FADE_S = 0.15;
++// The state's compression: zstd level 1, the state cut into up to this many parts compressed at once, each a zstd
++// frame of its own, written one after the other (PPSSPP's loader reads frames in a row as one stream).
++static constexpr int PP_SAVE_THREADS = 4;
++static constexpr int PP_SAVE_LEVEL = 1;
++static constexpr size_t PP_SAVE_SPLIT_MIN = 4u << 20;
++// A resume launch shows its first frame after the load, or this long after the start whatever happens.
++static constexpr double PP_HOLD_LIMIT_S = 10.0;
++// The exit code for a state that cannot be loaded (the frontend's PP_RESUME_LOAD_FAILED).
++static constexpr int PP_RESUME_EXIT_FAILED = 75;
++// The frame file (the frontend's resume.h): "PPSC", version 2, RGB565, its sizes, then the pixels.
++static constexpr int PP_SCREEN_HEAD = 24;
++static constexpr int PP_SCREEN_MAX = 4096;
++static constexpr int PP_LABEL_MAX = 2048;
++
++static const char *RunDir() {
++	const char *run = getenv("PAPERPLANE_RUN");
++	return run && *run ? run : "/run/paperplane";
++}
++
++static double MsSince(double t) {
++	return (time_now_d() - t) * 1000.0;
++}
++
++static bool WriteAll(int fd, const void *data, size_t len) {
++	const uint8_t *p = (const uint8_t *)data;
++	while (len > 0) {
++		ssize_t n = write(fd, p, len);
++		if (n < 0 && errno == EINTR)
++			continue;
++		if (n <= 0)
++			return false;
++		p += n;
++		len -= (size_t)n;
++	}
++	return true;
++}
++
++static void SyncFolderOf(const std::string &path) {
++	size_t slash = path.rfind('/');
++	std::string dir = slash == std::string::npos ? "." : slash == 0 ? "/" : path.substr(0, slash);
++	int fd = open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++	if (fd >= 0) {
++		fsync(fd);
++		close(fd);
++	}
++}
++
++// path.tmp written whole and fsync'd, then renamed to path. False with why set to the step that failed.
++static bool WriteFileSynced(const std::string &path, const std::vector<const std::string *> &parts, std::string *why) {
++	std::string tmp = path + ".tmp";
++	int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
++	if (fd < 0) {
++		*why = "open";
++		return false;
++	}
++	bool ok = true;
++	for (const std::string *p : parts) {
++		if (ok && !WriteAll(fd, p->data(), p->size())) {
++			*why = "write";
++			ok = false;
++		}
++	}
++	if (ok && fsync(fd) != 0) {
++		*why = "sync";
++		ok = false;
++	}
++	if (close(fd) != 0 && ok) {
++		*why = "write";
++		ok = false;
++	}
++	if (ok && rename(tmp.c_str(), path.c_str()) != 0) {
++		*why = "rename";
++		ok = false;
++	}
++	if (!ok)
++		unlink(tmp.c_str());
++	return ok;
++}
++
++// A result line for the frontend: $PAPERPLANE_RUN/<name> (.tmp, renamed) and the log.
++static void WriteResult(const char *name, const char *logTag, const std::string &text) {
++	std::string path = std::string(RunDir()) + "/" + name, tmp = path + ".tmp";
++	FILE *f = fopen(tmp.c_str(), "w");
++	if (f) {
++		fprintf(f, "%s\n", text.c_str());
++		if (fclose(f) == 0)
++			rename(tmp.c_str(), path.c_str());
++	}
++	fprintf(stderr, "%s save=%s\n", logTag, text.c_str());
++	fflush(stderr);
++}
++
++// ---- the game's last frame, for the frontend's Resuming screen and Recent games
++
++struct PPFrame {
++	int w = 0, h = 0, shownW = 0, shownH = 0, screenW = 0, screenH = 0;
++	std::vector<uint16_t> px;  // RGB565, row by row, top down
++};
++
++// The frame the game shows, read back as the save state's screenshot is (the display framebuffer at 1x), in RGB565;
++// the size it is shown at on this screen (the display layout's rectangle) and the screen's size.
++static bool GrabFrame(PPFrame *f) {
++	if (!gpu)
++		return false;
++	GPUDebugBuffer buf;
++	if (!gpu->GetCurrentFramebuffer(buf, GPU_DBG_FRAMEBUF_DISPLAY, 1))
++		return false;
++	const bool back = buf.IsBackBuffer();
++	u32 w = back ? buf.GetStride() : 480, h = back ? buf.GetHeight() : 272;
++	u8 *temp = nullptr;
++	const u8 *rgb = ConvertBufferToScreenshot(buf, false, temp, w, h);
++	if (!rgb || w == 0 || h == 0 || w > (u32)PP_SCREEN_MAX || h > (u32)PP_SCREEN_MAX) {
++		delete[] temp;
++		return false;
++	}
++	// Without a conversion the rows are the buffer's own, stride pixels apart.
++	const size_t rowPixels = temp ? w : buf.GetStride();
++	f->px.resize((size_t)w * h);
++	for (u32 y = 0; y < h; y++) {
++		const u8 *row = rgb + (size_t)y * rowPixels * 3;
++		for (u32 x = 0; x < w; x++) {
++			const u8 *p = row + x * 3;
++			f->px[(size_t)y * w + x] = (uint16_t)(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
++		}
++	}
++	delete[] temp;
++	f->w = (int)w;
++	f->h = (int)h;
++	f->screenW = g_display.pixel_xres;
++	f->screenH = g_display.pixel_yres;
++	if (back) {
++		f->shownW = (int)w;
++		f->shownH = (int)h;
++	} else {
++		const DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
++		FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, (float)g_display.pixel_xres, (float)g_display.pixel_yres);
++		FRect rc;
++		CalculateDisplayOutputRect(config, &rc, 480.0f, 272.0f, frame, config.iInternalScreenRotation);
++		f->shownW = std::clamp((int)(rc.w + 0.5f), 0, 65535);
++		f->shownH = std::clamp((int)(rc.h + 0.5f), 0, 65535);
++	}
++	return true;
++}
++
++static void Put16(std::string *s, unsigned v) {
++	s->push_back((char)(v & 0xFF));
++	s->push_back((char)((v >> 8) & 0xFF));
++}
++
++// The frame file's bytes: the header (little-endian), then the pixels.
++static std::string FrameFile(const PPFrame &f) {
++	std::string s("PPSC", 4);
++	Put16(&s, 2);
++	Put16(&s, 1);
++	Put16(&s, (unsigned)f.w);
++	Put16(&s, (unsigned)f.h);
++	const uint32_t bytes = (uint32_t)(f.px.size() * 2);
++	Put16(&s, bytes & 0xFFFF);
++	Put16(&s, bytes >> 16);
++	Put16(&s, (unsigned)f.shownW);
++	Put16(&s, (unsigned)f.shownH);
++	Put16(&s, (unsigned)f.screenW);
++	Put16(&s, (unsigned)f.screenH);
++	for (uint16_t p : f.px)
++		Put16(&s, p);
++	return s;
++}
++
++// ---- the save, on a thread of its own
++
++struct PPSaveJob {
++	std::vector<u8> raw;
++	size_t rawBytes = 0;
++	std::string title, statePath, framePath, frame;  // frame: the frame file's bytes, or empty
++	std::atomic<bool> done{false};
++	bool ok = false;
++	std::string why;
++	long long fileBytes = 0, screenBytes = 0;
++	int threads = 1;
++	double compressMs = 0, writeMs = 0, syncMs = 0, screenMs = 0;  // write: written and fsync'd; sync: the folder's fsync
++	double start = 0;
++	long long testMs = 0;  // PP_SWITCHER_TEST_MS: the save takes at least that long (test runs only)
++};
++
++static bool CompressPart(const u8 *data, size_t size, std::string *out) {
++	ZSTD_CCtx *ctx = ZSTD_createCCtx();
++	if (!ctx)
++		return false;
++	ZSTD_CCtx_setParameter(ctx, ZSTD_c_compressionLevel, PP_SAVE_LEVEL);
++	ZSTD_CCtx_setParameter(ctx, ZSTD_c_checksumFlag, 1);
++	ZSTD_CCtx_setPledgedSrcSize(ctx, size);
++	out->reserve(size / 3);
++	const size_t chunk = ZSTD_CStreamOutSize();
++	ZSTD_inBuffer input{ data, size, 0 };
++	size_t remaining;
++	do {
++		const size_t pos = out->size();
++		out->resize(pos + chunk);
++		ZSTD_outBuffer output{ &(*out)[pos], chunk, 0 };
++		remaining = ZSTD_compressStream2(ctx, &output, &input, ZSTD_e_end);
++		out->resize(pos + output.pos);
++	} while (!ZSTD_isError(remaining) && remaining != 0);
++	ZSTD_freeCCtx(ctx);
++	return !ZSTD_isError(remaining);
++}
++
++// The state compressed (in parts, at once), written to statePath.tmp, fsync'd, renamed, the folder fsync'd; then the
++// frame the same way, after the state, so that the two always match. A failed state writes no frame.
++static void SaveWork(PPSaveJob *job) {
++	double t = time_now_d();
++	job->start = t;
++	const size_t size = job->raw.size();
++	int n = 1;
++	if (size >= PP_SAVE_SPLIT_MIN) {
++		const unsigned cpus = std::thread::hardware_concurrency();
++		n = std::max(1, std::min(PP_SAVE_THREADS, (int)(cpus ? cpus : 1)));
++	}
++	job->threads = n;
++	std::vector<std::string> parts(n);
++	std::vector<char> partOk(n, 0);
++	{
++		std::vector<std::thread> threads;
++		const size_t step = size / n;
++		for (int i = 0; i < n; i++) {
++			const size_t at = step * i, len = i == n - 1 ? size - at : step;
++			threads.emplace_back([&, i, at, len]() { partOk[i] = CompressPart(job->raw.data() + at, len, &parts[i]); });
++		}
++		for (std::thread &th : threads)
++			th.join();
++	}
++	std::vector<u8>().swap(job->raw);
++	job->compressMs = MsSince(t);
++	size_t total = 0;
++	for (int i = 0; i < n; i++) {
++		if (!partOk[i]) {
++			job->why = "compress";
++			job->done = true;
++			return;
++		}
++		total += parts[i].size();
++	}
++	if (total > 0xFFFFFFFFu || size > 0xFFFFFFFFu) {
++		job->why = "size";
++		job->done = true;
++		return;
++	}
++	const std::string head = CChunkFileReader::ZstdFileHead(job->title, PPSSPP_GIT_VERSION, (u32)total, (u32)size);
++	std::vector<const std::string *> list{ &head };
++	for (const std::string &p : parts)
++		list.push_back(&p);
++	t = time_now_d();
++	std::string why;
++	if (!WriteFileSynced(job->statePath, list, &why)) {
++		job->why = why;
++		job->done = true;
++		return;
++	}
++	job->writeMs = MsSince(t);
++	t = time_now_d();
++	SyncFolderOf(job->statePath);
++	job->syncMs = MsSince(t);
++	job->fileBytes = (long long)(head.size() + total);
++	job->ok = true;
++	if (!job->frame.empty() && !job->framePath.empty()) {
++		t = time_now_d();
++		if (WriteFileSynced(job->framePath, { &job->frame }, &why)) {
++			SyncFolderOf(job->framePath);
++			job->screenBytes = (long long)job->frame.size();
++		}
++		job->screenMs = MsSince(t);
++	}
++	if (job->testMs > 0) {
++		const double left = job->testMs / 1000.0 - (time_now_d() - job->start);
++		if (left > 0)
++			sleep_ms((int)(left * 1000.0), "pp-save-test");
++	}
++	job->done = true;
++}
++
++// ---- the quit
++
++enum { PP_Q_IDLE, PP_Q_ASKED, PP_Q_SAVING, PP_Q_DONE };
++enum { PP_KIND_RESUME, PP_KIND_SWITCHER };
++
++static std::mutex g_quitLock;
++static std::atomic<int> g_quit{ PP_Q_IDLE };
++static std::atomic<bool> g_mute{ false };
++static int g_kind;
++static std::string g_statePath, g_framePath, g_label;
++static double g_t0, g_serializeMs;
++static double g_labelMs = -1;  // when the Saving screen was due (ms after the start), or -1
++static bool g_saveHold;        // the game's frame cannot be drawn again (buffer effects skipped): no swaps
++static PPSaveJob *g_job;
++static std::thread g_jobThread;
++static Draw::Texture *g_labelTex;
++static bool g_labelTexTried;
++
++static std::atomic<bool> g_loadPending{ false };
++
++bool PP_QuitHeld() {
++	const int q = g_quit.load();
++	if (q == PP_Q_DONE)
++		return false;
++	if (q != PP_Q_IDLE)
++		return true;
++	std::lock_guard<std::mutex> guard(g_quitLock);
++	if (g_quit.load() != PP_Q_IDLE)
++		return g_quit.load() != PP_Q_DONE;
++	// The frontend's request (its power-off, its switch of output), read and removed; else the game switcher's save.
++	const std::string req = std::string(RunDir()) + "/resume-request";
++	FILE *f = fopen(req.c_str(), "r");
++	if (f) {
++		char line[4200];
++		g_statePath.clear();
++		g_label.clear();
++		if (fgets(line, sizeof(line), f)) {
++			line[strcspn(line, "\r\n")] = 0;
++			g_statePath = line;
++		}
++		if (fgets(line, sizeof(line), f) && !strncmp(line, "label=", 6)) {
++			line[strcspn(line, "\r\n")] = 0;
++			g_label = line + 6;
++		}
++		fclose(f);
++		unlink(req.c_str());
++		g_kind = PP_KIND_RESUME;
++		if (g_statePath.empty() || g_statePath[0] != '/') {
++			WriteResult("resume-result", "PP_RESUME", "failed why=request");
++			g_quit = PP_Q_DONE;
++			return false;
++		}
++	} else {
++		const char *frame = getenv("PP_SWITCHER_FRAME");
++		if (!frame || !*frame) {
++			g_quit = PP_Q_DONE;
++			return false;
++		}
++		const char *label = getenv("PP_SWITCHER_LABEL");
++		g_kind = PP_KIND_SWITCHER;
++		g_framePath = frame;
++		g_label = label ? label : "";
++	}
++	g_quit = PP_Q_ASKED;
++	return true;
++}
++
++bool PP_QuitSaving() {
++	return g_quit.load() == PP_Q_SAVING;
++}
++
++bool PP_AudioMuted() {
++	return g_mute.load();
++}
++
++static void QuitNow() {
++	if (g_labelTex) {
++		g_labelTex->Release();
++		g_labelTex = nullptr;
++	}
++	g_quit = PP_Q_DONE;
++	System_ExitApp();
++}
++
++// The game switcher's auto state: the memory stick's state folder, "<the game's file name without its
++// extension>.auto.ppst" (never one of PPSSPP's slots, "<game ID>_<slot>.ppst").
++static std::string SwitcherStatePath() {
++	std::string name = PSP_CoreParameter().fileToStart.GetFilename();
++	const size_t dot = name.rfind('.');
++	if (dot != std::string::npos && dot > 0)
++		name.resize(dot);
++	return (GetSysDirectory(DIRECTORY_SAVESTATE) / (name + ".auto.ppst")).ToString();
++}
++
++static std::string Label() {
++	char text[64];
++	snprintf(text, sizeof(text), "saving=%d label_ms=%d", g_labelMs >= 0 ? 1 : 0, g_labelMs >= 0 ? (int)g_labelMs : -1);
++	return text;
++}
++
++static void Begin() {
++	const GlobalUIState ui = GetUIState();
++	if (!PSP_IsInited() || !gpu || (ui != UISTATE_INGAME && ui != UISTATE_PAUSEMENU)) {
++		WriteResult(g_kind == PP_KIND_RESUME ? "resume-result" : "switcher-result",
++		            g_kind == PP_KIND_RESUME ? "PP_RESUME" : "PP_SWITCHER", "none");
++		QuitNow();
++		return;
++	}
++	const char *file = g_kind == PP_KIND_RESUME ? "resume-result" : "switcher-result";
++	const char *tag = g_kind == PP_KIND_RESUME ? "PP_RESUME" : "PP_SWITCHER";
++	if (g_loadPending.load()) {
++		// The resume state is not in yet: a save now would hold the game's fresh start, not the state.
++		WriteResult(file, tag, "failed why=loading");
++		QuitNow();
++		return;
++	}
++	if (coreState == CORE_STEPPING_GE || coreState == CORE_RUNNING_GE)
++		return;  // a display list under way: the next frame
++
++	g_t0 = time_now_d();
++	g_mute = true;
++	if (g_kind == PP_KIND_RESUME) {
++		// An old frame never outlives this save.
++		size_t slash = g_statePath.rfind('/');
++		g_framePath = g_statePath.substr(0, slash + 1) + "screen";
++		unlink(g_framePath.c_str());
++	} else {
++		g_statePath = SwitcherStatePath();
++	}
++	PPFrame frame;
++	const bool haveFrame = GrabFrame(&frame);
++	const double screenGrabMs = MsSince(g_t0);
++	std::string frameFile = haveFrame ? FrameFile(frame) : std::string();
++
++	if (Achievements::HardcoreModeActive()) {
++		// No states in hardcore: the game starts again from its start; the switcher keeps the frame alone.
++		long long screen = 0;
++		if (g_kind == PP_KIND_SWITCHER && !frameFile.empty()) {
++			std::string why;
++			if (WriteFileSynced(g_framePath, { &frameFile }, &why))
++				screen = (long long)frameFile.size();
++		}
++		char text[160];
++		if (g_kind == PP_KIND_SWITCHER)
++			snprintf(text, sizeof(text), "fresh screen=%lld screen_from=%s saving=0 label_ms=-1", screen, haveFrame ? "gpu" : "none");
++		else
++			snprintf(text, sizeof(text), "fresh");
++		WriteResult(file, tag, text);
++		QuitNow();
++		return;
++	}
++	double t = time_now_d();
++	PPSaveJob *job = new PPSaveJob();
++	if (SaveState::SaveToRam(job->raw) != CChunkFileReader::ERROR_NONE || job->raw.empty()) {
++		delete job;
++		WriteResult(file, tag, "failed why=serialize muted=1 " + Label());
++		QuitNow();
++		return;
++	}
++	g_serializeMs = MsSince(t);
++	job->rawBytes = job->raw.size();
++	std::string title = g_paramSFO.GetValueString("TITLE");
++	if (title.empty())
++		title = PSP_CoreParameter().fileToStart.GetFilename();
++	job->title = title;
++	job->statePath = g_statePath;
++	job->framePath = g_framePath;
++	job->frame = std::move(frameFile);
++	const char *testlog = getenv("PP_RESUME_TESTLOG"), *testMs = getenv("PP_SWITCHER_TEST_MS");
++	if (testlog && *testlog == '1' && testMs)
++		job->testMs = atoll(testMs);
++	g_job = job;
++	g_saveHold = g_Config.bSkipBufferEffects;
++	fprintf(stderr, "PP_SAVE start kind=%s raw=%zu serialize_ms=%.0f screen_grab_ms=%.0f\n",
++	        g_kind == PP_KIND_RESUME ? "resume" : "switcher", job->raw.size(), g_serializeMs, screenGrabMs);
++	fflush(stderr);
++	g_quit = PP_Q_SAVING;
++	g_jobThread = std::thread(SaveWork, job);
++}
++
++static void Finish() {
++	g_jobThread.join();
++	PPSaveJob *job = g_job;
++	g_job = nullptr;
++	const bool resume = g_kind == PP_KIND_RESUME;
++	char text[5000];
++	if (!job->ok) {
++		snprintf(text, sizeof(text), "failed why=%s muted=1 %s", job->why.c_str(), Label().c_str());
++	} else if (resume) {
++		snprintf(text, sizeof(text),
++		         "ok bytes=%lld raw=%lld ms=%.0f serialize_ms=%.0f compress_ms=%.0f write_ms=%.0f sync_ms=%.0f threads=%d "
++		         "muted=1 %s screen=%lld screen_ms=%.0f screen_from=%s",
++		         job->fileBytes, (long long)job->rawBytes, MsSince(g_t0), g_serializeMs, job->compressMs, job->writeMs, job->syncMs,
++		         job->threads, Label().c_str(), job->screenBytes, job->screenMs, job->screenBytes ? "gpu" : "none");
++	} else {
++		snprintf(text, sizeof(text),
++		         "ok bytes=%lld raw=%lld ms=%.0f serialize_ms=%.0f compress_ms=%.0f write_ms=%.0f sync_ms=%.0f threads=%d "
++		         "muted=1 %s screen=%lld screen_from=%s state=%s",
++		         job->fileBytes, (long long)job->rawBytes, MsSince(g_t0), g_serializeMs, job->compressMs, job->writeMs, job->syncMs, job->threads,
++		         Label().c_str(), job->screenBytes, job->screenBytes ? "gpu" : "none", g_statePath.c_str());
++	}
++	delete job;
++	WriteResult(resume ? "resume-result" : "switcher-result", resume ? "PP_RESUME" : "PP_SWITCHER", text);
++	QuitNow();
++}
++
++void PP_QuitFrame() {
++	const int q = g_quit.load();
++	if (q == PP_Q_ASKED)
++		Begin();
++	else if (q == PP_Q_SAVING && g_job && g_job->done.load())
++		Finish();
++}
++
++// The Saving screen's texture, the screen's size: black at alpha 77 with the label (a frame file and where it goes,
++// "<x>,<y>,<file>") over it; on a screen of another size than the label's it keeps its distance from the bottom,
++// centred. Without a label, the darkening alone.
++static Draw::Texture *LabelTexture(Draw::DrawContext *draw) {
++	const int W = g_display.pixel_xres, H = g_display.pixel_yres;
++	if (W <= 0 || H <= 0 || W > PP_SCREEN_MAX || H > PP_SCREEN_MAX)
++		return nullptr;
++	std::vector<uint8_t> rgba((size_t)W * H * 4);
++	for (size_t i = 0; i < (size_t)W * H; i++) {
++		rgba[i * 4 + 3] = 77;
++	}
++	int lx = 0, ly = 0;
++	const char *spec = g_label.c_str();
++	const char *c1 = strchr(spec, ','), *c2 = c1 ? strchr(c1 + 1, ',') : nullptr;
++	if (c2 && sscanf(spec, "%d,%d,", &lx, &ly) == 2) {
++		int fd = open(c2 + 1, O_RDONLY | O_CLOEXEC);
++		uint8_t head[PP_SCREEN_HEAD];
++		if (fd >= 0 && read(fd, head, sizeof(head)) == (ssize_t)sizeof(head) && !memcmp(head, "PPSC", 4) &&
++		    (head[4] | head[5] << 8) == 2 && (head[6] | head[7] << 8) == 1) {
++			const int lw = head[8] | head[9] << 8, lh = head[10] | head[11] << 8;
++			const int sw = head[20] | head[21] << 8, sh = head[22] | head[23] << 8;
++			std::vector<uint16_t> lab((size_t)lw * lh);
++			if (lw > 0 && lh > 0 && lw <= PP_LABEL_MAX && lh <= PP_LABEL_MAX && lw <= W && lh <= H &&
++			    read(fd, lab.data(), lab.size() * 2) == (ssize_t)(lab.size() * 2)) {
++				if (sw != W || sh != H) {
++					lx = (W - lw) / 2;
++					ly = H - (sh - ly);
++				}
++				if (lx < 0 || lx + lw > W)
++					lx = (W - lw) / 2;
++				if (ly < 0 || ly + lh > H)
++					ly = H - lh;
++				for (int y = 0; y < lh; y++) {
++					for (int x = 0; x < lw; x++) {
++						const uint8_t *b = (const uint8_t *)&lab[(size_t)y * lw + x];
++						const unsigned v = b[0] | b[1] << 8;
++						unsigned r = (v >> 11) & 31, g = (v >> 5) & 63, bl = v & 31;
++						uint8_t *p = &rgba[((size_t)(ly + y) * W + lx + x) * 4];
++						p[0] = (uint8_t)((r << 3) | (r >> 2));
++						p[1] = (uint8_t)((g << 2) | (g >> 4));
++						p[2] = (uint8_t)((bl << 3) | (bl >> 2));
++						p[3] = 255;
++					}
++				}
++			}
++		}
++		if (fd >= 0)
++			close(fd);
++	}
++	Draw::TextureDesc desc{};
++	desc.width = W;
++	desc.height = H;
++	desc.depth = 1;
++	desc.mipLevels = 1;
++	desc.initData.push_back(rgba.data());
++	desc.swizzle = Draw::TextureSwizzle::DEFAULT;
++	desc.generateMips = false;
++	desc.tag = "PaperPlane saving";
++	desc.format = Draw::DataFormat::R8G8B8A8_UNORM;
++	desc.type = Draw::TextureType::LINEAR2D;
++	return draw->CreateTexture(desc);
++}
++
++void PP_QuitDraw(UIContext *dc) {
++	if (g_quit.load() != PP_Q_SAVING || g_saveHold || !dc)
++		return;
++	const double e = time_now_d() - g_t0;
++	if (e < PP_SAVE_LABEL_DELAY_S)
++		return;
++	if (g_labelMs < 0)
++		g_labelMs = e * 1000.0;
++	Draw::DrawContext *draw = dc->GetDrawContext();
++	if (!g_labelTexTried) {
++		g_labelTexTried = true;
++		g_labelTex = LabelTexture(draw);
++	}
++	if (!g_labelTex)
++		return;
++	const float a = (float)std::min(1.0, (e - PP_SAVE_LABEL_DELAY_S) / PP_SAVE_LABEL_FADE_S);
++	dc->Begin();
++	dc->Flush();
++	draw->BindTexture(0, g_labelTex);
++	dc->Draw()->DrawTexRect(dc->GetBounds(), 0.0f, 0.0f, 1.0f, 1.0f, whiteAlpha(a));
++	dc->Flush();
++	dc->RebindTexture();
++}
++
++// ---- the resume launch: the load, and the hold of the first frames
++
++static std::atomic<bool> g_hold{ false };
++static std::atomic<uint64_t> g_presents{ 0 };
++static std::atomic<uint64_t> g_releaseAt{ UINT64_MAX };
++static double g_holdStart, g_loadStart, g_loadedAt;
++static uint64_t g_swaps, g_held;  // the render thread's
++
++static void LoadMarker(const char *text) {
++	std::string path = std::string(RunDir()) + "/ppsspp-resume", tmp = path + ".tmp";
++	FILE *f = fopen(tmp.c_str(), "w");
++	if (f) {
++		fprintf(f, "%s\n", text);
++		if (fclose(f) == 0)
++			rename(tmp.c_str(), path.c_str());
++	}
++}
++
++static void ResumeLoaded(SaveState::Status status, std::string_view message, std::string_view metadata) {
++	if (status == SaveState::Status::FAILURE) {
++		fprintf(stderr, "PP_RESUME load=failed why=state\n");
++		fflush(stderr);
++		LoadMarker("load=failed");
++		_exit(PP_RESUME_EXIT_FAILED);
++	}
++	g_loadedAt = time_now_d();
++	// The frame this one presents is the restored game's: the first one shown.
++	g_releaseAt = g_presents.load() + 1;
++	g_loadPending = false;
++	fprintf(stderr, "PP_RESUME load=ok ms=%.0f\n", (g_loadedAt - g_loadStart) * 1000.0);
++	fflush(stderr);
++	LoadMarker("load=ok");
++}
++
++void PP_ResumeStart(bool hasGame) {
++	const char *state = getenv("PP_RESUME_LOAD");
++	if (!state || !*state || !hasGame)
++		return;
++	g_holdStart = g_loadStart = time_now_d();
++	g_hold = true;
++	g_loadPending = true;
++	SaveState::Load(Path(state), -1, &ResumeLoaded);
++}
++
++void PP_FramePresented() {
++	g_presents++;
++}
++
++bool PP_SwapShown() {
++	const uint64_t k = ++g_swaps;
++	if (g_quit.load() == PP_Q_SAVING && g_saveHold)
++		return false;
++	if (!g_hold.load())
++		return true;
++	const bool limit = time_now_d() - g_holdStart >= PP_HOLD_LIMIT_S;
++	if (k >= g_releaseAt.load() || limit) {
++		g_hold = false;
++		fprintf(stderr, "PP_RESUME present after_load_ms=%.0f held_frames=%llu why=%s\n",
++		        g_loadPending.load() ? -1.0 : (time_now_d() - g_loadedAt) * 1000.0, (unsigned long long)g_held,
++		        limit && k < g_releaseAt.load() ? "limit" : "content");
++		fflush(stderr);
++		return true;
++	}
++	g_held++;
++	return false;
++}
+--- /dev/null
++++ b/UI/PaperPlane.h
+@@ -0,0 +1,38 @@
++// PaperPlane: standalone PPSSPP as one of the frontend's games. The frontend (PaperPlane's menu) asks for saves and
++// loads through the same files and variables as its RetroArch (PaperPlane's RetroArch patches 0003 and 0008):
++//
++// - At a quit (SIGTERM, Exit App, the pause menu's Exit), $PAPERPLANE_RUN/resume-request (the state's path, and an
++//   optional "label=<x>,<y>,<file>" line) asks for a resume save: the state to that path and the game's last frame to
++//   "screen" beside it; the result goes to $PAPERPLANE_RUN/resume-result. Without the request, PP_SWITCHER_FRAME
++//   (the frame file's path) asks for the game switcher's save: the auto state (the memory stick's PPSSPP_STATE,
++//   "<game>.auto.ppst") and the frame; the result goes to $PAPERPLANE_RUN/switcher-result. With neither, a quit is a
++//   quit. The game's sound goes off, the state and the frame are taken at a frame boundary, and the program quits once
++//   they are on the card; a save that runs PP_SAVE_LABEL_DELAY_MS shows the Saving screen (PP_SWITCHER_LABEL's
++//   label, or the request's) as RetroArch does.
++// - At the start, PP_RESUME_LOAD names a state to load once the game has booted. Nothing is shown until the frame
++//   after the load (the frontend's own screen stays up); a state that cannot be loaded ends the program with exit
++//   code 75 before anything is written.
++#pragma once
++
++#include <cstdint>
++
++class UIContext;
++
++// SDL's thread or the emulator's: true when a quit waits for a save (asked now, or already under way). False when
++// the program should quit now: nothing to save, or the save is over.
++bool PP_QuitHeld();
++// The emulator's thread, each frame before the screens update and draw: a quit's save started or finished.
++void PP_QuitFrame();
++// True while the quit's save runs: the game stands still (EmuScreen runs no emulation and no darkening).
++bool PP_QuitSaving();
++// The emulator's thread, after the screens have drawn: the Saving screen over them once it is due.
++void PP_QuitDraw(UIContext *dc);
++// The sound thread: true once the game's sound is off.
++bool PP_AudioMuted();
++
++// The start (NativeInit): PP_RESUME_LOAD's state queued for loading when there is a game to boot.
++void PP_ResumeStart(bool hasGame);
++// The emulator's thread, after each Present(). The render thread, at each swap: false while the swap is held (the
++// frame is drawn but not shown).
++void PP_FramePresented();
++bool PP_SwapShown();

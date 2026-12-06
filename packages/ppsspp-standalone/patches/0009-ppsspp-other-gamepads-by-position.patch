@@ -1,0 +1,103 @@
+Origin: ours (PaperPlane).
+SDL: gamepads other than the device's own by position
+
+The device's own gamepad is mapped by its buttons' printed labels (its line
+in SDL_GAMECONTROLLERCONFIG_FILE: "a" is the button printed A, on the right
+on these handhelds), and PaperPlane's controls.ini follows that. A Bluetooth
+gamepad is mapped by position (SDL's database and its guessed Linux mappings:
+south, east, west, north), so the same controls put the PSP's Circle on its
+bottom button. Its face buttons are taken here as the device's buttons in the
+same places, so the PSP's buttons keep their places on every pad, as with
+RetroArch. The device's pad is the one whose GUID (the name's checksum left
+out) is in the file; without the file every pad is taken as the device's.
+Every pad is still PPSSPP's pad 0.
+
+--- a/SDL/SDLJoystick.cpp
++++ b/SDL/SDLJoystick.cpp
+@@ -1,4 +1,9 @@
++#include <cctype>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
+ #include <string>
++#include <vector>
+ 
+ #include "Common/File/FileUtil.h"
+ #include "Common/File/VFS/VFS.h"
+@@ -216,12 +221,75 @@
+ 	prevAxisValue_.clear();
+ }
+ 
++// PaperPlane: the device's own gamepad is mapped by its buttons' printed labels (its line in
++// SDL_GAMECONTROLLERCONFIG_FILE: "a" is the button printed A, on the right on these handhelds), and the controls follow
++// that. Any other gamepad (a Bluetooth one) is mapped by position (south, east, west, north, as SDL's database and its
++// guessed mappings do), so its face buttons are taken here as the device's buttons in the same places: the PSP's
++// buttons keep their places on every pad. The device's pad is told by its GUID (the name's checksum left out), from
++// the file; without the file, every pad is taken as the device's.
++static bool PPSameGUID(const char *a, const char *b) {
++	if (strlen(a) != 32 || strlen(b) != 32)
++		return false;
++	for (int i = 0; i < 32; i++) {
++		if (i >= 4 && i < 8)
++			continue;  // the name's CRC-16
++		if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i]))
++			return false;
++	}
++	return true;
++}
++
++static bool PPDevicePad(SDL_JoystickID id) {
++	static bool loaded = false, haveFile = false;
++	static std::vector<std::string> guids;
++	static std::map<SDL_JoystickID, bool> known;
++	if (!loaded) {
++		loaded = true;
++		const char *path = getenv("SDL_GAMECONTROLLERCONFIG_FILE");
++		FILE *f = path && *path ? fopen(path, "r") : nullptr;
++		if (f) {
++			haveFile = true;
++			char line[1024];
++			while (fgets(line, sizeof(line), f)) {
++				const char *comma = strchr(line, ',');
++				if (line[0] != '#' && comma)
++					guids.emplace_back(line, comma - line);
++			}
++			fclose(f);
++		}
++	}
++	if (!haveFile)
++		return true;
++	auto it = known.find(id);
++	if (it != known.end())
++		return it->second;
++	char guid[33];
++	SDL_GUIDToString(SDL_GetJoystickGUIDForID(id), guid, sizeof(guid));
++	bool device = false;
++	for (const std::string &g : guids)
++		device = device || PPSameGUID(guid, g.c_str());
++	known[id] = device;
++	return device;
++}
++
++static SDL_GamepadButton PPByPosition(SDL_JoystickID id, SDL_GamepadButton button) {
++	if (PPDevicePad(id))
++		return button;
++	switch (button) {
++	case SDL_GAMEPAD_BUTTON_SOUTH: return SDL_GAMEPAD_BUTTON_EAST;
++	case SDL_GAMEPAD_BUTTON_EAST: return SDL_GAMEPAD_BUTTON_SOUTH;
++	case SDL_GAMEPAD_BUTTON_WEST: return SDL_GAMEPAD_BUTTON_NORTH;
++	case SDL_GAMEPAD_BUTTON_NORTH: return SDL_GAMEPAD_BUTTON_WEST;
++	default: return button;
++	}
++}
++
+ void SDLJoystick::ProcessInput(const SDL_Event &event){
+ 	switch (event.type) {
+ 	case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+ 	case SDL_EVENT_GAMEPAD_BUTTON_UP:
+ 	{
+-		auto code = getKeycodeForButton((SDL_GamepadButton)event.gbutton.button);
++		auto code = getKeycodeForButton(PPByPosition(event.gbutton.which, (SDL_GamepadButton)event.gbutton.button));
+ 		if (code != NKCODE_UNKNOWN) {
+ 			const int padId = 0;  // previously getDeviceIndex(event.gbutton.which), but for now we force all pads to pad0 for config compatibility.
+ 			KeyInput key;

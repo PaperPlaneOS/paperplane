@@ -279,6 +279,31 @@ class FrontendPackages(unittest.TestCase):
         self.assertEqual(projects, sorted(projects, key=["sdl3", "ppsspp"].index))
         self.assertEqual(set(projects), {"sdl3", "ppsspp"})
 
+    def test_standalone_ppsspp_takes_the_menus_save_requests(self):
+        """Patch 0008 takes the custom menu's save and load requests as RetroArch's patches 0003 and 0008 do (the menu
+        runs either emulator the same way): the same request and result files in $PAPERPLANE_RUN, the same variables,
+        the same exit code for a state that does not load, and a file of its own for the load's end."""
+        with open(os.path.join(ROOT, "packages", "ppsspp-standalone", "patches",
+                               "0008-ppsspp-frontend-quit-save-and-resume-load.patch")) as fh:
+            added = "\n".join(line[1:] for line in fh.read().splitlines() if line.startswith("+"))
+        ra = ""
+        for name in ("0003-resume-into-game.patch", "0008-game-switcher.patch"):
+            with open(os.path.join(ROOT, "packages", "retroarch", "patches", name)) as fh:
+                ra += fh.read()
+        for word in ('"/resume-request"', '"resume-result"', '"switcher-result"', '"PP_SWITCHER_FRAME"',
+                     '"PP_SWITCHER_LABEL"', '"PP_RESUME_LOAD"', '"PAPERPLANE_RUN"', '"/ppsspp-resume"',
+                     "PP_RESUME_EXIT_FAILED = 75", '"PP_SWITCHER_TEST_MS"', '"PP_RESUME_TESTLOG"'):
+            self.assertIn(word, added, word)
+        for word in ("resume-request", "resume-result", "switcher-result", "PP_SWITCHER_FRAME", "PP_SWITCHER_LABEL",
+                     "PP_RESUME_LOAD", "PP_SWITCHER_TEST_MS"):
+            self.assertIn(word, ra, word)
+        self.assertIn("PP_RESUME_EXIT_FAILED 75", ra.replace("  ", " "))
+        # The Saving screen's timing is RetroArch's.
+        self.assertIn("PP_SW_LABEL_DELAY_MS 500", ra)
+        self.assertIn("PP_SAVE_LABEL_DELAY_S = 0.5", added)
+        self.assertIn("PP_SW_LABEL_FADE_MS  150", ra)
+        self.assertIn("PP_SAVE_LABEL_FADE_S = 0.15", added)
+
 
 class Locks(unittest.TestCase):
     """tools/locks.py: a pins file and its lock, locks/<its path>, in a scratch repository; the real

@@ -238,6 +238,22 @@
         "by": "ours"
       },
       "what": "SDL/SDLGLGraphicsContext.cpp: the back buffer's alpha set to 1 before each swap (the H700's display blends by pixel alpha: alpha 0 showed black); swaps counted into $PP_PSP_BEAT for the launcher's watchdog"
+    },
+    {
+      "file": "0008-ppsspp-frontend-quit-save-and-resume-load.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "UI/PaperPlane.cpp (new), NativeApp, EmuScreen, SDLMain, SDLGLGraphicsContext, Common/Serialize: the menu's saves at a quit (resume-request, PP_SWITCHER_FRAME: the state, the last frame, the result files and the Saving screen, as PaperPlane's RetroArch patches 0003 and 0008), PP_RESUME_LOAD's load (exit 75 when it fails) and no swap until the frame after it"
+    },
+    {
+      "file": "0009-ppsspp-other-gamepads-by-position.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "SDL/SDLJoystick.cpp: a gamepad other than the device's own (its GUID not in SDL_GAMECONTROLLERCONFIG_FILE: a Bluetooth pad) has its face buttons taken by position, so the PSP's buttons keep their places on it"
     }
   ],
   "build": {
