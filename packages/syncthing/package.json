@@ -1,0 +1,17 @@
+{
+  "comment": "Syncthing: the upstream static release for Linux arm64 (GitHub release v2.1.7), unchanged. No build: the tarball is a download pin (tools/fetch.py), read as data by the image builder (image/netapps.py), which takes syncthing from it (chips/*/chip.json netapps.binaries: member, sha256, bytes). A static musl program built by upstream (CGO_ENABLED=1, tags sqlite_omit_load_extension,sqlite_dbstat,netgo,osusergo), stripped. Licence: MPL-2.0 (LICENSE.txt in the tarball; AUTHORS.txt); its source form is the release's source tarball (source_url). Its Go modules carry their own terms (MIT, BSD-3-Clause, Apache-2.0; SQLite is public domain); THIRD_PARTY.md.",
+  "format": 1,
+  "name": "syncthing",
+  "version": "2.1.7",
+  "licence": "MPL-2.0 (LICENSE.txt); its Go modules under their own terms",
+  "files": [
+    {
+      "path": "syncthing-linux-arm64-v2.1.7.tar.gz",
+      "url": "https://github.com/syncthing/syncthing/releases/download/v2.1.7/syncthing-linux-arm64-v2.1.7.tar.gz",
+      "sha256": "48e456690cd2b97e7d26b02b5ac35f62a3b36172267b144cfeaf02c993ab955c",
+      "bytes": 12866755,
+      "checked": "The SHA-256 matches the release's sha256sum.txt.asc; its PGP signature was not checked."
+    }
+  ],
+  "source_url": "https://github.com/syncthing/syncthing/releases/download/v2.1.7/syncthing-source-v2.1.7.tar.gz"
+}

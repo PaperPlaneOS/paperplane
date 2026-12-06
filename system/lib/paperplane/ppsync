@@ -1,0 +1,284 @@
+#!/bin/sh
+# ppsync: PaperPlane's Syncthing, for every frontend.
+#
+#   ppsync on | off      save the choice on GAMES (PaperPlane/sync/enabled: 1 or 0), then follow
+#   ppsync follow [WHY]  Syncthing started when the choice is on and the network is ready (netapps.sh), stopped
+#                        otherwise; while a game runs, the start waits for the game's end (ppnet release)
+#   ppsync stop [WHY]    Syncthing stopped (its own shutdown call, then TERM, then KILL); the choice stays. WHY
+#                        suspend or shutdown: first the wait for unsent changes (drain), at most PPSYNC_DRAIN_TENTHS
+#   ppsync scan          every folder rescanned now (after a game, and Sync now); returns when the scan is done
+#   ppsync drain [TENTHS]  a rescan, then a wait while a connected device still needs something from this one
+#   ppsync rest PATH [DATA]  Syncthing's REST API on this device: GET PATH, or POST DATA to it; prints the answer
+#   ppsync status        key=value lines, from files only: enabled=0|1, state=on|off|pending|failed, pid=, error=
+#
+# Off by default and never on the boot path. The configuration and keys are on GAMES (PaperPlane/sync), made at the
+# first start from /etc/ppsync/config.xml: LAN only (local discovery, no global discovery, relays, NAT or reports),
+# TCP on 22000, the web page on every address at 8384 over HTTPS (Syncthing's own certificate) with the user
+# paperplane, password paperplane, both changeable there; folders made there default to GAMES, simple versioning
+# keeping 5, and /etc/ppsync/ignores (each device's own settings and caches). The database is on GAMES too
+# (PaperPlane/sync/db). One process (STMONITORED), nice 19, its REST key new at each start (run/ppsync/apikey).
+# Each start and stop is one line in run/paperplane/sync.log.
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+. "$LIB/netapps.sh"
+
+SELF=${PPSYNC_SELF:-$LIB/ppsync}
+BIN=${PPSYNC_BIN:-$PAPERPLANE_ROOT/usr/sbin/syncthing}
+COMM=${PPSYNC_COMM:-syncthing}
+ETC=${PPSYNC_ETC:-$PAPERPLANE_ROOT/etc/ppsync}
+R=${PPSYNC_RUN:-$PAPERPLANE_ROOT/run/ppsync}
+GAMES_DIR=$GAMES_MNT/PaperPlane/sync
+ENABLED=$GAMES_DIR/enabled
+DB=$GAMES_DIR/db
+LOG=$RUN_DIR/sync.log
+ERR=$RUN_DIR/ppsync.err
+GUI_PORT=${PPSYNC_GUI_PORT:-8384}
+API=https://127.0.0.1:$GUI_PORT
+# Tenths of a second: a stop's wait after Syncthing's own shutdown call (REST), then after TERM before KILL; the wait
+# for the REST API at a start; the wait for unsent changes before a sleep or a power-off (shutdown.sh gives its own,
+# from what its watchdog leaves).
+T_ASK=${PPSYNC_T_ASK:-10}
+T_STOP=${PPSYNC_T_STOP:-5}
+T_START=${PPSYNC_T_START:-150}
+DRAIN_TENTHS=${PPSYNC_DRAIN_TENTHS:-50}
+
+failed() {
+    na_put "$R/error" "$1"
+    na_put "$R/state" failed
+    na_log "$LOG" "start failed why=$1"
+    return 1
+}
+
+# rest PATH [DATA] [SECONDS]: one REST call with this start's key; POST when DATA is given (an empty DATA posts
+# nothing). The answer on stdout, wget's complaints on stderr.
+rest() {
+    local key
+    read_first_line "$R/apikey"
+    key=$LINE
+    [ -n "$key" ] || return 1
+    if [ "$#" -ge 2 ]; then
+        "$BUSYBOX" wget -q -T "${3:-10}" -O - --no-check-certificate --header "X-API-Key: $key" \
+            --header 'Content-Type: application/json' --post-data "$2" "$API$1"
+    else
+        "$BUSYBOX" wget -q -T 10 -O - --no-check-certificate --header "X-API-Key: $key" "$API$1"
+    fi
+}
+
+# The first start's configuration: Syncthing makes the keys and the GUI password's hash, PaperPlane's template the
+# rest. Kept from then on: the web page changes it.
+first_config() {
+    local gen id pw ak ign
+    gen=$R/gen
+    rm -rf "$gen"
+    mkdir -p "$gen" "$GAMES_DIR" 2>/dev/null
+    HOME=$R "$BIN" generate --config="$gen" --data="$gen" --gui-user=paperplane --gui-password=paperplane \
+        --no-port-probing </dev/null >/dev/null 2>>"$ERR" || return 1
+    id=$("$BUSYBOX" sed -n 's/^    <device id="\([A-Z0-9-]*\)".*/\1/p' "$gen/config.xml" | head -n 1)
+    pw=$("$BUSYBOX" sed -n 's|^        <password>\([$./A-Za-z0-9]*\)</password>$|\1|p' "$gen/config.xml")
+    ak=$("$BUSYBOX" sed -n 's|^        <apikey>\([A-Za-z0-9]*\)</apikey>$|\1|p' "$gen/config.xml")
+    [ "${#id}" = 63 ] && [ -n "$pw" ] && [ -n "$ak" ] || return 1
+    device_facts
+    ign=$(grep -v '^$' "$ETC/ignores" | "$BUSYBOX" sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' \
+        -e 's|.*|            <line>&</line>|')
+    "$BUSYBOX" awk -v ign="$ign" '{ if ($0 == "@IGNORES@") print ign; else print }' "$ETC/config.xml" |
+        "$BUSYBOX" sed -e "s|@ID@|$id|g" -e "s|@NAME@|paperplane-${PP_DEVICE:-device}|" -e "s|@PASSWORD@|$pw|" \
+            -e "s|@APIKEY@|$ak|" >"$gen/config.new" || return 1
+    grep -q '@[A-Z]*@' "$gen/config.new" && return 1
+    cp "$gen/cert.pem" "$GAMES_DIR/cert.pem" && cp "$gen/key.pem" "$GAMES_DIR/key.pem" &&
+        cp "$gen/config.new" "$GAMES_DIR/config.xml.tmp" && mv -f "$GAMES_DIR/config.xml.tmp" "$GAMES_DIR/config.xml" ||
+        return 1
+    rm -rf "$gen"
+    sync
+    na_log "$LOG" "config made"
+}
+
+cmd_start() {
+    local n t0 pid key level
+    mkdir -p "$R" 2>/dev/null
+    na_pid "$R/pid" "$COMM"
+    [ -n "$PID" ] && return 0
+    rm -f "$R/error"
+    [ -x "$BIN" ] || { failed unavailable; return 1; }
+    na_stopping && { failed "$WHY"; return 1; }
+    is_mounted /mnt/games || { failed no_games; return 1; }
+    na_now_ms; t0=$NOW_MS
+    if [ ! -s "$GAMES_DIR/config.xml" ] || [ ! -s "$GAMES_DIR/key.pem" ]; then
+        first_config || { failed no_config; return 1; }
+    fi
+    mkdir -p "$DB" 2>/dev/null
+    key=$(head -c 24 /dev/urandom | "$BUSYBOX" base64 | tr -d '/+=\n')
+    [ -n "$key" ] || { failed no_key; return 1; }
+    na_put "$R/apikey" "$key"
+    level=WARN
+    testlog_on && level=INFO
+    export STMONITORED=1 STNOUPGRADE=1 STGUIAPIKEY="$key" HOME="$R" GOMAXPROCS="${PPSYNC_GOMAXPROCS:-1}" \
+        GOMEMLIMIT="${PPSYNC_GOMEMLIMIT:-48MiB}"
+    na_spawn 19 /dev/null "$BIN" serve --config="$GAMES_DIR" --data="$DB" --no-browser --no-restart --no-upgrade \
+        --log-level="$level" --log-file="$R/syncthing.log" --log-max-size=262144 --log-max-old-files=1
+    pid=$NA_PID
+    na_put "$R/pid" "$pid"
+    na_freeze_if_held "$pid" "$LOG"
+    n=0
+    while [ "$n" -lt "$T_START" ] && na_proc_of "$pid"; do
+        na_held && break
+        rest /rest/system/ping >/dev/null 2>&1 && break
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    if ! na_proc_of "$pid"; then
+        rm -f "$R/pid"
+        failed exited
+        return 1
+    fi
+    na_put "$R/state" on
+    na_pending_drop sync
+    na_now_ms
+    na_log "$LOG" "start pid=$pid ms=$(( NOW_MS - t0 )) db=games"
+    na_probe
+    return 0
+}
+
+# CONNECTED: the device IDs this one has a connection to now.
+connected() {
+    CONNECTED=$(rest /rest/system/connections 2>>"$ERR" | "$BUSYBOX" awk '
+        /^    "[A-Z0-9-]+": \{/ { id = $1; gsub(/[":]/, "", id) }
+        /"connected": true/ { if (id != "") print id; id = "" }')
+}
+
+# BUSY: what connected devices still need from this one, in items, 0 when nothing.
+need() {
+    local id out items
+    BUSY=0
+    for id in $CONNECTED; do
+        out=$(rest "/rest/db/completion?device=$id" 2>>"$ERR")
+        items=$(printf '%s\n' "$out" | "$BUSYBOX" awk -F'[:,]' '
+            /"needItems"|"needDeletes"/ { gsub(/ /, "", $2); n += $2 }
+            /"needBytes"/ { gsub(/ /, "", $2); if ($2 + 0 != 0 && n == 0) n = 1 }
+            END { print n + 0 }')
+        is_uint "$items" && BUSY=$(( BUSY + items ))
+    done
+}
+
+# drain TENTHS: a rescan, then a wait while a connected device still needs something from this one, at most TENTHS
+# in all. Not while a game holds Syncthing frozen: it could send nothing then.
+cmd_drain() {
+    local limit t0 waited
+    limit=${1:-$DRAIN_TENTHS}
+    is_uint "$limit" && [ "$limit" -gt 0 ] || return 0
+    na_pid "$R/pid" "$COMM"
+    [ -n "$PID" ] || return 0
+    na_held && return 0
+    na_now_ms; t0=$NOW_MS
+    rest /rest/db/scan '' $(( (limit + 9) / 10 )) >/dev/null 2>>"$ERR"
+    connected
+    waited=0
+    BUSY=0
+    if [ -n "$CONNECTED" ]; then
+        while :; do
+            need
+            [ "$BUSY" = 0 ] && break
+            na_now_ms
+            [ $(( NOW_MS - t0 )) -ge $(( limit * 100 )) ] && break
+            waited=1
+            sleep 0.2
+        done
+    fi
+    na_now_ms
+    na_log "$LOG" "drain ms=$(( NOW_MS - t0 )) devices=$(set -- $CONNECTED; echo $#) waited=$waited left=$BUSY"
+}
+
+cmd_stop() {
+    local why t0 asked
+    why=${1:-request}
+    na_pending_drop sync
+    na_pid "$R/pid" "$COMM"
+    if [ -z "$PID" ]; then
+        rm -f "$R/pid" "$R/apikey"
+        [ -e "$R/state" ] && na_put "$R/state" off
+        return 0
+    fi
+    case $why in suspend|shutdown) cmd_drain "$DRAIN_TENTHS" ;; esac
+    na_now_ms; t0=$NOW_MS
+    # Its own shutdown first (it closes the database), unless it is frozen; TERM after T_ASK, KILL after T_STOP more.
+    asked=0
+    if na_proc_of "$PID" && [ "$ST_OF" != T ] && rest /rest/system/shutdown '' 2 >/dev/null 2>&1; then
+        asked=1
+        na_gone "$PID" "$COMM" "$T_ASK"
+    fi
+    na_stop "$PID" "$COMM" "$T_STOP"
+    rm -f "$R/pid" "$R/apikey"
+    na_put "$R/state" off
+    na_now_ms
+    na_log "$LOG" "stop why=$why ms=$(( NOW_MS - t0 )) asked=$asked killed=$KILLED"
+}
+
+cmd_follow() {
+    if na_saved_on "$ENABLED" && na_net_ready && ! na_stopping; then
+        if na_held; then
+            na_pid "$R/pid" "$COMM"
+            [ -n "$PID" ] && return 0
+            na_pending_add sync
+            na_put "$R/state" pending
+            na_log "$LOG" "start held why=game"
+            return 0
+        fi
+        cmd_start
+    else
+        cmd_stop "${1:-follow}"
+    fi
+}
+
+cmd_scan() {
+    local t0 rc
+    na_pid "$R/pid" "$COMM"
+    [ -n "$PID" ] || return 0
+    na_held && return 0
+    na_now_ms; t0=$NOW_MS
+    rest /rest/db/scan '' 60 >/dev/null 2>>"$ERR"
+    rc=$?
+    na_now_ms
+    na_log "$LOG" "scan why=${1:-request} rc=$rc ms=$(( NOW_MS - t0 ))"
+}
+
+cmd_status() {
+    local state
+    na_saved_on "$ENABLED" && printf 'enabled=1\n' || printf 'enabled=0\n'
+    na_pid "$R/pid" "$COMM"
+    read_first_line "$R/state"
+    state=${LINE:-off}
+    [ -z "$PID" ] && [ "$state" = on ] && state=off
+    printf 'state=%s\n' "$state"
+    [ -n "$PID" ] && printf 'pid=%s\nport=%s\n' "$PID" "$GUI_PORT"
+    read_first_line "$R/error"
+    [ -n "$LINE" ] && printf 'error=%s\n' "$LINE"
+    return 0
+}
+
+# tests source the functions alone.
+[ "${PPSYNC_SOURCE_ONLY:-}" = 1 ] && return 0
+
+umask 077
+cmd=${1:-status}
+[ "$#" -gt 0 ] && shift
+case $cmd in
+    on|off)
+        mkdir -p "$R" 2>/dev/null
+        v=0; [ "$cmd" = on ] && v=1
+        na_save "$ENABLED" "$v" "$LOG" || exit 1
+        cmd_follow "$cmd"
+        ;;
+    follow) cmd_follow "${1:-follow}" ;;
+    stop) cmd_stop "${1:-request}" ;;
+    scan) cmd_scan "${1:-request}" ;;
+    drain) cmd_drain "${1:-$DRAIN_TENTHS}" ;;
+    rest)
+        na_pid "$R/pid" "$COMM"
+        [ -n "$PID" ] || { printf 'not running\n' >&2; exit 1; }
+        [ "$#" -ge 1 ] || exit 2
+        if [ "$#" -ge 2 ]; then rest "$1" "$2" 2>>"$ERR"; else rest "$1" 2>>"$ERR"; fi || exit 1
+        ;;
+    status) cmd_status ;;
+    *) printf 'unknown command %s\n' "$cmd" >&2; exit 2 ;;
+esac
+exit 0

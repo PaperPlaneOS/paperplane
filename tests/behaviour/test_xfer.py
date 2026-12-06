@@ -286,10 +286,11 @@ class Behaviour(unittest.TestCase):
         cls.box = Box(size_mb=256)
         b = cls.box
         b.sh("cd /mnt/games && mkdir -p Roms/GBA Roms/GB Roms/N64 Bios Saves States Screenshots Inbox PaperPlane/logs "
-             "PaperPlane/wifi PaperPlane/accounts && echo hello > Roms/game.zip && "
+             "PaperPlane/wifi PaperPlane/accounts PaperPlane/tailscale PaperPlane/sync && echo hello > Roms/game.zip && "
              "echo log > PaperPlane/logs/menu.txt && "
              "echo 'network={ssid=\"home\" psk=\"secret\"}' > PaperPlane/wifi/wpa_supplicant.conf && "
-             "echo user > PaperPlane/accounts/screenscraper.txt && echo 'ssid psk' > PaperPlane/wifi-test.txt && sync")
+             "echo user > PaperPlane/accounts/screenscraper.txt && echo 'ssid psk' > PaperPlane/wifi-test.txt && "
+             "echo secret > PaperPlane/tailscale/tailscaled.state && echo secret > PaperPlane/sync/key.pem && sync")
         b.start()
         cls.c = Client(b)
 
@@ -523,13 +524,14 @@ class Behaviour(unittest.TestCase):
     def test_private_folders_never_served_or_listed(self):
         for path in ("/PaperPlane/wifi/wpa_supplicant.conf", "/PaperPlane/wifi/", "/PaperPlane/WIFI/wpa_supplicant.conf",
                      "/paperplane/accounts/screenscraper.txt", "/PaperPlane/wifi-test.txt", "/PAPERP~1/wifi/wpa_supplicant.conf",
-                     "/PaperPlane/wifi/wpa_supplicant.conf?pp=ls"):
+                     "/PaperPlane/wifi/wpa_supplicant.conf?pp=ls", "/PaperPlane/tailscale/tailscaled.state",
+                     "/PaperPlane/Sync/key.pem", "/PaperPlane/sync/"):
             st, _, body = self.c.request("GET", q(path) if "~" not in path and "?" not in path else path)
             self.assertEqual(st, 404, path)
             self.assertNotIn(b"secret", body)
         st, _, body = self.c.request("PROPFIND", "/PaperPlane/", b"", {"Depth": "1"})
         self.assertEqual(st, 207)
-        for word in (b"wifi", b"accounts", b"wpa_supplicant"):
+        for word in (b"wifi", b"accounts", b"wpa_supplicant", b"tailscale", b"sync"):
             self.assertNotIn(word, body)
         st, _, body = self.c.request("GET", "/PaperPlane/?pp=ls")
         self.assertEqual(st, 200)
@@ -1443,8 +1445,8 @@ class Service(unittest.TestCase):
             self.assertIn(first, lines, fn)
         with open(os.path.join(SYSTEM, "lib", "paperplane", "shutdown.sh")) as fh:
             shutdown = fh.read()
-        # The transfer, then SSH (since the SSH commit), then Bluetooth, all before Wi-Fi.
-        self.assertIn("stop_frontend\nstop_xfer\nstop_ssh\nstop_bt\nstop_wifi\n", shutdown)
+        # The transfer, then SSH, then the network services (Tailscale, Syncthing), then Bluetooth, all before Wi-Fi.
+        self.assertIn("stop_frontend\nstop_xfer\nstop_ssh\nstop_netapps\nstop_bt\nstop_wifi\n", shutdown)
 
     def test_real_server_on_loopback(self):
         shutil.copy(os.path.join(self.top, "ppxferd"), os.path.join(self.root, "usr/sbin/ppxferd"))

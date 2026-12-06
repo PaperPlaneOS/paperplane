@@ -44,6 +44,7 @@
     "time_sync": {"type": "object"},
     "file_transfer": {"type": "object"},
     "ssh": {"type": "object"},
+    "netapps": {"type": "object"},
     "games_setup": {"type": "object"},
     "fat_repair": {"type": "object"},
     "tls": {"type": "object"},

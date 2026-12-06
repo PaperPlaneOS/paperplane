@@ -646,6 +646,16 @@
    "limit": 120
   },
   {
+   "name": "test_netapps",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_netapps.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
    "name": "test_startup_trace",
    "argv": [
     "python3",

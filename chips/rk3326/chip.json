@@ -358,6 +358,30 @@
       }
     }
   },
+  "netapps": {
+    "comment": "Tailscale and Syncthing: the upstream static programs and each kernel build's tun.ko, staged by image/netapps.py on every root with Wi-Fi; ppts loads tun.ko at Tailscale's first start.",
+    "binaries": {
+      "tailscaled": {
+        "package": "tailscale",
+        "file": "tailscale_1.106.4_arm64.tgz",
+        "member": "tailscale_1.106.4_arm64/tailscaled",
+        "installed_as": "/usr/sbin/tailscaled"
+      },
+      "tailscale": {
+        "package": "tailscale",
+        "file": "tailscale_1.106.4_arm64.tgz",
+        "member": "tailscale_1.106.4_arm64/tailscale",
+        "installed_as": "/usr/sbin/tailscale"
+      },
+      "syncthing": {
+        "package": "syncthing",
+        "file": "syncthing-linux-arm64-v2.1.7.tar.gz",
+        "member": "syncthing-linux-arm64-v2.1.7/syncthing",
+        "installed_as": "/usr/sbin/syncthing"
+      }
+    },
+    "modules_evidence": "g7: tun.ko read from work/kernel-build/rk3326ml/g7/modules.tgz, with no dependencies."
+  },
   "games_setup": {
     "comment": "The first boot's GAMES helper: ppgrow, built from source into the build cache (packages/ppgrow).",
     "binaries": {

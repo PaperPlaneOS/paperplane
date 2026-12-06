@@ -22,6 +22,7 @@ import sys
 from image import bluetooth as bt_lib
 from image import common
 from image import games as games_lib
+from image import netapps as netapps_lib
 from image import ports as ports_lib
 from image import wireless as wireless_lib
 
@@ -283,6 +284,11 @@ def load_inputs(*, bluetooth_on, device_dir, device_facts, frontend, frontend_di
                       for name in wireless_lib.WIFI_TOOL_NAMES}
         for name, tool in wifi_tools.items():
             tool["report"] = wireless_lib.check_static_program(tool["data"], f"wifi tools: {tool['path']}", kernels)
+    # The network services (Tailscale, Syncthing) with Wi-Fi: their programs; tun.ko below.
+    netapps = netapps_pins = None
+    if wireless_on:
+        netapps_pins = netapps_lib.load_pins(pins, pins_file)
+        netapps = netapps_lib.read_binaries(netapps_pins, kernels, repo_root)
     # Bluetooth: its record, BlueZ and D-Bus, ppbt-agent, the firmware; its modules below.
     bt_in = None
     if bluetooth_on:
@@ -308,7 +314,7 @@ def load_inputs(*, bluetooth_on, device_dir, device_facts, frontend, frontend_di
                                  f"{bt_in['libs']['manifest']})")
             ports_shared.add(rel)
     # The module trees: the menu's sets with games, Wi-Fi's (a USB chip's whole list is its own closure: its host
-    # controller is no dependency of its driver), Bluetooth's, Ports'.
+    # controller is no dependency of its driver), Bluetooth's, Ports', the network services' (tun).
     mod_trees = {}
     if games_on or wireless_on:
         wifi_spec = {"order": wireless["record"]["modules"], "modules": wifi_pins["modules"],
@@ -316,7 +322,8 @@ def load_inputs(*, bluetooth_on, device_dir, device_facts, frontend, frontend_di
         bt_spec = {"order": bt_in["bt"]["modules"], "modules": bt_in["pins"]["modules"]} if bt_in else None
         mod_trees = games_lib.load_module_trees(kernel_dir, kernels, games_pins, pins, gpu=games_on, wifi=wifi_spec,
                                                 bt=bt_spec, ports=ports_pins["modules"] if ports_on else None,
-                                                where=pins_file)
+                                                where=pins_file,
+                                                netapps=netapps_pins["modules"] if netapps_pins else None)
         if bt_in and not any("bt" in t["sets"] for t in mod_trees.values()):
             raise BuildError(f"{bluetooth_where}: bluetooth: no kernel of this card has a Bluetooth module set "
                              f"({pins_file} bluetooth.modules)")
@@ -338,7 +345,7 @@ def load_inputs(*, bluetooth_on, device_dir, device_facts, frontend, frontend_di
 
 
 def identify(*, boot_identity, bt_in, code, device_hashes, firmware, frontend, games_in, games_readme, image_label,
-             mod_trees, overlays, pins, ports, prefix, root_extras, wifi_tools, wireless, **_):
+             mod_trees, netapps, overlays, pins, ports, prefix, root_extras, wifi_tools, wireless, **_):
     """The build id (the identity: pins, device files, frontend, games readme, code, system/'s optional parts, the
     games root, Ports, the module trees, Wi-Fi, Bluetooth and the boot module's own (boot_identity); with system/, the
     device overlay and the frontend's overlay) and the image's names: <image_prefix>-<image_label>-<build id>."""
@@ -363,6 +370,8 @@ def identify(*, boot_identity, bt_in, code, device_hashes, firmware, frontend, g
                                 "firmware": {r: i["sha256"] for r, i in firmware["files"].items()},
                                 "tools": {n: t["sha256"] for n, t in wifi_tools.items()},
                                 "sleep_hook": frontend is None or frontend.get("wifi_sleep_hook") is True}
+    if netapps:
+        identity["netapps"] = {n: b["sha256"] for n, b in sorted(netapps.items())}
     if bt_in:
         identity["bluetooth"] = {
             "libs": {r: i.get("link") or sha256_bytes(i["data"]) for r, i in bt_in["libs"]["files"].items()},
@@ -393,7 +402,7 @@ def stage_base(*, device_overlay, frontend, frontend_dir, frontend_overlay, over
 
 
 def stage_root(*, applets, bb_boot, bt_in, device_facts, firmware, frontend, frontend_static, game_dirs, games_in,
-               games_readme, kernels, layout, mod_trees, pins, pins_file, ports, ports_shared, repo_root, stage,
+               games_readme, kernels, layout, mod_trees, netapps, pins, pins_file, ports, ports_shared, repo_root, stage,
                warnings, wifi_parameters, wifi_pins, wifi_tools, wireless, **_):
     """The rest of the root, after the boot module's own files: the device facts, busybox-boot, the games root
     (libraries, Mesa, module trees), Wi-Fi, Bluetooth, Ports, the GAMES skeleton and its layout, the name lookup files;
@@ -414,6 +423,7 @@ def stage_root(*, applets, bb_boot, bt_in, device_facts, firmware, frontend, fro
                                           for n, t in wifi_tools.items()}
         wireless_report["module_parameters"] = wifi_parameters
     bt_report = bt_lib.stage_bluetooth(stage, bt_in, wireless["record"], mod_trees) if bt_in else None
+    netapps_report = netapps_lib.stage_netapps(stage, netapps, mod_trees) if netapps else None
     # The device's gamepad for SDL (ports_lib.GAMEPAD_DB), where the Ports' SDL is.
     gamepad = ports_lib.gamepad_line(device_facts["data"]["data"]["input"], device_facts["source"]) if ports else None
     ports_staged = ports_lib.stage_ports(stage, ports, applets, bool(wireless), ports_shared, gamepad) if ports else None
@@ -461,7 +471,7 @@ def make_ext4(*, config_file, layout, mke2fs, p2_path, stage, **_):
 def manifest_part(*, applets, bb, bb_boot, bt_report, code, device_facts_report, device_hashes, elf, elf_report,
                   ext4_info, frontend, frontend_dir, frontend_files, frontend_overlay, frontend_static_report, games_in,
                   games_pins, games_report, games_staged, libraries_report, libs_dir, mesa_dir, mformat, mke2fs,
-                  mod_trees, network_report, overlay_hashes, pins, pins_file, ports, ports_pins, ports_staged,
+                  mod_trees, netapps_report, network_report, overlay_hashes, pins, pins_file, ports, ports_pins, ports_staged,
                   ports_build_dir, ports_extra_dir, ports_libs_dir, replaced, room, startup_report, system, version,
                   warnings, wireless_report, **_):
     """The root's part of the image manifest: the frontend, the games root, Ports, the GAMES skeleton, the root's files
@@ -509,12 +519,14 @@ def manifest_part(*, applets, bb, bb_boot, bt_report, code, device_facts_report,
             "frontend_static": frontend_static_report,
             "wireless": wireless_report or "none",
             "bluetooth": bt_report or "none",
+            "netapps": netapps_report or "none",
             "module_trees": {u: {k: t[k] for k in ("build", "uname_r", "vermagic", "archive", "archive_sha256", "load",
                                                      "sets", "kernels", "report", "dep_text")}
                              for u, t in sorted(mod_trees.items())} or None,
             "modules_before_first_frame": [],
             "modules_load": ("/bin/busybox modprobe by the menu after its first frame (its GPU, sound and memory "
-                             "sets), before the first port (loop, squashfs); ppwifi's and ppbt's insmod; none at boot "
+                             "sets), before the first port (loop, squashfs), and by ppts at Tailscale's first start "
+                             "(tun); ppwifi's and ppbt's insmod; none at boot "
                              "(/etc/paperplane-modules empty)") if mod_trees else None,
             "room": room,
         },
@@ -562,6 +574,11 @@ def summary_lines(manifest: dict) -> list:
         lines.append(f"Wi-Fi:    {wl['chip']} on {wl['host']}; modules for {', '.join(wl['modules'])}; "
                      f"{len(wl['firmware'])} firmware files; sleep hook "
                      f"{'on' if wl['sleep_hook'] else 'off (ppwifi refuses on)'}")
+    na = manifest["root"].get("netapps")
+    if isinstance(na, dict):
+        lines.append(f"Network:  {', '.join(sorted(na['binaries']))} "
+                     f"({sum(b['bytes'] for b in na['binaries'].values())} bytes); tun for "
+                     f"{', '.join(u for u, s in na['modules'].items() if s) or 'no kernel'}")
     bbb = manifest["busybox_boot"]
     lines.append(f"Start-up: /bin/busybox-boot {bbb['sha256'][:12]} ({bbb['variant']}, {bbb['bytes']} bytes)")
     rm = manifest["root"]["room"]

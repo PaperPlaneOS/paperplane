@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""Tests of PaperPlane's network services: Tailscale (ppts), Syncthing (ppsync), what they share (netapps.sh, ppnet) and
+their image files (image/netapps.py).
+
+    python3 -I tests/behaviour/test_netapps.py
+
+Pins and Staging: the chips' netapps pins (both chips the same programs), each program's bytes from its release tarball
+in the download cache, the builder's checks and staging. Services: the scripts under the pinned BusyBox (its sh, wget
+and the rest) in a privileged arm64 container, GAMES a FAT32 image mounted as the device mounts it, with the real
+upstream programs and no network: switches, the conditions of a start (Wi-Fi, lease, the clock's attempt), a game's
+hold, the first start's Syncthing configuration and web page login, its database on FAT32, a rescan and the wait for
+unsent changes with a second Syncthing as the computer, the stops (frozen, stubborn), the hooks in pptime and ppwifi,
+and Tailscale's start, preferences, files and stop. Skipped without Docker or the download cache's tarballs.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
+sys.path.insert(0, ROOT)  # image/
+from image import common  # noqa: E402
+from image import netapps as netapps_lib  # noqa: E402
+
+SYSTEM = os.path.join(ROOT, "system")
+PINS = {chip: locks.read(ROOT, f"chips/{chip}/chip.json") for chip in ("h700", "rk3326")}
+IMAGE_TAG = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "sdk.py"), "tag", "musl"],
+                           capture_output=True, text=True, check=True).stdout.strip()
+
+
+def have_docker():
+    return shutil.which("docker") and subprocess.run(["docker", "info"], capture_output=True).returncode == 0
+
+
+def tarball(pin):
+    """The release tarball of a program's pin from the download cache, or None when the cache lacks it."""
+    try:
+        return common.pinned_file(ROOT, {"package": pin["package"], "file": pin["file"]})
+    except common.BuildError:
+        return None
+
+
+def have_tarballs():
+    return all(tarball(p) for p in PINS["h700"]["netapps"]["binaries"].values())
+
+
+class Pins(unittest.TestCase):
+    def test_both_chips_take_the_same_programs(self):
+        self.assertEqual(PINS["h700"]["netapps"]["binaries"], PINS["rk3326"]["netapps"]["binaries"])
+
+    def test_each_chip_has_tun_for_its_default_kernel_build(self):
+        for chip, build in (("h700", "h1"), ("rk3326", "g7")):
+            pins = netapps_lib.load_pins(PINS[chip], chip)
+            self.assertEqual(list(pins["modules"][build]), ["kernel/drivers/net/tun.ko"], chip)
+            self.assertIn(build, PINS[chip]["games"]["modules"], chip)
+
+    def test_packages_pin_the_tarballs_the_chips_name(self):
+        for name, pin in PINS["h700"]["netapps"]["binaries"].items():
+            with open(os.path.join(ROOT, "packages", pin["package"], "package.json")) as fh:
+                files = {f["path"]: f for f in json.load(fh)["files"]}
+            self.assertIn(pin["file"], files, name)
+            self.assertRegex(files[pin["file"]]["sha256"], r"^[0-9a-f]{64}$")
+            self.assertTrue(files[pin["file"]]["url"].startswith("https://"), name)
+
+    def test_licences_are_recorded(self):
+        with open(os.path.join(ROOT, "THIRD_PARTY.md")) as fh:
+            text = fh.read()
+        for word in ("Tailscale", "BSD-3-Clause", "Syncthing", "MPL-2.0", "syncthing-source-v2.1.7"):
+            self.assertIn(word, text)
+
+    def test_load_pins_refuses_what_it_should(self):
+        good = PINS["h700"]
+        bad = json.loads(json.dumps(good))
+        del bad["netapps"]["binaries"]["syncthing"]
+        with self.assertRaises(common.BuildError):
+            netapps_lib.load_pins(bad, "t")
+        bad = json.loads(json.dumps(good))
+        bad["netapps"]["binaries"]["tailscale"]["installed_as"] = "/usr/bin/tailscale"
+        with self.assertRaises(common.BuildError):
+            netapps_lib.load_pins(bad, "t")
+        bad = json.loads(json.dumps(good))
+        bad["netapps"]["modules"]["h1"]["kernel/net/other.ko"] = "0" * 64
+        with self.assertRaises(common.BuildError):
+            netapps_lib.load_pins(bad, "t")
+
+
+@unittest.skipUnless(have_tarballs(), "needs the download cache's Tailscale and Syncthing tarballs")
+class Staging(unittest.TestCase):
+    KERNELS = {"h1": {"page_size": 4096, "report": {"banner": "Linux version 7.2.0-pp1-h1 (b@h) #1 SMP"}}}
+
+    def test_programs_are_the_pinned_static_members(self):
+        pins = netapps_lib.load_pins(PINS["h700"], "h700")
+        got = netapps_lib.read_binaries(pins, self.KERNELS, ROOT)
+        self.assertEqual(sorted(got), ["syncthing", "tailscale", "tailscaled"])
+        for name, item in got.items():
+            self.assertEqual(hashlib.sha256(item["data"]).hexdigest(), pins["binaries"][name]["sha256"])
+            self.assertTrue(item["report"]["static"], name)
+
+    def test_a_changed_pin_is_refused(self):
+        pins = netapps_lib.load_pins(PINS["h700"], "h700")
+        pins["binaries"]["syncthing"] = dict(pins["binaries"]["syncthing"], sha256="0" * 64)
+        with self.assertRaises(common.BuildError):
+            netapps_lib.read_binaries(pins, self.KERNELS, ROOT)
+
+    def test_stage_writes_the_programs_and_refuses_a_path_already_there(self):
+        pins = netapps_lib.load_pins(PINS["h700"], "h700")
+        got = netapps_lib.read_binaries(pins, self.KERNELS, ROOT)
+        with tempfile.TemporaryDirectory() as stage:
+            report = netapps_lib.stage_netapps(stage, got, {"7.2.0-pp1-h1": {"sets": {"netapps": {"load": ["tun"]}}}})
+            for path in ("usr/sbin/tailscaled", "usr/sbin/tailscale", "usr/sbin/syncthing"):
+                st = os.stat(os.path.join(stage, path))
+                self.assertEqual(st.st_mode & 0o777, 0o755, path)
+            self.assertEqual(report["modules"], {"7.2.0-pp1-h1": {"load": ["tun"]}})
+            with self.assertRaises(common.BuildError):
+                netapps_lib.stage_netapps(stage, got, {})
+
+    def test_the_sourced_library_is_not_executable_on_the_root(self):
+        self.assertEqual(common.overlay_mode("lib/paperplane/netapps.sh"), 0o644)
+        self.assertEqual(common.overlay_mode("lib/paperplane/ppnet"), 0o755)
+        self.assertEqual(common.overlay_mode("etc/ppsync/config.xml"), 0o644)
+
+
+SH = "#!/t/bb/sh\n"
+
+# One run of the services, one "@@ key ..." line per result. GAMES is a FAT32 image at /r/mnt/games (the root of the
+# scripts is /r); Wi-Fi's files are stand-ins; the programs are the real ones, with no network.
+SCRIPT = r"""
+set -u
+B=/t/bb; L=/t/lib
+export PAPERPLANE_ROOT=/r PAPERPLANE_LIB=$L PAPERPLANE_PATH=$B PPNET_PIDPROC=/proc PPTS_TUN=/dev/net/tun \
+    PPTS_DAEMON=/p/tailscaled PPTS_CLI=/p/tailscale PPTS_MODPROBE=$B/true PPTS_T_KEY=3 PPTS_T_LOGIN=20 \
+    PPSYNC_BIN=/p/syncthing PPSYNC_ETC=/t/etc/ppsync PAPERPLANE_BUSYBOX=$B/busybox PAPERPLANE_DEVICE_FACTS=/t/facts
+G=/r/mnt/games
+mkdir -p /r/proc /r/run/paperplane /r/run/ppwifi $G /r/dev
+truncate -s 384M /tmp/fat.img && mkfs.vfat -F 32 -n GAMES /tmp/fat.img >/dev/null &&
+    mount -o loop,rw,noatime,utf8,iocharset=ascii /tmp/fat.img $G || { echo "@@ fatal mount"; exit 1; }
+echo "/dev/mmcblk0p3 /mnt/games vfat rw,noatime 0 0" >/r/proc/mounts
+echo "console=ttyS0" >/r/proc/cmdline
+say() { echo "@@ $*"; }
+st() { "$L/$1" status | $B/tr '\n' ' '; }
+ms() { local s; read -r s _ </proc/uptime; echo $(( ${s%.*} * 1000 + 10#${s#*.} * 10 )); }
+# Processes named $1, the computer's Syncthing (PC) left out.
+PC=
+procs() { local n=0 p c; for p in /proc/[0-9]*; do [ "${p#/proc/}" = "$PC" ] && continue; read -r c <"$p/comm" 2>/dev/null; [ "$c" = "$1" ] && n=$((n+1)); done; echo $n; }
+pstate() { local l; read -r l <"/proc/$1/stat"; set -- ${l##*) }; echo "$1"; }
+net_on() { echo on >/r/run/ppwifi/state; echo "ip=192.0.2.20/24" >/r/run/ppwifi/lease; }
+
+# ---- switches and the conditions of a start
+say "default ts=[$(st ppts)] sync=[$(st ppsync)] net=[$("$L/ppnet" status | $B/tr '\n' ' ')]"
+"$L/ppsync" on
+say "on-no-wifi [$(st ppsync)] saved=$(cat $G/PaperPlane/sync/enabled) procs=$(procs syncthing)"
+net_on
+"$L/ppsync" follow
+say "no-clock [$(st ppsync)] procs=$(procs syncthing)"
+# ---- a game holds the start; its end releases it
+sleep 600 & HP=$!
+mkdir -p /r/run/ppnet; echo $HP >/r/run/ppnet/held
+"$L/ppnet" follow clock
+say "held [$(st ppsync)] net=[$("$L/ppnet" status | $B/tr '\n' ' ')] procs=$(procs syncthing) clock=$([ -e /r/run/ppnet/clock ] && echo 1 || echo 0)"
+kill $HP; wait $HP 2>/dev/null; rm -f /r/run/ppnet/held
+"$L/ppnet" release
+say "released [$(st ppsync)] procs=$(procs syncthing) net=[$("$L/ppnet" status | $B/tr '\n' ' ')]"
+# ---- a dead frontend's hold holds nothing
+"$L/ppsync" stop test
+sleep 0.1 & DP=$!; wait $DP; echo $DP >/r/run/ppnet/held
+"$L/ppsync" follow
+say "dead-hold [$(st ppsync)]"
+rm -f /r/run/ppnet/held
+# ---- the first start's configuration, the web page, the database on FAT32
+C=$G/PaperPlane/sync/config.xml
+say "config name=$(grep -c 'name="paperplane-rg-sp"' $C) tls=$(grep -c '<gui enabled="true" tls="true"' $C) addr=$(grep -c '<address>0.0.0.0:8384</address>' $C) user=$(grep -c '<user>paperplane</user>' $C) hashed=$(grep -c '<password>\$2' $C) plain=$(grep -c '<password>paperplane' $C) left=$(grep -c '@[A-Z]*@' $C) ignores=$(grep -c '<line>PSP/SYSTEM</line>' $C) keep=$(grep -c '<param key="keep" val="5">' $C) path=$(grep -c 'path="/mnt/games"' $C) global=$(grep -c '<globalAnnounceEnabled>false' $C) relays=$(grep -c '<relaysEnabled>false' $C) ur=$(grep -c '<urAccepted>-1' $C)"
+say "keys cert=$([ -s $G/PaperPlane/sync/cert.pem ] && echo 1) key=$([ -s $G/PaperPlane/sync/key.pem ] && echo 1)"
+say "ping $("$L/ppsync" rest /rest/system/ping | $B/tr -d ' \n')"
+W="$B/wget -q -T 10 -O /dev/null --no-check-certificate --header Content-Type:application/json"
+good=no; $W --post-data '{"username":"paperplane","password":"paperplane"}' https://127.0.0.1:8384/rest/noauth/auth/password && good=yes
+bad=no; $W --post-data '{"username":"paperplane","password":"wrong"}' https://127.0.0.1:8384/rest/noauth/auth/password && bad=yes
+plain=no; $B/wget -q -T 5 -O /dev/null http://127.0.0.1:8384/rest/system/ping 2>/dev/null && plain=yes
+say "web good=$good bad=$bad noauth_rest=$($B/wget -q -T 5 -O /dev/null --no-check-certificate https://127.0.0.1:8384/rest/system/status 2>/dev/null && echo yes || echo no)"
+ID=$("$L/ppsync" rest /rest/system/status | sed -n 's/.*"myID": "\([A-Z0-9-]*\)".*/\1/p')
+say "dbfiles $(ls $G/PaperPlane/sync/db/index-v2 2>/dev/null | grep -c '\.db$')"
+# ---- a computer: a second Syncthing on tmpfs, paired over loopback, sharing Saves
+mkdir -p /tmp/pc/c /tmp/pc/d /tmp/pc/Saves $G/Saves
+HOME=/tmp /p/syncthing generate --config=/tmp/pc/c --data=/tmp/pc/d --no-port-probing >/dev/null 2>&1
+sed -i -e 's|<address>127.0.0.1:8384</address>|<address>127.0.0.1:8385</address>|' -e 's|<listenAddress>default</listenAddress>|<listenAddress>tcp://127.0.0.1:22001</listenAddress>|' \
+    -e 's|<globalAnnounceEnabled>true|<globalAnnounceEnabled>false|' -e 's|<relaysEnabled>true|<relaysEnabled>false|' /tmp/pc/c/config.xml
+STMONITORED=1 STGUIAPIKEY=pc HOME=/tmp /p/syncthing serve --config=/tmp/pc/c --data=/tmp/pc/d --no-browser --no-restart --no-upgrade >/tmp/pc.log 2>&1 &
+PC=$!
+PW="$B/wget -q -T 10 -O - --header X-API-Key:pc"
+i=0; while ! $PW http://127.0.0.1:8385/rest/system/ping >/dev/null 2>&1 && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+PCID=$($PW http://127.0.0.1:8385/rest/system/status | sed -n 's/.*"myID": "\([A-Z0-9-]*\)".*/\1/p')
+"$L/ppsync" rest /rest/config/devices "{\"deviceID\":\"$PCID\",\"name\":\"pc\",\"addresses\":[\"tcp://127.0.0.1:22001\"]}" >/dev/null
+"$L/ppsync" rest /rest/config/folders "{\"id\":\"saves\",\"label\":\"Saves\",\"path\":\"/r/mnt/games/Saves\",\"devices\":[{\"deviceID\":\"$PCID\"}]}" >/dev/null
+$PW --header Content-Type:application/json --post-data "{\"deviceID\":\"$ID\",\"name\":\"sp\",\"addresses\":[\"tcp://127.0.0.1:22000\"]}" http://127.0.0.1:8385/rest/config/devices >/dev/null
+$PW --header Content-Type:application/json --post-data "{\"id\":\"saves\",\"label\":\"Saves\",\"path\":\"/tmp/pc/Saves\",\"devices\":[{\"deviceID\":\"$ID\"}]}" http://127.0.0.1:8385/rest/config/folders >/dev/null
+i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+say "paired $("$L/ppsync" rest /rest/system/connections | grep -c '"connected": true')"
+sleep 2
+head -c 3000000 /dev/urandom >$G/Saves/game.srm
+"$L/ppsync" drain 100
+say "drain-sent pc_has=$(cmp -s $G/Saves/game.srm /tmp/pc/Saves/game.srm && echo yes || echo no) $(grep ' drain ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
+"$L/ppsync" drain 100
+say "drain-idle $(grep ' drain ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
+echo 1 >$G/Saves/small.srm
+"$L/ppsync" scan game_exit
+i=0; while [ ! -e /tmp/pc/Saves/small.srm ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+say "scan pc_has=$([ -e /tmp/pc/Saves/small.srm ] && echo yes || echo no) tenths=$i"
+# ---- frozen: no drain wait, and a stop still ends it at once
+SP=$(cat /r/run/ppsync/pid)
+echo $$ >/r/run/ppnet/held; kill -STOP -$SP
+head -c 1000000 /dev/urandom >$G/Saves/frozen.srm
+t0=$(ms); "$L/ppnet" stop suspend; t1=$(ms)
+say "frozen-stop ms=$((t1 - t0)) procs=$(procs syncthing) [$(st ppsync)] clock=$([ -e /r/run/ppnet/clock ] && echo 1 || echo 0) $(grep ' stop ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
+rm -f /r/run/ppnet/held
+# ---- a restart keeps the identity and the configuration
+"$L/ppnet" follow clock
+ID2=$("$L/ppsync" rest /rest/system/status | sed -n 's/.*"myID": "\([A-Z0-9-]*\)".*/\1/p')
+say "restart same_id=$([ -n "$ID" ] && [ "$ID" = "$ID2" ] && echo yes || echo no) configs_made=$(grep -c 'config made' /r/run/paperplane/sync.log)"
+# ---- the hooks: a sleep (ppwifi suspend) waits for unsent changes, then stops it; no start while asleep
+echo 2 >$G/Saves/sleep.srm
+PPWIFI_DEVICE_CONF=/t/wifi.conf PPWIFI_BIN=/t/wbin "$L/ppwifi" suspend
+"$L/ppnet" follow clock
+say "suspend procs=$(procs syncthing) pc_has=$([ -e /tmp/pc/Saves/sleep.srm ] && echo yes || echo no) $(grep ' stop ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
+PPWIFI_DEVICE_CONF=/t/wifi.conf PPWIFI_BIN=/t/wbin "$L/ppwifi" resume
+"$L/ppnet" follow clock
+# ---- ppwifi's off stops it and drops the clock; pptime's attempt starts it again
+( PPWIFI_SOURCE_ONLY=1; . "$L/ppwifi"; stop_netapps wifi_off )
+say "wifi-off procs=$(procs syncthing) clock=$([ -e /r/run/ppnet/clock ] && echo 1 || echo 0) $(grep ' stop ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
+PPTIME_SNTP=/t/no-sntp PPTIME_RETRY_S=0 "$L/pptime" __job lease
+say "pptime procs=$(procs syncthing) clock=$([ -e /r/run/ppnet/clock ] && echo 1 || echo 0)"
+"$L/ppsync" off
+say "off procs=$(procs syncthing) saved=$(cat $G/PaperPlane/sync/enabled) [$(st ppsync)]"
+kill $PC 2>/dev/null
+# ---- a service that ignores TERM is killed after its limit
+mkdir -p /t2; printf '#!/t/bb/sh\ntrap "" TERM\nwhile :; do sleep 1; done\n' >/t2/syncthing; chmod 755 /t2/syncthing
+PPSYNC_BIN=/t2/syncthing PPSYNC_T_START=3 "$L/ppsync" on
+t0=$(ms); "$L/ppsync" stop test; t1=$(ms)
+say "stubborn ms=$((t1 - t0)) procs=$(procs syncthing) $(grep ' stop ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
+"$L/ppsync" off
+# ---- Tailscale: start after the clock, preferences, files, a held game, the auth key, stop
+"$L/ppts" on
+i=0; while [ ! -S /r/run/ppts/tailscaled.sock ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+i=0; while ! grep -q 'backend=' /r/run/ppts/summary 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+T="/p/tailscale --socket=/r/run/ppts/tailscaled.sock"
+sleep 1
+say "ts-on [$(st ppts)] procs=$(procs tailscaled)"
+say "ts-prefs $($T get 2>/dev/null | grep -E '^(hostname|accept-dns|accept-routes|ssh|auto-update|webclient) ' | tr -s ' ' | tr '\n' ',')"
+say "ts-files state=$([ -e $G/PaperPlane/tailscale/tailscaled.state ] && echo 1) var=$([ -d /r/run/ppts/var ] && echo 1) logs=$(ls /r/run/ppts/logs 2>/dev/null | wc -l) tun=$(ip link show tailscale0 >/dev/null 2>&1 && echo 1 || echo 0)"
+TP=$(cat /r/run/ppts/pid)
+echo $$ >/r/run/ppnet/held; kill -STOP -$TP
+say "ts-frozen state=$(pstate $TP)"
+rm -f /r/run/ppnet/held; kill -CONT -$TP
+say "ts-continued state=$(pstate $TP)"
+t0=$(ms); "$L/ppts" stop test; t1=$(ms)
+say "ts-stop ms=$((t1 - t0)) procs=$(procs tailscaled) tun=$(ip link show tailscale0 >/dev/null 2>&1 && echo 1 || echo 0) [$(st ppts)]"
+echo tskey-auth-test >$G/PaperPlane/tailscale/authkey
+"$L/ppts" follow
+i=0; while ! grep -q ' authkey ' /r/run/paperplane/tailscale.log && [ $i -lt 150 ]; do sleep 0.1; i=$((i+1)); done
+say "ts-authkey kept=$([ -s $G/PaperPlane/tailscale/authkey ] && echo 1 || echo 0) $(grep ' authkey ' /r/run/paperplane/tailscale.log | tail -n 1 | cut -d' ' -f2-)"
+"$L/ppnet" stop shutdown
+say "ts-shutdown procs=$(procs tailscaled)"
+say "logs"
+cat /r/run/paperplane/sync.log /r/run/paperplane/tailscale.log /r/run/paperplane/netapps.log 2>/dev/null
+say "errs"
+cat /r/run/paperplane/ppsync.err /r/run/paperplane/ppts.err /r/run/paperplane/ppnet.err 2>/dev/null | tail -n 20
+"""
+
+
+@unittest.skipUnless(have_docker() and have_tarballs(), "needs Docker and the download cache's tarballs")
+class Services(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="pp-netapps-test-")
+        t = os.path.join(cls.tmp, "t")
+        bb = os.path.join(t, "bb")
+        lib = os.path.join(t, "lib")
+        programs = os.path.join(cls.tmp, "p")
+        for d in (bb, lib, programs):
+            os.makedirs(d)
+        pins = PINS["rk3326"]["busybox"]
+        blob = common.extract_deb_member(common.busybox_deb(ROOT, pins), pins["deb_member"])
+        assert hashlib.sha256(blob).hexdigest() == pins["binary_sha256"]
+        with open(os.path.join(bb, "busybox"), "wb") as fh:
+            fh.write(blob)
+        os.chmod(os.path.join(bb, "busybox"), 0o755)
+        for applet in common.read_applets(blob):
+            if "/" not in applet and applet != "busybox":
+                os.symlink("busybox", os.path.join(bb, applet))
+        for n in os.listdir(os.path.join(SYSTEM, "lib", "paperplane")):
+            with open(os.path.join(SYSTEM, "lib", "paperplane", n)) as fh:
+                text = fh.read()
+            with open(os.path.join(lib, n), "w") as fh:
+                fh.write(text.replace("#!/bin/sh\n", SH, 1))
+            os.chmod(os.path.join(lib, n), 0o755)
+        shutil.copytree(os.path.join(SYSTEM, "etc", "ppsync"), os.path.join(t, "etc", "ppsync"))
+        with open(os.path.join(t, "facts"), "w") as fh:
+            fh.write("PP_DEVICE='rg-sp'\n")
+        with open(os.path.join(t, "wifi.conf"), "w") as fh:
+            fh.write("PPWIFI_IFACE=wlan0\nPPWIFI_MODULES=fake_wifi\nPPWIFI_SLEEP_HOOK=1\n")
+        # Wi-Fi's programs as ppwifi looks for them (a sleep with Wi-Fi off runs neither).
+        os.makedirs(os.path.join(t, "wbin"))
+        for n in ("wpa_supplicant", "wpa_cli"):
+            with open(os.path.join(t, "wbin", n), "w") as fh:
+                fh.write(SH + "exit 0\n")
+            os.chmod(os.path.join(t, "wbin", n), 0o755)
+        kernels = {"h1": {"page_size": 4096, "report": {"banner": "Linux version 7.2.0 x"}}}
+        got = netapps_lib.read_binaries(netapps_lib.load_pins(PINS["h700"], "h700"), kernels, ROOT)
+        for name, item in got.items():
+            with open(os.path.join(programs, name), "wb") as fh:
+                fh.write(item["data"])
+            os.chmod(os.path.join(programs, name), 0o755)
+        with open(os.path.join(cls.tmp, "run.sh"), "w") as fh:
+            fh.write(SH + SCRIPT)
+        r = subprocess.run(
+            ["docker", "run", "--rm", "--pull=never", "--platform", "linux/arm64", "--network", "none", "--privileged",
+             "-v", f"{t}:/t", "-v", f"{programs}:/p:ro", "-v", f"{cls.tmp}/run.sh:/run.sh:ro", IMAGE_TAG,
+             "/t/bb/sh", "/run.sh"], capture_output=True, text=True, timeout=600)
+        cls.out = r.stdout + r.stderr
+        cls.lines = {}
+        for line in r.stdout.splitlines():
+            if line.startswith("@@ "):
+                key, _, rest = line[3:].partition(" ")
+                cls.lines[key] = rest
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def line(self, key):
+        self.assertIn(key, self.lines, self.out[-6000:])
+        return self.lines[key]
+
+    def kv(self, key):
+        return dict(w.split("=", 1) for w in self.line(key).replace("[", " ").replace("]", " ").split() if "=" in w)
+
+    def test_off_by_default_and_nothing_runs(self):
+        line = self.line("default")
+        self.assertIn("ts=[enabled=0 state=off ]", line)
+        self.assertIn("sync=[enabled=0 state=off ]", line)
+        self.assertIn("net=[held=0 clock=0 pending= ]", line)
+
+    def test_on_saves_the_switch_but_waits_for_wifi_a_lease_and_the_clock(self):
+        self.assertEqual(self.kv("on-no-wifi"), {"enabled": "1", "state": "off", "saved": "1", "procs": "0"})
+        self.assertEqual(self.kv("no-clock")["procs"], "0")
+
+    def test_a_game_holds_the_start_and_its_end_releases_it(self):
+        held = self.kv("held")
+        self.assertEqual((held["state"], held["procs"], held["pending"], held["clock"]), ("pending", "0", "sync", "1"))
+        released = self.kv("released")
+        self.assertEqual((released["state"], released["procs"], released["pending"]), ("on", "1", ""))
+
+    def test_a_dead_frontend_s_hold_holds_nothing(self):
+        self.assertEqual(self.kv("dead-hold")["state"], "on")
+
+    def test_first_start_configuration(self):
+        ones = ("name", "tls", "addr", "user", "hashed", "ignores", "keep", "path", "global", "relays", "ur")
+        self.assertEqual(self.kv("config"), {k: "1" for k in ones} | {"plain": "0", "left": "0"})
+        self.assertEqual(self.kv("keys"), {"cert": "1", "key": "1"})
+
+    def test_rest_and_the_web_page_login(self):
+        self.assertIn('"ping":"pong"', self.line("ping"))
+        self.assertEqual(self.kv("web"), {"good": "yes", "bad": "no", "noauth_rest": "no"})
+
+    def test_database_on_fat32(self):
+        self.assertGreaterEqual(int(self.line("dbfiles")), 1)
+
+    def test_drain_waits_for_unsent_changes_only(self):
+        self.assertEqual(self.line("paired"), "1")
+        sent = self.kv("drain-sent")
+        self.assertEqual((sent["pc_has"], sent["devices"], sent["waited"], sent["left"]), ("yes", "1", "1", "0"))
+        idle = self.kv("drain-idle")
+        self.assertEqual((idle["waited"], idle["left"]), ("0", "0"))
+        self.assertLess(int(idle["ms"]), 3000)
+
+    def test_rescan_sends_a_new_save_at_once(self):
+        scan = self.kv("scan")
+        self.assertEqual(scan["pc_has"], "yes")
+        self.assertLess(int(scan["tenths"]), 50, "well before the watcher's 10 s delay")
+
+    def test_a_frozen_service_stops_at_once_without_the_wait(self):
+        kv = self.kv("frozen-stop")
+        self.assertEqual((kv["procs"], kv["state"], kv["clock"], kv["why"], kv["killed"]),
+                         ("0", "off", "0", "suspend", "0"))
+        self.assertLess(int(kv["ms"]), 3000)
+
+    def test_restart_keeps_the_identity(self):
+        self.assertEqual(self.kv("restart"), {"same_id": "yes", "configs_made": "1"})
+
+    def test_a_sleep_sends_what_waits_then_stops_and_nothing_starts_while_asleep(self):
+        kv = self.kv("suspend")
+        self.assertEqual((kv["procs"], kv["pc_has"], kv["why"]), ("0", "yes", "suspend"))
+
+    def test_wifi_off_stops_and_the_clock_s_attempt_starts_again(self):
+        off = self.kv("wifi-off")
+        self.assertEqual((off["procs"], off["clock"], off["why"]), ("0", "0", "wifi_off"))
+        self.assertEqual(self.kv("pptime"), {"procs": "1", "clock": "1"})
+        self.assertEqual(self.kv("off"), {"procs": "0", "saved": "0", "enabled": "0", "state": "off"})
+
+    def test_a_stubborn_service_is_killed_after_its_limit(self):
+        kv = self.kv("stubborn")
+        self.assertEqual((kv["procs"], kv["killed"]), ("0", "1"))
+        self.assertLess(int(kv["ms"]), 3000)
+
+    def test_tailscale_starts_with_paperplane_s_preferences_and_files(self):
+        on = self.kv("ts-on")
+        self.assertEqual((on["state"], on["procs"], on["name"], on["backend"]),
+                         ("on", "1", "paperplane-rg-sp", "NeedsLogin"))
+        prefs = self.line("ts-prefs")
+        for want in ("hostname paperplane-rg-sp", "accept-dns false", "accept-routes false", "ssh false",
+                     "auto-update false", "webclient false"):
+            self.assertIn(want, prefs)
+        self.assertEqual(self.kv("ts-files"), {"state": "1", "var": "1", "logs": "1", "tun": "1"})
+
+    def test_tailscale_freezes_continues_and_stops(self):
+        self.assertEqual(self.kv("ts-frozen"), {"state": "T"})
+        self.assertIn(self.kv("ts-continued")["state"], ("S", "R"))
+        kv = self.kv("ts-stop")
+        self.assertEqual((kv["procs"], kv["tun"], kv["state"]), ("0", "0", "off"))
+        self.assertEqual(self.kv("ts-shutdown"), {"procs": "0"})
+
+    def test_an_auth_key_that_does_not_sign_in_is_kept(self):
+        kv = self.kv("ts-authkey")
+        self.assertEqual(kv["kept"], "1")
+        self.assertNotEqual(kv["backend"], "Running")
+
+    def test_logs_hold_no_address_key_or_link(self):
+        log = self.out.split("@@ logs", 1)[1].split("@@ errs", 1)[0]
+        for secret in ("192.0.2.20", "tskey", "https://", "X-API-Key"):
+            self.assertNotIn(secret, log)
+
+
+if __name__ == "__main__":
+    unittest.main()

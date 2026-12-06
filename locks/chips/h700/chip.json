@@ -54,7 +54,7 @@
       "bytes": 132632
      },
      "ppxferd": {
-      "sha256": "1643c6e9af7c7d57d824ee424a57df358dbc160d0b37dd9fc1fcca386bc0feba",
+      "sha256": "f4f8fd9f3080a5de2a05f220adfe868c0a082c04739cdf1714e53b4b864ecf01",
       "bytes": 198000
      },
      "dropbear": {
@@ -121,6 +121,27 @@
     "fsck_fat": {
      "sha256": "6fe67c4b3996d8f17ed242b1ada454ee543294ffeacfaa407c987fee4478b0f8",
      "bytes": 132896
+    }
+   }
+  },
+  "netapps": {
+   "binaries": {
+    "tailscaled": {
+     "sha256": "809ee38942ec903502357dc664d34c62258c5589456cbb939aa715b0a08203c3",
+     "bytes": 41497793
+    },
+    "tailscale": {
+     "sha256": "701dfbd9be1a5170423bd5b01a6e8d21d27cfc692915b5bc28d0557dc8320629",
+     "bytes": 32075908
+    },
+    "syncthing": {
+     "sha256": "3381c439af70c31db557d02581d0665d279f9efac1d0ea6806835a5b80dc65c7",
+     "bytes": 31767992
+    }
+   },
+   "modules": {
+    "h1": {
+     "kernel/drivers/net/tun.ko": "d4d05e19fa245a5227fdb6fe2d1156bea9b61c022b9dc861a98db814a75c56e8"
     }
    }
   }

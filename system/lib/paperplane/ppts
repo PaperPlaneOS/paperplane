@@ -1,0 +1,304 @@
+#!/bin/sh
+# ppts: PaperPlane's Tailscale, for every frontend.
+#
+#   ppts on | off      save the choice on GAMES (PaperPlane/tailscale/enabled: 1 or 0), then follow
+#   ppts follow [WHY]  tailscaled started when the choice is on and the network is ready (netapps.sh), stopped
+#                      otherwise; while a game runs, the start waits for the game's end (ppnet release)
+#   ppts stop [WHY]    tailscaled stopped (TERM, KILL after T_STOP); the choice and the sign-in stay
+#   ppts login         a sign-in by link: the login URL in run/ppts/login_url once Tailscale gives it
+#   ppts logout        signed out of Tailscale (the device's key expires there); the choice stays
+#   ppts refresh       run/ppts/summary from tailscaled now (one call of the tailscale program)
+#   ppts status        key=value lines, from files only: enabled=0|1, state=on|off|pending|failed, pid=, error=,
+#                      then the summary's lines: backend=, name=, address=
+#
+# Off by default and never on the boot path. Kernel TUN (tun.ko, loaded at the first start), netfilter off, no
+# Tailscale SSH (PaperPlane's SSH server answers on the tailnet address), MagicDNS off (/etc/resolv.conf is
+# ppwifi's), no log upload. The sign-in (keys and preferences) is one file on GAMES (PaperPlane/tailscale/
+# tailscaled.state); caches and logs are on tmpfs. An auth key in GAMES/PaperPlane/tailscale/authkey signs in at the
+# next start and is deleted once signed in. Each start and stop is one line in run/paperplane/tailscale.log.
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+. "$LIB/netapps.sh"
+
+SELF=${PPTS_SELF:-$LIB/ppts}
+DAEMON=${PPTS_DAEMON:-$PAPERPLANE_ROOT/usr/sbin/tailscaled}
+CLI=${PPTS_CLI:-$PAPERPLANE_ROOT/usr/sbin/tailscale}
+COMM=${PPTS_COMM:-tailscaled}
+TUN_DEV=${PPTS_TUN:-$DEV/net/tun}
+R=${PPTS_RUN:-$PAPERPLANE_ROOT/run/ppts}
+GAMES_DIR=$GAMES_MNT/PaperPlane/tailscale
+ENABLED=$GAMES_DIR/enabled
+STATE=$GAMES_DIR/tailscaled.state
+AUTHKEY=$GAMES_DIR/authkey
+SOCK=$R/tailscaled.sock
+LOG=$RUN_DIR/tailscale.log
+ERR=$RUN_DIR/ppts.err
+PORT=${PPTS_PORT:-41641}
+# Tenths of a second: a stop's TERM before KILL; the wait for the daemon's socket at a start.
+T_STOP=${PPTS_T_STOP:-10}
+T_SOCKET=${PPTS_T_SOCKET:-50}
+# Seconds: a sign-in with an auth key; how long a sign-in by link waits for the person.
+T_KEY=${PPTS_T_KEY:-60}
+T_LOGIN=${PPTS_T_LOGIN:-600}
+NICE=10
+
+# The preferences every start applies: the name on the tailnet, and what PaperPlane leaves off.
+prefs() {
+    device_facts
+    NAME=paperplane-${PP_DEVICE:-device}
+    PREFS="--hostname=$NAME --accept-dns=false --netfilter-mode=off --accept-routes=false --ssh=false"
+}
+
+cli() {
+    "$CLI" --socket="$SOCK" "$@"
+}
+
+failed() {
+    na_put "$R/error" "$1"
+    na_put "$R/state" failed
+    na_log "$LOG" "start failed why=$1"
+    return 1
+}
+
+# /dev/net/tun: tun.ko from the running kernel's module tree, once a boot.
+tun_ready() {
+    [ -c "$TUN_DEV" ] && return 0
+    if [ -n "${PPTS_MODPROBE:-}" ]; then
+        "$PPTS_MODPROBE" tun </dev/null >/dev/null 2>>"$ERR" || return 1
+    else
+        "$BUSYBOX" modprobe tun </dev/null >/dev/null 2>>"$ERR" || return 1
+    fi
+    local n
+    n=0
+    while [ ! -c "$TUN_DEV" ] && [ "$n" -lt 10 ]; do sleep 0.1; n=$(( n + 1 )); done
+    [ -c "$TUN_DEV" ]
+}
+
+# The summary for status and the frontend, from tailscaled: backend (its state: Running, NeedsLogin,
+# NeedsMachineAuth, Stopped, Starting), name and address (the tailnet IPv4 address, when it has one).
+refresh() {
+    local out backend addr
+    out=$(cli status --json --peers=false 2>>"$ERR") || out=
+    backend=$(printf '%s\n' "$out" | "$BUSYBOX" sed -n 's/^  "BackendState": "\([A-Za-z]*\)".*/\1/p')
+    addr=$(cli ip -4 2>/dev/null | "$BUSYBOX" sed -n '1{/^[0-9.]*$/p}')
+    prefs
+    na_put "$R/summary" "backend=${backend:-unknown}
+name=$NAME
+address=$addr"
+    BACKEND=${backend:-unknown}
+}
+
+# The sign-in by link, detached: "tailscale up" until the person signs in or T_LOGIN passes, then the summary. Its
+# output (the link) goes to login.out, read by cmd_login.
+job_login() {
+    local rc
+    prefs
+    # shellcheck disable=SC2086
+    timeout -s KILL "$T_LOGIN" "$CLI" --socket="$SOCK" up $PREFS </dev/null >"$R/login.out" 2>&1
+    rc=$?
+    rm -f "$R/login_url" "$R/login_pid"
+    na_pid "$R/pid" "$COMM"
+    [ -n "$PID" ] || return 0
+    refresh
+    [ "$BACKEND" = Running ] && rm -f "$GAMES_DIR/login-url.txt"
+    na_log "$LOG" "login end rc=$rc backend=$BACKEND"
+}
+
+# A sign-in by link: the job above, and its link in login_url once Tailscale gives one. Nothing is logged of the link.
+cmd_login() {
+    local n url lp
+    na_pid "$R/pid" "$COMM"
+    [ -n "$PID" ] || { printf 'not running\n' >&2; return 1; }
+    read_first_line "$R/login_pid"
+    is_uint "$LINE" && kill -KILL "-$LINE" 2>/dev/null
+    rm -f "$R/login_url" "$R/login.out"
+    setsid "$SELF" __login </dev/null >/dev/null 2>>"$ERR" &
+    lp=$!
+    na_put "$R/login_pid" "$lp"
+    n=0
+    url=
+    while [ "$n" -lt 150 ]; do
+        url=$("$BUSYBOX" sed -n 's|.*\(https://login\.tailscale\.com/[A-Za-z0-9/_-]*\).*|\1|p' \
+            "$R/login.out" 2>/dev/null | head -n 1)
+        [ -n "$url" ] && break
+        na_proc_of "$lp" || break
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    if [ -n "$url" ]; then
+        na_put "$R/login_url" "$url"
+        na_log "$LOG" "login url=given"
+        # A test boot: the link also on GAMES, for a person without the sign-in screen.
+        testlog_on && na_put "$GAMES_DIR/login-url.txt" "$url"
+        return 0
+    fi
+    na_log "$LOG" "login url=none"
+    return 1
+}
+
+# After the daemon is up: the preferences, then a sign-in with the auth key if one is on GAMES, or a sign-in by link
+# when signed out. Detached from the start (cmd_start), so a start never waits for the network.
+job_setup() {
+    local t0 rc n
+    na_now_ms; t0=$NOW_MS
+    prefs
+    # shellcheck disable=SC2086
+    cli set $PREFS --auto-update=false --update-check=false --webclient=false </dev/null >/dev/null 2>>"$ERR"
+    refresh
+    if [ "$BACKEND" = NeedsLogin ] && [ -s "$AUTHKEY" ]; then
+        # shellcheck disable=SC2086
+        cli up $PREFS --auth-key="file:$AUTHKEY" --timeout="${T_KEY}s" </dev/null >/dev/null 2>>"$ERR"
+        rc=$?
+        refresh
+        if [ "$BACKEND" = Running ]; then
+            rm -f "$AUTHKEY"
+            sync
+        fi
+        na_log "$LOG" "authkey rc=$rc backend=$BACKEND"
+    elif [ "$BACKEND" = NeedsLogin ]; then
+        cmd_login
+    fi
+    # The first Running after this start: its time from the start, for the record.
+    n=0
+    while [ "$BACKEND" != Running ] && [ "$n" -lt 30 ]; do
+        sleep 1
+        n=$(( n + 1 ))
+        na_pid "$R/pid" "$COMM"
+        [ -n "$PID" ] || return 0
+        refresh
+    done
+    na_now_ms
+    na_log "$LOG" "backend=$BACKEND setup_ms=$(( NOW_MS - t0 ))"
+    if [ "$BACKEND" = Running ]; then
+        rm -f "$R/login_url" "$GAMES_DIR/login-url.txt"
+    fi
+}
+
+cmd_start() {
+    local n t0 pid out
+    mkdir -p "$R" "$R/var" "$R/logs" 2>/dev/null
+    na_pid "$R/pid" "$COMM"
+    [ -n "$PID" ] && return 0
+    rm -f "$R/error"
+    [ -x "$DAEMON" ] && [ -x "$CLI" ] || { failed unavailable; return 1; }
+    na_stopping && { failed "$WHY"; return 1; }
+    is_mounted /mnt/games || { failed no_games; return 1; }
+    na_now_ms; t0=$NOW_MS
+    tun_ready || { failed no_tun; return 1; }
+    mkdir -p "$GAMES_DIR" 2>/dev/null
+    rm -f "$SOCK"
+    # Its log on tmpfs on a test boot only, and never uploaded. GOMAXPROCS and GOMEMLIMIT keep it small beside a game.
+    export TS_LOGS_DIR="$R/logs" HOME="$R" GOMAXPROCS="${PPTS_GOMAXPROCS:-1}" GOMEMLIMIT="${PPTS_GOMEMLIMIT:-48MiB}"
+    out=/dev/null
+    testlog_on && out=$R/tailscaled.log
+    na_spawn "$NICE" "$out" "$DAEMON" --tun=tailscale0 --state="$STATE" --statedir="$R/var" --socket="$SOCK" \
+        --port="$PORT" --no-logs-no-support --encrypt-state=false
+    pid=$NA_PID
+    na_put "$R/pid" "$pid"
+    na_freeze_if_held "$pid" "$LOG"
+    n=0
+    while [ ! -S "$SOCK" ] && [ "$n" -lt "$T_SOCKET" ] && na_proc_of "$pid"; do
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    if ! na_proc_of "$pid" || [ "$COMM_OF" != "$COMM" ]; then
+        rm -f "$R/pid"
+        failed exited
+        return 1
+    fi
+    na_put "$R/state" on
+    na_pending_drop ts
+    na_now_ms
+    na_log "$LOG" "start pid=$pid ms=$(( NOW_MS - t0 )) socket=$([ -S "$SOCK" ] && echo yes || echo no)"
+    na_probe
+    setsid "$SELF" __setup </dev/null >/dev/null 2>>"$ERR" &
+    return 0
+}
+
+cmd_stop() {
+    local why t0 lp
+    why=${1:-request}
+    na_pending_drop ts
+    read_first_line "$R/login_pid"
+    lp=$LINE
+    is_uint "$lp" && kill -KILL "-$lp" 2>/dev/null
+    rm -f "$R/login_pid" "$R/login_url"
+    na_pid "$R/pid" "$COMM"
+    if [ -z "$PID" ]; then
+        rm -f "$R/pid"
+        [ -e "$R/state" ] && na_put "$R/state" off
+        return 0
+    fi
+    na_now_ms; t0=$NOW_MS
+    na_stop "$PID" "$COMM" "$T_STOP"
+    rm -f "$R/pid" "$SOCK"
+    na_put "$R/state" off
+    na_now_ms
+    na_log "$LOG" "stop why=$why ms=$(( NOW_MS - t0 )) killed=$KILLED"
+}
+
+cmd_follow() {
+    if na_saved_on "$ENABLED" && na_net_ready && ! na_stopping; then
+        if na_held; then
+            na_pid "$R/pid" "$COMM"
+            [ -n "$PID" ] && return 0
+            na_pending_add ts
+            na_put "$R/state" pending
+            na_log "$LOG" "start held why=game"
+            return 0
+        fi
+        cmd_start
+    else
+        cmd_stop "${1:-follow}"
+    fi
+}
+
+cmd_logout() {
+    na_pid "$R/pid" "$COMM"
+    [ -n "$PID" ] || { printf 'not running\n' >&2; return 1; }
+    cli logout </dev/null >/dev/null 2>>"$ERR"
+    refresh
+    na_log "$LOG" "logout backend=$BACKEND"
+}
+
+cmd_status() {
+    local state
+    na_saved_on "$ENABLED" && printf 'enabled=1\n' || printf 'enabled=0\n'
+    na_pid "$R/pid" "$COMM"
+    read_first_line "$R/state"
+    state=${LINE:-off}
+    [ -z "$PID" ] && [ "$state" = on ] && state=off
+    printf 'state=%s\n' "$state"
+    [ -n "$PID" ] && printf 'pid=%s\n' "$PID"
+    read_first_line "$R/error"
+    [ -n "$LINE" ] && printf 'error=%s\n' "$LINE"
+    [ -n "$PID" ] && [ -r "$R/summary" ] && cat "$R/summary"
+    [ -n "$PID" ] && [ -s "$R/login_url" ] && printf 'login=1\n'
+    return 0
+}
+
+# tests source the functions alone.
+[ "${PPTS_SOURCE_ONLY:-}" = 1 ] && return 0
+
+umask 077
+cmd=${1:-status}
+[ "$#" -gt 0 ] && shift
+case $cmd in
+    on|off)
+        mkdir -p "$R" 2>/dev/null
+        v=0; [ "$cmd" = on ] && v=1
+        na_save "$ENABLED" "$v" "$LOG" || exit 1
+        cmd_follow "$cmd"
+        ;;
+    follow) cmd_follow "${1:-follow}" ;;
+    stop) cmd_stop "${1:-request}" ;;
+    login) cmd_login || exit 1 ;;
+    logout) cmd_logout || exit 1 ;;
+    refresh) na_pid "$R/pid" "$COMM"; [ -n "$PID" ] && refresh ;;
+    status) cmd_status ;;
+    __setup) job_setup ;;
+    __login) job_login ;;
+    *) printf 'unknown command %s\n' "$cmd" >&2; exit 2 ;;
+esac
+exit 0

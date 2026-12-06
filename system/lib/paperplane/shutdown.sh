@@ -27,16 +27,21 @@ CAPTURE_TRIES=${PAPERPLANE_CAPTURE_TRIES:-40}
 # The card check before -f: about 2 s in all, in looks 0.05 s apart (card_guard).
 GUARD_STEPS=${PAPERPLANE_GUARD_STEPS:-40}
 # The sum of the steps' own limits is longer than the watchdog: after its start, a game's 5 s save wait (5.1 s), the
-# file transfer 1.25 s and SSH 1.1 s, Bluetooth 6 s, Wi-Fi 5 s (18.45 s), then GAMES 2 s and its syncs, the captures
+# file transfer 1.25 s and SSH 1.1 s, the network services' wait and stops (stop_netapps, at most 8.5 s), Bluetooth
+# 6 s, Wi-Fi 5 s (26.95 s), then GAMES 2 s and its syncs, the captures
 # 2 s (4 s in the reboot test), the record, BOOT 2 s and the card check 2 s. So the radios' stops get only the time
 # left until GAMES_BY_MS after the watchdog's start (their own limits stay the most they get, 1 s the least), and each
 # ends within its budget and RADIO_SLACK: ppbt and ppwifi wait for nothing once their budget is spent. Every step
 # before the radios at its limit: 7.45 s, then Bluetooth 1 + 0.5 s and Wi-Fi 1.5 + 0.5 s, so GAMES's unmount starts
-# by about 11 s and has its 2 s and its syncs before the watchdog at 15 s. The record after it may then be cut
+# by about 11 s and has its 2 s and its syncs before the watchdog at 15 s. The network services' wait gets nothing then;
+# their stops at their limits (3.5 s) move GAMES's unmount to about 14.5 s. The record after it may then be cut
 # short; the watchdog's -f syncs.
 GAMES_BY_MS=$(( (SHUTDOWN_WATCHDOG_SECS - 4) * 1000 ))
 # The most a radio's stop may run past its budget, in tenths: its last look and its own work once the budget is spent.
 RADIO_SLACK=5
+# What the network services' wait leaves, in tenths: their own stops (at most Syncthing 2 s and Tailscale 1.5 s, usually
+# well under 0.5 s), then Bluetooth's and Wi-Fi's least with their slack.
+NET_RESERVE=55
 # What Bluetooth leaves for Wi-Fi's stop, in tenths: Wi-Fi's own off took up to 1.75 s on the test boots.
 WIFI_SHARE=30
 
@@ -107,6 +112,21 @@ stop_xfer() {
 stop_ssh() {
     [ -e "$PAPERPLANE_ROOT/run/ppssh/pid" ] || return 0
     "$LIB/ppssh" stop shutdown </dev/null >/dev/null 2>>"$RUN_DIR/ppssh.err"
+}
+
+# The network services (Tailscale, Syncthing), before Bluetooth, Wi-Fi and GAMES: Syncthing first waits for unsent
+# changes, here at most what is left before GAMES_BY_MS but NET_RESERVE (the services' own stops, Bluetooth's and
+# Wi-Fi's least), and never more than 5 s. ppwifi's shutdown stops them too; this is for the case where it does not
+# run. Nothing runs when neither started.
+stop_netapps() {
+    local b
+    [ -e "$PAPERPLANE_ROOT/run/ppts/pid" ] || [ -e "$PAPERPLANE_ROOT/run/ppsync/pid" ] || return 0
+    left_tenths
+    b=$(( LEFT - NET_RESERVE ))
+    [ "$b" -gt 50 ] && b=50
+    [ "$b" -lt 0 ] && b=0
+    PPNET_DRAIN_TENTHS=$b "$LIB/ppnet" stop shutdown </dev/null >/dev/null 2>>"$RUN_DIR/ppnet.err"
+    printf 'drain_tenths=%s\n' "$b" >"$RUN_DIR/netapps_stop" 2>/dev/null
 }
 
 # left_tenths: LEFT, the tenths of a second from now until GAMES_BY_MS after the watchdog's start (0 when past it).
@@ -592,6 +612,7 @@ fi
 stop_frontend
 stop_xfer
 stop_ssh
+stop_netapps
 stop_bt
 stop_wifi
 # A power-off ends the reboot test; one shell test otherwise.

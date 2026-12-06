@@ -504,6 +504,30 @@
   },
   "modules_evidence": "h1: read from work/kernel-build/h700/h1/modules.tgz; hid-nintendo.ko built with chips/h700/kernel/patches/2015."
  },
+ "netapps": {
+  "comment": "Tailscale and Syncthing: the upstream static programs and each kernel build's tun.ko, staged by image/netapps.py on every root with Wi-Fi; ppts loads tun.ko at Tailscale's first start.",
+  "binaries": {
+   "tailscaled": {
+    "package": "tailscale",
+    "file": "tailscale_1.106.4_arm64.tgz",
+    "member": "tailscale_1.106.4_arm64/tailscaled",
+    "installed_as": "/usr/sbin/tailscaled"
+   },
+   "tailscale": {
+    "package": "tailscale",
+    "file": "tailscale_1.106.4_arm64.tgz",
+    "member": "tailscale_1.106.4_arm64/tailscale",
+    "installed_as": "/usr/sbin/tailscale"
+   },
+   "syncthing": {
+    "package": "syncthing",
+    "file": "syncthing-linux-arm64-v2.1.7.tar.gz",
+    "member": "syncthing-linux-arm64-v2.1.7/syncthing",
+    "installed_as": "/usr/sbin/syncthing"
+   }
+  },
+  "modules_evidence": "h1: tun.ko read from work/kernel-build/h700/h1/modules.tgz, with no dependencies."
+ },
  "ports": {
   "comment": "PortMaster: what image/ports.py stages when the frontend asks for Ports: Debian's bash, Python and tools, the SDL2 build, the extra port libraries and the loop and squashfs modules, which the menu loads before the first port.",
   "libs": {

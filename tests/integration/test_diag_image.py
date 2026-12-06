@@ -889,9 +889,15 @@ class NoFrontend(ImageCase):
         wifi = self.manifest["root"]["wireless"]
         wifi = wifi if isinstance(wifi, dict) else {"modules": {}, "tools": {}}
         modules = [f"/lib/modules/{release}/{rel}" for release, order in wifi["modules"].items() for rel in order]
+        # The network services with Wi-Fi: Tailscale's and Syncthing's static programs, and tun.ko.
+        net = self.manifest["root"]["netapps"]
+        net = net if isinstance(net, dict) else {"binaries": {}, "modules": {}}
+        modules += [f"/lib/modules/{release}/{rel}" for release, one in net["modules"].items() if one
+                    for rel in one["files"]]
+        programs = list(wifi["tools"]) + list(net["binaries"])
         self.assertEqual(sorted(found), sorted(["/bin/busybox", "/bin/busybox-boot", "/" + common.GAMES_TOOL,
-                                                "/" + common.FAT_REPAIR_TOOL] + modules + list(wifi["tools"])))
-        for path in ["/bin/busybox", "/bin/busybox-boot", "/" + common.FAT_REPAIR_TOOL] + list(wifi["tools"]):
+                                                "/" + common.FAT_REPAIR_TOOL] + modules + programs))
+        for path in ["/bin/busybox", "/bin/busybox-boot", "/" + common.FAT_REPAIR_TOOL] + programs:
             info = elf_deps.parse_elf(self.fs.read(self.tree[path]))
             self.assertIsNone(info.get("interp"), path)
             self.assertEqual(info.get("needed"), [], path)
@@ -1001,10 +1007,11 @@ class FrontendRehearsal(unittest.TestCase):
         cls.tmp.cleanup()
 
     def pinned_sets(self) -> dict:
-        """{set: {path.ko: sha256}} as the pins give them: the GPU set, the named sets, Ports' and Wi-Fi's."""
+        """{set: {path.ko: sha256}} as the pins give them: the GPU set, the named sets, Ports', Wi-Fi's and the network
+        services' (tun)."""
         build = self.manifest["root"]["module_trees"][self.release]["build"]
         out = {"gpu": dict(self.item["files"]), "ports": PINS["ports"]["modules"][build],
-               "wifi": PINS["wireless"]["modules"][build]}
+               "wifi": PINS["wireless"]["modules"][build], "netapps": PINS["netapps"]["modules"][build]}
         out.update({name: one["files"] for name, one in self.item["sets"].items()})
         return out
 
@@ -1021,7 +1028,8 @@ class FrontendRehearsal(unittest.TestCase):
 
     def test_module_sets_are_the_menus_and_the_pins(self):
         tree = self.manifest["root"]["module_trees"][self.release]
-        self.assertEqual(sorted(tree["sets"]), ["dmc", "gpu", "ports", "sound", "wifi"])
+        self.assertEqual(sorted(tree["sets"]), ["dmc", "gpu", "netapps", "ports", "sound", "wifi"])
+        self.assertEqual(tree["sets"]["netapps"]["load"], ["tun"])
         for name, load in MENU_SETS.items():
             self.assertEqual(tree["sets"][name]["load"], load, name)
         for name, files in self.pinned_sets().items():

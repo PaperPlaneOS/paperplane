@@ -152,6 +152,18 @@ stop_ssh() {
     "$LIB/ppssh" stop "$1" </dev/null >/dev/null 2>>"$ERR"
 }
 
+# The network services (ppnet: Tailscale, Syncthing) stop with Wi-Fi; at a sleep or a power-off Syncthing first waits
+# a little for unsent changes. The clock's mark goes with the connection (the next lease's time sync writes it again).
+# ppnet runs only when a service runs or waits to start, so a sleep without them costs a few stats and one rm.
+NET_RUN=${PPNET_RUN:-$PAPERPLANE_ROOT/run/ppnet}
+stop_netapps() {
+    [ -e "$NET_RUN/clock" ] && rm -f "$NET_RUN/clock"
+    [ -e "${PPTS_RUN:-$PAPERPLANE_ROOT/run/ppts}/pid" ] || [ -e "${PPSYNC_RUN:-$PAPERPLANE_ROOT/run/ppsync}/pid" ] ||
+        [ -d "$NET_RUN/pending" ] || return 0
+    [ -x "$LIB/ppnet" ] || return 0
+    "$LIB/ppnet" stop "$1" </dev/null >/dev/null 2>>"$ERR"
+}
+
 # Once Wi-Fi is on: the SSH server, only when its saved switch is on (one read, no fork otherwise).
 # ppssh returns once the server is up or has failed (about half a second at most).
 follow_ssh() {
@@ -720,6 +732,7 @@ do_off() {
     local slow left e p
     stop_xfer wifi_off
     stop_ssh wifi_off
+    stop_netapps wifi_off
     now_ms; t0=$NOW_MS
     read_state
     set_state stopping
@@ -1767,6 +1780,7 @@ cmd_suspend() {
     : >"$R/asleep"
     stop_xfer suspend
     stop_ssh suspend
+    stop_netapps suspend
     now_ms; t0=$NOW_MS
     read_want
     was=$WANT
@@ -1815,6 +1829,7 @@ cmd_shutdown() {
     : >"$R/shutdown"
     stop_xfer shutdown
     stop_ssh shutdown
+    stop_netapps shutdown
     loaded_modules
     daemon_pids
     if [ -z "$LOADED" ] && [ -z "$PIDS" ] && [ ! -e "$LOCK" ]; then

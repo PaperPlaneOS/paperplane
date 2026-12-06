@@ -1,0 +1,24 @@
+{
+  "comment": "Tailscale: the upstream static release for Linux arm64 (pkgs.tailscale.com's stable tarball), unchanged. No build: the tarball is a download pin (tools/fetch.py), read as data by the image builder (image/netapps.py), which takes tailscaled and tailscale from it (chips/*/chip.json netapps.binaries: member, sha256, bytes). Both are static Go programs (CGO_ENABLED=0, tags osusergo,netgo, Go 1.27.4), with debug information. The source tarball is the GitHub tag archive of the same version, pinned for the licence's notices. Licence: BSD-3-Clause (LICENSE, with PATENTS), and the Go modules it links, each under its own terms (licenses/tailscale.md in the source: BSD-3-Clause, Apache-2.0, MIT, BSD-2-Clause, ISC; golang/freetype, in the tailscale program only, under the FreeType licence or GPL-2.0-or-later); THIRD_PARTY.md.",
+  "format": 1,
+  "name": "tailscale",
+  "version": "1.106.4",
+  "licence": "BSD-3-Clause (LICENSE, PATENTS); its Go modules under their own terms (licenses/tailscale.md)",
+  "files": [
+    {
+      "path": "tailscale_1.106.4_arm64.tgz",
+      "url": "https://pkgs.tailscale.com/stable/tailscale_1.106.4_arm64.tgz",
+      "sha256": "60f9338104b1fef6cb1a9bfc2343ada46af245f31ec725851df267b8fa4d987d",
+      "bytes": 38399642,
+      "checked": "The SHA-256 is the one upstream publishes beside the tarball (tailscale_1.106.4_arm64.tgz.sha256)."
+    }
+  ],
+  "source": {
+    "name": "tailscale",
+    "version": "1.106.4",
+    "file": "tailscale-1.106.4.tar.gz",
+    "url": "https://github.com/tailscale/tailscale/archive/refs/tags/v1.106.4.tar.gz",
+    "sha256": "6bfa4ff98d97323bce5d6628b02263f6aa01ca9e956bcea1483ac8f68165a66b",
+    "bytes": 6238898
+  }
+}

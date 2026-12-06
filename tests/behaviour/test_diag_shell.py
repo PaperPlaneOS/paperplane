@@ -1218,6 +1218,27 @@ class Logger(unittest.TestCase):
             self.assertIn("== bluetooth stop at power-off ==\nrc=0 budget_tenths=60\n"
                           "9700 off done ms=700 src=shutdown killed=none\n\n", fh.read())
 
+    def test_record_has_the_network_services_on_images_with_them(self):
+        """Tailscale's and Syncthing's status and own lines (ppts, ppsync, ppnet) in the record of an image with either
+        program; on a test boot also the probe's lines and Syncthing's warnings. Nothing of them without the programs."""
+        fx = self.fixture()
+        self.assertEqual(self.once(fx).returncode, 0)
+        with open(os.path.join(self.logs, "boot-00001.txt")) as fh:
+            self.assertNotIn("network services", fh.read(), "no network services in this image")
+        os.makedirs(os.path.join(fx.root, "usr/sbin"), exist_ok=True)
+        fx.write_exec(os.path.join(fx.root, "usr/sbin/syncthing"), "#!/bin/sh\nexit 0\n")
+        fx.write("run/paperplane/sync.log", "5000 start pid=99 ms=310 db=games\n9000 stop why=shutdown ms=110 asked=1 "
+                                            "killed=0\n")
+        fx.write("run/paperplane/netapps.log", "6000 probe mem_available_kb=700000 sync_rss_kb=40000\n")
+        self.assertEqual(self.once(fx, "again").returncode, 0)
+        with open(os.path.join(self.logs, "boot-00001.txt")) as fh:
+            text = fh.read()
+        self.assertIn("== network services status ==\nheld=0\nclock=0\npending=\ntailscale: enabled=0 state=off\n"
+                      "syncthing: enabled=0 state=off\n", text)
+        self.assertIn("== syncthing log (uptime ms, event), last 16 KiB ==\n5000 start pid=99", text)
+        self.assertIn("== tailscale log (uptime ms, event), last 16 KiB ==\n(absent: not used this boot)\n", text)
+        self.assertIn("== network services probe (uptime ms), last 16 KiB ==\n6000 probe", text)
+
     # Known fake network details: none may reach a record, in any spelling.
     NET_NAME = "Fake Cafe 5G"
     NET_MACS = ("0a:1b:2c:3d:4e:5f", "02:00:00:aa:bb:01", "10:22:33:44:55:66")
@@ -1897,8 +1918,10 @@ class TestBootGate(unittest.TestCase):
         askers = sorted(name for name in os.listdir(lib) if re.search(r"\b(testlog_on|record_on)\b", code(name)))
         # Also boot-record.sh, the logger's record code (sourced by logger.sh for a record only), and ppwifi, one file
         # for both devices: dhcp_ask_start counts the discovers on a test boot, behind the device's
-        # PP_WIFI_ASK_ADDRESS.
-        self.assertEqual(askers, ["boot-record.sh", "common.sh", "logger.sh", "ppwifi", "shutdown.sh"])
+        # PP_WIFI_ASK_ADDRESS. And the network services (netapps.sh, ppsync, ppts), which start only after Wi-Fi has a
+        # lease: their probe, their programs' logs and Tailscale's login link on GAMES, on a test boot.
+        self.assertEqual(askers, ["boot-record.sh", "common.sh", "logger.sh", "netapps.sh", "ppsync", "ppts", "ppwifi",
+                                  "shutdown.sh"])
 
     def test_a_plain_boot_writes_no_record_and_reads_no_slot(self):
         for shell in SHELLS:
@@ -2375,6 +2398,34 @@ class Shutdown(unittest.TestCase):
                     self.assertEqual(fx.read("run/paperplane/bt_stop"), "rc=0 budget_tenths=60\n")
                 else:
                     self.assertFalse(fx.exists("run/paperplane/bt_stop"))
+
+    def test_network_services_stop_with_what_is_left_before_games(self):
+        """ppnet stop shutdown (Tailscale, Syncthing) after SSH and before Bluetooth and Wi-Fi, only when one of them
+        runs; Syncthing's wait for unsent changes gets what is left until GAMES_BY_MS less NET_RESERVE (5.5 s), at most
+        5 s, none when nothing is left. The fixture's uptime stands still: left = GAMES_BY_MS."""
+        for watchdog, drain in (("60", "50"), ("15", "50"), ("10", "5"), ("8", "0")):
+            with self.subTest(watchdog=watchdog):
+                fx = self.fixture()
+                os.makedirs(os.path.join(fx.root, "etc/ppwifi"))
+                fx.write("etc/ppwifi/device.conf", "PPWIFI_IFACE=wlan0\n")
+                os.makedirs(os.path.join(fx.root, "run/ppsync"))
+                fx.write("run/ppsync/pid", "1\n")
+                os.makedirs(os.path.join(fx.root, "run/ppssh"))
+                fx.write("run/ppssh/pid", "1\n")
+                fx.stub_script("ppnet", 'echo "ppnet $* drain=${PPNET_DRAIN_TENTHS:-}" >>"$PAPERPLANE_TEST_LOG"')
+                fx.stub_script("ppssh", 'echo "ppssh $*" >>"$PAPERPLANE_TEST_LOG"')
+                fx.stub_script("ppwifi", 'echo "ppwifi $*" >>"$PAPERPLANE_TEST_LOG"')
+                self.run_action(fx, "poweroff", PAPERPLANE_SHUTDOWN_WATCHDOG=watchdog)
+                c = fx.commands()
+                self.assertIn(f"ppnet stop shutdown drain={drain}", c)
+                self.assertLess(c.index("ppssh stop shutdown"), c.index(f"ppnet stop shutdown drain={drain}"))
+                self.assertLess(c.index(f"ppnet stop shutdown drain={drain}"), c.index("ppwifi shutdown"))
+                self.assertEqual(fx.read("run/paperplane/netapps_stop"), f"drain_tenths={drain}\n")
+        fx = self.fixture()
+        fx.stub_script("ppnet", 'echo "ppnet $*" >>"$PAPERPLANE_TEST_LOG"')
+        self.run_action(fx, "poweroff")
+        self.assertFalse([x for x in fx.commands() if x.startswith("ppnet")])
+        self.assertFalse(fx.exists("run/paperplane/netapps_stop"))
 
     def test_the_radios_get_only_the_time_left_before_games(self):
         """The steps' own limits sum past the watchdog: Bluetooth's and Wi-Fi's stops get what is left until
@@ -4643,9 +4694,12 @@ class StaticScriptRules(unittest.TestCase):
         for path in self.scripts():
             wifi = os.path.basename(path).startswith("ppwifi")
             clock = os.path.basename(path) == "pptime"
-            # The SSH server is ppssh's alone, as Wi-Fi's daemons are ppwifi's.
+            # The SSH server is ppssh's alone, as Wi-Fi's daemons are ppwifi's; Tailscale's TUN driver is ppts's.
             ssh = os.path.basename(path) == "ppssh"
+            tun = os.path.basename(path) == "ppts"
             for line in self.code_lines(path):
+                if tun:
+                    line = line.replace('"$BUSYBOX" modprobe tun ', "")
                 self.assertNotRegex(line, r"\b(sshd|modprobe)\b" if ssh else r"\b(dropbear|sshd|modprobe)\b", path)
                 if not wifi:
                     self.assertNotRegex(line, r"\b(wpa_supplicant|wpa_cli|udhcpc)\b", path)
@@ -4741,10 +4795,27 @@ class StaticScriptRules(unittest.TestCase):
                             ("ERR", r"\$RUN_DIR/ppssh\.err"), ("GAMES_DIR", r"\$GAMES_MNT/PaperPlane/ssh"),
                             ("HOME_DIR", r"\$\{PPSSH_HOME:-\$PAPERPLANE_ROOT/run/user/0\}")):
             self.assertRegex(ppssh, rf"(?m)^{name}={where}$", name)
+        # The network services' (netapps.sh, ppnet, ppts, ppsync): their tmpfs folders and logs, a log line's file
+        # (na_log, given only their logs), the spawned program's output (/dev/null or a log in its folder), the first
+        # start's configuration made in Syncthing's folder; on GAMES only through a temporary name (na_put: the switch,
+        # Tailscale's login link) or cp then mv (Syncthing's keys and configuration).
+        net_allowed = re.compile(r'^"?(\$R/|\$LOG"|\$ERR"|\$1\.tmp\.|\$f"|\$out"|\$gen/|\$CLOCK"|\$PENDING/)')
+        net_text = {n: read_text(os.path.join(SYSTEM, "lib", "paperplane", n))
+                    for n in ("netapps.sh", "ppnet", "ppts", "ppsync")}
+        for name, where in (("NET_RUN", r"\$\{PPNET_RUN:-\$PAPERPLANE_ROOT/run/ppnet\}"), ("CLOCK", r"\$NET_RUN/clock"),
+                            ("PENDING", r"\$NET_RUN/pending")):
+            self.assertRegex(net_text["netapps.sh"], rf"(?m)^{name}={where}$", name)
+        for script, run, log in (("ppts", "PPTS_RUN:-\\$PAPERPLANE_ROOT/run/ppts", "tailscale"),
+                                 ("ppsync", "PPSYNC_RUN:-\\$PAPERPLANE_ROOT/run/ppsync", "sync")):
+            self.assertRegex(net_text[script], rf"(?m)^R=\$\{{{run}\}}$", script)
+            self.assertRegex(net_text[script], rf"(?m)^LOG=\$RUN_DIR/{log}\.log$", script)
+        self.assertRegex(net_text["ppsync"], r"(?m)^\s+gen=\$R/gen$")
+        self.assertRegex(net_text["ppnet"], r"(?m)^LOG=\$RUN_DIR/netapps\.log$")
         for path in self.scripts():
             wifi = os.path.basename(path).startswith("ppwifi")
             clock = os.path.basename(path) == "pptime"
             xfer = os.path.basename(path) == "ppxfer"
+            net = os.path.basename(path) in net_text
             ssh = os.path.basename(path) == "ppssh"
             bt = os.path.basename(path) == "ppbt"
             for line in self.code_lines(path):
@@ -4762,6 +4833,8 @@ class StaticScriptRules(unittest.TestCase):
                     if ssh and ssh_allowed.match(target):
                         continue
                     if bt and bt_allowed.match(target):
+                        continue
+                    if net and net_allowed.match(target):
                         continue
                     if os.path.basename(path) == "reboottest" and reboot_allowed.match(target):
                         continue

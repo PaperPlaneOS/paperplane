@@ -368,14 +368,15 @@ def module_closure(top: str, deps: dict, archive: str) -> set:
 
 
 def load_module_tree(kernel_dir: str, build: str, item: dict, kernels: dict, gpu: bool, wifi, bt=None,
-                     ports=None, where: str = PINS) -> dict:
+                     ports=None, where: str = PINS, netapps=None) -> dict:
     """One /lib/modules/<uname_r>/ tree for the kernels of one build, from that build's pinned archive, checked
     against the kernels' banner and vermagic. Each module set must be exactly the dependency closure (modules.dep) of
     what loads. gpu: the GPU set (item's files: the closure of the module the menu loads; with sets, each named set's
     files the closure of its load names). wifi: None or {"order": [{name, path}], "files": {path: sha256}}: the
     closure of the last module (with "closure_of_all", of every module: a USB chip's host controller is no dependency
     of its driver), each module after its dependencies. bt: None or the same form with no single top module: every
-    dependency in the set, before it. ports: None or {path: sha256}, loop and squashfs.
+    dependency in the set, before it. ports: None or {path: sha256}, loop and squashfs. netapps: None or {path: sha256},
+    tun (Tailscale's TUN driver).
     Returns {build, uname_r, vermagic, files {rel: data}, dep_text, report, sets}."""
     uname, magic = item["uname_r"], item["vermagic"]
     for name, k in kernels.items():
@@ -409,7 +410,8 @@ def load_module_tree(kernel_dir: str, build: str, item: dict, kernels: dict, gpu
                 raise BuildError(f"modules: {rel} is pinned twice for {build}, with different hashes")
             pinned[rel] = sha
     named = item.get("sets", {}) if gpu else {}
-    for rel, sha in [*(ports or {}).items(), *((r, h) for one in named.values() for r, h in one["files"].items())]:
+    for rel, sha in [*(ports or {}).items(), *(netapps or {}).items(),
+                     *((r, h) for one in named.values() for r, h in one["files"].items())]:
         if pinned.get(rel, sha) != sha:
             raise BuildError(f"modules: {rel} is pinned twice for {build}, with different hashes")
         pinned[rel] = sha
@@ -516,6 +518,15 @@ def load_module_tree(kernel_dir: str, build: str, item: dict, kernels: dict, gpu
                              f"ports.modules.{build} pins {sorted(ports)}")
         sets["ports"] = {"load": sorted(os.path.basename(r)[:-3] for r in ports), "files": sorted(closure)}
         staged |= closure
+    if netapps is not None:
+        closure = set()
+        for rel in netapps:
+            closure |= module_closure(rel, deps, item["archive"])
+        if closure != set(netapps):
+            raise BuildError(f"modules: the network services' modules need {sorted(closure)} by {MODULES_DEP}, {where} "
+                             f"netapps.modules.{build} pins {sorted(netapps)}")
+        sets["netapps"] = {"load": sorted(os.path.basename(r)[:-3] for r in netapps), "files": sorted(closure)}
+        staged |= closure
     by_name = {os.path.basename(m)[:-3].replace("-", "_"): m for m in deps}
     for name, one in sorted(named.items()):
         tops = []
@@ -539,13 +550,14 @@ def load_module_tree(kernel_dir: str, build: str, item: dict, kernels: dict, gpu
 
 
 def load_module_trees(kernel_dir: str, kernels: dict, games: dict, pins: dict, gpu: bool, wifi, bt=None,
-                      ports=None, where: str = PINS) -> dict:
+                      ports=None, where: str = PINS, netapps=None) -> dict:
     """{uname_r: tree} for every kernel of the image (module_builds_for), each from its own build's
     archive (load_module_tree); wifi: None, or {"order": [...], "modules": {build: {path: sha256}}}.
     A kernel whose build has no Wi-Fi pins, when Wi-Fi is on, is refused. bt: the same form for Bluetooth; a kernel
     whose build has no Bluetooth pins gets none (a test image's fallback kernel): ppbt says unavailable under it.
     ports: None, or {build: {path: sha256}} (manifest ports.modules); a kernel whose build has no Ports pins, when
-    Ports are on, is refused."""
+    Ports are on, is refused. netapps: None, or {build: {path: sha256}} (the pins' netapps.modules); a kernel whose
+    build has none gets no TUN driver, and Tailscale says why it cannot start under it (ppts: no_tun)."""
     chosen = module_builds_for(kernels, games, pins, where)
     trees = {}
     for build in sorted(set(chosen.values())):
@@ -565,7 +577,8 @@ def load_module_trees(kernel_dir: str, kernels: dict, games: dict, pins: dict, g
             raise BuildError(f"modules: {', '.join(sorted(of_build))} ({build}) has no Ports module set in {where} "
                              "ports.modules: loop and squashfs of another kernel would not load")
         tree = load_module_tree(kernel_dir, build, item, of_build, gpu, wifi_set, bt_set,
-                                ports[build] if ports is not None else None, where)
+                                ports[build] if ports is not None else None, where,
+                                netapps.get(build) if netapps is not None else None)
         tree["kernels"] = sorted(of_build)
         trees[tree["uname_r"]] = tree
     return trees

@@ -1347,6 +1347,9 @@ int pp_fo_tally(const struct pp_fo_ctx *c, const char *rel, struct pp_fo_tally *
 int pp_fo_private(const char *rel)
 {
 	if (pp_fo_within(rel, "PaperPlane/wifi") || pp_fo_within(rel, "PaperPlane/accounts")) return 1;
+	/* The network services' keys and settings (PaperPlane's ppts and ppsync): Tailscale's sign-in, Syncthing's keys,
+	 * configuration and database. */
+	if (pp_fo_within(rel, "PaperPlane/tailscale") || pp_fo_within(rel, "PaperPlane/sync")) return 1;
 	/* The Wi-Fi self-test's files at the top of PaperPlane (PaperPlane's ppwifi): wifi-test.txt and
 	 * wifi-test-done.txt hold a network's name and password. */
 	if (!pp_fo_within(rel, "PaperPlane") || strlen(rel) <= 11) return 0;

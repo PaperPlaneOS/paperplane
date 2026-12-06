@@ -1,0 +1,12 @@
+// What stays on this device: its own settings and caches, and other systems' clutter.
+// Standalone PPSSPP's settings and controls (Saves/PSP/SYSTEM).
+PSP/SYSTEM
+// PSP states, as other states: in the States folder's choice.
+PSP/PPSSPP_STATE
+// Ports' settings and caches (their home is Saves/PORTS).
+PORTS/.config
+PORTS/.cache
+(?d).DS_Store
+(?d)._*
+(?d)Thumbs.db
+(?d)desktop.ini

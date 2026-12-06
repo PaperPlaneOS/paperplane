@@ -28,7 +28,7 @@ _CHIP = [
     ("loader", "range_sha256"),
     ("games", "modules", "*", "archive_sha256"), ("games", "modules", "*", "files"),
     ("games", "modules", "*", "sets", "*", "files"),
-    ("wireless", "modules"), ("ports", "modules"), ("bluetooth", "modules"),
+    ("wireless", "modules"), ("ports", "modules"), ("bluetooth", "modules"), ("netapps", "modules"),
     ("wireless", "tools", "binaries", "*", "sha256"), ("wireless", "tools", "binaries", "*", "bytes"),
     ("*", "binaries", "*", "sha256"), ("*", "binaries", "*", "bytes"),
     ("bluetooth", "agent", "sha256"), ("bluetooth", "agent", "bytes"),

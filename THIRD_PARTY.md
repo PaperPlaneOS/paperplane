@@ -54,6 +54,9 @@ The U-Boot in every image is built from the U-Boot 2026.01 source archive pinned
 | Dropbear | MIT and others listed in its `LICENSE` | https://matt.ucc.asn.au/dropbear/dropbear.html |
 | OpenSSH `sftp-server` | BSD-2-Clause AND BSD-3-Clause | https://www.openssh.com |
 | Mozilla CA certificates | MPL-2.0 | https://curl.se/ca/cacert.pem |
+| Tailscale 1.106.4 (`tailscaled`, `tailscale`; upstream release, unchanged) | BSD-3-Clause, with `PATENTS`; its Go modules under BSD-3-Clause, Apache-2.0, MIT, BSD-2-Clause and ISC, listed in the source's `licenses/tailscale.md` (golang/freetype, in `tailscale` only: FreeType licence or GPL-2.0-or-later) | https://github.com/tailscale/tailscale |
+| Syncthing 2.1.7 (`syncthing`; upstream release, unchanged) | MPL-2.0; source form: https://github.com/syncthing/syncthing/releases/download/v2.1.7/syncthing-source-v2.1.7.tar.gz; its Go modules under MIT, BSD-3-Clause and Apache-2.0, SQLite public domain | https://syncthing.net |
+| Go standard library and runtime, in Tailscale and Syncthing | BSD-3-Clause | https://go.dev |
 | Mesa | MIT and others listed in `docs/license.rst` | https://mesa3d.org |
 | SDL2, SDL2_image, SDL2_ttf, SDL2_mixer | Zlib | https://www.libsdl.org |
 | SDL3, linked into standalone PPSSPP (`packages/ppsspp-standalone`; the program and its other parts are in the menu's `THIRD_PARTY.md`) | Zlib | https://www.libsdl.org |

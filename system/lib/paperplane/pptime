@@ -251,6 +251,8 @@ case $cmd in
         renice -n "$NICE" -p "$$" >/dev/null 2>&1
         ionice -c 2 -n 7 -p "$$" >/dev/null 2>&1
         job_sync "${1:-now}"
+        # This connection's sync attempt is over: the network services that wait for it (ppnet) may start.
+        [ -x "$LIB/ppnet" ] && "$LIB/ppnet" follow clock </dev/null >/dev/null 2>>"$ERR"
         # The one retry: the lock is let go for the wait (a lease or "now" may sync meanwhile),
         # and the traps go first, as the lock may be someone else's by the time this ends.
         if [ "$RETRY_DUE" = 1 ]; then

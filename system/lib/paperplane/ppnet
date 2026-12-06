@@ -1,0 +1,142 @@
+#!/bin/sh
+# ppnet: PaperPlane's network services together (ppts: Tailscale; ppsync: Syncthing), for the hooks that act on both.
+#
+#   ppnet follow [clock]  each service whose switch is on follows (starts once the network is ready). "clock": from
+#                         pptime, once its sync attempt for a new lease is over; that attempt is the last condition
+#                         of a ready network (netapps.sh CLOCK)
+#   ppnet stop WHY        from ppwifi (wifi_off, suspend, shutdown) and shutdown.sh: Syncthing (at suspend and
+#                         shutdown first its wait for unsent changes, PPNET_DRAIN_TENTHS) and Tailscale stopped; the
+#                         clock mark and the held-back starts dropped
+#   ppnet release         from the frontend after a game: the starts held back during it, then Syncthing's rescan
+#   ppnet status          key=value lines, from files only: held=0|1, clock=0|1, pending=
+#
+# Nothing here runs at boot. On a test boot (pp_testlog=1), a service's start also starts the probe (netapps.sh
+# na_probe): one line a minute in run/paperplane/netapps.log while either runs, with memory, CPU and Syncthing's
+# database errors.
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+. "$LIB/netapps.sh"
+
+SELF=${PPNET_SELF:-$LIB/ppnet}
+TS_RUN=${PPTS_RUN:-$PAPERPLANE_ROOT/run/ppts}
+SYNC_RUN=${PPSYNC_RUN:-$PAPERPLANE_ROOT/run/ppsync}
+TS_ON=$GAMES_MNT/PaperPlane/tailscale/enabled
+SYNC_ON=$GAMES_MNT/PaperPlane/sync/enabled
+LOG=$RUN_DIR/netapps.log
+ERR=$RUN_DIR/ppnet.err
+PROBE_S=${PPNET_PROBE_S:-60}
+
+cmd_follow() {
+    mkdir -p "$NET_RUN" 2>/dev/null
+    if [ "${1:-}" = clock ]; then
+        : >"$CLOCK"
+        na_log "$LOG" "clock attempt over"
+    fi
+    if na_saved_on "$TS_ON"; then
+        "$LIB/ppts" follow "${1:-follow}" </dev/null >/dev/null 2>>"$ERR"
+    fi
+    if na_saved_on "$SYNC_ON"; then
+        "$LIB/ppsync" follow "${1:-follow}" </dev/null >/dev/null 2>>"$ERR"
+    fi
+    return 0
+}
+
+cmd_stop() {
+    local why
+    why=${1:-request}
+    rm -f "$CLOCK"
+    rm -rf "$PENDING"
+    if [ -e "$SYNC_RUN/pid" ]; then
+        PPSYNC_DRAIN_TENTHS=${PPNET_DRAIN_TENTHS:-50} "$LIB/ppsync" stop "$why" </dev/null >/dev/null 2>>"$ERR"
+    fi
+    [ -e "$TS_RUN/pid" ] && "$LIB/ppts" stop "$why" </dev/null >/dev/null 2>>"$ERR"
+    return 0
+}
+
+# After a game: the frontend has sent SIGCONT already. A start the game held back now; Syncthing's rescan, so the
+# game's new saves go out without waiting for its watcher.
+cmd_release() {
+    na_pending_has ts && "$LIB/ppts" follow release </dev/null >/dev/null 2>>"$ERR"
+    if na_pending_has sync; then
+        "$LIB/ppsync" follow release </dev/null >/dev/null 2>>"$ERR"
+    elif [ -e "$SYNC_RUN/pid" ]; then
+        "$LIB/ppsync" scan game_exit </dev/null >/dev/null 2>>"$ERR"
+    fi
+    return 0
+}
+
+# One line a minute on a test boot while a service runs: each one's resident and peak memory in kB, its CPU time
+# in that minute in ms and its state (T: frozen by a game), MemAvailable, and Syncthing's database errors in its log so
+# far and its database's write-ahead logs' size.
+job_probe() {
+    local hz ts_cpu sync_cpu line any k v rest avail errs d wal
+    hz=100
+    ts_cpu=; sync_cpu=
+    while :; do
+        any=0
+        line=
+        na_pid "$TS_RUN/pid" "${PPTS_COMM:-tailscaled}"
+        if [ -n "$PID" ]; then
+            any=1
+            na_mem "$PID"
+            d=
+            is_uint "$CPU_T" && is_uint "$ts_cpu" && d=$(( (CPU_T - ts_cpu) * 1000 / hz ))
+            ts_cpu=$CPU_T
+            line="$line ts_rss_kb=${RSS_KB:-?} ts_hwm_kb=${HWM_KB:-?} ts_cpu_ms=${d:-?} ts_state=$ST_OF"
+        else
+            ts_cpu=
+        fi
+        na_pid "$SYNC_RUN/pid" "${PPSYNC_COMM:-syncthing}"
+        if [ -n "$PID" ]; then
+            any=1
+            na_mem "$PID"
+            d=
+            is_uint "$CPU_T" && is_uint "$sync_cpu" && d=$(( (CPU_T - sync_cpu) * 1000 / hz ))
+            sync_cpu=$CPU_T
+            errs=$(cat "$SYNC_RUN/syncthing.log.0" "$SYNC_RUN/syncthing.log" 2>/dev/null |
+                grep -ciE 'i/o error|database is locked|disk image is malformed|SQLITE_')
+            wal=$("$BUSYBOX" du -k "$GAMES_MNT"/PaperPlane/sync/db/index-v2/*-wal 2>/dev/null |
+                "$BUSYBOX" awk '{ n += $1 } END { print n + 0 }')
+            line="$line sync_rss_kb=${RSS_KB:-?} sync_hwm_kb=${HWM_KB:-?} sync_cpu_ms=${d:-?} sync_state=$ST_OF"
+            line="$line db_errors=${errs:-?} wal_kb=${wal:-?}"
+        else
+            sync_cpu=
+        fi
+        [ "$any" = 1 ] || break
+        avail=
+        while read -r k v rest; do
+            [ "$k" = MemAvailable: ] && { avail=$v; break; }
+        done <"$PIDPROC/meminfo"
+        na_held && line="$line game=1"
+        na_log "$LOG" "probe mem_available_kb=${avail:-?}$line"
+        sleep "$PROBE_S"
+    done
+    rm -f "$NET_RUN/probe"
+}
+
+cmd_status() {
+    local p
+    na_held && printf 'held=1\n' || printf 'held=0\n'
+    [ -e "$CLOCK" ] && printf 'clock=1\n' || printf 'clock=0\n'
+    p=
+    na_pending_has ts && p="$p ts"
+    na_pending_has sync && p="$p sync"
+    printf 'pending=%s\n' "${p# }"
+    return 0
+}
+
+[ "${PPNET_SOURCE_ONLY:-}" = 1 ] && return 0
+
+umask 077
+cmd=${1:-status}
+[ "$#" -gt 0 ] && shift
+case $cmd in
+    follow) cmd_follow "${1:-}" ;;
+    stop) cmd_stop "${1:-request}" ;;
+    release) cmd_release ;;
+    status) cmd_status ;;
+    __probe) job_probe ;;
+    *) printf 'unknown command %s\n' "$cmd" >&2; exit 2 ;;
+esac
+exit 0

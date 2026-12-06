@@ -181,6 +181,21 @@ time_status() { [ -x "$LIB/pptime" ] && "$LIB/pptime" status; }
 xfer_log() { WIFI_ABSENT='no file transfer this boot'; wifi_file "$RUN_DIR/xfer.log" 32768; }
 xfer_errors() { WIFI_ABSENT='no file transfer this boot'; wifi_file "$RUN_DIR/ppxfer.err" 4096; }
 xfer_status() { [ -x "$LIB/ppxfer" ] && "$LIB/ppxfer" status; }
+# The network services (ppts: Tailscale; ppsync: Syncthing; images with Wi-Fi): their status, their own lines and,
+# on a test boot, the probe's (netapps.log) and Syncthing's warnings and errors. PaperPlane's lines hold no address,
+# key or link; Syncthing's are masked with the record (mask_net).
+net_status() {
+    [ -x "$LIB/ppnet" ] || return 0
+    "$LIB/ppnet" status
+    printf 'tailscale:'; "$LIB/ppts" status | "$BUSYBOX" sed 's/^address=..*/address=set/' | while IFS= read -r l; do printf ' %s' "$l"; done
+    printf '\nsyncthing:'; "$LIB/ppsync" status | while IFS= read -r l; do printf ' %s' "$l"; done
+    printf '\n'
+}
+net_log() { WIFI_ABSENT='not used this boot'; wifi_file "$RUN_DIR/$1" 16384; }
+sync_warnings() {
+    cat "$PAPERPLANE_ROOT/run/ppsync/syncthing.log.0" "$PAPERPLANE_ROOT/run/ppsync/syncthing.log" 2>/dev/null |
+        grep -E ' (WRN|ERR) ' | tail -n 40
+}
 
 csv_clean_file() {
     [ -r "$1" ] && tr -d '\000,"\r\n' <"$1"
@@ -627,6 +642,15 @@ compose_txt() {
     section 'file transfer log (uptime ms, event or request), last 32 KiB' xfer_log
     section 'file transfer errors, last 4 KiB' xfer_errors
     section 'file transfer status' xfer_status
+    if [ -x "$PAPERPLANE_ROOT/usr/sbin/syncthing" ] || [ -x "$PAPERPLANE_ROOT/usr/sbin/tailscaled" ]; then
+        section 'network services status' net_status
+        section 'tailscale log (uptime ms, event), last 16 KiB' net_log tailscale.log
+        section 'syncthing log (uptime ms, event), last 16 KiB' net_log sync.log
+        if testlog_on; then
+            section 'network services probe (uptime ms), last 16 KiB' net_log netapps.log
+            section 'syncthing warnings and errors, last 40' sync_warnings
+        fi
+    fi
     section 'cpu and gpu' cpu_gpu_values
     section 'kernel console levels' cat "$PROC/sys/kernel/printk"
     section 'address space' address_space_values
