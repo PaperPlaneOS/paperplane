@@ -69,9 +69,21 @@ ROMs and BIOS files are not included.
 - Sleep and wake (suspend to RAM)
 - Resume into the last game
 - Wi-Fi, SSH and file transfer
+- Tailscale and Syncthing, off until switched on
 - Bluetooth controllers and HDMI output with sound (H700)
 - PortMaster, installed from Settings
 - Box art and video previews; list, grid and Art Book Next themes
+
+## Tailscale and Syncthing
+
+Both are off until switched on in Settings > Network. They run while Wi-Fi is connected and are paused during games.
+
+- **Tailscale:** sign in with the QR code on Settings > Network > Tailscale, or put an auth key in
+  `PaperPlane/tailscale/authkey` on `GAMES`. Turn off key expiry for the handheld in Tailscale's admin console. SSH
+  works over the tailnet.
+- **Syncthing:** the web page's address is on Settings > Network > Syncthing > Web page; over Tailscale the tailnet
+  address works too. User `paperplane`, password `paperplane`: change it on the web page. Folders a computer shares
+  appear on Folders as New.
 
 ## Technical overview
 
@@ -89,7 +101,7 @@ ROMs and BIOS files are not included.
 - **Emulation:** RetroArch 1.22.2 on KMS with 14 libretro cores, the same set on every device.
 - **PSP:** standalone PPSSPP (SDL3, KMS) by default, on the device's screen and the TV; RetroArch's PPSSPP core in
   Settings > PSP emulator.
-- **Services:** wpa_supplicant, Dropbear, BlueZ.
+- **Services:** wpa_supplicant, Dropbear, BlueZ, Tailscale, Syncthing.
 - **Build:** 466 upstream files pinned by URL and SHA-256, built in Docker containers with no network access. Lock
   files record the expected hash of every package and are checked on each rebuild.
 

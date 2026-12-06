@@ -654,7 +654,7 @@
    ],
    "tier": "fast",
    "unittest": true,
-   "limit": 120
+   "limit": 210
   },
   {
    "name": "test_startup_trace",

@@ -191,7 +191,8 @@ say "dbfiles $(ls $G/PaperPlane/sync/db/index-v2 2>/dev/null | grep -c '\.db$')"
 mkdir -p /tmp/pc/c /tmp/pc/d /tmp/pc/Saves $G/Saves
 HOME=/tmp /p/syncthing generate --config=/tmp/pc/c --data=/tmp/pc/d --no-port-probing >/dev/null 2>&1
 sed -i -e 's|<address>127.0.0.1:8384</address>|<address>127.0.0.1:8385</address>|' -e 's|<listenAddress>default</listenAddress>|<listenAddress>tcp://127.0.0.1:22001</listenAddress>|' \
-    -e 's|<globalAnnounceEnabled>true|<globalAnnounceEnabled>false|' -e 's|<relaysEnabled>true|<relaysEnabled>false|' /tmp/pc/c/config.xml
+    -e 's|<globalAnnounceEnabled>true|<globalAnnounceEnabled>false|' -e 's|<relaysEnabled>true|<relaysEnabled>false|' \
+    -e 's|\(<device id="[A-Z0-9-][A-Z0-9-]*"\) name="[^"]*"|\1 name="MacBook"|' /tmp/pc/c/config.xml
 STMONITORED=1 STGUIAPIKEY=pc HOME=/tmp /p/syncthing serve --config=/tmp/pc/c --data=/tmp/pc/d --no-browser --no-restart --no-upgrade >/tmp/pc.log 2>&1 &
 PC=$!
 PW="$B/wget -q -T 10 -O - --header X-API-Key:pc"
@@ -236,6 +237,42 @@ PPWIFI_DEVICE_CONF=/t/wifi.conf PPWIFI_BIN=/t/wbin "$L/ppwifi" resume
 say "wifi-off procs=$(procs syncthing) clock=$([ -e /r/run/ppnet/clock ] && echo 1 || echo 0) $(grep ' stop ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
 PPTIME_SNTP=/t/no-sntp PPTIME_RETRY_S=0 "$L/pptime" __job lease
 say "pptime procs=$(procs syncthing) clock=$([ -e /r/run/ppnet/clock ] && echo 1 || echo 0)"
+# ---- the screens' file and changes: offers from the computer, one accepted (a label FAT32 refuses in part), one with a
+# space in its ID declined; a usual folder made, paused and run again; the computer forgotten, then paired again when it
+# asks
+i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+PP() { $PW --header Content-Type:application/json --post-data "$2" http://127.0.0.1:8385$1 >/dev/null; }
+scr() { "$L/ppsync" screen; $B/tr '\t' '|' </r/run/ppsync/screen; }
+mkdir -p /tmp/pc/Roms /tmp/pc/Other; echo rom >/tmp/pc/Roms/game.gba
+PP /rest/config/folders "{\"id\":\"pc-roms\",\"label\":\"Roms \\\"GBA\\\" <x>/y\",\"path\":\"/tmp/pc/Roms\",\"devices\":[{\"deviceID\":\"$ID\"}]}"
+PP /rest/config/folders "{\"id\":\"pc other\",\"label\":\"Other\",\"path\":\"/tmp/pc/Other\",\"devices\":[{\"deviceID\":\"$ID\"}]}"
+i=0; while [ "$("$L/ppsync" rest /rest/cluster/pending/folders | grep -c '"offeredBy"')" -lt 2 ] && [ $i -lt 100 ]; do sleep 0.2; i=$((i+1)); done
+S=$(scr)
+say "screen me=$(echo "$S" | grep -c "^me=$ID\$") name=$(echo "$S" | sed -n 's/^name=//p') user=$(echo "$S" | sed -n 's/^user=//p') status=$(echo "$S" | sed -n 's/^status=//p') device=[$(echo "$S" | grep "^device|$PCID|" | cut -d'|' -f3-)] folder=[$(echo "$S" | grep '^folder|saves|' | cut -d'|' -f3-)] offers=$(echo "$S" | grep -c "^offer|.*|$PCID|") roms=[$(echo "$S" | grep '^offer|pc-roms|' | cut -d'|' -f4-)] pid=$(echo "$S" | grep -c "^pid=$(cat /r/run/ppsync/pid)\$")"
+"$L/ppsync" act accept pc-roms "$PCID"; ra=$?
+"$L/ppsync" act decline "pc other" "$PCID"; rd=$?
+F=$("$L/ppsync" rest /rest/config/folders/pc-roms)
+i=0; while [ ! -e "$G/Roms _GBA_ _x__y/game.gba" ] && [ $i -lt 100 ]; do sleep 0.2; i=$((i+1)); done
+say "accept rc=$ra path=[$(echo "$F" | sed -n 's|^  "path": "\(.*\)",|\1|p')] keep=$(echo "$F" | grep -c '"keep": "5"') shared=$(echo "$F" | grep -c "\"deviceID\": \"$PCID\"") ignores=$("$L/ppsync" rest '/rest/db/ignores?folder=pc-roms' | grep -c '^    "PSP/SYSTEM"') got=$([ -e "$G/Roms _GBA_ _x__y/game.gba" ] && echo yes || echo no)"
+S=$(scr)
+say "decline rc=$rd offers=$(echo "$S" | grep -c '^offer|') roms=[$(echo "$S" | grep '^folder|pc-roms|' | cut -d'|' -f3-)]"
+"$L/ppsync" act usual States; ru=$?
+"$L/ppsync" act usual Nope; rn=$?
+i=0; while ! $PW http://127.0.0.1:8385/rest/cluster/pending/folders | grep -q paperplane-states && [ $i -lt 100 ]; do sleep 0.2; i=$((i+1)); done
+say "usual rc=$ru other_rc=$rn folder=[$(scr | grep '^folder|paperplane-states|' | cut -d'|' -f3-)] pc_offered=$($PW http://127.0.0.1:8385/rest/cluster/pending/folders | grep -c '"paperplane-states"')"
+"$L/ppsync" act folder-off paperplane-states; r1=$?
+p1=$("$L/ppsync" rest /rest/config/folders/paperplane-states | sed -n 's/^  "paused": \(.*\),/\1/p')
+"$L/ppsync" act folder-on paperplane-states; r2=$?
+p2=$("$L/ppsync" rest /rest/config/folders/paperplane-states | sed -n 's/^  "paused": \(.*\),/\1/p')
+say "pause off_rc=$r1 paused=$p1 on_rc=$r2 paused=$p2"
+"$L/ppsync" act forget "$PCID"; rf=$?
+i=0; while ! "$L/ppsync" rest /rest/cluster/pending/devices | grep -q "$PCID" && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+S=$(scr)
+say "forget rc=$rf status=$(echo "$S" | sed -n 's/^status=//p') devices=$(echo "$S" | grep -c '^device|') asking=[$(echo "$S" | grep "^asking|$PCID|" | cut -d'|' -f3-)]"
+"$L/ppsync" act pair "$PCID"; rp=$?
+i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+S=$(scr)
+say "pair rc=$rp device=[$(echo "$S" | grep "^device|$PCID|" | cut -d'|' -f3-)] asking=$(echo "$S" | grep -c '^asking|') saves_shared=$("$L/ppsync" rest /rest/config/folders/saves | grep -c "\"deviceID\": \"$PCID\"") log=$(grep -c ' change ' /r/run/paperplane/sync.log)"
 "$L/ppsync" off
 say "off procs=$(procs syncthing) saved=$(cat $G/PaperPlane/sync/enabled) [$(st ppsync)]"
 kill $PC 2>/dev/null
@@ -371,6 +408,43 @@ class Services(unittest.TestCase):
 
     def test_database_on_fat32(self):
         self.assertGreaterEqual(int(self.line("dbfiles")), 1)
+
+    def test_the_screens_file(self):
+        kv = self.kv("screen")
+        self.assertEqual((kv["me"], kv["name"], kv["user"], kv["status"], kv["pid"]),
+                         ("1", "paperplane-rg-sp", "paperplane", "uptodate", "1"))
+        self.assertEqual(kv["offers"], "2")
+        line = self.line("screen")
+        self.assertIn("device=[1|pc]", line)  # connected, by the name this device gave it
+        self.assertIn("folder=[1|Saves|Saves]", line)  # on, its path below GAMES, its label
+        self.assertIn('roms=[Roms "GBA" <x>/y|pc]', line)  # the label unescaped, the offering device's name
+
+    def test_an_offer_accepted_goes_to_games_under_its_label(self):
+        kv = self.kv("accept")
+        self.assertEqual((kv["rc"], kv["keep"], kv["shared"], kv["got"]), ("0", "1", "1", "yes"))
+        self.assertGreaterEqual(int(kv["ignores"]), 1)  # the default patterns: each device's own settings stay on it
+        self.assertIn("path=[/r/mnt/games/Roms _GBA_ _x__y]", self.line("accept"))
+
+    def test_an_offer_declined_is_gone(self):
+        kv = self.kv("decline")
+        self.assertEqual((kv["rc"], kv["offers"]), ("0", "0"))
+        self.assertIn('roms=[1|Roms _GBA_ _x__y|Roms "GBA" <x>/y]', self.line("decline"))
+
+    def test_a_usual_folder_is_made_and_offered(self):
+        kv = self.kv("usual")
+        self.assertEqual((kv["rc"], kv["other_rc"], kv["pc_offered"]), ("0", "2", "1"))
+        self.assertIn("folder=[1|States|States]", self.line("usual"))
+
+    def test_a_folder_paused_and_run_again(self):
+        self.assertIn("off_rc=0 paused=true on_rc=0 paused=false", self.line("pause"))
+
+    def test_a_device_forgotten_asks_again_and_is_paired_with_the_folders_that_are_on(self):
+        kv = self.kv("forget")
+        self.assertEqual((kv["rc"], kv["status"], kv["devices"]), ("0", "nodevices", "0"))
+        self.assertIn("asking=[MacBook]", self.line("forget"))
+        kv = self.kv("pair")
+        self.assertEqual((kv["rc"], kv["asking"], kv["saves_shared"], kv["log"]), ("0", "0", "1", "7"))
+        self.assertIn("device=[1|MacBook]", self.line("pair"))
 
     def test_drain_waits_for_unsent_changes_only(self):
         self.assertEqual(self.line("paired"), "1")
