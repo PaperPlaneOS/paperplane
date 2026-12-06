@@ -288,6 +288,8 @@ services_timer() {
     start=$MS
     sleep "$REBOOT_TEST_EARLY_SECS"
     reboot_test_early
+    # The soak test (a test kit's soaktest) waits for the first frame itself.
+    if [ -x "$LIB/soaktest" ]; then "$LIB/soaktest" boot & fi
     # Wi-Fi: from T3, or from now if no frontend or menu has started yet.
     read_first_line "$RUN_DIR/t3"
     to_ms "$LINE"

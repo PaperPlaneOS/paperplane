@@ -122,6 +122,16 @@
    ]
   },
   {
+   "name": "test_soak",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_soak.py"
+   ],
+   "tier": "fast",
+   "unittest": true
+  },
+  {
    "name": "test_diag_shell_timer",
    "argv": [
     "python3",

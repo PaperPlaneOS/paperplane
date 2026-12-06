@@ -1,0 +1,411 @@
+#!/bin/sh
+# soaktest: the unattended soak loop of a test kit's image (a kit with "soak_test": true), for a boot loader's soak.
+# Each boot is one cycle: the menu's first frame, this boot's record saved on BOOT, a 3 s window, then the normal
+# power-off (shutdown.sh) and a power-on by the PMIC's RTC alarm about 4 s later; or, when the unit does not start
+# by its alarm, a 4 s pause and a reboot.
+#
+#   soaktest boot     from boot.sh's services timer, in the background, on every boot of an image that carries it
+#   soaktest alarm    from shutdown.sh just before the power-off, only when this boot's cycle asked for it
+#   soaktest __watch  internal: the button watcher, in its own session
+#
+# On BOOT (logs/, read back on the host): soak-state.txt, the counter and the run's state, and soak-log.txt,
+# one line per cycle and one per event of the run. Each boot's own record (logs/boot-N.txt) is written by the
+# logger as on any test boot.
+#
+# The run starts by itself on the first boot of the image (no state yet), and again when GAMES holds
+# PaperPlane/soak-again.txt (removed when read). It ends after SOAK_CYCLES power-offs, or at the first button
+# press between the first frame and the power-off, and stays in the menu. Nothing retries: a boot that hangs or
+# fails leaves the state where it stopped, and the next boot, started by hand, ends the run and says why.
+#
+# The power-on: on cycle 1 the unit is powered off with the RTC alarm set (mode probe). If the next boot comes
+# within SOAK_COLD_MAX_S of the power-off, the alarm started it and every cycle is a cold power-on (mode alarm);
+# if not (the unit stayed off and Power was pressed), the rest of the run uses reboots (mode reboot). In mode
+# alarm (or reboot) a boot that comes later than that ends the run: the unit did not come back by itself.
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+device_facts
+
+SELF=${SOAKTEST_SELF:-$LIB/soaktest}
+SOAK_CYCLES=${SOAKTEST_CYCLES:-250}
+# Seconds the unit stays off (the alarm is set this long ahead, plus the second it is set in), or waits
+# before a reboot.
+SOAK_OFF_S=${SOAKTEST_OFF_S:-4}
+# A boot this long after the power-off was not started by the alarm.
+SOAK_COLD_MAX_S=${SOAKTEST_COLD_MAX_S:-20}
+# Waits, in tenths of a second: the window after the record, the first frame, the record, BOOT's lock.
+SOAK_WINDOW=${SOAKTEST_WINDOW:-30}
+SOAK_FRAME_WAIT=${SOAKTEST_FRAME_WAIT:-1200}
+SOAK_RECORD_WAIT=${SOAKTEST_RECORD_WAIT:-300}
+SOAK_LOCK_WAIT=${SOAKTEST_LOCK_WAIT:-100}
+
+RTC=${SOAKTEST_RTC:-$SYS/class/rtc/rtc0}
+SOAK_STATE=$BOOT_MNT/logs/soak-state.txt
+SOAK_LOG=$BOOT_MNT/logs/soak-log.txt
+SOAK_AGAIN=$GAMES_MNT/PaperPlane/soak-again.txt
+# tmpfs: the button watcher's result, the alarm request for shutdown.sh, this boot's notes.
+SOAK_STOP=$RUN_DIR/soaktest.stop
+SOAK_ALARM=$RUN_DIR/soaktest.alarm
+SOAK_NOTES=$RUN_DIR/soaktest.log
+
+soak_note() {
+    uptime_now
+    printf '%s %s\n' "$UPTIME_NOW" "$*" >>"$SOAK_NOTES" 2>/dev/null
+}
+
+# A whole number with at most 10 digits and no leading zero (ash reads one as octal), or 0.
+num() {
+    case $1 in 0) return 0 ;; ''|0*|*[!0-9]*) return 1 ;; esac
+    [ "${#1}" -le 10 ]
+}
+
+# Sets RTC_NOW to the RTC's seconds since the epoch, empty if it can't be read.
+rtc_now() {
+    read_first_line "$RTC/since_epoch"
+    RTC_NOW=$LINE
+    num "$RTC_NOW" || RTC_NOW=
+}
+
+# The alarm off: an alarm left set would start the unit again after a power-off by hand.
+rtc_clear() {
+    [ -w "$RTC/wakealarm" ] && printf '0\n' >"$RTC/wakealarm" 2>/dev/null
+    return 0
+}
+
+# ------------------------------------------------------------------ BOOT
+
+# BOOT read-write for a short write, under the logger's lock, as logger.sh mounts it. Returns 1 if it can't.
+boot_open() {
+    local n
+    n=0
+    while ! mkdir "$LOG_LOCK" 2>/dev/null; do
+        n=$(( n + 1 ))
+        [ "$n" -lt "$SOAK_LOCK_WAIT" ] || { soak_note "BOOT: the log lock stayed taken"; return 1; }
+        sleep 0.1
+    done
+    card_partition 1
+    mkdir -p "$BOOT_MNT" 2>/dev/null
+    if ! mount -t vfat -o rw,noatime "$PART_DEV" "$BOOT_MNT"; then
+        soak_note "BOOT: cannot mount $PART_DEV"
+        rmdir "$LOG_LOCK" 2>/dev/null
+        return 1
+    fi
+    mkdir -p "$BOOT_MNT/logs" 2>/dev/null
+    return 0
+}
+
+boot_close() {
+    sync
+    umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }
+    sync
+    rmdir "$LOG_LOCK" 2>/dev/null
+}
+
+# Sets ST_STATE ST_RUN ST_CYCLE ST_PHASE ST_MODE ST_OFF from soak-state.txt (BOOT open); ST_STATE empty if
+# there is none.
+read_state() {
+    local k v
+    ST_STATE=; ST_RUN=; ST_CYCLE=0; ST_PHASE=; ST_MODE=; ST_OFF=
+    [ -r "$SOAK_STATE" ] || return 0
+    while IFS='=' read -r k v; do
+        case $k in
+            state) ST_STATE=$v ;;
+            run) ST_RUN=$v ;;
+            cycle) ST_CYCLE=$v ;;
+            phase) ST_PHASE=$v ;;
+            mode) ST_MODE=$v ;;
+            off_epoch) ST_OFF=$v ;;
+        esac
+    done <"$SOAK_STATE"
+    num "$ST_CYCLE" && [ "${#ST_CYCLE}" -le 4 ] || ST_CYCLE=0
+    num "$ST_OFF" || ST_OFF=
+    case $ST_MODE in probe|alarm|reboot) ;; *) ST_MODE=probe ;; esac
+    case $ST_STATE in running|stopped|done) ;; *) ST_STATE=broken ;; esac
+}
+
+# write_state STATE PHASE [OFF_EPOCH]: the counter and the run's state, written whole (BOOT open).
+write_state() {
+    {
+        printf 'state=%s\nrun=%s\ncycle=%s\ncycles=%s\nphase=%s\nmode=%s\noff_epoch=%s\n' \
+            "$1" "$RUN" "$CYCLE" "$SOAK_CYCLES" "$2" "$MODE" "${3:-}"
+    } >"$SOAK_STATE.tmp" 2>/dev/null && mv -f "$SOAK_STATE.tmp" "$SOAK_STATE"
+}
+
+soak_log() {
+    printf '%s\n' "$*" >>"$SOAK_LOG" 2>/dev/null
+    soak_note "log: $*"
+}
+
+# --------------------------------------------------------------- the watcher
+
+# Ends the run on the first button press of any input device: EV_KEY with value 1.
+watch_device() {
+    local node
+    node=$1
+    exec 3<"$DEV/input/$node" || exit 1
+    while :; do
+        set -- $(dd bs=480 count=1 <&3 2>/dev/null | od -A n -v -t u1)
+        [ "$#" -ge 24 ] || exit 1
+        while [ "$#" -ge 24 ]; do
+            if [ "${17}" = 1 ] && [ "${18}" = 0 ] && [ "${21}" = 1 ] && [ "${22}" = 0 ] \
+                && [ "${23}" = 0 ] && [ "${24}" = 0 ]; then
+                printf 'code=%s node=%s\n' "$(( ${19} | (${20} << 8) ))" "$node" >"$SOAK_STOP"
+                exit 0
+            fi
+            shift 24
+        done
+    done
+}
+
+job_watch() {
+    local node name
+    cat "$PROC/bus/input/devices" 2>/dev/null | parse_input_devices >"$RUN_DIR/soaktest.inputs"
+    while IFS="$TAB" read -r node name; do
+        [ -e "$DEV/input/$node" ] || continue
+        ( watch_device "$node" ) </dev/null >/dev/null 2>>"$RUN_DIR/soaktest.err" &
+    done <"$RUN_DIR/soaktest.inputs"
+    wait
+}
+
+# In its own session, so one KILL to the group ends every reader.
+start_watch() {
+    rm -f "$SOAK_STOP"
+    setsid "$SELF" __watch </dev/null >/dev/null 2>>"$RUN_DIR/soaktest.err" &
+    WATCH_SID=$!
+}
+
+stop_watch() {
+    is_uint "${WATCH_SID:-}" || return 0
+    kill -KILL "-$WATCH_SID" 2>/dev/null
+    kill -KILL "$WATCH_SID" 2>/dev/null
+    WATCH_SID=
+}
+
+pressed() { [ -e "$SOAK_STOP" ]; }
+
+# ---------------------------------------------------------------- a cycle
+
+# Waits for the menu's first frame. Sets FRAME (its uptime), empty if it never came.
+wait_first_frame() {
+    local n
+    n=0
+    while [ ! -e "$RUN_DIR/menu_first_draw" ] && [ "$n" -lt "$SOAK_FRAME_WAIT" ]; do
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    read_first_line "$RUN_DIR/menu_first_draw"
+    FRAME=$LINE
+}
+
+# This boot's record, written now (the logger's write for "soak"), synced and BOOT unmounted again. Sets RECORD
+# to boot-NNNNN, or REC_BAD with what went wrong.
+save_record() {
+    local n
+    RECORD=; REC_BAD=
+    # The FIFO held open meanwhile: a wake-up sent before a logger just started opens it is kept, not dropped.
+    exec 6<>"$LOG_FIFO"
+    start_logger_once
+    wake_logger soak
+    n=0
+    while [ "$n" -lt "$SOAK_RECORD_WAIT" ]; do
+        read_first_line "$RUN_DIR/log_status"
+        # The logger takes its wake-ups in order: a save for a later one ("settled") is after this one's.
+        case $LINE in
+            'saved '*'(initial)') ;;
+            'saved '*)
+                if [ ! -d "$LOG_LOCK" ]; then
+                    RECORD=${LINE#saved }
+                    RECORD=${RECORD%% *}
+                    exec 6>&-
+                    return 0
+                fi ;;
+            FAILED*) REC_BAD="failed: $LINE"; exec 6>&-; return 1 ;;
+        esac
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    exec 6>&-
+    REC_BAD="not saved within $(( SOAK_RECORD_WAIT / 10 )) s: ${LINE:-no status}"
+    return 1
+}
+
+# Sets PREKERNEL from the kernel's pp_boot line (prekernel_ms=), ? without one.
+read_prekernel() {
+    local line
+    PREKERNEL=?
+    line=$(dmesg 2>/dev/null | grep -m 1 'prekernel_ms=')
+    line=${line##*prekernel_ms=}
+    line=${line%% *}
+    num "$line" && PREKERNEL=$line
+}
+
+read_power() {
+    read_first_line "$SYS/class/power_supply/rk817-charger/online"; CHARGER=${LINE:-?}
+    read_first_line "$SYS/class/power_supply/battery/capacity"; BATTERY=${LINE:-?}
+}
+
+# stop_run WHY: the run ends here (BOOT open); the device stays in the menu.
+stop_run() {
+    soak_log "stopped at cycle $CYCLE: $1"
+    write_state stopped "$PHASE"
+}
+
+# How this boot started, against the previous cycle's power-off (BOOT open, state read). Sets MODE, HOW and
+# BACK (seconds from the power-off to now); returns 1 when the run must end (STOP_WHY).
+judge_start() {
+    BACK=?
+    STOP_WHY=
+    if [ "$ST_PHASE" != off ]; then
+        STOP_WHY="cycle $ST_CYCLE did not reach its power-off (it was at: ${ST_PHASE:-?}); this boot was started by hand"
+        return 1
+    fi
+    rtc_now
+    [ -n "$RTC_NOW" ] && [ -n "$ST_OFF" ] && [ "$RTC_NOW" -ge "$ST_OFF" ] && BACK=$(( RTC_NOW - ST_OFF ))
+    case $ST_MODE in
+        reboot)
+            if [ "$BACK" = "?" ] || [ "$BACK" -gt "$SOAK_COLD_MAX_S" ]; then
+                STOP_WHY="the reboot after cycle $ST_CYCLE did not come back by itself (back after ${BACK} s)"
+                return 1
+            fi
+            HOW=reboot ;;
+        probe)
+            if [ "$BACK" != "?" ] && [ "$BACK" -le "$SOAK_COLD_MAX_S" ]; then
+                MODE=alarm; HOW=alarm
+                soak_log "the RTC alarm started the unit ${BACK} s after the power-off: cold power-ons from now on"
+            else
+                MODE=reboot; HOW=by_hand
+                soak_log "the unit did not start by its RTC alarm (back after ${BACK} s): reboots from now on"
+            fi ;;
+        *)
+            if [ "$BACK" = "?" ] || [ "$BACK" -gt "$SOAK_COLD_MAX_S" ]; then
+                STOP_WHY="the unit did not start by its RTC alarm after cycle $ST_CYCLE (back after ${BACK} s)"
+                return 1
+            fi
+            HOW=alarm ;;
+    esac
+    return 0
+}
+
+cmd_boot() {
+    local gap
+    wait_first_frame
+    [ -n "$FRAME" ] && start_watch
+    boot_open || { stop_watch; return 1; }
+    read_state
+    rtc_clear
+    MODE=$ST_MODE; RUN=$ST_RUN; CYCLE=$ST_CYCLE; PHASE=$ST_PHASE; HOW=new; BACK=-
+    if [ -e "$SOAK_AGAIN" ] || [ -z "$ST_STATE" ] || [ "$ST_STATE" = broken ]; then
+        rm -f "$SOAK_AGAIN"
+        rtc_now
+        RUN=${RTC_NOW:-unknown}
+        CYCLE=0
+        MODE=probe
+        [ -n "$RTC_NOW" ] && [ -w "$RTC/wakealarm" ] || MODE=reboot
+        soak_log "run $RUN started: $SOAK_CYCLES cycles, mode $MODE$([ "$MODE" = reboot ] && echo ' (no RTC alarm)')"
+    elif [ "$ST_STATE" != running ]; then
+        # The run has ended: an ordinary boot in the menu.
+        boot_close
+        stop_watch
+        soak_note "the run has ended (state $ST_STATE)"
+        return 0
+    elif ! judge_start; then
+        stop_run "$STOP_WHY"
+        boot_close
+        stop_watch
+        return 0
+    fi
+    if [ "$CYCLE" -ge "$SOAK_CYCLES" ]; then
+        soak_log "done: $CYCLE cycles"
+        write_state done "$PHASE"
+        boot_close
+        stop_watch
+        return 0
+    fi
+    CYCLE=$(( CYCLE + 1 ))
+    PHASE=record
+    if [ -z "$FRAME" ]; then
+        stop_run "no first frame within $(( SOAK_FRAME_WAIT / 10 )) s"
+        boot_close
+        return 0
+    fi
+    write_state running record
+    boot_close
+
+    save_record
+    read_prekernel
+    read_power
+    read_first_line "$SYS/kernel/boot_mode"; BOOT_HOW=${LINE:-?}
+    boot_open || { stop_watch; return 1; }
+    PHASE=window
+    soak_log "cycle=$CYCLE prekernel_ms=$PREKERNEL first_frame=$FRAME record=${RECORD:-none} how=$HOW back_after_s=$BACK boot_mode=$BOOT_HOW charger=$CHARGER battery=$BATTERY mode=$MODE"
+    if [ -n "$REC_BAD" ]; then
+        stop_run "the record: $REC_BAD"
+        boot_close
+        stop_watch
+        return 0
+    fi
+    if pressed; then
+        read_first_line "$SOAK_STOP"
+        stop_run "a button (${LINE:-?})"
+        boot_close
+        stop_watch
+        return 0
+    fi
+    write_state running window
+    boot_close
+
+    gap=0
+    while [ "$gap" -lt "$SOAK_WINDOW" ] && ! pressed; do
+        sleep 0.1
+        gap=$(( gap + 1 ))
+    done
+    stop_watch
+    [ -e "$RUN_DIR/shutting_down" ] && { soak_note "a power-off or reboot is already under way"; return 0; }
+    boot_open || return 1
+    if pressed; then
+        read_first_line "$SOAK_STOP"
+        stop_run "a button (${LINE:-?})"
+        boot_close
+        return 0
+    fi
+    rtc_now
+    write_state running off "$RTC_NOW"
+    boot_close
+    if [ "$MODE" = reboot ]; then
+        soak_note "reboot in $SOAK_OFF_S s"
+        sleep "$SOAK_OFF_S"
+        "$LIB/shutdown.sh" reboot </dev/null >/dev/null 2>>"$RUN_DIR/soaktest.err"
+    else
+        : >"$SOAK_ALARM"
+        "$LIB/shutdown.sh" poweroff </dev/null >/dev/null 2>>"$RUN_DIR/soaktest.err"
+    fi
+    return 0
+}
+
+# From shutdown.sh, the last step before the power-off: the RTC alarm SOAK_OFF_S ahead, plus the second it is set
+# in. An alarm already set is cleared first: the kernel adds "+N" to a set alarm, and refuses another time.
+cmd_alarm() {
+    local at
+    [ -e "$SOAK_ALARM" ] || return 0
+    rtc_now
+    [ -n "$RTC_NOW" ] || { kmsg "pp_soak: no RTC time, no alarm"; return 1; }
+    at=$(( RTC_NOW + SOAK_OFF_S + 1 ))
+    printf '0\n' >"$RTC/wakealarm" 2>/dev/null
+    if printf '%s\n' "$at" >"$RTC/wakealarm" 2>/dev/null; then
+        kmsg "pp_soak: alarm at $at, now $RTC_NOW"
+    else
+        kmsg "pp_soak: alarm at $at refused"
+    fi
+    return 0
+}
+
+# tests/behaviour/test_soak.py sources the functions alone.
+[ "${SOAKTEST_SOURCE_ONLY:-}" = 1 ] && return 0
+
+umask 077
+case ${1:-} in
+    boot) cmd_boot; exit $? ;;
+    alarm) cmd_alarm; exit $? ;;
+    __watch) job_watch; exit 0 ;;
+    *) printf 'usage: soaktest boot | alarm\n' >&2; exit 2 ;;
+esac

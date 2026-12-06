@@ -17,6 +17,8 @@ RECORD_CSV=$RUN_DIR/record.csv
 BOOT_NO_FILE=$RUN_DIR/boot_no
 # Rotation (rotate_logs): BOOT/logs keeps the newest ROTATE_KEEP boots' records by number.
 ROTATE_KEEP=100
+# An image with the soak test (soaktest, a test kit's) keeps a whole run's records: 250 cycles and the boots around it.
+[ -x "$LIB/soaktest" ] && ROTATE_KEEP=300
 ROTATE_MAX_BOOTS=50
 # Which U-Boot the card's slot holds.
 # The header of the first of its four copies, read once per boot after the first frame, on a
@@ -608,6 +610,9 @@ compose_txt() {
     # Written by shutdown.sh just before this record, at a power-off or reboot.
     [ -e "$RUN_DIR/prereboot" ] && section 'state before the power-off or reboot' cat "$RUN_DIR/prereboot"
     [ -e "$RUN_DIR/reboot_test" ] && section 'reboot test' cat "$RUN_DIR/reboot_test"
+    # The soak test's own notes for this boot (soaktest, a test kit's image).
+    [ -e "$RUN_DIR/soaktest.log" ] && section 'soak test' cat "$RUN_DIR/soaktest.log"
+    [ -s "$RUN_DIR/soaktest.err" ] && section 'soak test errors' cat "$RUN_DIR/soaktest.err"
     section 'wifi status' wifi_status
     section 'wifi log (uptime ms, event), last 64 KiB' wifi_log
     section 'wifi errors, last 8 KiB' wifi_errors

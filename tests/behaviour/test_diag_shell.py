@@ -159,7 +159,9 @@ class Fixture:
             fh.write(hooks)
 
         for name in os.listdir(os.path.join(SYSTEM, "lib", "paperplane")):
-            if name == ".DS_Store":
+            # The soak test is only on a soak kit's image, where boot.sh starts it on every boot: its own tests
+            # (test_soak.py) install it.
+            if name in (".DS_Store", "soaktest"):
                 continue
             with open(os.path.join(SYSTEM, "lib", "paperplane", name)) as fh:
                 self.install_script(name, fh.read())
@@ -4575,7 +4577,8 @@ class StaticScriptRules(unittest.TestCase):
         # tests show the root is never named).
         allowed = {"shutdown.sh": ['bounded 40 mount -o remount,ro "$1"',
                                    'bounded "$left" mount -o remount,ro "$PAPERPLANE_ROOT$path"'],
-                   "logger.sh": ['mount -o remount,ro "$BOOT_MNT"']}
+                   "logger.sh": ['mount -o remount,ro "$BOOT_MNT"'],
+                   "soaktest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }']}
         for path in self.scripts():
             found = []
             for line in self.code_lines(path):
@@ -4665,6 +4668,18 @@ class StaticScriptRules(unittest.TestCase):
                             ("RT_DIR", r"\$GAMES_MNT/PaperPlane/reboot-test"), ("RT_STATE", r"\$RT_DIR/state"),
                             ("RT_ATTEMPTS", r"\$RT_DIR/attempts\.txt")):
             self.assertRegex(reboottest, rf"(?m)^{name}={where}$", name)
+        # soaktest's own names: its notes and markers on tmpfs, its two files in BOOT's logs/ (mounted by it under
+        # the logger's lock), and the RTC's alarm in sysfs.
+        soak_allowed = re.compile(r'^"?(\$SOAK_NOTES"|\$SOAK_STOP"|\$SOAK_ALARM"|\$SOAK_STATE\.tmp"|\$SOAK_LOG"|'
+                                  r'\$RTC/wakealarm")')
+        with open(os.path.join(SYSTEM, "lib", "paperplane", "soaktest")) as fh:
+            soaktest = fh.read()
+        for name, where in (("SOAK_NOTES", r"\$RUN_DIR/soaktest\.log"), ("SOAK_STOP", r"\$RUN_DIR/soaktest\.stop"),
+                            ("SOAK_ALARM", r"\$RUN_DIR/soaktest\.alarm"),
+                            ("SOAK_STATE", r"\$BOOT_MNT/logs/soak-state\.txt"),
+                            ("SOAK_LOG", r"\$BOOT_MNT/logs/soak-log\.txt"),
+                            ("RTC", r"\$\{SOAKTEST_RTC:-\$SYS/class/rtc/rtc0\}")):
+            self.assertRegex(soaktest, rf"(?m)^{name}={where}$", name)
         with open(os.path.join(SYSTEM, "lib", "paperplane", "common.sh")) as fh:
             self.assertRegex(fh.read(), r"(?m)^KMSG=\$DEV/kmsg$")
         with open(os.path.join(ROOT, "devices", "a10mini-v4", "hooks.sh")) as fh:
@@ -4741,6 +4756,8 @@ class StaticScriptRules(unittest.TestCase):
                     if bt and bt_allowed.match(target):
                         continue
                     if os.path.basename(path) == "reboottest" and reboot_allowed.match(target):
+                        continue
+                    if os.path.basename(path) == "soaktest" and soak_allowed.match(target):
                         continue
                     # system/'s sequence.sh (the RG SP's test images; the V4 never runs it) writes only its state
                     # file in the folder the logger passes, under $BOOT_MNT

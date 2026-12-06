@@ -1110,17 +1110,21 @@ def copy_overlay(stage: str, overlay: str, skip=()) -> None:
 
 # system/'s files that only some images carry: the text menu (menu.sh and its input daemon) on the diagnostic image
 # and in a test kit that asks for it; the reboot test (reboottest) in a test kit that asks for it, with the
-# text menu (it leaves the frontend for the text menu each cycle). Without the text menu, boot.sh shows its failure
-# screen where it would have opened the menu.
+# text menu (it leaves the frontend for the text menu each cycle); the soak test (soaktest: power-off and power-on
+# by itself, each boot to the frontend's first frame) in a test kit that asks for it. Without the text menu, boot.sh
+# shows its failure screen where it would have opened the menu.
 TEXT_MENU_FILES = ("lib/paperplane/menu.sh", "lib/paperplane/inputd.sh")
 REBOOT_TEST_FILES = ("lib/paperplane/reboottest",)
+SOAK_TEST_FILES = ("lib/paperplane/soaktest",)
 
 
 def root_extras(frontend, kit, facts: dict, where: str) -> dict:
-    """{"text_menu", "reboot_test"}: which of system/'s optional parts this image carries. The text menu: an image
-    without a frontend (the diagnostic image), or a test kit's "text_menu": true; the reboot test: a kit's
-    "reboot_test": true, on a device with the capability reboot_test, with the text menu. A device whose data offers
-    the text menu from its frontend (capabilities.text_menu: F+Start) needs it on the image."""
+    """{"text_menu", "reboot_test", "soak_test"}: which of system/'s optional parts this image carries. The text
+    menu: an image without a frontend (the diagnostic image), or a test kit's "text_menu": true; the reboot test: a
+    kit's "reboot_test": true, on a device with the capability reboot_test, with the text menu; the soak test: a kit's
+    "soak_test": true, on a device with the capability reboot_test (unattended restarts), with a frontend, a test boot
+    and no reboot test. A device whose data offers the text menu from its frontend (capabilities.text_menu: F+Start)
+    needs it on the image."""
     spec = kit["spec"] if kit else {}
     text_menu = frontend is None or spec.get("text_menu") is True
     reboot_test = spec.get("reboot_test") is True
@@ -1129,15 +1133,22 @@ def root_extras(frontend, kit, facts: dict, where: str) -> dict:
                          "text menu each cycle")
     if reboot_test and facts.get("PP_CAP_REBOOT_TEST") != "1":
         raise BuildError(f"{kit['where']}: reboot_test, but {where} has no capability reboot_test")
+    soak_test = spec.get("soak_test") is True
+    tested = any("pp_testlog=1" in (e.get("args") or []) for e in spec.get("entries") or [] if isinstance(e, dict))
+    if soak_test and (frontend is None or reboot_test or not tested or facts.get("PP_CAP_REBOOT_TEST") != "1"):
+        raise BuildError(f"{kit['where']}: soak_test needs a frontend (each cycle waits for its first frame), "
+                         "pp_testlog=1 (each cycle waits for its record), no reboot_test, and a device with the "
+                         f"capability reboot_test ({where})")
     if facts.get("PP_CAP_TEXT_MENU") == "1" and not text_menu:
         raise BuildError(f"{where}: capabilities.text_menu (F+Start opens the text menu), but this image has no text "
                          "menu: only the diagnostic image and a test kit with text_menu carry it")
-    return {"text_menu": text_menu, "reboot_test": reboot_test}
+    return {"text_menu": text_menu, "reboot_test": reboot_test, "soak_test": soak_test}
 
 
 def root_skip(extras: dict) -> tuple:
     """system/'s files this image leaves out (root_extras)."""
-    return (() if extras["text_menu"] else TEXT_MENU_FILES) + (() if extras["reboot_test"] else REBOOT_TEST_FILES)
+    return ((() if extras["text_menu"] else TEXT_MENU_FILES) + (() if extras["reboot_test"] else REBOOT_TEST_FILES)
+            + (() if extras.get("soak_test") else SOAK_TEST_FILES))
 
 
 def stage_rootfs(stage: str, overlay: str, busybox: bytes, build_id: str, skip=()) -> None:

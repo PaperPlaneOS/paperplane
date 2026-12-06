@@ -697,13 +697,13 @@ class Ext4Root(ImageCase):
             self.assertEqual(self.fs.inode(ino)["acl"], 0, path)
 
     def test_scripts_match_system_byte_for_byte_and_modes(self):
-        # The diagnostic image: system/ with the text menu, without the reboot test (a test kit's).
-        for rel in common.REBOOT_TEST_FILES:
+        # The diagnostic image: system/ with the text menu, without the reboot and soak tests (a test kit's).
+        for rel in common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES:
             self.assertNotIn("/" + rel, self.tree)
         for rel in common.TEXT_MENU_FILES:
             self.assertIn("/" + rel, self.tree)
         for rel, _mode in common.overlay_files(SYSTEM):
-            if rel in common.REBOOT_TEST_FILES:
+            if rel in common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES:
                 continue
             path = "/" + rel
             with open(os.path.join(SYSTEM, rel), "rb") as fh:
@@ -2270,22 +2270,27 @@ class PlainTwin(ImageCase):
 class RootExtras(unittest.TestCase):
     """The text menu (menu.sh, inputd.sh) only on the diagnostic image and in a test kit
     that asks for it; the reboot test only in a kit that asks for it, with the text menu, on a device with the
-    capability."""
+    capability; the soak test only in a kit that asks for it, with a frontend and test boots, without the reboot
+    test."""
     FACTS = {"PP_CAP_REBOOT_TEST": "1", "PP_CAP_TEXT_MENU": "0"}
+    TESTLOG = [{"name": "test", "args": ["pp_testlog=1"]}]
 
     def kit(self, **spec):
         return {"spec": spec, "where": "kit.json"}
 
     def test_which_image_carries_what(self):
         frontend = {"name": "paperplane"}
-        self.assertEqual(common.root_extras(None, None, self.FACTS, "d"), {"text_menu": True, "reboot_test": False})
-        self.assertEqual(common.root_extras(frontend, None, self.FACTS, "d"), {"text_menu": False, "reboot_test": False})
+        none = {"text_menu": False, "reboot_test": False, "soak_test": False}
+        self.assertEqual(common.root_extras(None, None, self.FACTS, "d"), dict(none, text_menu=True))
+        self.assertEqual(common.root_extras(frontend, None, self.FACTS, "d"), none)
         self.assertEqual(common.root_extras(frontend, self.kit(text_menu=True, reboot_test=True), self.FACTS, "d"),
-                         {"text_menu": True, "reboot_test": True})
-        self.assertEqual(common.root_skip({"text_menu": False, "reboot_test": False}),
-                         ("lib/paperplane/menu.sh", "lib/paperplane/inputd.sh", "lib/paperplane/reboottest"))
-        self.assertEqual(common.root_skip({"text_menu": True, "reboot_test": True}), ())
-        for rel in common.TEXT_MENU_FILES + common.REBOOT_TEST_FILES:
+                         dict(none, text_menu=True, reboot_test=True))
+        self.assertEqual(common.root_extras(frontend, self.kit(soak_test=True, entries=self.TESTLOG), self.FACTS, "d"),
+                         dict(none, soak_test=True))
+        self.assertEqual(common.root_skip(none), ("lib/paperplane/menu.sh", "lib/paperplane/inputd.sh",
+                                                  "lib/paperplane/reboottest", "lib/paperplane/soaktest"))
+        self.assertEqual(common.root_skip({"text_menu": True, "reboot_test": True, "soak_test": True}), ())
+        for rel in common.TEXT_MENU_FILES + common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES:
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "system", rel)), rel)
 
     def test_refusals(self):
@@ -2297,6 +2302,13 @@ class RootExtras(unittest.TestCase):
                                dict(self.FACTS, PP_CAP_REBOOT_TEST="0"), "d")
         with self.assertRaisesRegex(common.BuildError, "capabilities.text_menu"):
             common.root_extras(frontend, None, dict(self.FACTS, PP_CAP_TEXT_MENU="1"), "d")
+        for frontend_, spec, facts in ((None, {"entries": self.TESTLOG}, self.FACTS),
+                                       (frontend, {"entries": [{"name": "t", "args": []}]}, self.FACTS),
+                                       (frontend, {"entries": self.TESTLOG, "text_menu": True, "reboot_test": True},
+                                        self.FACTS),
+                                       (frontend, {"entries": self.TESTLOG}, dict(self.FACTS, PP_CAP_REBOOT_TEST="0"))):
+            with self.subTest(spec=spec), self.assertRaisesRegex(common.BuildError, "soak_test needs"):
+                common.root_extras(frontend_, self.kit(soak_test=True, **spec), facts, "d")
 
     def test_the_kits(self):
         with open(os.path.join(ROOT, "tests", "kits", "testlog", "kit.json")) as fh:

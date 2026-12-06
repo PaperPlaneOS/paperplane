@@ -291,6 +291,20 @@ class Kits(unittest.TestCase):
         chip = locks.read(ROOT, "chips/rk3326/chip.json")
         self.assertEqual(sorted(chip["u_boot"]["variants"]), ["D", "DB", "T1", "T2", "T3"])
 
+    def test_the_soak_kits_are_t2s_and_t3s_with_the_soak_test(self):
+        kits = {v: json.loads(read(f"tests/kits/soak-{v.lower()}/kit.json")) for v in ("T2", "T3")}
+        for v, soak in kits.items():
+            base = json.loads(read(f"tests/kits/uboot-{v.lower()}/kit.json"))
+            self.assertEqual((soak["u_boot_variant"], soak["soak_test"]), (v, True))
+            self.assertNotIn("reboot_test", soak, "the soak test keeps the frontend; the reboot test leaves it")
+            for key in ("devices", "text_menu", "entries"):
+                self.assertEqual(soak[key], base[key], (v, key))
+            for dev in soak["devices"]:
+                kit = testkit.load_kit(os.path.join(ROOT, f"tests/kits/soak-{v.lower()}"), dev)
+                self.assertEqual(testkit.kit_u_boot_variant(kit), v)
+        self.assertEqual({k: x for k, x in kits["T2"].items() if k not in ("name", "comment", "u_boot_variant")},
+                         {k: x for k, x in kits["T3"].items() if k not in ("name", "comment", "u_boot_variant")})
+
 
 class BuiltLoader(unittest.TestCase):
     """The chip's mainline variants T1, T2 and T3, their pins file and lock, and the builds in work/ when present."""
