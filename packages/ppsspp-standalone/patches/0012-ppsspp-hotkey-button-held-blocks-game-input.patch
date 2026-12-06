@@ -1,0 +1,93 @@
+Origin: ours (PaperPlane).
+Input: the hotkey button held keeps the game's input from the game
+
+A combination's modifier is an input that is in a combination and mapped to
+nothing alone: the hotkey button of PaperPlane's controls.ini (the device's
+Menu or F, a Bluetooth pad's guide). While one is held, every mapping that
+does not use it is suppressed, as the combinations' own suppression does for
+their keys: the game's buttons and sticks read as released, and come back as
+they are held when it is let go, as RetroArch blocks a game's input while
+its hotkey button is held. The combinations it is in work as before.
+
+--- a/Core/ControlMapper.cpp
++++ b/Core/ControlMapper.cpp
+@@ -398,7 +398,26 @@
+ void ControlMapper::UpdateComboSuppression() {
+ 	if (KeyMap::HasChanged(comboMappingsGeneration_)) {
+ 		KeyMap::GetAllComboMappingsNoLock(&comboMappings_);
++		comboModifiers_.clear();
++		for (const auto &combo : comboMappings_) {
++			for (const auto &mapping : combo.mappings) {
++				if (!KeyMap::InputMappingToPspButton(mapping, nullptr))
++					comboModifiers_.insert(mapping);
++			}
++		}
++	}
++
++	// PaperPlane: while a combo's modifier is held, nothing but the combos it is in reaches the game, as RetroArch
++	// blocks the game's input while its hotkey button is held: the game's buttons and sticks read as released, and
++	// come back as they are held when the modifier is let go.
++	bool held = false;
++	for (const auto &mapping : comboModifiers_) {
++		auto iter = curInput_.find(mapping);
++		if (iter != curInput_.end() && iter->second.value > 0.0f && iter->second.value > GetDeviceAxisThreshold(iter->first.deviceId, mapping))
++			held = true;
+ 	}
++	modifierHeldChanged_ = held != modifierHeld_;
++	modifierHeld_ = held;
+ 
+ 	comboSuppressionChanged_.clear();
+ 	if (comboMappings_.empty() && comboSuppression_.empty()) {
+@@ -457,6 +476,8 @@
+ }
+ 
+ bool ControlMapper::SuppressionChanged(const KeyMap::MultiInputMapping &multiMapping) const {
++	if (modifierHeldChanged_)
++		return true;
+ 	for (const auto &changed : comboSuppressionChanged_) {
+ 		if (multiMapping.mappings.contains(changed)) {
+ 			return true;
+@@ -465,7 +486,20 @@
+ 	return false;
+ }
+ 
++bool ControlMapper::UsesHeldModifier(const KeyMap::MultiInputMapping &multiMapping) const {
++	for (const auto &mapping : multiMapping.mappings) {
++		if (!comboModifiers_.count(mapping))
++			continue;
++		auto iter = curInput_.find(mapping);
++		if (iter != curInput_.end() && iter->second.value > 0.0f)
++			return true;
++	}
++	return false;
++}
++
+ bool ControlMapper::IsSuppressedByCombo(const KeyMap::MultiInputMapping &multiMapping) const {
++	if (modifierHeld_ && !UsesHeldModifier(multiMapping))
++		return true;
+ 	if (comboSuppression_.empty()) {
+ 		return false;
+ 	}
+--- a/Core/ControlMapper.h
++++ b/Core/ControlMapper.h
+@@ -4,6 +4,7 @@
+ #include <atomic>
+ #include <functional>
+ #include <mutex>
++#include <set>
+ #include <vector>
+ 
+ #include "Common/Input/InputState.h"
+@@ -137,6 +138,12 @@
+ 	int comboMappingsGeneration_ = -1;
+ 	// Inputs whose suppression state changed in the current update, see UpdateComboSuppression.
+ 	std::vector<InputMapping> comboSuppressionChanged_;
++	// PaperPlane: the combos' modifiers (inputs that are in a combo and mapped to nothing alone, like the hotkey
++	// button of RetroArch-style hotkeys), and whether one is held: while it is, only the combos it is in act.
++	std::set<InputMapping> comboModifiers_;
++	bool modifierHeld_ = false;
++	bool modifierHeldChanged_ = false;
++	bool UsesHeldModifier(const KeyMap::MultiInputMapping &multiMapping) const;
+ 
+ 	// Callbacks
+ 	std::vector<ControlListener *> listeners_;

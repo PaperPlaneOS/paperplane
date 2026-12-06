@@ -270,6 +270,14 @@
         "by": "ours"
       },
       "what": "SDL/SDLGLGraphicsContext.cpp: on KMSDRM (every swap takes a refresh, whatever the interval), at swap interval 0 (fast-forward, an alternative speed above the refresh rate) a frame finished within a refresh of the last one shown is flushed, not swapped, so those speeds run faster than the refresh rate"
+    },
+    {
+      "file": "0012-ppsspp-hotkey-button-held-blocks-game-input.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "Core/ControlMapper.cpp/.h: while a combination's modifier (an input mapped only in combinations: the hotkey button) is held, only the combinations it is in act; the game's buttons and sticks read as released, as RetroArch blocks a game's input while its hotkey button is held"
     }
   ],
   "build": {
