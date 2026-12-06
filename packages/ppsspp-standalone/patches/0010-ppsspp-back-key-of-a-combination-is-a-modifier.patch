@@ -1,0 +1,36 @@
+Origin: ours (PaperPlane).
+Input: a back key that is part of a combination does nothing alone in game
+
+In game the back key (NKCODE_BACK: SDL's guide button, the device's Menu or F
+button, a Bluetooth pad's guide button) opens the pause menu at once unless it
+is mapped alone to something. PaperPlane's controls.ini maps it only in
+combinations, as RetroArch's hotkeys (Menu+Start Exit App, Menu+X Pause,
+Menu+L1 SpeedToggle and so on), so the pause menu opened before the
+combination's second button could be pressed. A back key that is one of a
+combination's keys is now taken as that combination's modifier: alone it does
+nothing, the combination mapped to Pause opens the pause menu, and the other
+combinations do their actions. A back key in no mapping at all still opens the
+pause menu, and PPSSPP's own menus still take it as back.
+
+--- a/Core/ControlMapper.cpp
++++ b/Core/ControlMapper.cpp
+@@ -704,6 +704,19 @@
+ 	// TODO: See if this can be simplified further somehow.
+ 	if ((key.flags & KeyInputFlags::DOWN) && key.keyCode == NKCODE_BACK) {
+ 		bool mappingFound = KeyMap::InputMappingToPspButton(mapping, nullptr);
++		// PaperPlane: a back key that is one of a combination's keys (the hotkey button held with another button, as
++		// RetroArch's hotkeys) is that combination's modifier: alone it does nothing, and the combination mapped to
++		// Pause opens the pause menu.
++		if (!mappingFound) {
++			std::vector<KeyMap::MultiInputMapping> combos;
++			KeyMap::LockMappings();
++			KeyMap::GetAllComboMappingsNoLock(&combos);
++			KeyMap::UnlockMappings();
++			for (const auto &combo : combos) {
++				if (combo.mappings.contains(mapping))
++					mappingFound = true;
++			}
++		}
+ 		DEBUG_LOG(Log::System, "Key: %d DeviceId: %d", key.keyCode, key.deviceId);
+ 		if (!mappingFound || key.deviceId == DEVICE_ID_DEFAULT) {
+ 			pauseTrigger_ = true;

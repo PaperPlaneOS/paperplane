@@ -254,6 +254,14 @@
         "by": "ours"
       },
       "what": "SDL/SDLJoystick.cpp: a gamepad other than the device's own (its GUID not in SDL_GAMECONTROLLERCONFIG_FILE: a Bluetooth pad) has its face buttons taken by position, so the PSP's buttons keep their places on it"
+    },
+    {
+      "file": "0010-ppsspp-back-key-of-a-combination-is-a-modifier.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "Core/ControlMapper.cpp: in game, a back key (SDL's guide: Menu, F, a Bluetooth pad's guide) that is one of a combination's keys does nothing alone, so the hotkey combinations (Menu+Start, Menu+X and the others) work as RetroArch's; a back key in no mapping still opens the pause menu"
     }
   ],
   "build": {
