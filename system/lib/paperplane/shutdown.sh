@@ -453,9 +453,10 @@ bounded() {
 # first and then the lazy unmount. A lazy unmount takes the mount out of /proc/mounts while it is
 # still in use, so the check before -f could no longer see it; read-only first marks the FAT
 # clean (fs/fat/inode.c fat_remount: fat_set_state(sb, 0, 0)) whatever the lazy one leaves.
+# umount's complaint stays off the screen (the console): the result is logged.
 unmount_fat() {
     local r
-    if umount "$1"; then
+    if umount "$1" 2>/dev/null; then
         UNMOUNT_RESULT=clean
         return 0
     fi
