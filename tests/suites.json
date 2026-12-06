@@ -20,6 +20,14 @@
    ],
    "build": "tools/build_kernel.sh h700 h1"
   },
+  "loader-rk3326": {
+   "paths": [
+    "work/loader-build/rk3326/t2/uboot.img",
+    "work/loader-build/rk3326/t2/.config",
+    "work/loader-build/rk3326/t2/u-boot.dtb"
+   ],
+   "build": "tools/build_loader_rk3326.sh t2"
+  },
   "loader-h700": {
    "paths": [
     "work/loader-build/h700"
@@ -90,7 +98,8 @@
    "tier": "fast",
    "limit": 600,
    "needs": [
-    "kernel-rk3326"
+    "kernel-rk3326",
+    "loader-rk3326"
    ]
   }
  ],
@@ -106,7 +115,8 @@
    "unittest": true,
    "limit": 120,
    "uses": [
-    "kernel-rk3326"
+    "kernel-rk3326",
+    "loader-rk3326"
    ]
   },
   {
@@ -207,7 +217,8 @@
     "portlibs",
     "ports",
     "bt-libs",
-    "ppbt-agent"
+    "ppbt-agent",
+    "loader-rk3326"
    ]
   },
   {
@@ -225,7 +236,10 @@
     "ServicesTimer",
     "ShutdownWorstCase"
    ],
-   "limit": 210
+   "limit": 210,
+   "uses": [
+    "loader-rk3326"
+   ]
   },
   {
    "name": "test_soak",
@@ -235,7 +249,8 @@
     "tests/behaviour/test_soak.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_diag_shell_timer",
@@ -249,7 +264,10 @@
    "tier": "full",
    "unittest": true,
    "alone": true,
-   "limit": 240
+   "limit": 240,
+   "uses": [
+    "loader-rk3326"
+   ]
   },
   {
    "name": "test_fat_repair",
@@ -462,7 +480,8 @@
    "unittest": true,
    "limit": 120,
    "uses": [
-    "kernel-rk3326"
+    "kernel-rk3326",
+    "loader-rk3326"
    ]
   },
   {
@@ -540,7 +559,8 @@
     "tests/unit/test_rk_loaderimage.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_rk_trustimage",
@@ -550,7 +570,8 @@
     "tests/unit/test_rk_trustimage.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_rk3326_mainline",
@@ -560,7 +581,11 @@
     "tests/unit/test_rk3326_mainline.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "uses": [
+    "loader-rk3326"
+   ],
+   "limit": 120
   },
   {
    "name": "test_rk3326_mainline_code",
@@ -570,7 +595,8 @@
     "tests/unit/test_rk3326_mainline_code.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "limit": 120
   },
   {
    "name": "test_rk3326_loader_variants",
@@ -580,7 +606,11 @@
     "tests/integration/test_rk3326_loader_variants.py"
    ],
    "tier": "fast",
-   "unittest": true
+   "unittest": true,
+   "uses": [
+    "loader-rk3326"
+   ],
+   "limit": 120
   },
   {
    "name": "test_sdtune",
