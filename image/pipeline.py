@@ -109,6 +109,8 @@ def build(fam, args: dict) -> dict:
     # and its checks, the boot module's checks of the root, then the fixed times.
     stage = s["stage"] = os.path.join(work_dir, "rootfs")
     common.stage_rootfs(stage, s["system"], s["busybox"], build_id, common.root_skip(s["root_extras"]))
+    if s["root_extras"].get("soak_test"):
+        s["root_extras"]["soak_hooks"] = common.add_soak_hooks(stage)
     run_step(s, root.stage_base)
     run_step(s, fam.root_files)
     run_step(s, root.stage_root)

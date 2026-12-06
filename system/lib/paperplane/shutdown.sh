@@ -635,8 +635,6 @@ to_ms "$record_end"; record_ms=$MS
 to_ms "$UPTIME_NOW"
 kmsg "pp_shutdown: $action -f now uptime=$UPTIME_NOW record_end=$record_end record_to_now_ms=$(( ${MS:-0} - ${record_ms:-0} )) settled=$SETTLED_WHEN record=${record:-none}${POWERCUT_MS:+ powercut_ms=$POWERCUT_MS}"
 # The cut: from here only the tmpfs copy runs (powercut.sh unbinds the SD host, waits, reboots).
-# The soak test's power-on alarm (soaktest, a test kit's), set last, so the unit stays off for the time it chose.
-[ "$action" = poweroff ] && [ -e "$RUN_DIR/soaktest.alarm" ] && "$LIB/soaktest" alarm </dev/null >/dev/null 2>>"$RUN_DIR/soaktest.err"
 [ -n "$POWERCUT_MS" ] && exec "$RUN_BB" sh "$RUN_DIR/bb/powercut.sh" "$RUN_BB" "$POWERCUT_MS" "$SYS" "$KMSG" "$RUN_DIR" \
     "$SDCUT_HOST" "$SDCUT_DRIVER" "${SDCUT_REGULATOR:-}"
 "$BUSYBOX" "$action" -f

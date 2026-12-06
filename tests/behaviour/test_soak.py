@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Host tests for the soak test (system/lib/paperplane/soaktest) and its hooks in boot.sh, shutdown.sh and
-boot-record.sh, under dash against test_diag_shell's fixture tree.
+"""Host tests for the soak test (system/lib/paperplane/soaktest) and its hooks: boot-record.sh's, and the calls the
+image builder adds to boot.sh and shutdown.sh on a soak image only (image/common.py add_soak_hooks), under dash
+against test_diag_shell's fixture tree.
 
 Run with: python3 -I tests/behaviour/test_soak.py
 
@@ -22,6 +23,8 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_diag_shell as ds  # noqa: E402  (its Fixture, stand-ins and helpers)
+sys.path.insert(0, ds.ROOT)
+from image import common  # noqa: E402  (add_soak_hooks)
 
 SYSTEM = ds.SYSTEM
 RTC_START = 1800000000
@@ -262,13 +265,37 @@ class Soak(unittest.TestCase):
 
     # ----------------------------------------------------------------- hooks
 
-    def test_boot_sh_starts_it_only_where_it_is(self):
-        with open(os.path.join(SYSTEM, "lib", "paperplane", "boot.sh")) as fh:
-            text = fh.read()
-        line = '    if [ -x "$LIB/soaktest" ]; then "$LIB/soaktest" boot & fi\n'
-        self.assertEqual(text.count("soaktest"), 3, "its comment, one builtin test, then the background start")
+    def hooked(self, name):
+        """system/'s script name with the soak image's calls added, as the builder adds them (add_soak_hooks)."""
+        stage = self.enterContext(__import__("tempfile").TemporaryDirectory())
+        for script in ("boot.sh", "shutdown.sh"):
+            os.makedirs(os.path.join(stage, "lib", "paperplane"), exist_ok=True)
+            shutil.copy(os.path.join(SYSTEM, "lib", "paperplane", script), os.path.join(stage, "lib", "paperplane"))
+        self.assertEqual(common.add_soak_hooks(stage), ["/lib/paperplane/boot.sh", "/lib/paperplane/shutdown.sh"])
+        with open(os.path.join(stage, "lib", "paperplane", name)) as fh:
+            return fh.read()
+
+    def test_a_plain_image_carries_no_soak_call(self):
+        for name in ("boot.sh", "shutdown.sh"):
+            with open(os.path.join(SYSTEM, "lib", "paperplane", name)) as fh:
+                self.assertNotIn("soaktest", fh.read(), name)
+
+    def test_boot_sh_starts_it_on_a_soak_image(self):
+        text = self.hooked("boot.sh")
+        line = '    "$LIB/soaktest" boot &\n'
+        self.assertEqual(text.count(line), 1)
         self.assertLess(text.index("    reboot_test_early\n"), text.index(line))
         self.assertLess(text.index(line), text.index("    wifi_timer\n"))
+        self.assertEqual(ds.subprocess.run(["sh", "-n"], input=text, text=True).returncode, 0)
+
+    def test_an_anchor_that_is_not_there_once_is_refused(self):
+        stage = self.enterContext(__import__("tempfile").TemporaryDirectory())
+        os.makedirs(os.path.join(stage, "lib", "paperplane"))
+        for script, text in (("boot.sh", "    reboot_test_early\n    reboot_test_early\n"), ("shutdown.sh", "x\n")):
+            with open(os.path.join(stage, "lib", "paperplane", script), "w") as fh:
+                fh.write(text)
+        with self.assertRaisesRegex(common.BuildError, "anchor"):
+            common.add_soak_hooks(stage)
 
     def test_boot_record_keeps_a_whole_run(self):
         fx = self.fixture()
@@ -281,8 +308,7 @@ class Soak(unittest.TestCase):
         for asked in (True, False):
             with self.subTest(asked=asked):
                 fx = self.fixture()
-                with open(os.path.join(SYSTEM, "lib", "paperplane", "shutdown.sh")) as fh:
-                    fx.install_script("shutdown.sh", fh.read())
+                fx.install_script("shutdown.sh", self.hooked("shutdown.sh"))
                 if asked:
                     fx.write("run/paperplane/soaktest.alarm", "")
                 fx.call([os.path.join(fx.lib, "shutdown.sh"), "poweroff"], stdin=subprocess.DEVNULL, text=False,

@@ -1145,6 +1145,39 @@ def root_extras(frontend, kit, facts: dict, where: str) -> dict:
     return {"text_menu": text_menu, "reboot_test": reboot_test, "soak_test": soak_test}
 
 
+# The soak test's two calls, which only an image with the soak test carries (add_soak_hooks): boot.sh's services timer
+# starts it after the reboot test's early step, and shutdown.sh sets its power-on alarm last before the power-off.
+# Each is inserted next to an anchor line that must be in the script exactly once ("after" or "before" it).
+SOAK_TEST_HOOKS = (
+    ("lib/paperplane/boot.sh", "after", "    reboot_test_early\n",
+     "    # The soak test (soaktest) waits for the first frame itself.\n"
+     "    \"$LIB/soaktest\" boot &\n"),
+    ("lib/paperplane/shutdown.sh", "before",
+     "[ -n \"$POWERCUT_MS\" ] && exec \"$RUN_BB\" sh \"$RUN_DIR/bb/powercut.sh\" ",
+     "# The soak test's power-on alarm, set last, so the unit stays off for the time soaktest chose.\n"
+     "[ \"$action\" = poweroff ] && [ -e \"$RUN_DIR/soaktest.alarm\" ] && \"$LIB/soaktest\" alarm </dev/null >/dev/null "
+     "2>>\"$RUN_DIR/soaktest.err\"\n"),
+)
+
+
+def add_soak_hooks(stage: str) -> list:
+    """Inserts SOAK_TEST_HOOKS into the staged root's scripts (an image whose root_extras has the soak test). Returns
+    the scripts changed, for the manifest."""
+    changed = []
+    for rel, where, anchor, lines in SOAK_TEST_HOOKS:
+        path = os.path.join(stage, *rel.split("/"))
+        with open(path) as fh:
+            text = fh.read()
+        starts = [i for i in range(len(text)) if text.startswith(anchor, i) and (i == 0 or text[i - 1] == "\n")]
+        if len(starts) != 1:
+            raise BuildError(f"/{rel}: the soak test's anchor {anchor.strip()!r} starts {len(starts)} lines, not one")
+        at = starts[0] if where == "before" else text.index("\n", starts[0]) + 1
+        with open(path, "w") as fh:
+            fh.write(text[:at] + lines + text[at:])
+        changed.append("/" + rel)
+    return changed
+
+
 def root_skip(extras: dict) -> tuple:
     """system/'s files this image leaves out (root_extras)."""
     return ((() if extras["text_menu"] else TEXT_MENU_FILES) + (() if extras["reboot_test"] else REBOOT_TEST_FILES)
