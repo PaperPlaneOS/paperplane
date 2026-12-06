@@ -1,0 +1,110 @@
+Origin: ours (PaperPlane).
+SDL, OpenGL: fast-forward runs faster than the refresh rate on KMSDRM
+
+SDL's KMSDRM driver ignores the swap interval: its atomic swap waits for the
+previous page flip before each commit and makes the GPU wait for the new
+one, and its legacy swap waits for the previous flip unless the driver
+flips asynchronously. So every swap takes a refresh. PPSSPP asks for swap
+interval 0 when it runs above the refresh rate (fast-forward, an alternative
+speed such as unlimited) and then swaps every emulated frame, which held
+those to the refresh rate: they did nothing.
+
+On KMSDRM, while the interval is 0, a frame finished less than one refresh
+after the last frame shown is not swapped, only flushed, with a fence that
+keeps the GPU at most one such frame behind. The emulation runs on and the
+screen still gets a frame each refresh, as with a mailbox present. Interval 1
+(normal speed) swaps every frame as before.
+
+--- a/SDL/SDLGLGraphicsContext.cpp
++++ b/SDL/SDLGLGraphicsContext.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include <cstdio>
+ #include <cstdlib>
++#include <cstring>
+ #include <fcntl.h>
+ #include <unistd.h>
+ #include "Common/GPU/OpenGL/GLCommon.h"
+@@ -71,6 +72,53 @@
+ #include "Core/Config.h"
+ #include "Core/ConfigValues.h"
+ #include "Core/System.h"
++#include "Common/TimeUtil.h"
++
++// PaperPlane: SDL's KMSDRM driver ignores the swap interval. Its atomic swap waits for the previous page flip before
++// each commit and makes the GPU wait for the new one (its legacy swap waits for the previous flip too, unless the driver
++// flips asynchronously), so every swap takes a refresh. PPSSPP asks for interval 0 when it runs faster than the
++// refresh rate (fast-forward, an alternative speed above it) and then swaps every emulated frame, which held the game
++// to the refresh rate. There, a frame finished less than one refresh after the last frame shown is not swapped, only
++// flushed: the emulation runs on and the screen still gets a frame each refresh, as with a mailbox present. A fence
++// keeps the GPU at most one skipped frame behind, as a swap would.
++static bool ppSwapIntervalIgnored = false;
++static int ppSwapInterval = 1;
++
++static bool PPSwapDue() {
++	static double lastShown = 0.0;
++	const double now = time_now_d();
++	if (ppSwapIntervalIgnored && ppSwapInterval == 0) {
++		float hz = System_GetPropertyFloat(SYSPROP_DISPLAY_REFRESH_RATE);
++		if (hz <= 0.0f)
++			hz = 60.0f;
++		if (now - lastShown < 1.0 / hz)
++			return false;
++	}
++	lastShown = now;
++	return true;
++}
++
++static GLsync ppSkippedFence = nullptr;
++
++static void PPSkipSwap() {
++	if (!gl_extensions.GLES3 || !glFenceSync) {
++		glFlush();
++		return;
++	}
++	if (ppSkippedFence) {
++		glClientWaitSync(ppSkippedFence, GL_SYNC_FLUSH_COMMANDS_BIT, 100000000);  // 100 ms at most
++		glDeleteSync(ppSkippedFence);
++	}
++	ppSkippedFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++	glFlush();
++}
++
++static void PPDropSkipFence() {
++	if (ppSkippedFence) {
++		glDeleteSync(ppSkippedFence);
++		ppSkippedFence = nullptr;
++	}
++}
+ 
+ #if defined(USING_EGL)
+ #include "EGL/egl.h"
+@@ -552,6 +600,8 @@
+ 
+ 	// Finally we can do the regular initialization.
+ 	CheckGLExtensions();
++	const char *videoDriver = SDL_GetCurrentVideoDriver();
++	ppSwapIntervalIgnored = videoDriver && !strcmp(videoDriver, "kmsdrm");
+ 	draw_ = Draw::T3DCreateGLContext(true);
+ 	renderManager_ = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+ 	renderManager_->SetInflightFrames(g_Config.iInflightFrames);
+@@ -568,6 +618,11 @@
+ 		// PaperPlane: a held frame (UI/PaperPlane.h) is drawn but never shown or counted.
+ 		if (!PP_SwapShown())
+ 			return;
++		if (!PPSwapDue()) {
++			PPSkipSwap();
++			return;
++		}
++		PPDropSkipFence();
+ 		PPOpaqueBackBuffer();
+ 		SDL_GL_SwapWindow(window_);
+ #endif
+@@ -575,6 +630,7 @@
+ 	});
+ 	renderManager_->SetSwapIntervalFunction([&](int interval) {
+ 		INFO_LOG(Log::G3D, "SDL SwapInterval: %d", interval);
++		ppSwapInterval = interval;
+ 		SDL_GL_SetSwapInterval(interval);
+ 	});
+ 

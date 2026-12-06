@@ -262,6 +262,14 @@
         "by": "ours"
       },
       "what": "Core/ControlMapper.cpp: in game, a back key (SDL's guide: Menu, F, a Bluetooth pad's guide) that is one of a combination's keys does nothing alone, so the hotkey combinations (Menu+Start, Menu+X and the others) work as RetroArch's; a back key in no mapping still opens the pause menu"
+    },
+    {
+      "file": "0011-ppsspp-fast-forward-past-the-refresh-rate-on-kmsdrm.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "SDL/SDLGLGraphicsContext.cpp: on KMSDRM (every swap takes a refresh, whatever the interval), at swap interval 0 (fast-forward, an alternative speed above the refresh rate) a frame finished within a refresh of the last one shown is flushed, not swapped, so those speeds run faster than the refresh rate"
     }
   ],
   "build": {
