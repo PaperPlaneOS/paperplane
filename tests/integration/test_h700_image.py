@@ -2556,7 +2556,7 @@ class SharedH700Kernel(unittest.TestCase):
     def test_config_has_hb1s_modules_and_every_panel_table(self):
         """h1's config: hb1's (the release name and the RG34XX's panel tables apart):
         the pads' HID drivers and the audio hub as modules, the sub-options Kconfig then shows off, and every H700
-        device's panel table built in."""
+        device's panel table built in, with the chip's tables of models that have no device folder yet."""
         h1 = HdmiBluetoothKernels.settings(os.path.join(ROOT, "chips", "h700", "kernel", "linux.config"))
         self.assertEqual(h1["CONFIG_LOCALVERSION"], '"-pp1-h1"')
         for sym in HdmiBluetoothKernels.NEW_M:
@@ -2565,8 +2565,10 @@ class SharedH700Kernel(unittest.TestCase):
             self.assertEqual(h1.get(sym, "n"), "n", sym)
         self.assertEqual(sorted(h1["CONFIG_EXTRA_FIRMWARE"].strip('"').split()),
                          ["panels/anbernic,rg34xx-boe-panel.panel", "panels/anbernic,rg34xx-panel.panel",
-                          "panels/anbernic,rg34xx-sp-v2-panel.panel", "panels/anbernic,rg40xx-panel.panel",
-                          "panels/anbernic,rg40xx-v2-panel.panel"])
+                          "panels/anbernic,rg34xx-sp-panel.panel", "panels/anbernic,rg34xx-sp-v2-panel.panel",
+                          "panels/anbernic,rg35xx-plus-panel.panel", "panels/anbernic,rg35xx-plus-rev6-panel.panel",
+                          "panels/anbernic,rg35xx-sp-v2-panel.panel", "panels/anbernic,rg40xx-panel.panel",
+                          "panels/anbernic,rg40xx-v2-panel.panel", "panels/anbernic,rgcubexx-panel.panel"])
 
     def test_the_recipe_builds_every_devices_trees(self):
         """h1's recipe builds every H700 device's trees (devices "all"); the RG SP's tree is hb1's bytes (eb0fd073...,

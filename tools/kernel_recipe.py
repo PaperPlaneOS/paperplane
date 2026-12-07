@@ -12,8 +12,9 @@ of each patch folder must be listed. The config must hold every line of chips/<c
 CONFIG_LOCALVERSION="-pp1-<kernel>".
 
 Plan lines: "set <key> <value>", "config <path>", "patch <shared|chip> <fuzz> <file>", "fuzzed <file>: <hunk line>",
-"device <name>" (its dts/<prefix>*.dts are copied), "tree <device|chip> <tree>", "firmware <device>",
-"string <minimum> <text>".
+"device <name>" (its dts/<prefix>*.dts are copied), "tree <device|chip> <tree>", "firmware <device|chip>" (the
+panel tables of devices/<device>/firmware/ or chips/<chip>/kernel/firmware/: tables of models with no device folder
+yet), "string <minimum> <text>".
 """
 import hashlib
 import json
@@ -45,6 +46,13 @@ def load(rel, root):
         return locks.merged(doc, root, rel)
     except locks.LockError as exc:
         raise RecipeError(str(exc))
+
+
+def firmware_dir(root, chip, owner):
+    """The panel tables of a plan's "firmware <device|chip>" line."""
+    if owner == "chip":
+        return os.path.join(root, "chips", chip, "kernel", "firmware", "panels")
+    return os.path.join(root, "devices", owner, "firmware", "panels")
 
 
 def recipe_path(chip):
@@ -200,6 +208,8 @@ def plan(chip, kernel, root=ROOT):
                     not os.path.isfile(os.path.join(root, f"chips/{chip}/kernel/dts/{prefix}{t}.dts")):
                 raise RecipeError(f"{where}: {kernel}: tree {t!r}: no chips/{chip}/kernel/dts/{prefix}{t}.dts")
             lines.append(f"tree chip {t}")
+    if os.path.isdir(os.path.join(root, f"chips/{chip}/kernel/firmware")):
+        lines.append("firmware chip")
     for d in devs:
         if os.path.isdir(os.path.join(root, "devices", d, "firmware")):
             lines.append(f"firmware {d}")
@@ -381,7 +391,7 @@ def record(chip, kernel, out_root, repro, image_tag, image_id, root=ROOT):
         "device_inputs": [entry(os.path.join(kdir, "dts", n)) for n in sorted(os.listdir(os.path.join(kdir, "dts")))]
                          + devs_dts
                          + [entry(os.path.join(dp, f)) for x in lines if x[0] == "firmware"
-                            for dp, _dn, fs in sorted(os.walk(os.path.join(root, "devices", x[1], "firmware", "panels")))
+                            for dp, _dn, fs in sorted(os.walk(firmware_dir(root, chip, x[1])))
                             for f in sorted(fs)],
         "container": {"image_tag": image_tag, "image_id": image_id, "platform": "linux/arm64", "network": "none"},
         "build_env": {"KBUILD_BUILD_USER": "paperplane", "KBUILD_BUILD_HOST": "docker",
