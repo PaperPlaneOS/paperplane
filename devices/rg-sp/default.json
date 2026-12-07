@@ -3,14 +3,14 @@
   "default": {
     "loader": {
       "variant": "m3g",
-      "evidence": "Hardware verified: boots to the menu. The current build: Proposed until its first boot."
+      "evidence": "Hardware verified: boots to the menu."
     },
     "kernel": {
       "name": "h1",
       "file": "h1/Image.lz4",
       "format": "lz4",
       "unpacks_to": "h1/Image",
-      "evidence": "Hardware verified: boots to the menu. The current build: Proposed until its first boot."
+      "evidence": "Hardware verified: boots to the menu."
     },
     "device_tree": {
       "file": "h1/rg-sp-hdmi-wifi-gpu.dtb",
