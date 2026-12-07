@@ -430,7 +430,7 @@ class MakeImage(unittest.TestCase):
             empty = os.path.join(tmp, "frontend")
             os.makedirs(empty)
             out = os.path.join(tmp, "out")
-            for device in ("a10mini-v4", "r36s", "rg-sp", "rg34xx", "rg40xxh", "rg35xx-plus", "rg35xx-sp", "rg40xxv"):
+            for device in ("a10mini-v4", "r36s", "rg-sp", "rg34xx", "rg40xxh", "rg35xx-plus", "rg35xx-sp", "rg40xxv", "rgcubexx"):
                 for args, message in (
                         (("diag", "--frontend", empty), "--frontend: diag has no frontend"),
                         (("diag", "--rebuild", "quick"), "--rebuild: diag has no frontend to rebuild"),

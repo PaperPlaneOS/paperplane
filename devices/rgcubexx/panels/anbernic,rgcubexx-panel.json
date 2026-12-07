@@ -1,5 +1,5 @@
 {
- "comment": "The panel table for the RG CubeXX (one panel; its vendor code forces lcd_type 1), as ROCKNIX ships it: every value here is ROCKNIX's table's, which this description reproduces byte for byte (tools/make_panel_h700.py --check). The H700 kernel builds it in (CONFIG_EXTRA_FIRMWARE); ROCKNIX's RG CubeXX tree names it (anbernic,rgcubexx-panel). No PaperPlane device uses it yet.",
+ "comment": "The RG CubeXX panel table (one panel; its vendor code forces lcd_type 1), ROCKNIX's byte for byte (tools/make_panel_h700.py --check).",
  "sources": [
   "Values: ROCKNIX/distribution release 20261101 (commit cefc14339a4ae18c02bb69888f27835e50664b60), projects/ROCKNIX/packages/linux-firmware/kernel-firmware/extra-firmware/panels/anbernic,rgcubexx-panel.panel, 626 bytes, SHA-256 c8f38b80281e3d90dc68a6bd2c92ccc235e85c3cb4c2ef6db8606b7cf37658d7; the same bytes in ROCKNIX's nightly 20261111 (SYSTEM's usr/lib/kernel-overlays/base/lib/firmware/panels/).",
   "Waits (reset 1, init 10, sleep 120, backlight 120 ms) and timings (720x720, 36 MHz, 800x750, 60.00 Hz; a second timing at 73 MHz, not preferred): ROCKNIX's. 166 init items.",

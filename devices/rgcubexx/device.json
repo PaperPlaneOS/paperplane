@@ -1,0 +1,46 @@
+{
+  "format": 2,
+  "chip": "h700",
+  "name": "Anbernic RG CubeXX",
+  "title": "RG CUBEXX",
+  "pins": "manifest/rgcubexx-image-inputs.json",
+  "memory": {
+    "vdd_dram_mv": {
+      "lpddr3": 1200,
+      "lpddr4": 1100
+    }
+  },
+  "input": {
+    "joypad": "H700 Gamepad",
+    "gamepad": {
+      "vendor": "0x484b",
+      "product": "0x14df",
+      "buttons": {
+        "leftstick": 317,
+        "rightstick": 318
+      },
+      "axes": {
+        "leftx": 0,
+        "lefty": 1,
+        "rightx": 3,
+        "righty": 4
+      }
+    }
+  },
+  "display": {
+    "backlight_fallback": 80,
+    "width_px": 720,
+    "height_px": 720,
+    "panels": [
+      {
+        "name": "cubexx",
+        "table": "firmware/panels/anbernic,rgcubexx-panel.panel",
+        "tree": "rgcubexx-hdmi-wifi-gpu.dtb"
+      }
+    ]
+  },
+  "capabilities": {
+    "sticks": 2,
+    "rumble": false
+  }
+}
