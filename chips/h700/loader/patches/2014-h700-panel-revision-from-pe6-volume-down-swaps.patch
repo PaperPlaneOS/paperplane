@@ -1,0 +1,341 @@
+Origin: ours (PaperPlane).
+From: PaperPlane
+Subject: [PATCH] sunxi: H700: panel revision (PE6) for extlinux, Volume Down swaps
+
+Some of Anbernic's H700 models were built with one of two panels, each
+needing its own device tree; the panel drives PE6 high or low once it is
+powered. Behind CONFIG_SUNXI_H700_PANEL_ID, U-Boot proper reads it for an
+extlinux label whose FDT path names ${panel_pe6_or_high} or
+${panel_pe6_or_low}, so only such labels power the panel, and the image's
+file names keep the policy (which tree each level loads, and the model's
+default for an unclear read, given by the variable's name).
+
+The read (board/sunxi/panel_h700.c): PE6 an input, the panel powered as
+the vendor U-Boot powers it (PI8-PI10 and PI14 high, then PI15), PE6
+sampled with its pull-up and its pull-down at 2 ms and at 3 ms. Four equal
+samples are the level; otherwise the read is unclear. Then the panel is
+powered off and every register written back as found. About 3 ms.
+
+Holding Volume Down (PE2) at power-on swaps to the other level; the file
+panel-swap beside extlinux.conf keeps the swap (swap = file XOR button),
+and Linux makes the file match. ${panel_boot} holds the outcome for
+APPEND.
+
+pxe_utils: a weak board hook, pxe_board_label(), called once the kernel is
+read and before APPEND and the FDT path are expanded, and pxe_get_relfile()
+for a board to read a file beside the PXE file.
+
+---
+diff --git a/arch/arm/mach-sunxi/Kconfig b/arch/arm/mach-sunxi/Kconfig
+--- a/arch/arm/mach-sunxi/Kconfig
++++ b/arch/arm/mach-sunxi/Kconfig
+@@ -247,6 +247,20 @@
+ 
+ endif
+ endif
++
++config SUNXI_H700_PANEL_ID
++	bool "Panel revision (PE6) and Volume Down for extlinux's FDT path"
++	depends on MACH_SUN50I_H616 && PXE_UTILS
++	help
++	  For Anbernic's H700 boards, whose models can have one of two panel
++	  revisions, each with its own device tree. An extlinux label whose
++	  FDT path names ${panel_pe6_or_high} or ${panel_pe6_or_low} gets
++	  PE6's level ("high" or "low") as the panel drives it once powered,
++	  or the level the name gives when the read is unclear; holding
++	  Volume Down (PE2) at power-on swaps to the other level, and a file
++	  panel-swap beside extlinux.conf keeps that swap. ${panel_boot} holds
++	  the outcome for APPEND. Labels that name neither variable skip the
++	  read: the panel is not powered.
+ 
+ config SUN6I_PRCM
+ 	bool
+diff --git a/board/sunxi/Makefile b/board/sunxi/Makefile
+--- a/board/sunxi/Makefile
++++ b/board/sunxi/Makefile
+@@ -9,2 +9,5 @@
+ obj-y	+= board.o
++ifndef CONFIG_XPL_BUILD
++obj-$(CONFIG_SUNXI_H700_PANEL_ID)	+= panel_h700.o
++endif
+ obj-$(CONFIG_SUN7I_GMAC)	+= gmac.o
+diff --git a/board/sunxi/panel_h700.c b/board/sunxi/panel_h700.c
+new file mode 100644
+--- /dev/null
++++ b/board/sunxi/panel_h700.c
+@@ -0,0 +1,209 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * The panel revision of Anbernic's H700 boards, for extlinux's FDT path.
++ *
++ * Some models were built with one of two panels, each needing its own device
++ * tree. The board tells them apart by PE6, which the panel drives high or low
++ * once it is powered (the vendor U-Boot reads it after powering the panel;
++ * unpowered, it reads low). U-Boot does not know the model, so
++ * the image keeps the policy: only a model with two panels names a variable
++ * here in its FDT path, and its file names say which tree each level loads,
++ *
++ *   FDT /<name>-pe6-${panel_pe6_or_high}-${memory_type}.dtb
++ *
++ * panel_pe6_or_high (or panel_pe6_or_low): "high" or "low", PE6's level; the
++ * level in the name when the read is unclear (the model's default panel); the
++ * other level when the swap is on. A label that names neither variable skips
++ * all of this, and the panel is not powered.
++ *
++ * The read: PE6 an input, the panel powered as the vendor U-Boot powers it
++ * (PI8, PI9, PI10 and PI14 driven high, then PI15, vdd-lcd), and PE6 sampled
++ * with its pull-up and then its pull-down at PANEL_FIRST_US and again at
++ * PANEL_SECOND_US after power-on. Four equal samples are the level the panel
++ * drives; a pin that follows the pull (floating) or changes is unclear. Then
++ * the panel is powered off (reset low, the SPI pins as found, PI15 low) and
++ * every register is written back as found, so Linux, whose panel driver
++ * powers the panel itself, finds the pins as before.
++ *
++ * The swap: holding Volume Down (PE2, active low, sampled with its pull-up at
++ * the same times) at power-on swaps to the other panel, and the choice is
++ * kept: swap = (panel-swap is beside extlinux.conf) XOR (Volume Down held).
++ * Linux makes the file match swap after the boot. The outcome, for APPEND
++ * (pp_panel=${panel_boot}):
++ *
++ *   panel_boot=<level loaded>,detected=<high|low|unknown>,flag=<0|1>,swap=<0|1>
++ */
++
++#include <env.h>
++#include <pxe_utils.h>
++#include <sunxi_gpio.h>
++#include <time.h>
++#include <vsprintf.h>
++#include <asm/io.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/kernel.h>
++#include <linux/string.h>
++
++#define PANEL_PE	((uintptr_t)SUNXI_PIO_BASE + SUNXI_GPIO_E * SUNXI_PINCTRL_BANK_SIZE)
++#define PANEL_PI	((uintptr_t)SUNXI_PIO_BASE + SUNXI_GPIO_I * SUNXI_PINCTRL_BANK_SIZE)
++#define PANEL_CFG0	0x00	/* pins 0-7, 4 bits each (0 = input, 1 = output) */
++#define PANEL_CFG1	0x04	/* pins 8-15 */
++#define PANEL_DAT	0x10
++#define PANEL_PULL0	0x1c	/* pins 0-15, 2 bits each */
++
++#define PANEL_ID_PIN	6	/* PE6 */
++#define PANEL_VOLDOWN	2	/* PE2 */
++/* Port I: the 3-wire SPI pins PI8-PI10, reset PI14 (active low), vdd-lcd PI15 */
++#define PANEL_SPI	(BIT(8) | BIT(9) | BIT(10))
++#define PANEL_RESET	BIT(14)
++#define PANEL_POWER	BIT(15)
++#define PANEL_CFG1_SPI	0x00000fffu
++#define PANEL_CFG1_RESET	0x0f000000u
++#define PANEL_CFG1_POWER	0xf0000000u
++#define PANEL_CFG1_OUT	0x11111111u
++
++/*
++ * Sample times after vdd-lcd on. PE6 has read its level from 1 ms on, with
++ * any pull, until 200 ms: 2 ms is twice that, and the second pair, 1 ms
++ * later, catches a level that is still settling. A pull is given
++ * PANEL_PULL_US before its sample.
++ */
++#define PANEL_FIRST_US	2000
++#define PANEL_SECOND_US	3000
++#define PANEL_PULL_US	100
++
++#define PANEL_SWAP_FILE	"panel-swap"
++
++static const char *const panel_vars[] = { "panel_pe6_or_high", "panel_pe6_or_low" };
++
++/* The read's outcome, set once per boot */
++static int panel_done;
++static int panel_level = -1;	/* 1 high, 0 low, -1 unclear */
++static int panel_voldown;
++static int panel_flag;
++
++static void panel_pull(unsigned int pin, u32 pull)
++{
++	clrsetbits_le32(PANEL_PE + PANEL_PULL0, 3u << (2 * pin), pull << (2 * pin));
++}
++
++static int panel_pin(unsigned int pin)
++{
++	return !!(readl(PANEL_PE + PANEL_DAT) & BIT(pin));
++}
++
++static void panel_wait(ulong t0, ulong us)
++{
++	while (timer_get_us() - t0 < us)
++		;
++}
++
++/* PE6 with its pull-up, then its pull-down: bit 1 = up, bit 0 = down */
++static unsigned int panel_sample(ulong t0, ulong us)
++{
++	unsigned int up, down;
++
++	panel_wait(t0, us);
++	up = panel_pin(PANEL_ID_PIN);
++	panel_pull(PANEL_ID_PIN, SUNXI_GPIO_PULL_DOWN);
++	udelay(PANEL_PULL_US);
++	down = panel_pin(PANEL_ID_PIN);
++	panel_pull(PANEL_ID_PIN, SUNXI_GPIO_PULL_UP);
++	return up << 1 | down;
++}
++
++/* The swap file beside extlinux.conf, read to where the tree goes next */
++static int panel_swap_file(struct pxe_context *ctx)
++{
++	ulong addr = env_get_hex("fdt_addr_r", 0);
++
++	return addr && pxe_get_relfile(ctx, PANEL_SWAP_FILE, addr, NULL) > 0;
++}
++
++static void panel_read(struct pxe_context *ctx)
++{
++	u32 pe_cfg0 = readl(PANEL_PE + PANEL_CFG0);
++	u32 pe_pull0 = readl(PANEL_PE + PANEL_PULL0);
++	u32 pi_cfg1 = readl(PANEL_PI + PANEL_CFG1);
++	u32 pi_dat = readl(PANEL_PI + PANEL_DAT);
++	unsigned int first, second, vol;
++	ulong t0;
++
++	/* PE6 and Volume Down: inputs with their pull-ups */
++	panel_pull(PANEL_ID_PIN, SUNXI_GPIO_PULL_UP);
++	panel_pull(PANEL_VOLDOWN, SUNXI_GPIO_PULL_UP);
++	clrbits_le32(PANEL_PE + PANEL_CFG0,
++		     0xfu << (4 * PANEL_ID_PIN) | 0xfu << (4 * PANEL_VOLDOWN));
++
++	/* The panel powered as the vendor U-Boot does: SPI and reset high, then power */
++	setbits_le32(PANEL_PI + PANEL_DAT, PANEL_SPI | PANEL_RESET | PANEL_POWER);
++	clrsetbits_le32(PANEL_PI + PANEL_CFG1, PANEL_CFG1_SPI | PANEL_CFG1_RESET,
++			PANEL_CFG1_OUT & (PANEL_CFG1_SPI | PANEL_CFG1_RESET));
++	clrsetbits_le32(PANEL_PI + PANEL_CFG1, PANEL_CFG1_POWER,
++			PANEL_CFG1_OUT & PANEL_CFG1_POWER);
++	t0 = timer_get_us();
++
++	/* The card meanwhile */
++	panel_flag = panel_swap_file(ctx);
++
++	first = panel_sample(t0, PANEL_FIRST_US);
++	vol = !panel_pin(PANEL_VOLDOWN);
++	second = panel_sample(t0, PANEL_SECOND_US);
++	vol &= !panel_pin(PANEL_VOLDOWN);
++
++	/* Power off: reset low, the SPI pins as found, then vdd-lcd low */
++	clrbits_le32(PANEL_PI + PANEL_DAT, PANEL_RESET);
++	clrsetbits_le32(PANEL_PI + PANEL_CFG1, PANEL_CFG1_SPI, pi_cfg1 & PANEL_CFG1_SPI);
++	clrsetbits_le32(PANEL_PI + PANEL_DAT, PANEL_SPI, pi_dat & PANEL_SPI);
++	clrbits_le32(PANEL_PI + PANEL_DAT, PANEL_POWER);
++
++	/* Every pin as found: reset and power (function, then data), then port E */
++	clrsetbits_le32(PANEL_PI + PANEL_CFG1, PANEL_CFG1_RESET | PANEL_CFG1_POWER,
++			pi_cfg1 & (PANEL_CFG1_RESET | PANEL_CFG1_POWER));
++	clrsetbits_le32(PANEL_PI + PANEL_DAT, PANEL_RESET | PANEL_POWER,
++			pi_dat & (PANEL_RESET | PANEL_POWER));
++	writel(pe_cfg0, PANEL_PE + PANEL_CFG0);
++	writel(pe_pull0, PANEL_PE + PANEL_PULL0);
++
++	/* Driven: high (11 11) or low (00 00); anything else is unclear */
++	if (first == second && (first == 3 || first == 0))
++		panel_level = first == 3;
++	panel_voldown = vol;
++}
++
++void pxe_board_label(struct pxe_context *ctx, struct pxe_label *label)
++{
++	static const char *const levels[] = { "low", "high" };
++	char boot[64];
++	int i, wanted = -1, level, swap;
++
++	if (!label->fdt)
++		return;
++	for (i = 0; i < ARRAY_SIZE(panel_vars); i++) {
++		char ref[32];
++
++		snprintf(ref, sizeof(ref), "${%s}", panel_vars[i]);
++		if (strstr(label->fdt, ref))
++			wanted = i;
++	}
++	if (wanted < 0)
++		return;
++
++	if (!panel_done) {
++		panel_read(ctx);
++		panel_done = 1;
++	}
++	swap = panel_flag ^ panel_voldown;
++	for (i = 0; i < ARRAY_SIZE(panel_vars); i++) {
++		/* panel_pe6_or_high: high when unclear; panel_pe6_or_low: low */
++		level = panel_level >= 0 ? panel_level : i == 0;
++		env_set(panel_vars[i], levels[level ^ swap]);
++	}
++	level = panel_level >= 0 ? panel_level : wanted == 0;
++	snprintf(boot, sizeof(boot), "%s,detected=%s,flag=%d,swap=%d",
++		 levels[level ^ swap],
++		 panel_level >= 0 ? levels[panel_level] : "unknown",
++		 panel_flag, swap);
++	env_set("panel_boot", boot);
++}
+diff --git a/boot/pxe_utils.c b/boot/pxe_utils.c
+--- a/boot/pxe_utils.c
++++ b/boot/pxe_utils.c
+@@ -137,6 +137,18 @@
+ 	return 1;
+ }
+ 
++int pxe_get_relfile(struct pxe_context *ctx, const char *file_path,
++		    ulong file_addr, ulong *filesizep)
++{
++	return get_relfile(ctx, file_path, file_addr,
++			   (enum bootflow_img_t)IH_TYPE_INVALID, filesizep);
++}
++
++/* Nothing by default: a board sets variables for a label's paths here */
++__weak void pxe_board_label(struct pxe_context *ctx, struct pxe_label *label)
++{
++}
++
+ int get_pxe_file(struct pxe_context *ctx, const char *file_path,
+ 		 ulong file_addr)
+ {
+@@ -584,6 +596,9 @@
+ 	}
+ 	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_kernel_read");
+ 
++	/* Before APPEND and the FDT path are expanded */
++	pxe_board_label(ctx, label);
++
+ 	kernel_addr = env_get("kernel_addr_r");
+ 	/* for FIT, append the configuration identifier */
+ 	if (label->config) {
+diff --git a/include/pxe_utils.h b/include/pxe_utils.h
+--- a/include/pxe_utils.h
++++ b/include/pxe_utils.h
+@@ -141,6 +141,30 @@
+  * @cfg: Config to destroy, previous returned from parse_pxefile()
+  */
+ void destroy_pxe_menu(struct pxe_menu *cfg);
++
++/**
++ * pxe_get_relfile() - read a file named relative to the PXE file
++ *
++ * @ctx: PXE context
++ * @file_path: File path to read (relative to the PXE file)
++ * @file_addr: Address to load the file to
++ * @filesizep: If not NULL, returns the file size in bytes
++ * Return: 1 on success, < 0 on error (no such file, for one)
++ */
++int pxe_get_relfile(struct pxe_context *ctx, const char *file_path,
++		    ulong file_addr, ulong *filesizep);
++
++/**
++ * pxe_board_label() - board hook: variables for a label about to boot
++ *
++ * Called by label_boot() once the kernel is read, before the label's APPEND
++ * and FDT path are expanded, so a board can set the variables they name.
++ * The default does nothing.
++ *
++ * @ctx: PXE context
++ * @label: The label being booted
++ */
++void pxe_board_label(struct pxe_context *ctx, struct pxe_label *label);
+ 
+ /**
+  * get_pxe_file() - Read a file

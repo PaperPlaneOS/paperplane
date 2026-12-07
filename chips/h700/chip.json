@@ -140,7 +140,7 @@
     "kernel_comp_size": "0xb000000",
     "bootm_top": "0x4a000000",
     "by_loader": {
-     "m3e": {
+     "m3f": {
       "kernel_addr_r": "0x40200000",
       "compressed_runs_unpacked": true
      }

@@ -4,14 +4,14 @@
  "comment": "The expected outputs of chips/h700/loader/pins.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
  "locked": {
   "outputs": {
-   "m3e": {
+   "m3f": {
     "u-boot-sunxi-with-spl.bin": {
-     "sha256": "058ed13f53033b2aae859f3bdb2a032a677df115a249dee2fb17283bc111174b",
+     "sha256": "ef31b7e5d922d082291045bf1d73bd69e8eb3fe648b76d2f2cf5ac614d49d829",
      "size": 557056
     },
     ".config": {
-     "sha256": "c0d14e113601d1847124e4b7228dde3441ec053da4bb1964280ca1305ab1df49",
-     "size": 47102
+     "sha256": "df34d38512146539637f91a7ffa463744cde2921fabdce89b27e78fb56da8acb",
+     "size": 47131
     },
     "bl31.bin": {
      "sha256": "ca6c4db9b7faf50ff8ebc84b9ad74eaa623e96e092aaf4c8549e7bf4d29c9720",
@@ -34,8 +34,8 @@
      "size": 35784
     },
     "u-boot": {
-     "sha256": "3c092a2c6c5504a11f43ea17c982e8e88a01f0cc4f62dfac42b55223731ba2a1",
-     "size": 3799352
+     "sha256": "5167736e7d9f8f26cda60e7f309fd5c0a08ceeb31101997caefa5805603ff028",
+     "size": 3810672
     },
     "u-boot-spl": {
      "sha256": "f324f205242ca9874165467ee0b74bbd751834498dcb27a677ebab03c6935aad",

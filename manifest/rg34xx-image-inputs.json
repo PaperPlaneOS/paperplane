@@ -13,7 +13,7 @@
  },
  "loader": {
   "built": {
-   "comment": "The H700 loader m3e, built here (tools/build_loader_h700.sh) and written at sector 16, zeros after it: one SPL for LPDDR3 and LPDDR4, pinned in chips/h700/loader/pins.json with memory_type detect and each type's rail value; the builder takes only that build, with rail values equal to the device's memory.vdd_dram_mv, and puts each device tree on the card once per memory type.",
+   "comment": "The H700 loader m3f, built here (tools/build_loader_h700.sh) and written at sector 16, zeros after it: one SPL for LPDDR3 and LPDDR4, pinned in chips/h700/loader/pins.json with memory_type detect and each type's rail value; the builder takes only that build, with rail values equal to the device's memory.vdd_dram_mv, and puts each device tree on the card once per memory type.",
    "pins_file": "chips/h700/loader/pins.json",
    "default_dir": "work/loader-build/h700",
    "file_name": "u-boot-sunxi-with-spl.bin"
@@ -42,7 +42,7 @@
      "kernels": [
       "h1/Image"
      ],
-     "evidence": "Proposed: not yet booted."
+     "evidence": "Hardware verified on the old panel: boots to the menu."
     }
    }
   }

@@ -1,7 +1,7 @@
 {
-  "note": "The H700 boot loader's outputs, as built (records): m3e, every H700 device's loader (devices/*/default.json). Read by image/boot/extlinux.py (every key that starts with 'outputs': the default loader's file must be its build, by hash and size). memory_type detect: one SPL for LPDDR3 and LPDDR4, the type read from the board's strap at boot; vdd_dram_mv_<type> is the DCDC3 value SPL sets for each type, which the image builder compares with the device data's memory.vdd_dram_mv and each device tree on the card (check_loader_memory, memory_trees). The recipe is chips/h700/loader/loader.json, with packages/u-boot-sunxi/package.json and packages/tf-a/package.json; built by tools/build_loader_h700.sh. Outputs of a build: work/loader-build/h700/pins.json.",
+  "note": "The H700 boot loader's outputs, as built (records): m3f, every H700 device's loader (devices/*/default.json). Read by image/boot/extlinux.py (every key that starts with 'outputs': the default loader's file must be its build, by hash and size). memory_type detect: one SPL for LPDDR3 and LPDDR4, the type read from the board's strap at boot; vdd_dram_mv_<type> is the DCDC3 value SPL sets for each type, which the image builder compares with the device data's memory.vdd_dram_mv and each device tree on the card (check_loader_memory, memory_trees). panel_read pe6: U-Boot proper reads the panel revision for an extlinux FDT path that names it (patch 2014), which the image builder needs before it names the panel variables (image/boot/extlinux.py PANEL_LEVELS). The recipe is chips/h700/loader/loader.json, with packages/u-boot-sunxi/package.json and packages/tf-a/package.json; built by tools/build_loader_h700.sh. Outputs of a build: work/loader-build/h700/pins.json.",
   "outputs": {
-    "m3e": {
+    "m3f": {
       "u-boot-sunxi-with-spl.bin": {},
       ".config": {},
       "bl31.bin": {},
@@ -14,9 +14,10 @@
       "memory_type": "detect",
       "vdd_dram_mv_lpddr3": 1200,
       "vdd_dram_mv_lpddr4": 1100,
+      "panel_read": "pe6",
       "built_twice_identical": true,
       "tf_a_extra": "LOG_LEVEL=10"
     },
-    "note": "m3e: each memory type's DRAM settings, PHY table and timing code in SPL are byte-identical to the per-type loaders' it replaced (m3d for LPDDR3, m3d-l4 for LPDDR4), and BL31, both suspend stubs and u-boot.dtb are their bytes. Its .config has # CONFIG_REGULATOR_AXP is not set: U-Boot proper does not set the AXP717's rails, so SPL's values hold until Linux. Memory map: chips/h700/chip.json device_defaults.boot.u_boot_memory.by_loader.m3e."
+    "note": "m3f: SPL (sunxi-spl.bin and the u-boot-spl ELF), BL31, both suspend stubs and u-boot.dtb are the bytes of m3e, the loader it replaced, whose memory type read is unchanged; U-Boot proper differs by patch 2014 (the panel revision read, CONFIG_SUNXI_H700_PANEL_ID=y) only. Each memory type's DRAM settings, PHY table and timing code in SPL are byte-identical to the per-type loaders' m3e replaced (m3d for LPDDR3, m3d-l4 for LPDDR4). Its .config has # CONFIG_REGULATOR_AXP is not set: U-Boot proper does not set the AXP717's rails, so SPL's values hold until Linux. Memory map: chips/h700/chip.json device_defaults.boot.u_boot_memory.by_loader.m3f."
   }
 }

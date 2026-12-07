@@ -479,12 +479,13 @@ class LoggerHook(unittest.TestCase):
         self.assertIn("printf 'sequence=%s\\n' \"${LINE:-not read}\"", text)
         self.assertIn('"$LIB/sequence.sh" step "$BOOT_MNT/$PP_SEQ_DIR" "$entry" "$drawn" "$setup"', text)
         # On a test boot with the record; without pp_testlog=1, on a test image at a power-off or restart, the
-        # sequence step alone (tests/behaviour/test_h700_startup.py TestBootOnly runs both).
+        # sequence step alone (tests/behaviour/test_h700_startup.py TestBootOnly runs both); the panel swap file after
+        # a boot that swapped the panel (tests/behaviour/test_diag_shell.py Logger).
         self.assertIn("        save_sdtune\n        { [ \"${PP_CAP_SEQUENCE:-0}\" = 1 ] || record_has entry; } && sequence_record\n"
                       "        write_files", logger)
         self.assertIn("    elif [ \"$SEQUENCE_STEP\" = 1 ]; then\n        sequence_record\n", logger)
         self.assertIn("        case $1 in shutdown-*) [ \"${PP_CAP_SEQUENCE:-0}\" = 1 ] && sequence_card && SEQUENCE_STEP=1 ;; esac\n"
-                      "        [ \"$SEQUENCE_STEP\" = 1 ] || sdtune_cache || return 0\n", logger)
+                      "        [ \"$SEQUENCE_STEP\" = 1 ] || sdtune_cache || panel_swap_due || return 0\n", logger)
 
 
 # U-Boot's records as the stamps loader writes them (loader notes, "The marks"), newest first as in

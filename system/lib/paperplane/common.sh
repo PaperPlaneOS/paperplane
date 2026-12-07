@@ -329,9 +329,19 @@ sdtune_pending() {
     [ ! -e "$RUN_DIR/sdtune.done" ] && sdtune_cache
 }
 
-# Starts the card logger at most once per boot, in the background: for the record or the SD cache.
+# The panel swap file: U-Boot's pp_panel= word ends flag=<file found>,swap=<swap used>; they differ after a boot with
+# Volume Down held, and logger.sh save_panel_swap makes the file follow, once. No fork.
+PANEL_SWAP_STATUS=$RUN_DIR/panel_swap
+panel_swap_due() {
+    [ -e "$PANEL_SWAP_STATUS" ] && return 1
+    read_first_line "$PROC/cmdline"
+    case "$LINE " in *,flag=0,swap=1\ *|*,flag=1,swap=0\ *) return 0 ;; esac
+    return 1
+}
+
+# Starts the card logger at most once per boot, in the background: for the record, the SD cache or the panel swap file.
 start_logger_once() {
-    record_on || sdtune_cache || return 0
+    record_on || sdtune_cache || panel_swap_due || return 0
     mkdir "$RUN_DIR/logger.started" 2>/dev/null || return 0
     "$LIB/logger.sh" </dev/null >/dev/null 2>>"$RUN_DIR/logger.err" &
 }

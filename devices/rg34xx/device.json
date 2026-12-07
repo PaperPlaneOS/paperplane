@@ -18,12 +18,14 @@
       {
         "name": "old",
         "table": "firmware/panels/anbernic,rg34xx-panel.panel",
-        "tree": "rg34xx-hdmi-wifi-gpu.dtb"
+        "tree": "rg34xx-hdmi-wifi-gpu.dtb",
+        "pe6": "high"
       },
       {
         "name": "boe",
         "table": "firmware/panels/anbernic,rg34xx-boe-panel.panel",
-        "tree": "rg34xx-boe-hdmi-wifi-gpu.dtb"
+        "tree": "rg34xx-boe-hdmi-wifi-gpu.dtb",
+        "pe6": "low"
       }
     ]
   }

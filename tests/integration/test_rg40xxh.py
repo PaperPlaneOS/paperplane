@@ -94,9 +94,9 @@ class Records(unittest.TestCase):
             # Boot words, memory maps and Wi-Fi are chip-wide.
             self.assertEqual(d["boot"], sp["data"]["boot"])
             self.assertEqual(d["wireless"], sp["data"]["wireless"])
-            # v2 first; the original panel's tree also goes on the plain image (switched to by hand).
-            self.assertEqual([(p["name"], p.get("plain_image", False)) for p in d["display"]["panels"]],
-                             [("v2", False), ("original", True)])
+            # v2 first; each panel's PE6 level (the panel read at boot): v2 low, original high.
+            self.assertEqual([(p["name"], p["pe6"]) for p in d["display"]["panels"]],
+                             [("v2", "low"), ("original", "high")])
 
 
 class Trees(unittest.TestCase):
@@ -153,14 +153,15 @@ class Trees(unittest.TestCase):
 
 class Builder(unittest.TestCase):
     def test_the_default(self):
-        """The default: loader m3e (one SPL for LPDDR3 and LPDDR4), kernel h1 and the v2 panel revision's tree,
+        """The default: loader m3f (one SPL for LPDDR3 and LPDDR4, the panel read at boot), kernel h1 and the v2 panel
+        revision's tree,
         whose evidence says it has booted on LPDDR3 and not yet on LPDDR4."""
         spec = json.loads(read(dev(NAME, "default.json"), "r"))
         self.assertIsNone(spec["candidate"])
         slot = spec["default"]
         self.assertEqual((slot["loader"]["variant"], slot["kernel"]["name"], slot["kernel"]["file"],
                           slot["device_tree"]["file"]),
-                         ("m3e", "h1", "h1/Image.lz4", "h1/rg40xxh-v2-hdmi-wifi-gpu.dtb"))
+                         ("m3f", "h1", "h1/Image.lz4", "h1/rg40xxh-v2-hdmi-wifi-gpu.dtb"))
         for part in ("loader", "kernel", "device_tree"):
             self.assertTrue(slot[part]["evidence"].startswith("Hardware verified on LPDDR3"), part)
             self.assertIn("Not yet booted on LPDDR4" if part == "kernel" else "not yet booted on LPDDR4",
@@ -174,16 +175,17 @@ class Builder(unittest.TestCase):
             self.assertEqual(pins["image_prefix"], NAME)
             self.assertEqual(pins["loader"]["built"]["pins_file"], "chips/h700/loader/pins.json")
             built = module.load_built_loader_pins(pins)
-            self.assertEqual({v: b["memory_type"] for v, b in built.items()}, {"m3e": "detect"})
+            self.assertEqual({v: (b["memory_type"], b.get("panel_read")) for v, b in built.items()},
+                             {"m3f": ("detect", "pe6")})
             self.assertEqual(module.check_panels(pins, record),
                              {"original": f"{NAME}-hdmi-wifi-gpu.dtb", "v2": f"{NAME}-v2-hdmi-wifi-gpu.dtb"})
-            self.assertIn("m3e", record["memory_maps"])
+            self.assertIn("m3f", record["memory_maps"])
             trees = locks.read(ROOT, f"manifest/{NAME}-image-inputs.json")["kernel"]["pins"]
             self.assertEqual(sorted(k for k in trees if k != "comment"),
                              [f"h1/{NAME}-hdmi-wifi-gpu.dtb", f"h1/{NAME}-v2-hdmi-wifi-gpu.dtb"])
             h700.check_pairings_record(pins)
             # The pinned loader's rails are the device's; a loader that is not a pinned build is refused.
-            self.assertEqual(module.check_loader_memory({"kind": "bare", "variant": "m3e"}, record, pins),
+            self.assertEqual(module.check_loader_memory({"kind": "bare", "variant": "m3f"}, record, pins),
                              {"lpddr3": 1200000, "lpddr4": 1100000})
             with self.assertRaisesRegex(h700.BuildError, "only a loader build pinned in"):
                 module.check_loader_memory({"kind": "bare", "variant": None, "file_sha256": "0" * 64,
@@ -220,8 +222,9 @@ class Builder(unittest.TestCase):
             h700.common.check_display_size_record({"backlight_fallback": 80}, "x display")
 
     def test_the_plain_image_carries_both_panels(self):
-        """The plain image boots the default (v2) tree from extlinux.conf and carries the original panel's tree, with
-        one entry file per panel (extlinux/extlinux.conf.v2, .original) to copy over extlinux.conf."""
+        """The plain image boots from extlinux.conf (the panel read at boot, the default v2 tree when it is unclear)
+        and carries the original panel's tree, with one entry file per panel (extlinux/extlinux.conf.v2, .original)
+        to copy over extlinux.conf."""
         name = NAME
         module = build_image.select(name)
         try:

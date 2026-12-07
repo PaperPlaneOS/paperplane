@@ -153,6 +153,8 @@ Writing an image erases the card.
 2. Write it to a card of at least 8 GB with balenaEtcher or Raspberry Pi Imager.
 3. Insert the card in the device's boot slot, with no other card, and power on with a charged battery.
 4. The first start shows "Preparing card..." while it creates the `GAMES` partition. Copy games to `GAMES` after that.
+5. PaperPlane detects the screen automatically. If the picture is missing or wrong, hold Volume Down while you power
+   on, for a few seconds. The setting is kept; do the same again to switch back.
 
 ## Licence
 

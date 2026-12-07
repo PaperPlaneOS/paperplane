@@ -630,9 +630,9 @@ else SETTLED_WHEN=not_yet; fi
 record_on && capture_prereboot
 
 # The record on a test boot or after a failure (record_on); otherwise only the device's own step
-# (logger.sh write_record): the SD tuning cache, if this boot has not saved it yet, or a test image's
-# sequence step.
-if record_on || sdtune_pending || { [ "${PP_CAP_SEQUENCE:-0}" = 1 ] && sequence_card; }; then
+# (logger.sh write_record): the SD tuning cache, if this boot has not saved it yet, the panel swap file, if
+# this boot swapped the panel and has not written it yet, or a test image's sequence step.
+if record_on || sdtune_pending || panel_swap_due || { [ "${PP_CAP_SEQUENCE:-0}" = 1 ] && sequence_card; }; then
     "$LIB/logger.sh" once "shutdown-$action" </dev/null >/dev/null 2>>"$RUN_DIR/logger.err"
 fi
 uptime_now

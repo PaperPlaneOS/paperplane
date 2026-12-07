@@ -61,6 +61,17 @@ FDT_MEMORY_TYPE = "${memory_type}"
 # <tree>.dts (tools/build_kernel.sh), its panel table a file of the device's firmware/panels/ (check_panels).
 PANEL_KEYS = {"name", "table", "tree"}
 PANEL_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
+# The panel revision read at boot (the loader's patch 2014, chips/h700/loader/patches): a device whose two panels each
+# give pe6, the level the panel drives on PE6 once powered (one "high", one "low"). Every image of it carries both
+# panels' trees, each on BOOT once per memory type under its level, <device>-pe6-<level>-<type>.dtb (panel_boot_stem).
+# An entry on one of them names PANEL_VAR[its own panel's level] in its FDT path: U-Boot puts the level it reads there,
+# the entry's own level when the read is unclear (so that panel is the fallback), the other level when the swap is on
+# (Volume Down held at power-on, or the swap file beside extlinux.conf, which Linux keeps as PANEL_WORD reports). The
+# plain image also has a hand-switch file per panel, extlinux/extlinux.conf.<panel>, with that panel's tree and no read.
+# A device with one panel names no variable, so its boot never powers the panel early.
+PANEL_LEVELS = ("high", "low")
+PANEL_VAR = {"high": "${panel_pe6_or_high}", "low": "${panel_pe6_or_low}"}
+PANEL_WORD = "pp_panel=${panel_boot}"
 PANEL_TABLE_DIR = "firmware/panels/"
 # The panel's size is required device data (display.width_px and height_px, common.check_display_size_record): every
 # panel table's preferred timing must be that size (check_panels: the tree names the table, the driver takes the
@@ -129,7 +140,7 @@ APPEND_MAX = 1023
 # Set by the builder only. pp_entry is read by no kernel: Linux hands an unknown word with "=" and
 # no "." to init as an environment variable (init/main.c:503-548 at 7.2, unknown_bootoption), as
 # it does frontend=; system/init and boot.sh read neither from the environment.
-ARG_RESERVED = ("frontend", "pp_entry", "pp_screen")
+ARG_RESERVED = ("frontend", "pp_entry", "pp_screen", "pp_panel")
 # Rockchip-only words, and the RK3326's own boot words: never for this device. The RK3326's BOOTARGS
 # and its boot words (KERNEL_ARG_RESERVED), both in image/boot/rockchip.py. fbcon only
 # with a rotate option (the V4's fbcon=rotate:2; the RG SP's panel is not mounted rotated): the boot
@@ -243,6 +254,8 @@ def load_device_record(pins: dict) -> dict:
         "vdd_dram_by_type": {kind: rails[kind] * 1000 for kind in MEMORY_TYPES},
         "data_where": data["where"],
         "name": data["data"]["name"],
+        # The device's folder name (devices/<id>): the panel trees' BOOT names (panel_boot_stem).
+        "id": os.path.basename(pins["device"]["path"].rstrip("/")),
         "panels": data["data"].get("display", {}).get("panels"),
         # display.width_px and height_px, (width, height): the panel's size, required.
         "screen": common.check_display_size_record(data["data"].get("display", {}), f"{data['where']} display"),
@@ -491,7 +504,8 @@ def default_entries(record: dict, device: dict = None) -> dict:
     """The default slot as an entries record: no sequence, no README, no pp_entry (the plain image carries no pp_
     word, and pp_entry= is how the scripts tell a test image). The first entry, extlinux.conf, is named after the
     kernel (<name>-lz4 for an LZ4 file), its file on BOOT Image-<name><.gz|.lz4>. With the device record (the plain
-    image), the panels its data marks plain_image add their trees and entry files (above)."""
+    image), a device that reads its panel at boot (panel_levels) adds the other panel's tree and a hand-switch entry file
+    per panel (above)."""
     slot = record["default"]
     kernel, source = slot["kernel"], slot["device_tree"]["file"]
     tree = source.rpartition("/")[2]    # a tree in a kernel's own folder goes on BOOT under its file name
@@ -507,24 +521,60 @@ def default_entries(record: dict, device: dict = None) -> dict:
     options = {"first_entry_own_file": False, "pp_entry_word": False, "sequence": False}
     entries = [{"name": entry, "kernel": boot_kernel, "dtb": tree, "args": []}]
     trees = {tree: {"source": source}}
-    spares = [p for p in (device or {}).get("panels") or [] if p.get("plain_image") and p["tree"] != tree]
-    if spares:
-        # Other panel versions' trees (display.panels plain_image): each from the default tree's kernel folder, with
-        # an entry file of its own, extlinux/extlinux.conf.<panel>, and one for the default tree's panel, so a unit is
-        # switched to another panel, and back, by copying a file over extlinux.conf.
-        own = [p for p in device["panels"] if p["tree"] == tree]
-        if not own:
-            raise BuildError(f"default: {record['where']}: the default tree {tree} is no panel's of "
-                             f"{device['data_where']} display.panels, which marks other panels plain_image")
-        folder = source.rpartition("/")[0]
-        for panel in own + spares:
-            trees.setdefault(panel["tree"], {"source": f"{folder}/{panel['tree']}" if folder else panel["tree"]})
-            entries.append({"name": panel["name"], "kernel": boot_kernel, "dtb": panel["tree"], "args": []})
+    if device is not None and panel_levels(device):
+        # The panel read at boot (PANEL_LEVELS): both panels' trees, and an entry file per panel, the default tree's
+        # first, extlinux/extlinux.conf.<panel>, which loads that panel's tree with no read: a unit is switched to a
+        # panel by copying its file over extlinux.conf.
+        own = panel_trees_on_boot(trees, device, source, record["where"])
+        for panel in sorted(device["panels"], key=lambda p: p["tree"] != own):
+            entries.append({"name": panel["name"], "kernel": boot_kernel, "dtb": panel["tree"], "args": [],
+                            "panel_fixed": True})
     spec = {"format": 1, "name": "default", "default": record["spec"], **options,
             "kernels": {boot_kernel: item}, "device_trees": trees, "entries": entries}
     return {"spec": spec, "where": record["where"], "sha256": record["sha256"], "options": options,
             "kernels": spec["kernels"], "device_trees": spec["device_trees"], "entries": entries,
             "wireless": False, "bluetooth": False}   # load_inputs sets both: default_wireless, default_bluetooth
+
+
+def panel_levels(device: dict) -> dict:
+    """{tree: level} of a device that reads its panel at boot (PANEL_LEVELS: two panels, each with pe6, check_panels),
+    else {}."""
+    panels = device.get("panels") or []
+    if len(panels) == 2 and sorted(str(p.get("pe6")) for p in panels) == sorted(PANEL_LEVELS):
+        return {p["tree"]: p["pe6"] for p in panels}
+    return {}
+
+
+def panel_trees_on_boot(trees: dict, device: dict, source: str, where: str) -> str:
+    """Both panels' trees in an entries' device_trees (a device that reads its panel at boot): the other panel's from
+    the given tree's kernel folder. The given tree must be one panel's; its name is returned."""
+    tree = source.rpartition("/")[2]
+    levels = panel_levels(device)
+    if tree not in levels:
+        raise BuildError(f"{where}: the tree {tree} is no panel's of {device['data_where']} display.panels, whose "
+                         "panels are read at boot (pe6)")
+    folder = source.rpartition("/")[0]
+    for other in levels:
+        trees.setdefault(other, {"source": f"{folder}/{other}" if folder else other})
+    return tree
+
+
+def panel_boot_stem(device: dict, tree: str) -> str:
+    """The stem of a tree's files on BOOT (memory_trees): <device>-pe6-<level> for a panel tree of a device that reads
+    its panel at boot, else the tree's own name without .dtb."""
+    level = panel_levels(device).get(tree)
+    return f"{device['id']}-pe6-{level}" if level else tree[:-len(".dtb")]
+
+
+def check_panel_read(device: dict, pin: dict, variant: str) -> bool:
+    """True for a device that reads its panel at boot (PANEL_LEVELS). Its loader's pin must say the loader does it
+    (panel_read pe6, patch 2014): the FDT path names variables only that loader sets."""
+    if not panel_levels(device):
+        return False
+    if pin.get("panel_read") != "pe6":
+        raise BuildError(f"loader {variant} does not read the panel (no panel_read pe6 in its pin), which "
+                         f"{device['data_where']} display.panels pe6 needs")
+    return True
 
 
 def wireless_record(pins: dict) -> dict:
@@ -712,7 +762,7 @@ def load_built_loader_pins(pins: dict) -> dict:
                 raise BuildError(f"{path}: loader variant {variant} is pinned twice, with different hashes "
                                  f"({found[variant]['set']} and {pin_set})")
             found.setdefault(variant, dict({"sha256": item["sha256"], "size": item.get("size"), "set": pin_set},
-                                           **{k: files[k] for k in ("memory_type",) + tuple(
+                                           **{k: files[k] for k in ("memory_type", "panel_read") + tuple(
                                                f"vdd_dram_mv_{t}" for t in MEMORY_TYPES) if k in files}))
     return found
 
@@ -1070,8 +1120,9 @@ def vdd_dram_twin(blob: bytes, microvolt: int) -> bytes:
 def memory_trees(name: str, tree: dict, device: dict, pins: dict) -> dict:
     """One device tree's files on BOOT (MEMORY_DETECT above): {file: {memory_type, blob, report}}, the type whose rail
     the tree states with the tree's own bytes, the other with vdd_dram_twin; each checked with check_dtb at its type's
-    rail. The extlinux FDT path for them goes in tree["fdt"]."""
-    stem = name[:-len(".dtb")]
+    rail. The extlinux FDT path for them goes in tree["fdt"]; for a panel tree read at boot (PANEL_LEVELS) the files are
+    named by the panel's level, and the path that reads the panel goes in tree["fdt_read"]."""
+    stem = panel_boot_stem(device, name)
     out = {}
     for kind in MEMORY_TYPES:
         file = f"{stem}-{kind}.dtb"
@@ -1089,6 +1140,9 @@ def memory_trees(name: str, tree: dict, device: dict, pins: dict) -> dict:
                       pinned_as=pinned_names(pins, report["sha256"]))
         out[file] = {"memory_type": kind, "blob": blob, "report": report}
     tree["fdt"] = f"{stem}-{FDT_MEMORY_TYPE}.dtb"
+    level = panel_levels(device).get(name)
+    tree["panel_level"] = level
+    tree["fdt_read"] = f"{device['id']}-pe6-{PANEL_VAR[level]}-{FDT_MEMORY_TYPE}.dtb" if level else None
     return out
 
 
@@ -1125,7 +1179,8 @@ def load_tree(name: str, item: dict, kdir: str, device: dict) -> dict:
 def extlinux_text(template: str, label: str, kernel: str, append: str, dtb: str) -> bytes:
     if len(append) > APPEND_MAX:
         raise BuildError(f"extlinux APPEND is {len(append)} characters, over U-Boot's {APPEND_MAX}")
-    if re.search(r"[$\"'\\\n\r\t]", append):
+    # The one word U-Boot expands on purpose: the panel read's outcome (PANEL_WORD), the builder's own.
+    if re.search(r"[$\"'\\\n\r\t]", " ".join(w for w in append.split(" ") if w != PANEL_WORD)):
         raise BuildError("extlinux APPEND has a character U-Boot would expand or split")
     text = template
     for key, value in (("@LABEL@", label), ("@KERNEL@", kernel), ("@DTB@", dtb), ("@APPEND@", append)):
@@ -1285,6 +1340,12 @@ def check_panels(pins: dict, device: dict) -> dict:
         if not [rel for rel in kpins if rel.count("/") == 1 and rel.endswith("/" + panel["tree"])]:
             raise BuildError(f"{where}: {panel['name']}: {panel['tree']} is pinned under no kernel (kernel.pins)")
         found[panel["name"]] = panel["tree"]
+    # pe6 (the panel read at boot, PANEL_LEVELS): on both panels of a two-panel model, one high and one low, or on none.
+    levels = [p.get("pe6") for p in panels]
+    if any(level is not None for level in levels) and \
+            not (len(panels) == 2 and sorted(map(str, levels)) == sorted(PANEL_LEVELS)):
+        raise BuildError(f"{where}: pe6 is on both panels of a model with two, one {' and one '.join(PANEL_LEVELS)} "
+                         "(the panel read at boot), or on none")
     dts_dir = os.path.join(device_dir, "dts")
     sources = sorted(n[len(TREE_PREFIX):-len(".dts")] + ".dtb" for n in os.listdir(dts_dir)
                      if n.startswith(TREE_PREFIX) and n.endswith(".dts")) if os.path.isdir(dts_dir) else []
@@ -1326,6 +1387,9 @@ def load_boot(*, default_path, device_dir, device_facts, from_default, frontend,
         raise BuildError("an H700 image is the device's default (from_default) or a test kit on it (kit_dir)")
     entries = default_entries(dflt, device) if from_default else testkit.kit_entries(kit, device, sys.modules[__name__],
                                                                             dflt["default"])
+    if not from_default and panel_levels(device):
+        # A test image reads the panel as the plain image does: both panels' trees on BOOT.
+        panel_trees_on_boot(entries["device_trees"], device, dflt["default"]["device_tree"]["file"], entries["where"])
     default_wifi = default_wireless(dflt, kernel_dir, pins)
     if not (kit and entries["kit"]["wireless"]):
         entries["wireless"] = default_wifi["on"]
@@ -1348,6 +1412,7 @@ def load_boot(*, default_path, device_dir, device_facts, from_default, frontend,
     loader = read_bare_loader(loader_path, pins)
     check_default_loader(loader, dflt["default"]["loader"]["variant"], default_pin, loader_path)
     memory_rails = check_loader_memory(loader, device, pins)
+    panel_read = check_panel_read(device, default_pin, dflt["default"]["loader"]["variant"])
     warnings += loader["warnings"]
     required = tuple(pins["kernel"]["required_strings"])
     maps = loader_memory_maps(device, loader)
@@ -1386,7 +1451,7 @@ def load_boot(*, default_path, device_dir, device_facts, from_default, frontend,
 
 
 def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_default, kernels, notices, options,
-                 overlay_hashes, pins, system, trees, word, **_):
+                 overlay_hashes, panel_read, pins, system, trees, word, **_):
     """The entry files: each entry's kernel words checked and written into its extlinux text; the sequence files, the
     fallback entry and the card's README; BOOT's files with their hashes (in the build id), and the entries' frontend
     and overlay words (check_root looks for their readers on the root)."""
@@ -1403,7 +1468,10 @@ def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_defaul
         check_pairing(entry, kernel, tree)
         pairing = check_listed_pairing(entry, kernel, tree, pins)
         words = device["kernel_args"] + entry["args"]
-        tail = [f"frontend={word}"] + screen_words(device) + \
+        # A panel tree read at boot (PANEL_LEVELS), except on a hand-switch file: the path that reads it, and the
+        # outcome for Linux.
+        reads_panel = panel_read and bool(tree.get("fdt_read")) and not entry.get("panel_fixed")
+        tail = [f"frontend={word}"] + screen_words(device) + ([PANEL_WORD] if reads_panel else []) + \
             ([f"pp_entry={entry['name']}"] if options["pp_entry_word"] else [])
         if from_default:
             testkit.check_plain_command_line(words + tail, device, f"default: {entry['name']}")
@@ -1416,9 +1484,11 @@ def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_defaul
         testkit.check_overlay_word_kernel(entry, kernel, device, f"{entries['where']}: {entry['name']}")
         append = " ".join(words + tail)
         name = entry_file(entries, index, entry["name"])
-        extlinux[name] = extlinux_text(template, entry["name"], entry["kernel"], append, tree["fdt"])
+        extlinux[name] = extlinux_text(template, entry["name"], entry["kernel"], append,
+                                       tree["fdt_read"] if reads_panel else tree["fdt"])
         entry_report.append({"name": entry["name"], "file": name, "kernel": entry["kernel"],
                              "kernel_format": kernel["report"]["format"], "dtb": entry["dtb"],
+                             "panel": {"read": reads_panel, "unclear": tree.get("panel_level") if reads_panel else None},
                              "dtb_hdmi_on": tree["hdmi_on"], "kernel_hdmi_driver": kernel["hdmi_driver"],
                              "args": entry["args"], "words": report + [{"arg": t, "in_kernel_image": None}
                                                                        for t in tail],

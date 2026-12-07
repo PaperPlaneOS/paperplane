@@ -1,4 +1,4 @@
-# U-Boot's options for the H700 loader m3e (chips/h700/loader/loader.json), merged into ROCKNIX's LPDDR4 defconfig
+# U-Boot's options for the H700 loader m3f (chips/h700/loader/loader.json), merged into ROCKNIX's LPDDR4 defconfig
 # by tools/build_loader_h700.sh: every line must reach the final .config.
 
 # Boot-stage records in SPL and U-Boot proper, stashed for Linux (patches 2001, 2002): the marks the records keep.
@@ -65,3 +65,7 @@ CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR11=0x10121013
 CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR12=0x0d0e0d0e
 CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DCDC3_VOLT=1200
 CONFIG_SUNXI_DRAM_STRAP_SIZE_MB=1024
+
+# The panel revision (PE6) and Volume Down for extlinux's FDT path, on Anbernic's H700 boards (patch 2014): only an
+# extlinux label whose FDT path names ${panel_pe6_or_high} or ${panel_pe6_or_low} powers the panel for the read.
+CONFIG_SUNXI_H700_PANEL_ID=y

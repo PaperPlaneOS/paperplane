@@ -608,6 +608,7 @@ compose_txt() {
     [ -e "$RUN_DIR/menu_exits" ] && section 'menu exits (uptime rc)' cat "$RUN_DIR/menu_exits"
     [ -e "$RUN_DIR/menu.err" ] && section 'menu errors' cat "$RUN_DIR/menu.err"
     [ -e "$RUN_DIR/inputd.err" ] && section 'input daemon errors' cat "$RUN_DIR/inputd.err"
+    [ -e "$PANEL_SWAP_STATUS" ] && section 'panel swap file' cat "$PANEL_SWAP_STATUS"
     section 'logger errors' cat "$RUN_DIR/logger.err"
     [ -s "$RUN_DIR/sequence.err" ] && section 'sequence errors' cat "$RUN_DIR/sequence.err"
     [ -e "$RUN_DIR/modules" ] && section 'modules (uptime before, after, rc, path)' cat "$RUN_DIR/modules"

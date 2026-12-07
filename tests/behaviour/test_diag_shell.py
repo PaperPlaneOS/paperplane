@@ -584,6 +584,14 @@ class FrontendSlot(unittest.TestCase):
 
     LOG_RUN = 'echo "frontend ran" >>"$PAPERPLANE_TEST_LOG"'
 
+    def test_a_panel_swap_starts_the_logger_before_the_settled_record(self):
+        """After a boot that swapped the panel, the logger starts soon after the first frame (it writes the panel swap
+        file), not at the settled record 10 s in."""
+        fx, proc = self.boot(DASH, "frontend=demo pp_panel=high,detected=low,flag=0,swap=1", self.LOG_RUN + "\nsleep 60")
+        wait_until(lambda: any(c.startswith("logger") for c in fx.commands()), "the logger")
+        self.assertFalse(fx.exists("run/paperplane/t_settled"), "before the settled record")
+        self.assertIsNone(proc.poll())
+
     def test_named_frontend_runs_instead_of_the_menu(self):
         for shell in SHELLS:
             fx, proc = self.boot(shell, "frontend=demo", self.LOG_RUN + "\nsleep 60")
@@ -1787,6 +1795,68 @@ printf 'bssid={ap}\\nip={ip}/24\\nrouter={router}\\ndns={dns} {router}\\nconnect
         self.once(fx, "second")
         self.assertIsNone(self.boot_file())
 
+    # The panel swap file of a model whose panel U-Boot reads at boot (common.sh panel_swap_due, logger.sh
+    # save_panel_swap): U-Boot's pp_panel= word says whether it found extlinux/panel-swap on BOOT (flag) and the swap it
+    # used; after a boot with Volume Down held the two differ and the file follows the swap, once. A device without the
+    # SD tuning cache, so BOOT is mounted for the panel only.
+    PANEL = "root=/dev/mmcblk0p2 rootwait ro init=/init pp_panel=low,detected=high,flag={flag},swap={swap}{extra}\n"
+
+    def panel_fixture(self, flag, swap, present, testlog=False, shell=DASH):
+        fx = self.fixture(shell)
+        fx.write("etc/paperplane-device", fx.read("etc/paperplane-device") + "PP_CAP_SDTUNE=0\n")
+        fx.write("proc/cmdline", self.PANEL.format(flag=flag, swap=swap, extra=" pp_testlog=1" if testlog else ""))
+        self.boot_dir = os.path.join(fx.root, "run", "paperplane-boot")
+        os.makedirs(os.path.join(self.boot_dir, "extlinux"))
+        self.swap_file = os.path.join(self.boot_dir, "extlinux", "panel-swap")
+        if present:
+            open(self.swap_file, "w").close()
+        return fx
+
+    def test_panel_swap_file_follows_the_swap(self):
+        for shell in SHELLS:
+            for flag, swap, before, after, done in ((0, 1, False, True, "written"), (1, 0, True, False, "removed")):
+                with self.subTest(shell=shell, swap=swap):
+                    fx = self.panel_fixture(flag, swap, before, shell=shell)
+                    self.assertEqual(self.once(fx).returncode, 0)
+                    self.assertEqual(os.path.exists(self.swap_file), after)
+                    self.assertEqual(fx.read("run/paperplane/panel_swap"), f"swap {swap}: extlinux/panel-swap {done}\n")
+                    commands = fx.commands()
+                    mount = next(i for i, c in enumerate(commands) if c.startswith("mount -t vfat"))
+                    self.assertIn("rw,noatime", commands[mount])
+                    self.assertTrue([c for c in commands[mount:] if c.startswith("umount")], "unmounted after")
+                    self.assertFalse(os.path.exists(self.logs), "no record without pp_testlog=1")
+
+    def test_panel_swap_file_as_found_mounts_nothing(self):
+        for flag in (0, 1):
+            fx = self.panel_fixture(flag, flag, bool(flag))
+            self.assertEqual(self.once(fx).returncode, 0)
+            self.assertEqual(os.path.exists(self.swap_file), bool(flag))
+            self.assertFalse(fx.exists("run/paperplane/panel_swap"))
+            self.assertFalse([c for c in fx.commands() if c.startswith("mount")], "BOOT is not mounted")
+        # No pp_panel= word (a model with one panel, or a hand-switch file): nothing either.
+        fx = self.panel_fixture(0, 1, False)
+        fx.write("proc/cmdline", "root=/dev/mmcblk0p2 rootwait ro init=/init\n")
+        self.assertEqual(self.once(fx).returncode, 0)
+        self.assertFalse(os.path.exists(self.swap_file))
+        self.assertFalse([c for c in fx.commands() if c.startswith("mount")])
+
+    def test_panel_swap_file_once_per_boot(self):
+        fx = self.panel_fixture(0, 1, False)
+        self.once(fx, "first")
+        self.assertTrue(os.path.exists(self.swap_file))
+        os.unlink(self.swap_file)
+        self.once(fx, "second")
+        self.assertFalse(os.path.exists(self.swap_file), "written once per boot")
+
+    def test_panel_swap_file_in_the_record(self):
+        fx = self.panel_fixture(0, 1, False, testlog=True)
+        self.assertEqual(self.once(fx).returncode, 0)
+        self.assertTrue(os.path.exists(self.swap_file))
+        with open(os.path.join(self.logs, "boot-00001.txt")) as fh:
+            text = fh.read()
+        self.assertIn("== panel swap file ==\nswap 1: extlinux/panel-swap written\n", text)
+        self.assertIn("pp_panel=low,detected=high,flag=0,swap=1", text)
+
     def test_sdtune_bad_or_missing_record_writes_nothing(self):
         for record, status in ((None, "no record"), (b"", "no usable record (0 bytes)"),
                                (b"XPST" + self.SDTUNE_RECORD[4:], "no usable record (24 bytes)"),
@@ -2294,6 +2364,21 @@ class Shutdown(unittest.TestCase):
         self.assertLess(vfat, commands.index("busybox sync"))
         self.assertIn("Powering off", fx.read("dev/tty1"))
         self.assertIn("shutdown-poweroff", fx.read("run/paperplane/log_status"))
+
+    def test_a_panel_swap_is_kept_at_a_power_off(self):
+        """A boot that swapped the panel (Volume Down held) and is powered off before its logger ran: the power-off
+        writes the panel swap file (logger.sh once); with nothing to keep, BOOT is not mounted at all."""
+        for word, mounted in (("pp_panel=high,detected=low,flag=0,swap=1", True),
+                              ("pp_panel=low,detected=low,flag=0,swap=0", False)):
+            with self.subTest(word=word):
+                fx = self.fixture()
+                fx.write("etc/paperplane-device", fx.read("etc/paperplane-device") + "PP_CAP_SDTUNE=0\n")
+                fx.write("proc/cmdline", f"root=/dev/mmcblk0p2 rootwait ro init=/init {word}\n")
+                os.makedirs(os.path.join(fx.root, "run", "paperplane-boot", "extlinux"))
+                self.assertEqual(self.run_action(fx, "poweroff").returncode, 0)
+                self.assertIn("busybox poweroff -f", fx.commands())
+                self.assertEqual(fx.exists("run/paperplane-boot/extlinux/panel-swap"), mounted)
+                self.assertEqual(bool([c for c in fx.commands() if c.startswith("mount -t vfat")]), mounted)
 
     def test_reboot_path(self):
         fx = self.fixture()
@@ -4716,11 +4801,13 @@ class StaticScriptRules(unittest.TestCase):
         allowed = re.compile(
             r"^\"?(\$RUN_DIR|\$\{?TTY|\$PAPERPLANE_REQUEST|\$REQUEST_FILE|\$FRONTEND_|\$EXEC_PATH|\$CPUFREQ"
             r"|\$devfreq|\$bl/|\$BOOT_MNT|\$RECORD_|\$BOOT_NO_FILE|\$LOGS_PATH|\$PROC/sys/kernel/printk|\$PAPERPLANE_ROOT/run|\$LOG_FIFO"
-            r"|\$\{?BOOT_NO_FILE|&|/dev/|\$INPUT_FIFO|\$TTY|\$SDTUNE_STATUS|\$SDTUNE_DONE|\$UBOOT_SLOT"
+            r"|\$\{?BOOT_NO_FILE|&|/dev/|\$INPUT_FIFO|\$TTY|\$SDTUNE_STATUS|\$SDTUNE_DONE|\$PANEL_SWAP_STATUS|\$UBOOT_SLOT"
             r"|\$KMSG\"|\$UNBIND\"|\$FAILURE_FILE\"|/run/paperplane/failure$)")
         # What failed, on tmpfs (common.sh; init spells the path out, as it sources nothing).
         with open(os.path.join(SYSTEM, "lib", "paperplane", "common.sh")) as fh:
-            self.assertRegex(fh.read(), r"(?m)^FAILURE_FILE=\$RUN_DIR/failure$")
+            common = fh.read()
+        self.assertRegex(common, r"(?m)^FAILURE_FILE=\$RUN_DIR/failure$")
+        self.assertRegex(common, r"(?m)^PANEL_SWAP_STATUS=\$RUN_DIR/panel_swap$")
         with open(os.path.join(SYSTEM, "lib", "paperplane", "powercut.sh")) as fh:
             self.assertRegex(fh.read(), r"(?m)^UNBIND=\$SYS/bus/platform/drivers/\$DRIVER/unbind$")
         # reboottest's own names on GAMES (checked below to be there).

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Failure evidence on the card, on a test boot (pp_testlog=1) or after a failure (common.sh
 # record_on) only. Without a record a boot still does its device's own work here: the SD tuning
-# cache (PP_CAP_SDTUNE, save_sdtune), with BOOT read-only unless the cache changed, and a test
+# cache (PP_CAP_SDTUNE, save_sdtune), with BOOT read-only unless the cache changed, the panel swap
+# file after a boot that swapped the panel (common.sh panel_swap_due, save_panel_swap), and a test
 # card's sequence step at a power-off or restart (PP_CAP_SEQUENCE); see write_record. Started after
 # the first frame. Each record is built on tmpfs and then copied in one short mount, write, sync,
 # unmount cycle on BOOT, so p1 is never mounted while idle and a sudden power-off cannot catch it
@@ -98,6 +99,25 @@ save_sdtune() {
     return 1
 }
 
+# The panel swap file beside extlinux.conf, which U-Boot reads on a model with two panels (pp_panel= on the command
+# line): it follows the swap U-Boot used (common.sh panel_swap_due), created (empty: U-Boot only looks for it) or
+# removed, once per boot, only when it differs. A failed write is tried again with the next record.
+PANEL_SWAP_NAME=extlinux/panel-swap
+save_panel_swap() {
+    local line
+    panel_swap_due || return 0
+    line=$LINE
+    boot_writable || return 1
+    case "$line " in
+        *,swap=1\ *)
+            [ -f "$BOOT_MNT/$PANEL_SWAP_NAME" ] || : >"$BOOT_MNT/$PANEL_SWAP_NAME" || return 1
+            printf 'swap 1: %s written\n' "$PANEL_SWAP_NAME" >"$PANEL_SWAP_STATUS" ;;
+        *)
+            rm -f "$BOOT_MNT/$PANEL_SWAP_NAME" || return 1
+            printf 'swap 0: %s removed\n' "$PANEL_SWAP_NAME" >"$PANEL_SWAP_STATUS" ;;
+    esac
+}
+
 # boot_writable: BOOT mounted read-write, for a write. write_record mounts it read-only when only the
 # SD tuning cache is to be compared; then it is unmounted and mounted again read-write, with the same
 # two commands as every other mount of it (a remount to read-write would be new here). BOOT_MODE: rw,
@@ -128,14 +148,15 @@ write_record() {
     #   (save_sdtune), then not at all. Read-only, and read-write only if the cache changed
     #   (boot_writable), so a boot whose cache is unchanged never has BOOT mounted read-write;
     # - a test image's sequence step (PP_CAP_SEQUENCE, pp_entry= on the command line) at a power-off or
-    #   restart, read-write, so the card still moves to its next entry.
+    #   restart, read-write, so the card still moves to its next entry;
+    # - the panel swap file after a boot that swapped the panel (panel_swap_due), read-write, once.
     RECORD_NOW=0
     SEQUENCE_STEP=0
     if record_on; then
         RECORD_NOW=1
     else
         case $1 in shutdown-*) [ "${PP_CAP_SEQUENCE:-0}" = 1 ] && sequence_card && SEQUENCE_STEP=1 ;; esac
-        [ "$SEQUENCE_STEP" = 1 ] || sdtune_cache || return 0
+        [ "$SEQUENCE_STEP" = 1 ] || sdtune_cache || panel_swap_due || return 0
     fi
     acquire_lock || { log_status "FAILED: log lock timed out"; return 1; }
     mkdir -p "$BOOT_MNT" 2>/dev/null
@@ -149,6 +170,8 @@ write_record() {
         BOOT_MODE=rw
     elif [ "$SEQUENCE_STEP" = 1 ]; then
         record_parts
+        BOOT_MODE=rw
+    elif panel_swap_due; then
         BOOT_MODE=rw
     elif [ -e "$SDTUNE_DONE" ]; then
         release_lock
@@ -164,15 +187,18 @@ write_record() {
     fi
     write_rc=0
     if [ "$RECORD_NOW" = 1 ]; then
+        save_panel_swap
         save_sdtune
         { [ "${PP_CAP_SEQUENCE:-0}" = 1 ] || record_has entry; } && sequence_record
         write_files "$1"
         write_rc=$?
     elif [ "$SEQUENCE_STEP" = 1 ]; then
         sequence_record
+        save_panel_swap
         log_status "sequence step only ($1, no pp_testlog=1)"
     else
-        save_sdtune
+        sdtune_cache && save_sdtune
+        save_panel_swap
     fi
 
     sync
@@ -207,9 +233,9 @@ if [ "${1:-}" = once ]; then
     write_record "${2:-once}"
     exit $?
 fi
-# The logger runs for the record, or on a device with the SD tuning cache on any boot
+# The logger runs for the record, on a device with the SD tuning cache on any boot, or for the panel swap file
 # (start_logger_once starts it for nothing else).
-record_on || sdtune_cache || exit 0
+record_on || sdtune_cache || panel_swap_due || exit 0
 
 # Opened before the first write: a wake-up sent meanwhile stays queued. FIFO data
 # is discarded once the last holder closes it.

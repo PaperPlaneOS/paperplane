@@ -298,6 +298,8 @@ services_timer() {
     due=
     [ -n "$MS" ] && due=$(( MS + FIRST_FRAME_AFTER_T3_MS + WIFI_AFTER_FRAME_MS ))
     sleep_until "$due" 2
+    # After a panel swap (Volume Down held at power-on) its file now, not at the settled record.
+    panel_swap_due && { start_logger_once; wake_logger panel-swap; }
     wifi_timer
     # The settled record. t_settled says when it fired, for the record of a reboot or power-off
     # that came close to it; and a note if one was already under way.

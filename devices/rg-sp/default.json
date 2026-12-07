@@ -2,7 +2,7 @@
   "format": 2,
   "default": {
     "loader": {
-      "variant": "m3e",
+      "variant": "m3f",
       "evidence": "Hardware verified: boots to the menu. The current build: Proposed until its first boot."
     },
     "kernel": {

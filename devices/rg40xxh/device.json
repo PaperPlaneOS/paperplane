@@ -35,13 +35,14 @@
       {
         "name": "v2",
         "table": "firmware/panels/anbernic,rg40xx-v2-panel.panel",
-        "tree": "rg40xxh-v2-hdmi-wifi-gpu.dtb"
+        "tree": "rg40xxh-v2-hdmi-wifi-gpu.dtb",
+        "pe6": "low"
       },
       {
         "name": "original",
         "table": "firmware/panels/anbernic,rg40xx-panel.panel",
         "tree": "rg40xxh-hdmi-wifi-gpu.dtb",
-        "plain_image": true
+        "pe6": "high"
       }
     ]
   },

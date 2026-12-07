@@ -108,15 +108,15 @@
         "height_px": {"type": "integer", "minimum": 1, "maximum": 4096},
         "panels": {
           "type": "array", "minItems": 1,
-          "description": "H700: one device tree per panel version, with the panel's table (a file of the device folder). The plain image boots the default tree (default.json) and carries the trees marked plain_image.",
+          "description": "H700: one device tree per panel version, with the panel's table (a file of the device folder). The plain image boots the default tree (default.json); on a model with two panels that give pe6, every image carries both trees and U-Boot picks one at boot (image/boot/extlinux.py PANEL_LEVELS).",
           "items": {
             "type": "object", "additionalProperties": false, "required": ["name", "table", "tree"],
             "properties": {
               "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,23}$"},
               "table": {"type": "string", "pattern": "^firmware/panels/[A-Za-z0-9][A-Za-z0-9,._-]{0,63}\\.panel$"},
               "tree": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,40}\\.dtb$"},
-              "plain_image": {"type": "boolean",
-                              "description": "The plain image carries this panel's tree too (the default kernel's build), with extlinux/extlinux.conf.<name> naming it and one for the default tree's panel, so a unit with this panel is switched by copying that file over extlinux.conf."}
+              "pe6": {"enum": ["high", "low"],
+                      "description": "The level this panel drives on PE6 once powered (the vendor U-Boot's lcd_type: high = old, low = boe). On both panels of a two-panel model or on none. U-Boot reads PE6 at boot and loads the matching panel's tree, the default tree's panel when the read is unclear, the other one after Volume Down is held at power-on (kept until it is held again); the plain image also carries extlinux/extlinux.conf.<name> per panel, which loads that panel's tree with no read."}
             }
           }
         }
