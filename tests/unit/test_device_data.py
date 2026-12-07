@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 import scratch_data  # noqa: E402
 
 DEVICES = {"a10mini-v4": "rk3326", "r36s": "rk3326", "rg-sp": "h700", "rg34xx": "h700", "rg40xxh": "h700",
-           "rg35xx-plus": "h700", "rg35xx-sp": "h700"}
+           "rg35xx-plus": "h700", "rg35xx-sp": "h700", "rg40xxv": "h700"}
 SCHEMAS = schema.Schemas(os.path.join(ROOT, "schema"))
 
 
@@ -132,7 +132,7 @@ class Facts(unittest.TestCase):
                 self.assertEqual(f["PP_CAP_WIFI_HOST"], "1" if d["wifi"].get("sdio_host_node") else "0")
         # The analog sticks, for the menu (none given: the joypad's own report decides there).
         self.assertEqual({d: devicedata.load(ROOT, d)["facts"]["PP_CAP_STICKS"] for d in DEVICES},
-                         {"a10mini-v4": "0", "r36s": "2", "rg-sp": "0", "rg34xx": "", "rg40xxh": "2", "rg35xx-plus": "0", "rg35xx-sp": "0"})
+                         {"a10mini-v4": "0", "r36s": "2", "rg-sp": "0", "rg34xx": "", "rg40xxh": "2", "rg35xx-plus": "0", "rg35xx-sp": "0", "rg40xxv": "1"})
         one = copy.deepcopy(devicedata.load(ROOT, "rg40xxh")["data"])
         one["capabilities"]["sticks"] = 1
         self.assertEqual(devicedata.facts("rgone", one)["PP_CAP_STICKS"], "1")
@@ -144,7 +144,7 @@ class Facts(unittest.TestCase):
                          ("RG SP", "1800000.gpu", "", "", "", ""))
         self.assertEqual({d: devicedata.load(ROOT, d)["facts"]["PP_TITLE"] for d in DEVICES},
                          {"a10mini-v4": "A10 MINI V4", "r36s": "R36S", "rg-sp": "RG SP", "rg34xx": "RG34XX",
-                          "rg40xxh": "RG40XXH", "rg35xx-plus": "RG35XX PLUS", "rg35xx-sp": "RG35XX SP"})
+                          "rg40xxh": "RG40XXH", "rg35xx-plus": "RG35XX PLUS", "rg35xx-sp": "RG35XX SP", "rg40xxv": "RG40XXV"})
 
     def test_a_wifi_host_goes_with_sdio_wifi(self):
         """A device without Wi-Fi keeps no Wi-Fi host (PP_CAP_WIFI_HOST): refused unless it removes both."""
