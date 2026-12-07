@@ -189,7 +189,8 @@ say "dead-hold [$(st ppsync)]"
 rm -f /r/run/ppnet/held
 # ---- the first start's configuration, the web page, the database on FAT32
 C=$G/PaperPlane/sync/config.xml
-say "config name=$(grep -c 'name="paperplane-rg-sp"' $C) tls=$(grep -c '<gui enabled="true" tls="true"' $C) addr=$(grep -c '<address>0.0.0.0:8384</address>' $C) user=$(grep -c '<user>paperplane</user>' $C) hashed=$(grep -c '<password>\$2' $C) plain=$(grep -c '<password>paperplane' $C) left=$(grep -c '@[A-Z]*@' $C) ignores=$(grep -c '<line>PSP/SYSTEM</line>' $C) states=$(grep -c '<line>PSP/PPSSPP_STATE</line>' $C) keep=$(grep -c '<param key="keep" val="5">' $C) path=$(grep -c 'path="/mnt/games"' $C) global=$(grep -c '<globalAnnounceEnabled>false' $C) relays=$(grep -c '<relaysEnabled>false' $C) ur=$(grep -c '<urAccepted>-1' $C)"
+say "config name=$(grep -c 'name="paperplane-rg-sp"' $C) tls=$(grep -c '<gui enabled="true" tls="true"' $C) addr=$(grep -c '<address>0.0.0.0:8384</address>' $C) user=$(grep -c '<user>paperplane</user>' $C) hashed=$(grep -c '<password>\$2' $C) plain=$(grep -c '<password>paperplane' $C) left=$(grep -c '@[A-Z]*@' $C) keep=$(grep -c '<param key="keep" val="5">' $C) path=$(grep -c 'path="/mnt/games"' $C) global=$(grep -c '<globalAnnounceEnabled>false' $C) relays=$(grep -c '<relaysEnabled>false' $C) ur=$(grep -c '<urAccepted>-1' $C)"
+say "ignore-lines [$(sed -n 's|^            <line>\(.*\)</line>$|\1|p' $C | grep -v '^//' | $B/tr '\n' '|')]"
 say "keys cert=$([ -s $G/PaperPlane/sync/cert.pem ] && echo 1) key=$([ -s $G/PaperPlane/sync/key.pem ] && echo 1)"
 say "ping $("$L/ppsync" rest /rest/system/ping | $B/tr -d ' \n')"
 W="$B/wget -q -T 10 -O /dev/null --no-check-certificate --header Content-Type:application/json"
@@ -266,6 +267,14 @@ say "screen me=$(echo "$S" | grep -c "^me=$ID\$") name=$(echo "$S" | sed -n 's/^
 F=$("$L/ppsync" rest /rest/config/folders/pc-roms)
 i=0; while [ ! -e "$G/Roms _GBA_ _x__y/game.gba" ] && [ $i -lt 100 ]; do sleep 0.2; i=$((i+1)); done
 say "accept rc=$ra path=[$(echo "$F" | sed -n 's|^  "path": "\(.*\)",|\1|p')] keep=$(echo "$F" | grep -c '"keep": "5"') shared=$(echo "$F" | grep -c "\"deviceID\": \"$PCID\"") ignores=$("$L/ppsync" rest '/rest/db/ignores?folder=pc-roms' | grep -c '^    "PSP/SYSTEM"') got=$([ -e "$G/Roms _GBA_ _x__y/game.gba" ] && echo yes || echo no)"
+# a copy in progress (fileops' temporary names, a file and a folder) stays on the device; the finished file is sent
+A="$G/Roms _GBA_ _x__y"
+mkdir -p "$A/.pp-tmp-0000abcd"; echo part >"$A/.pp-tmp-0000abcd/part.gba"; echo part >"$A/.pp-tmp-1111abcd"; echo done >"$A/done.gba"
+"$L/ppsync" scan
+IX=$("$L/ppsync" rest '/rest/db/browse?folder=pc-roms')
+i=0; while [ ! -e /tmp/pc/Roms/done.gba ] && [ $i -lt 100 ]; do sleep 0.2; i=$((i+1)); done
+say "copying indexed=$(echo "$IX" | grep -c 'done\.gba') indexed_tmp=$(echo "$IX" | grep -c '\.pp-tmp-') done=$([ -e /tmp/pc/Roms/done.gba ] && echo yes || echo no) tmp_file=$([ -e /tmp/pc/Roms/.pp-tmp-1111abcd ] && echo yes || echo no) tmp_dir=$([ -e /tmp/pc/Roms/.pp-tmp-0000abcd ] && echo yes || echo no)"
+rm -rf "$A/.pp-tmp-0000abcd" "$A/.pp-tmp-1111abcd"
 S=$(scr)
 say "decline rc=$rd offers=$(echo "$S" | grep -c '^offer|') roms=[$(echo "$S" | grep '^folder|pc-roms|' | cut -d'|' -f3-)]"
 "$L/ppsync" act usual States; ru=$?
@@ -448,8 +457,13 @@ class Services(unittest.TestCase):
         self.assertEqual(self.kv("dead-hold")["state"], "on")
 
     def test_first_start_configuration(self):
-        ones = ("name", "tls", "addr", "user", "hashed", "ignores", "keep", "path", "global", "relays", "ur")
-        self.assertEqual(self.kv("config"), {k: "1" for k in ones} | {"plain": "0", "left": "0", "states": "0"})
+        ones = ("name", "tls", "addr", "user", "hashed", "keep", "path", "global", "relays", "ur")
+        self.assertEqual(self.kv("config"), {k: "1" for k in ones} | {"plain": "0", "left": "0"})
+        # The default ignore patterns for new folders: each device's own settings and caches, copies in progress and
+        # other systems' clutter. PSP states sync like any other.
+        self.assertEqual(self.line("ignore-lines").strip("[]|").split("|"),
+                         ["PSP/SYSTEM", "PORTS/.config", "PORTS/.cache", "(?d).pp-tmp-*", "(?d).DS_Store", "(?d)._*",
+                          "(?d)Thumbs.db", "(?d)desktop.ini"])
         self.assertEqual(self.kv("keys"), {"cert": "1", "key": "1"})
 
     def test_rest_and_the_web_page_login(self):
@@ -474,6 +488,11 @@ class Services(unittest.TestCase):
         self.assertEqual((kv["rc"], kv["keep"], kv["shared"], kv["got"]), ("0", "1", "1", "yes"))
         self.assertGreaterEqual(int(kv["ignores"]), 1)  # the default patterns: each device's own settings stay on it
         self.assertIn("path=[/r/mnt/games/Roms _GBA_ _x__y]", self.line("accept"))
+
+    def test_a_copy_in_progress_stays_on_the_device(self):
+        # Not in the device's index at all (so never offered), and not on the computer when the finished file is.
+        self.assertEqual(self.kv("copying"),
+                         {"indexed": "1", "indexed_tmp": "0", "done": "yes", "tmp_file": "no", "tmp_dir": "no"})
 
     def test_an_offer_declined_is_gone(self):
         kv = self.kv("decline")

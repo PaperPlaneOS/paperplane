@@ -4,6 +4,8 @@ PSP/SYSTEM
 // Ports' settings and caches (their home is Saves/PORTS).
 PORTS/.config
 PORTS/.cache
+// Files and folders still being copied by Files and the file transfer (their temporary names).
+(?d).pp-tmp-*
 (?d).DS_Store
 (?d)._*
 (?d)Thumbs.db
