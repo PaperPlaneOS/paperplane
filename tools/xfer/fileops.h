@@ -14,8 +14,8 @@
  *
  * Protection (pp_fo_protection), by name without case:
  *   FO_READONLY  PaperPlane, at the top, and everything in it. Browse and copy from only.
- *   FO_KEEP      Roms, Bios, Saves and States at the top, and Roms/<each system's folder>: never deleted, moved or
- *                renamed; what is in them is free.
+ *   FO_KEEP      Roms, Bios, Saves, States and Screenshots at the top, and Roms/<each system's folder>: never
+ *                deleted, moved or renamed; what is in them is free.
  *   FO_FREE      everything else.
  *
  * Safe writes: after a free-space check, a copy goes to a hidden temporary name in the destination folder, is

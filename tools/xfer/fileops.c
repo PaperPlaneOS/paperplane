@@ -212,7 +212,7 @@ int pp_fo_within(const char *rel, const char *a)
 
 enum pp_fo_prot pp_fo_protection(const char *rel)
 {
-	static const char *const top[] = { "Roms", "Bios", "Saves", "States" };
+	static const char *const top[] = { "Roms", "Bios", "Saves", "States", "Screenshots" };
 	if (!*rel) return FO_KEEP;
 	if (pp_fo_within(rel, "PaperPlane")) return FO_READONLY;
 	for (size_t i = 0; i < sizeof top / sizeof top[0]; i++) {

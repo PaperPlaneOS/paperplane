@@ -285,8 +285,9 @@ class Behaviour(unittest.TestCase):
     def setUpClass(cls):
         cls.box = Box(size_mb=256)
         b = cls.box
-        b.sh("cd /mnt/games && mkdir -p Roms/GBA Roms/GB Roms/N64 Bios Saves States Inbox PaperPlane/logs PaperPlane/wifi "
-             "PaperPlane/accounts && echo hello > Roms/game.zip && echo log > PaperPlane/logs/menu.txt && "
+        b.sh("cd /mnt/games && mkdir -p Roms/GBA Roms/GB Roms/N64 Bios Saves States Screenshots Inbox PaperPlane/logs "
+             "PaperPlane/wifi PaperPlane/accounts && echo hello > Roms/game.zip && "
+             "echo log > PaperPlane/logs/menu.txt && "
              "echo 'network={ssid=\"home\" psk=\"secret\"}' > PaperPlane/wifi/wpa_supplicant.conf && "
              "echo user > PaperPlane/accounts/screenscraper.txt && echo 'ssid psk' > PaperPlane/wifi-test.txt && sync")
         b.start()
@@ -548,6 +549,8 @@ class Behaviour(unittest.TestCase):
         self.assertEqual(self.c.request("MOVE", "/PaperPlane/logs", headers={"Destination": "/logs"})[0], 403)
         self.assertEqual(self.c.request("DELETE", "/Roms")[0], 403)
         self.assertEqual(self.c.request("DELETE", "/Roms/GBA")[0], 403)
+        self.assertEqual(self.c.request("DELETE", "/Screenshots")[0], 403)
+        self.assertEqual(self.c.request("MOVE", "/screenshots", headers={"Destination": "/Shots"})[0], 403)
         self.assertEqual(self.c.request("LOCK", "/PaperPlane/logs/menu.txt", b"")[0], 403)
         st, _, body = self.c.request("GET", "/PaperPlane/?pp=ls")
         self.assertEqual(json.loads(body)["ro"], 1)
