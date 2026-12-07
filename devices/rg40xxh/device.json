@@ -5,8 +5,10 @@
   "title": "RG40XXH",
   "pins": "manifest/rg40xxh-image-inputs.json",
   "memory": {
-    "type": "lpddr4",
-    "vdd_dram_mv": 1100
+    "vdd_dram_mv": {
+      "lpddr3": 1200,
+      "lpddr4": 1100
+    }
   },
   "input": {
     "joypad": "H700 Gamepad",

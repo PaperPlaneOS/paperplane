@@ -24,7 +24,7 @@
         "path": "projects/ROCKNIX/devices/H700/packages/u-boot-DDR3/sources/configs/anbernic_rg35xx_h700_lpddr3_defconfig",
         "sha256_as_published": "4fdd2c590da281677f2b829be536aebaa4b9f5f15d212513a49914c4f57b3d9b"
       },
-      "note": "the loader's config"
+      "note": "the LPDDR3 suspend stub's config; its DRAM values are the loader's LPDDR3 set (chips/h700/loader/u-boot.fragment)"
     },
     {
       "file": "anbernic_rg35xx_h700_lpddr4_defconfig",
@@ -35,7 +35,7 @@
         "path": "projects/ROCKNIX/devices/H700/packages/u-boot-DDR4/sources/configs/anbernic_rg35xx_h700_lpddr4_defconfig",
         "sha256_as_published": "925cd351932e7efad515fdc95e91f19324a924279e628fe5fb6900bba33ea9a9"
       },
-      "note": "used only to build the LPDDR4 suspend stub that ROCKNIX's BL31 also embeds"
+      "note": "the loader's config (chips/h700/loader/loader.json), and the LPDDR4 suspend stub's"
     }
   ],
   "patches": [

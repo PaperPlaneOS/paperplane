@@ -5,8 +5,10 @@
   "title": "RG SP",
   "pins": "manifest/rg-sp-image-inputs.json",
   "memory": {
-    "type": "lpddr3",
-    "vdd_dram_mv": 1200
+    "vdd_dram_mv": {
+      "lpddr3": 1200,
+      "lpddr4": 1100
+    }
   },
   "display": {
     "backlight_fallback": 80,

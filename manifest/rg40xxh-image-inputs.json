@@ -1,5 +1,5 @@
 {
- "comment": "The Anbernic RG40XXH's (LPDDR4 units) own part of the H700 image builder's pins (tools/build_image.py --device rg40xxh; devices/rg40xxh/device.json \"pins\"): its device files and loader pins file (the LPDDR4 build m3d-l4, the same build the RG34XX takes), its trees and their pairings, and the image prefix. Everything else is chip-wide: chips/h700/chip.json (\"chip\"), merged by load_pins. No default yet (devices/rg40xxh/default.json: a candidate only, loader m3d-l4, kernel h1 and h1/rg40xxh-v2-hdmi-wifi-gpu.dtb, the v2 panel revision): its test kits boot the candidate pair. The LPDDR3 units are another device, devices/rg40xxh-lpddr3, with the same trees but the memory rail. Its memory type and panels (two versions, one tree each) are its data (devices/rg40xxh/device.json memory and display.panels).",
+ "comment": "The Anbernic RG40XXH's own part of the H700 image builder's pins (devices/rg40xxh/device.json \"pins\"); everything else is chip-wide (chips/h700/chip.json, merged by load_pins).",
  "format": 1,
  "chip": "chips/h700/chip.json",
  "image_prefix": "rg40xxh",
@@ -13,8 +13,8 @@
  },
  "loader": {
   "built": {
-   "comment": "The LPDDR4 loader, built here (tools/build_loader_h700.sh m3d-l4) and written at sector 16, zeros after it: the build chips/h700/loader/loader.json makes for lpddr4 memory, pinned in chips/h700/loader/rg34xx-pins.json with its memory type; the builder takes only a bare loader pinned with the device's memory.type (lpddr4).",
-   "pins_file": "chips/h700/loader/rg34xx-pins.json",
+   "comment": "The H700 loader m3e, built here (tools/build_loader_h700.sh) and written at sector 16, zeros after it: one SPL for LPDDR3 and LPDDR4, pinned in chips/h700/loader/pins.json with memory_type detect and each type's rail value; the builder takes only that build, with rail values equal to the device's memory.vdd_dram_mv, and puts each device tree on the card once per memory type.",
+   "pins_file": "chips/h700/loader/pins.json",
    "default_dir": "work/loader-build/h700",
    "file_name": "u-boot-sunxi-with-spl.bin"
   }
@@ -28,7 +28,7 @@
       "h1/rg40xxh-hdmi-wifi-gpu.dtb",
       "h1/rg40xxh-v2-hdmi-wifi-gpu.dtb"
      ],
-     "evidence": "Proposed: not yet booted on LPDDR4."
+     "evidence": "Hardware verified on LPDDR3: boots to the menu. Not yet booted on LPDDR4."
     }
    },
    "device_trees": {
@@ -36,13 +36,13 @@
      "kernels": [
       "h1/Image"
      ],
-     "evidence": "Proposed: not yet booted."
+     "evidence": "Hardware verified on LPDDR3: boots to the menu."
     },
     "h1/rg40xxh-v2-hdmi-wifi-gpu.dtb": {
      "kernels": [
       "h1/Image"
      ],
-     "evidence": "Proposed: not yet booted."
+     "evidence": "Hardware verified on LPDDR3: boots to the menu."
     }
    }
   }

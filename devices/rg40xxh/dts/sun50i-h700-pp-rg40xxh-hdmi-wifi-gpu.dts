@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 /*
- * PaperPlane's device tree for the Anbernic RG40XX H with LPDDR4 memory (H700, no lid, two analog sticks):
- * rg40xxh-hdmi-wifi-gpu.dtb, with the original panel revision's table (sun50i-h700-pp-rg40xxh-v2-hdmi-wifi-gpu.dts
- * has the "v2 panel" revision's). No overlays are applied at boot, so everything the device needs is here. The
- * LPDDR3 units' trees (devices/rg40xxh-lpddr3) include this one and change only the memory rail.
+ * PaperPlane's device tree for the Anbernic RG40XX H (H700, no lid, two analog sticks): rg40xxh-hdmi-wifi-gpu.dtb,
+ * with the original panel revision's table (sun50i-h700-pp-rg40xxh-v2-hdmi-wifi-gpu.dts has the "v2 panel"
+ * revision's). No overlays are applied at boot, so everything the device needs is here.
  *
  * Base: the upstream RG35XX Plus tree, as patched by chips/h700/kernel/patches/. The RG40XX H is that board with its
  * own panel, sticks, stick lights and rumble motor: ROCKNIX's sun50i-h700-anbernic-rg40xx-h.dts (ROCKNIX/distribution
@@ -215,9 +214,11 @@
 };
 
 /*
- * vdd-dram at 1.1 V for LPDDR4, equal to the LPDDR4 loader's SPL value (m3d-l4: CONFIG_AXP_DCDC3_VOLT=1100,
- * ROCKNIX's and mainline U-Boot's LPDDR4 defconfigs). Already the upstream RG35XX 2024 tree's value; stated here so
- * that this file and the image builder's check (the device data's memory.vdd_dram_mv) name the same value.
+ * vdd-dram at 1.1 V, the LPDDR4 value the loader's SPL sets (CONFIG_AXP_DCDC3_VOLT=1100, ROCKNIX's and mainline
+ * U-Boot's LPDDR4 defconfigs). Already the upstream RG35XX 2024 tree's value; stated here so that this file and the
+ * image builder's check (the device data's memory.vdd_dram_mv) name the same value. The model also comes with
+ * LPDDR3: the image builder puts this tree on the card once per memory type, the LPDDR3 file with only these two
+ * values at 1.2 V (image/boot/extlinux.py memory_trees).
  */
 &reg_dcdc3 {
 	regulator-min-microvolt = <1100000>;

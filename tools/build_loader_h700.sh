@@ -1,17 +1,17 @@
 #!/bin/bash
-# Build the Anbernic H700 boot loaders (the RG SP: LPDDR3; the RG34XX: LPDDR4) inside a throwaway arm64 Docker
-# container, with ROCKNIX's recipe (ROCKNIX/distribution 182cb1a618d4).
+# Build the Anbernic H700 boot loader (every H700 device's: LPDDR3 or LPDDR4, the type read from the board's strap at
+# boot) inside a throwaway arm64 Docker container, with ROCKNIX's recipe (ROCKNIX/distribution 182cb1a618d4).
 #
-#   tools/build_loader_h700.sh              # both loaders, each built twice and compared
-#   tools/build_loader_h700.sh m3d          # the RG SP's loader (LPDDR3), built once
-#   tools/build_loader_h700.sh m3d-l4       # the RG34XX's (LPDDR4): the same series on the LPDDR4 defconfig
-#   tools/build_loader_h700.sh check FILE [CONFIG [lpddr3|lpddr4]]
+#   tools/build_loader_h700.sh              # the loader (m3e), built twice and compared
+#   tools/build_loader_h700.sh m3e          # built once
+#   tools/build_loader_h700.sh check FILE [CONFIG]
 #                                          # structure check of any loader file, as data
 #
 # The recipe is chips/h700/loader/loader.json, with the sources and patches in packages/u-boot-sunxi and
 # packages/tf-a: U-Boot with ROCKNIX's patches and defconfigs, TF-A's BL31 with the h700-suspend-stub (MagnominusGit)
 # for both memory types, then the chip's own patches and u-boot.fragment. All patches apply with no fuzz. check
-# compares the built .config with the memory type's values, so an LPDDR3 set never passes as LPDDR4 or back.
+# compares the built .config with both memory types' values (ROCKNIX's LPDDR4 defconfig as the base, its LPDDR3
+# defconfig's as the strap's LPDDR3 set), each type with its own DCDC3 value.
 #
 # Sources come from the download cache (tools/fetch.py) and are built only inside the container (--rm, --network
 # none, name pp-h700-loader-*); nothing else is touched. Build path, time, user, host, TZ and locale are fixed.
@@ -34,10 +34,6 @@ import hashlib, struct, sys
 
 path = sys.argv[1]
 config = sys.argv[2] if len(sys.argv) > 2 else None
-# The memory type the config must have (the variant's: lpddr3 for the RG SP's builds, the default).
-memory = sys.argv[3] if len(sys.argv) > 3 else "lpddr3"
-if memory not in ("lpddr3", "lpddr4"):
-    sys.exit("check: memory type %r is not lpddr3 or lpddr4" % memory)
 data = open(path, "rb").read()
 out = []
 def say(*a):
@@ -185,30 +181,29 @@ if 0 <= i < length:
     say("spl_version_string", data[i:data.index(b"\0", i)].decode("ascii", "replace"))
 
 if config:
+    # LPDDR4: ROCKNIX's anbernic_rg35xx_h700_lpddr4_defconfig, the same as mainline U-Boot's
+    # configs/anbernic_rg35xx_h700_defconfig and the stock RG34XX boot0 header in clock, ODT, DRI, ODT_EN, TPR2 and
+    # TPR10; DCDC3 1100 mV. TPR6/11/12: ROCKNIX's and mainline's.
     want = {
-        "CONFIG_SUNXI_DRAM_H616_LPDDR3": "y", "CONFIG_DRAM_CLK": "672",
-        "CONFIG_AXP_DCDC2_VOLT": "940", "CONFIG_AXP_DCDC3_VOLT": "1200",
-        "CONFIG_DRAM_SUNXI_DX_ODT": "0x06060606", "CONFIG_DRAM_SUNXI_DX_DRI": "0x0d0d0d0d",
-        "CONFIG_DRAM_SUNXI_CA_DRI": "0x1919", "CONFIG_DRAM_SUNXI_ODT_EN": "0x9988eeee",
-        "CONFIG_DRAM_SUNXI_TPR2": "0x1", "CONFIG_DRAM_SUNXI_TPR6": "0x2fb08080",
-        "CONFIG_DRAM_SUNXI_TPR10": "0x402f4489", "CONFIG_DRAM_SUNXI_TPR11": "0x10121013",
-        "CONFIG_DRAM_SUNXI_TPR12": "0x0d0e0d0e", "CONFIG_DRAM_SUNXI_PHY_ADDR_MAP_1": "y",
+        "CONFIG_SUNXI_DRAM_H616_LPDDR4": "y", "CONFIG_DRAM_CLK": "672",
+        "CONFIG_AXP_DCDC2_VOLT": "940", "CONFIG_AXP_DCDC3_VOLT": "1100",
+        "CONFIG_DRAM_SUNXI_DX_ODT": "0x08080808", "CONFIG_DRAM_SUNXI_DX_DRI": "0x0e0e0e0e",
+        "CONFIG_DRAM_SUNXI_CA_DRI": "0x0e0e", "CONFIG_DRAM_SUNXI_ODT_EN": "0x7887bbbb",
+        "CONFIG_DRAM_SUNXI_TPR2": "0x1", "CONFIG_DRAM_SUNXI_TPR6": "0x40808080",
+        "CONFIG_DRAM_SUNXI_TPR10": "0x402f6633", "CONFIG_DRAM_SUNXI_TPR11": "0x1b1f1e1c",
+        "CONFIG_DRAM_SUNXI_TPR12": "0x06060606", "CONFIG_DRAM_SUNXI_PHY_ADDR_MAP_1": "y",
         "CONFIG_MACH_SUN50I_H616": "y", "CONFIG_BOOTDELAY": "0",
     }
-    if memory != "lpddr3":
-        # LPDDR4 (the RG34XX): ROCKNIX's anbernic_rg35xx_h700_lpddr4_defconfig, the same as mainline U-Boot's
-        # configs/anbernic_rg35xx_h700_defconfig and the stock RG34XX boot0 header in clock, ODT, DRI, ODT_EN, TPR2
-        # and TPR10; DCDC3 1100 mV (LPDDR4 keeps 1.1 V, never the RG SP's 1.2 V). TPR6/11/12: ROCKNIX's
-        # and mainline's.
-        del want["CONFIG_SUNXI_DRAM_H616_LPDDR3"]
-        want.update({
-            "CONFIG_SUNXI_DRAM_H616_LPDDR4": "y", "CONFIG_AXP_DCDC3_VOLT": "1100",
-            "CONFIG_DRAM_SUNXI_DX_ODT": "0x08080808", "CONFIG_DRAM_SUNXI_DX_DRI": "0x0e0e0e0e",
-            "CONFIG_DRAM_SUNXI_CA_DRI": "0x0e0e", "CONFIG_DRAM_SUNXI_ODT_EN": "0x7887bbbb",
-            "CONFIG_DRAM_SUNXI_TPR6": "0x40808080", "CONFIG_DRAM_SUNXI_TPR10": "0x402f6633",
-            "CONFIG_DRAM_SUNXI_TPR11": "0x1b1f1e1c", "CONFIG_DRAM_SUNXI_TPR12": "0x06060606",
-        })
-    say("memory_type_checked", memory)
+    # LPDDR3, when the strap selects it (patch 2013): ROCKNIX's anbernic_rg35xx_h700_lpddr3_defconfig key for key
+    # (its clock and TPR2 are LPDDR4's), DCDC3 1200 mV; every board with the strap has 1 GiB.
+    want.update({
+        "CONFIG_SUNXI_DRAM_H616_STRAP": "y",
+        "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DX_ODT": "0x06060606", "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DX_DRI": "0x0d0d0d0d",
+        "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_CA_DRI": "0x1919", "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_ODT_EN": "0x9988eeee",
+        "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR6": "0x2fb08080", "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR10": "0x402f4489",
+        "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR11": "0x10121013", "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR12": "0x0d0e0d0e",
+        "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DCDC3_VOLT": "1200", "CONFIG_SUNXI_DRAM_STRAP_SIZE_MB": "1024",
+    })
     have = {}
     for line in open(config):
         if line.startswith("CONFIG_") and "=" in line:
@@ -219,9 +214,13 @@ if config:
         say("config", k, have.get(k), "rocknix", v, "same" if ok else "DIFFERENT")
         if not ok:
             bad.append("config %s is %s, wanted %s" % (k, have.get(k), v))
-    other = "CONFIG_SUNXI_DRAM_H616_LPDDR4" if memory == "lpddr3" else "CONFIG_SUNXI_DRAM_H616_LPDDR3"
-    if have.get(other) == "y":
-        bad.append("config %s=y on a %s loader" % (other, memory))
+    if have.get("CONFIG_SUNXI_DRAM_H616_LPDDR3") == "y":
+        bad.append("config CONFIG_SUNXI_DRAM_H616_LPDDR3=y: LPDDR3 is the strap's set, not the build's type")
+    # A failed training panics, and only a panic that resets (no PANIC_HANG, no SPL SYSRESET: arch/arm/lib/reset.c's
+    # reset_misc) reaches the power-off.
+    for k in ("CONFIG_PANIC_HANG", "CONFIG_SPL_SYSRESET"):
+        if have.get(k) == "y":
+            bad.append("config %s=y: a failed training would not power off" % k)
     for k in ("CONFIG_SUNXI_DRAM_H616_LPDDR4", "CONFIG_SUNXI_DRAM_H616_LPDDR3", "CONFIG_SUNXI_DRAM_H616_DDR3_1333",
               "CONFIG_AXP_DCDC1_VOLT"):
         say("config", k, have.get(k, "(not set)"))
@@ -241,7 +240,7 @@ fi
 
 RECIPE="$ROOT/chips/h700/loader/loader.json"
 # recipe <query>: a value of the recipe (python3 -I, the JSON read as data).
-#   loaders | loader <name> <memory|defconfig> | source <u-boot|tf-a|suspend-stub> <url|sha256|saved_as|unpacks_to>
+#   loaders | loader <name> defconfig | source <u-boot|tf-a|suspend-stub> <url|sha256|saved_as|unpacks_to>
 #   | tf_a_args | fit_align | series
 recipe() {
   python3 -I - "$ROOT" "$@" <<'PY'
@@ -285,7 +284,7 @@ if [ "$WHAT" = all ]; then
 elif [[ " $ALL_LOADERS " == *" $WHAT "* ]]; then
   VARIANTS=("$WHAT"); REPRO="${REPRO:-0}"
 else
-  echo "usage: $0 [all|${ALL_LOADERS// /|}|check FILE [CONFIG [TYPE]]]" >&2; exit 2
+  echo "usage: $0 [all|${ALL_LOADERS// /|}|check FILE [CONFIG]]" >&2; exit 2
 fi
 
 # Pins: the recipe's (ROCKNIX's for U-Boot, TF-A and the stub).
@@ -402,7 +401,7 @@ echo "== TF-A extra make words: ${TFA_ARGS[*]:-(none)}"
 cp "/build/$TFA_DIR/build/sun50i_h616/release/bl31.bin" /build/bl31.bin
 cp "/build/$TFA_DIR/build/sun50i_h616/release/bl31/bl31.elf" /out/bl31.elf  # analysis only
 
-# The chip's series goes in only now, so the stubs are the same for every loader.
+# The chip's series goes in only now, so the stubs do not depend on it.
 for p in /chip/*.patch; do apply "$UBOOT_DIR" "$p"; done
 FRAGMENTS=(/u-boot.fragment)
 if find "$UBOOT_DIR" -name '*.rej' -o -name '*.orig' | grep -q .; then
@@ -480,7 +479,7 @@ INNER
   CURRENT=""
   (cd "$out" && shasum -a 256 u-boot-sunxi-with-spl.bin .config bl31.bin suspend_stub_lpddr3.bin \
      suspend_stub_lpddr4.bin sunxi-spl.bin u-boot.dtb u-boot u-boot-spl > sha256)
-  check_loader "$out/u-boot-sunxi-with-spl.bin" "$out/.config" "$(recipe loader "$variant" memory)" | tee "$out/check.txt"
+  check_loader "$out/u-boot-sunxi-with-spl.bin" "$out/.config" | tee "$out/check.txt"
 }
 
 ensure_image

@@ -13,8 +13,8 @@
  },
  "loader": {
   "built": {
-   "comment": "The RG34XX's loader, built here (tools/build_loader_h700.sh m3d-l4) and written at sector 16, zeros after it. Pinned with their memory type in chips/h700/loader/rg34xx-pins.json; the builder takes only a build pinned with the device's memory.type (lpddr4).",
-   "pins_file": "chips/h700/loader/rg34xx-pins.json",
+   "comment": "The H700 loader m3e, built here (tools/build_loader_h700.sh) and written at sector 16, zeros after it: one SPL for LPDDR3 and LPDDR4, pinned in chips/h700/loader/pins.json with memory_type detect and each type's rail value; the builder takes only that build, with rail values equal to the device's memory.vdd_dram_mv, and puts each device tree on the card once per memory type.",
+   "pins_file": "chips/h700/loader/pins.json",
    "default_dir": "work/loader-build/h700",
    "file_name": "u-boot-sunxi-with-spl.bin"
   }

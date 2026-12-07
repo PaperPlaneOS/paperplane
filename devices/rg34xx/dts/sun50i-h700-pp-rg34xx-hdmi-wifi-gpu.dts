@@ -43,10 +43,12 @@
 };
 
 /*
- * vdd-dram at 1.1 V for LPDDR4, equal to the RG34XX loader's SPL value
- * (m3d-l4: CONFIG_AXP_DCDC3_VOLT=1100, ROCKNIX's and mainline U-Boot's LPDDR4 defconfigs).
+ * vdd-dram at 1.1 V, the LPDDR4 value the loader's SPL sets
+ * (CONFIG_AXP_DCDC3_VOLT=1100, ROCKNIX's and mainline U-Boot's LPDDR4 defconfigs).
  * Already the upstream RG35XX 2024 tree's value; stated here so that this file and the image
- * builder's check (the device data's memory.vdd_dram_mv) name the same value.
+ * builder's check (the device data's memory.vdd_dram_mv) name the same value. The image
+ * builder puts this tree on the card once per memory type, the LPDDR3 file with only these two
+ * values at 1.2 V (image/boot/extlinux.py memory_trees).
  */
 &reg_dcdc3 {
 	regulator-min-microvolt = <1100000>;

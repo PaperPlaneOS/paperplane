@@ -1,7 +1,7 @@
 {
-  "note": "The H700 LPDDR3 boot loader's outputs, as built (records): the RG SP's, also taken by the LPDDR3 RG40XXH (devices/rg40xxh-lpddr3). Read by image/boot/extlinux.py (every key that starts with 'outputs': the default loader's file must be its build, by hash and size; memory_type is what the image builder compares with the device data's memory.type, check_loader_memory). The recipe is chips/h700/loader/loader.json, with packages/u-boot-sunxi/package.json and packages/tf-a/package.json. m3d is the RG SP's default loader (devices/rg-sp/default.json), built by tools/build_loader_h700.sh m3d. Outputs of a build: work/loader-build/h700/pins.json.",
+  "note": "The H700 boot loader's outputs, as built (records): m3e, every H700 device's loader (devices/*/default.json). Read by image/boot/extlinux.py (every key that starts with 'outputs': the default loader's file must be its build, by hash and size). memory_type detect: one SPL for LPDDR3 and LPDDR4, the type read from the board's strap at boot; vdd_dram_mv_<type> is the DCDC3 value SPL sets for each type, which the image builder compares with the device data's memory.vdd_dram_mv and each device tree on the card (check_loader_memory, memory_trees). The recipe is chips/h700/loader/loader.json, with packages/u-boot-sunxi/package.json and packages/tf-a/package.json; built by tools/build_loader_h700.sh. Outputs of a build: work/loader-build/h700/pins.json.",
   "outputs": {
-    "m3d": {
+    "m3e": {
       "u-boot-sunxi-with-spl.bin": {},
       ".config": {},
       "bl31.bin": {},
@@ -9,10 +9,14 @@
       "suspend_stub_lpddr4.bin": {},
       "sunxi-spl.bin": {},
       "u-boot.dtb": {},
-      "memory_type": "lpddr3",
+      "u-boot": {},
+      "u-boot-spl": {},
+      "memory_type": "detect",
+      "vdd_dram_mv_lpddr3": 1200,
+      "vdd_dram_mv_lpddr4": 1100,
       "built_twice_identical": true,
       "tf_a_extra": "LOG_LEVEL=10"
     },
-    "note": "m3d: the RG SP's default loader. Its .config has # CONFIG_REGULATOR_AXP is not set: U-Boot proper does not set the AXP717's rails, so SPL's values hold until Linux. Memory map: chips/h700/chip.json device_defaults.boot.u_boot_memory.by_loader.m3d."
+    "note": "m3e: each memory type's DRAM settings, PHY table and timing code in SPL are byte-identical to the per-type loaders' it replaced (m3d for LPDDR3, m3d-l4 for LPDDR4), and BL31, both suspend stubs and u-boot.dtb are their bytes. Its .config has # CONFIG_REGULATOR_AXP is not set: U-Boot proper does not set the AXP717's rails, so SPL's values hold until Linux. Memory map: chips/h700/chip.json device_defaults.boot.u_boot_memory.by_loader.m3e."
   }
 }

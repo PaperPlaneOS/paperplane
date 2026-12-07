@@ -24,7 +24,7 @@
 #   SEED                    the files to seed from (default ~/.cache/paperplane/sha256)
 #   MENU_VERSION            the version pp-menu reports (default git describe)
 #   MEDIA_VERSION           the version pp-media reports (default git describe)
-#   DEVICES                 the images to build (default a10mini-v4 r36s rg-sp rg34xx rg40xxh-lpddr3)
+#   DEVICES                 the images to build (default a10mini-v4 r36s rg-sp rg34xx rg40xxh)
 # Needs what README.md "Build" lists and, for the menu's theme, its build_theme.py's libraries. Writes only under DIR
 # (and Docker's containers, all --rm), never to a card or a device.
 set -eu
@@ -60,7 +60,7 @@ fi
 PP_REPO=${PP_REPO:-$HERE}
 MENU_REPO=${MENU_REPO:-$HERE/../paperplane-menu}
 SEED=${SEED:-$HOME/.cache/paperplane/sha256}
-DEVICES=${DEVICES:-a10mini-v4 r36s rg-sp rg34xx rg40xxh-lpddr3}
+DEVICES=${DEVICES:-a10mini-v4 r36s rg-sp rg34xx rg40xxh}
 
 mkdir -p "$D"
 D=$(CDPATH='' cd -- "$D" && pwd)

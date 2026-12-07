@@ -46,8 +46,10 @@
 /*
  * vdd-dram at 1.2 V for LPDDR3, as ROCKNIX's overlay
  * sun50i-h700-anbernic-rg35xx-2024-ddr3.dts at 182cb1a and ROCKNIX's LPDDR3 SPL
- * (anbernic_rg35xx_h700_lpddr3_defconfig) set it. The upstream board tree's
- * 1.1 V is for LPDDR4 units.
+ * (anbernic_rg35xx_h700_lpddr3_defconfig) set it, and so does the loader's SPL
+ * for LPDDR3. The upstream board tree's 1.1 V is for LPDDR4 units: the image
+ * builder puts this tree on the card once per memory type, the LPDDR4 file with
+ * only these two values at 1.1 V (image/boot/extlinux.py memory_trees).
  */
 &reg_dcdc3 {
 	regulator-min-microvolt = <1200000>;

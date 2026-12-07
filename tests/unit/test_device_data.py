@@ -22,8 +22,7 @@ from image import common, devicedata, schema  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 import scratch_data  # noqa: E402
 
-DEVICES = {"a10mini-v4": "rk3326", "r36s": "rk3326", "rg-sp": "h700", "rg34xx": "h700", "rg40xxh": "h700",
-           "rg40xxh-lpddr3": "h700"}
+DEVICES = {"a10mini-v4": "rk3326", "r36s": "rk3326", "rg-sp": "h700", "rg34xx": "h700", "rg40xxh": "h700"}
 SCHEMAS = schema.Schemas(os.path.join(ROOT, "schema"))
 
 
@@ -83,7 +82,7 @@ class Differences(unittest.TestCase):
                        "wireless.usb_id", "wireless.firmware_files", "boot_files"},
             # The H700 stick models' gamepad is another input device (the joypad driver: its name, its identity, L3, R3
             # and the four axes).
-            "h700": {"name", "title", "memory.type", "memory.vdd_dram_mv", "display.panels", "display.width_px",
+            "h700": {"name", "title", "display.panels", "display.width_px",
                      "capabilities.lid",
                      "capabilities.sticks", "capabilities.rumble", "input.joypad", "input.gamepad.vendor",
                      "input.gamepad.product", "input.gamepad.buttons.leftstick", "input.gamepad.buttons.rightstick",
@@ -107,7 +106,7 @@ class Differences(unittest.TestCase):
         """The RG34XX's three regulators for every H700 device (the RG SP's tree has the same names)."""
         self.assertEqual(read("chips", "h700", "chip.json")["device_defaults"]["record"]["regulators"],
                          ["vdd-dram", "vdd-gpu-sys", "vdd-cpu"])
-        for device in ("rg-sp", "rg34xx", "rg40xxh", "rg40xxh-lpddr3"):
+        for device in ("rg-sp", "rg34xx", "rg40xxh"):
             self.assertNotIn("record", read("devices", device, "device.json"))
 
 
@@ -137,7 +136,7 @@ class Facts(unittest.TestCase):
                          ("RG SP", "1800000.gpu", "", "", "", ""))
         self.assertEqual({d: devicedata.load(ROOT, d)["facts"]["PP_TITLE"] for d in DEVICES},
                          {"a10mini-v4": "A10 MINI V4", "r36s": "R36S", "rg-sp": "RG SP", "rg34xx": "RG34XX",
-                          "rg40xxh": "RG40XXH", "rg40xxh-lpddr3": "RG40XXH"})
+                          "rg40xxh": "RG40XXH"})
 
     def test_a_wifi_host_goes_with_sdio_wifi(self):
         """A device without Wi-Fi keeps no Wi-Fi host (PP_CAP_WIFI_HOST): refused unless it removes both."""

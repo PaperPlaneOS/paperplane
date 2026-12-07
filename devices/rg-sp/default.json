@@ -2,19 +2,19 @@
   "format": 2,
   "default": {
     "loader": {
-      "variant": "m3d",
-      "evidence": "Hardware verified"
+      "variant": "m3e",
+      "evidence": "Hardware verified: boots to the menu. The current build: Proposed until its first boot."
     },
     "kernel": {
       "name": "h1",
       "file": "h1/Image.lz4",
       "format": "lz4",
       "unpacks_to": "h1/Image",
-      "evidence": "Hardware verified"
+      "evidence": "Hardware verified: boots to the menu."
     },
     "device_tree": {
       "file": "h1/rg-sp-hdmi-wifi-gpu.dtb",
-      "evidence": "Hardware verified"
+      "evidence": "Hardware verified: boots to the menu."
     }
   },
   "candidate": null

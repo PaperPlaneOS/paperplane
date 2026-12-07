@@ -52,11 +52,16 @@
     "hex16": {"type": "string", "pattern": "^0x[0-9a-f]{4}$"},
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "memory": {
-      "type": "object", "additionalProperties": false, "required": ["type", "vdd_dram_mv"],
+      "type": "object", "additionalProperties": false, "required": ["vdd_dram_mv"],
       "properties": {
-        "type": {"enum": ["lpddr3", "lpddr4"], "description": "One memory type per device (its loader is built for it)."},
-        "vdd_dram_mv": {"type": "integer", "minimum": 500, "maximum": 2000,
-                        "description": "The memory rail the device's tree must set (a check of the tree, never a setting)."}
+        "vdd_dram_mv": {
+          "type": "object", "additionalProperties": false, "required": ["lpddr3", "lpddr4"],
+          "description": "The memory rail for each memory type the loader detects, in mV: the value each type's device tree must set (a check of the trees and the loader's pin, never a setting).",
+          "properties": {
+            "lpddr3": {"type": "integer", "minimum": 500, "maximum": 2000},
+            "lpddr4": {"type": "integer", "minimum": 500, "maximum": 2000}
+          }
+        }
       }
     },
     "input": {

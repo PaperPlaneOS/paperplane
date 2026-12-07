@@ -6,7 +6,7 @@
 #   tools/make_image.sh                        asks what to build (the A10 Mini V4)
 #   tools/make_image.sh [--device NAME] KIND [--rebuild quick|full|none] [--frontend DIR] [--test KIT] [--out DIR] [--verify]
 #
-# --device: a folder of devices/ (a10mini-v4, the default; r36s, rg-sp, rg34xx, rg40xxh, rg40xxh-lpddr3), first or among
+# --device: a folder of devices/ (a10mini-v4, the default; r36s, rg-sp, rg34xx, rg40xxh), first or among
 # the options.
 #
 # KIND:

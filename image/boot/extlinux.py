@@ -49,6 +49,14 @@ inside = common.inside
 DEVICE_PART_KEYS = {"comment", "format", CHIP_KEY, "image_prefix", "device", "loader", "entry_args", "kernel", "games",
                     "wireless", "bluetooth"}
 MEMORY_TYPES = ("lpddr3", "lpddr4")
+# Every H700 loader detects the memory type at boot from the board's strap (memory_type "detect" in its pin), trains
+# it and sets that type's rail (its pin's vdd_dram_mv_<type>), and U-Boot proper sets $memory_type from the type it
+# trained. So every card carries each device tree once per type, <tree>-<type>.dtb: the tree as built for the type
+# whose rail it states, and for the other type the same blob with only vdd-dram's minimum and maximum set to that
+# type's value (memory_trees); each is checked against its type's value (check_dtb). extlinux's FDT path names the
+# variable, so U-Boot loads only the tree of the type it trained, and with no such file it boots none.
+MEMORY_DETECT = "detect"
+FDT_MEMORY_TYPE = "${memory_type}"
 # The device's panel versions (its data's display.panels): one tree each, built from devices/<device>/dts/<TREE_PREFIX>
 # <tree>.dts (tools/build_kernel.sh), its panel table a file of the device's firmware/panels/ (check_panels).
 PANEL_KEYS = {"name", "table", "tree"}
@@ -140,7 +148,7 @@ SZ_2M = 0x200000
 def check_device_part(part: dict, where: str) -> None:
     """The device part's own keys: chip (the chip-wide pins file), image_prefix, device, loader.built (the device's
     loader pins file). Anything else it holds merges into the chip part's sections (kernel, games, wireless,
-    bluetooth). The memory type and the panels are the device's data (device.json memory and display.panels)."""
+    bluetooth). The memory rails and the panels are the device's data (device.json memory and display.panels)."""
     extra = sorted(set(part) - DEVICE_PART_KEYS)
     if extra:
         raise BuildError(f"{where}: {', '.join(extra)}: not a key of a device part "
@@ -194,12 +202,11 @@ def load_device_record(pins: dict) -> dict:
     formats = record.get("kernel_formats") or []
     if not isinstance(formats, list) or not set(formats) <= set(KERNEL_FORMATS) or "raw" not in formats:
         raise BuildError(f"{where}: kernel_formats must name raw and only {KERNEL_FORMATS}")
-    memory = data["data"].get("memory") or {}
-    if memory.get("type") not in MEMORY_TYPES:
-        raise BuildError(f"{data['where']}: memory.type must be one of {', '.join(MEMORY_TYPES)}: one memory type per "
-                         "device (a model with another memory type is another device, with its own loader)")
-    if not isinstance(memory.get("vdd_dram_mv"), int):
-        raise BuildError(f"{data['where']}: memory.vdd_dram_mv must be a number")
+    rails = (data["data"].get("memory") or {}).get("vdd_dram_mv")
+    if not (isinstance(rails, dict) and sorted(rails) == sorted(MEMORY_TYPES)
+            and all(isinstance(v, int) and v > 0 for v in rails.values()) and len(set(rails.values())) == len(rails)):
+        raise BuildError(f"{data['where']}: memory.vdd_dram_mv must give each memory type ({', '.join(MEMORY_TYPES)}) "
+                         "its own rail value in mV: the loader detects the type at boot")
     bl31 = record.get("bl31_reserved")
     if not (isinstance(bl31, list) and len(bl31) == 2):
         raise BuildError(f"{where}: bl31_reserved must be [start, end]")
@@ -231,11 +238,9 @@ def load_device_record(pins: dict) -> dict:
         # Words for the image's own scripts on an entry (pp_testlog=1), each with why, evidence and the kernel
         # config symbols it needs. build() checks a script reads it.
         "overlay_args": testkit.check_overlay_args(pins.get("overlay_args"), f"{MANIFEST}: overlay_args"),
-        # The memory rail the device's trees must set, in microvolts (a check, never a setting).
-        "vdd_dram": memory["vdd_dram_mv"] * 1000,
-        # The memory type the device declares (device.json memory.type): its card takes only a loader build of the
-        # same memory type (check_loader_memory).
-        "memory_type": memory["type"],
+        # The memory rail of each memory type, in microvolts (device.json memory.vdd_dram_mv): what the loader's pin
+        # and each type's tree must state (check_loader_memory, memory_trees; a check, never a setting).
+        "vdd_dram_by_type": {kind: rails[kind] * 1000 for kind in MEMORY_TYPES},
         "data_where": data["where"],
         "name": data["data"]["name"],
         "panels": data["data"].get("display", {}).get("panels"),
@@ -707,7 +712,8 @@ def load_built_loader_pins(pins: dict) -> dict:
                 raise BuildError(f"{path}: loader variant {variant} is pinned twice, with different hashes "
                                  f"({found[variant]['set']} and {pin_set})")
             found.setdefault(variant, dict({"sha256": item["sha256"], "size": item.get("size"), "set": pin_set},
-                                           **({"memory_type": files["memory_type"]} if "memory_type" in files else {})))
+                                           **{k: files[k] for k in ("memory_type",) + tuple(
+                                               f"vdd_dram_mv_{t}" for t in MEMORY_TYPES) if k in files}))
     return found
 
 
@@ -741,25 +747,30 @@ def read_bare_loader(path: str, pins: dict) -> dict:
             "pinned_in": pinned_in, "pins_file": pins_file, "egon": egon}
 
 
-def check_loader_memory(loader: dict, device: dict, pins: dict) -> None:
-    """The builders refuse a memory type mismatch: a device whose loader pins file
-    labels its builds with a memory type (chips/h700/loader/rg34xx-pins.json: lpddr4) takes only a bare loader that is
-    a pinned build of the device's memory type (device.json memory.type), so another memory type's training and rail
-    never reach its card. A pins file with no label (chips/h700/loader/pins.json: the RG SP's builds, LPDDR3 by its
-    note) is the device's own memory type's."""
-    want = device.get("memory_type")
-    if want is None:
-        return
-    built = load_built_loader_pins(pins)
-    if not any("memory_type" in item for item in built.values()):
-        return
-    if loader["kind"] != "bare" or loader.get("variant") is None:
-        raise BuildError(f"loader: {device['data_where']} declares {want} memory: only a loader build pinned with "
-                         f"memory_type {want} goes on its card, not {loader.get('file_sha256', loader['range_sha256'])[:12]}")
-    have = built[loader["variant"]].get("memory_type")
-    if have != want:
-        raise BuildError(f"loader: {loader['variant']} is pinned for {have or 'no'} memory type, and "
-                         f"{device['data_where']} declares {want}")
+def check_loader_memory(loader: dict, device: dict, pins: dict) -> dict:
+    """The loader's rail value for each memory type, {type: uV}. Every H700 loader detects the memory type
+    (MEMORY_DETECT): the card takes only a bare loader pinned with memory_type detect and, for each type, a
+    vdd_dram_mv_<type> equal to the device's memory.vdd_dram_mv, so no tree on the card states another rail than the
+    one SPL sets for its type."""
+    variant = loader.get("variant") if loader["kind"] == "bare" else None
+    item = load_built_loader_pins(pins).get(variant) if variant else None
+    if item is None:
+        raise BuildError(f"loader: only a loader build pinned in {loader.get('pins_file') or 'the loader pins file'} "
+                         f"goes on the card (its pin states each memory type's rail), not "
+                         f"{(loader.get('file_sha256') or loader.get('range_sha256') or '?')[:12]}")
+    if item.get("memory_type") != MEMORY_DETECT:
+        raise BuildError(f"loader: {variant} is pinned with memory_type {item.get('memory_type')}, not "
+                         f"{MEMORY_DETECT}: every H700 loader detects the memory type at boot")
+    rails = {}
+    for kind in MEMORY_TYPES:
+        mv = item.get(f"vdd_dram_mv_{kind}")
+        if not isinstance(mv, int) or mv <= 0:
+            raise BuildError(f"loader: {variant} detects the memory type, and its pin has no vdd_dram_mv_{kind}")
+        if mv * 1000 != device["vdd_dram_by_type"][kind]:
+            raise BuildError(f"loader: {variant} sets {mv} mV for {kind}, and {device['data_where']} "
+                             f"memory.vdd_dram_mv.{kind} says {device['vdd_dram_by_type'][kind] // 1000} mV")
+        rails[kind] = mv * 1000
+    return rails
 
 
 def loader_conf(loader: dict) -> str:
@@ -963,30 +974,36 @@ def fdt_string(blob: bytes, props: dict, name: str):
     return blob[offset:offset + length].rstrip(b"\0").decode("ascii", "replace")
 
 
+def dtb_vdd_dram(blob: bytes, nodes: list = None) -> tuple:
+    """(node path, (minimum, maximum) in uV) of the one regulator named vdd-dram, each one cell."""
+    nodes = common.fdt_nodes(blob) if nodes is None else nodes
+    dram = [(path, props) for path, props in nodes if fdt_string(blob, props, "regulator-name") == "vdd-dram"]
+    if len(dram) != 1:
+        raise BuildError(f"DTB: {len(dram)} regulators named vdd-dram, expected one")
+    path, props = dram[0]
+    values = []
+    for name in ("regulator-min-microvolt", "regulator-max-microvolt"):
+        cells = common.fdt_cells(blob, props, name, path)
+        if len(cells) != 1:
+            raise BuildError(f"DTB: {path} {name} is not one cell")
+        values.append(cells[0])
+    return path, tuple(values)
+
+
 def check_dtb(blob: bytes, device: dict) -> dict:
-    """vdd-dram fixed at the record's voltage and the BL31 range reserved with no-map, read from the
-    blob with the V4's FDT walker (common.py, no dtc)."""
+    """vdd-dram fixed at device["vdd_dram"] (one memory type's rail) and the BL31 range reserved with no-map, read
+    from the blob with the V4's FDT walker (common.py, no dtc)."""
     if len(blob) < 40 or struct.unpack(">I", blob[:4])[0] != 0xD00DFEED:
         raise BuildError("DTB: not a device tree blob")
     if struct.unpack(">I", blob[4:8])[0] != len(blob):
         raise BuildError("DTB: totalsize is not the file's size")
     nodes = common.fdt_nodes(blob)
     by_path = dict(nodes)
-    dram = [(path, props) for path, props in nodes if fdt_string(blob, props, "regulator-name") == "vdd-dram"]
-    if len(dram) != 1:
-        raise BuildError(f"DTB: {len(dram)} regulators named vdd-dram, expected one")
-    path, props = dram[0]
+    path, values = dtb_vdd_dram(blob, nodes)
     want = device["vdd_dram"]
-    values = {}
-    for name in ("regulator-min-microvolt", "regulator-max-microvolt"):
-        cells = common.fdt_cells(blob, props, name, path)
-        if len(cells) != 1:
-            raise BuildError(f"DTB: {path} {name} is not one cell")
-        values[name] = cells[0]
-    if values != {"regulator-min-microvolt": want, "regulator-max-microvolt": want}:
-        raise BuildError(f"DTB: vdd-dram ({path}) is {values['regulator-min-microvolt']}-"
-                         f"{values['regulator-max-microvolt']} uV, not {want}-{want}: the device's memory rail is "
-                         f"{want} uV ({device.get('data_where', device['where'])} memory.vdd_dram_mv)")
+    if values != (want, want):
+        raise BuildError(f"DTB: vdd-dram ({path}) is {values[0]}-{values[1]} uV, not {want}-{want}: the memory rail "
+                         f"of its type is {want} uV ({device.get('data_where', device['where'])} memory.vdd_dram_mv)")
     start, end = device["bl31"]
     rsv = by_path.get("/reserved-memory")
     if rsv is None:
@@ -1017,6 +1034,64 @@ def check_dtb(blob: bytes, device: dict) -> dict:
             "bl31_reserved": [{"node": c, "no_map": n, "start": hex(b), "end": hex(b + s)} for c, n, b, s in covering]}
 
 
+def tree_memory_type(blob: bytes, device: dict) -> str:
+    """The memory type whose rail the tree states: vdd-dram's minimum and maximum both that type's value."""
+    if len(blob) < 40 or struct.unpack(">I", blob[:4])[0] != 0xD00DFEED:
+        raise BuildError("DTB: not a device tree blob")
+    path, values = dtb_vdd_dram(blob)
+    found = [kind for kind, uv in device["vdd_dram_by_type"].items() if values == (uv, uv)]
+    if not found:
+        rails = ", ".join(f"{kind} {uv}" for kind, uv in device["vdd_dram_by_type"].items())
+        raise BuildError(f"DTB: vdd-dram ({path}) is {values[0]}-{values[1]} uV, no memory type's rail "
+                         f"({device['data_where']} memory.vdd_dram_mv: {rails} uV)")
+    return found[0]
+
+
+def vdd_dram_twin(blob: bytes, microvolt: int) -> bytes:
+    """The same device tree with vdd-dram's minimum and maximum (one cell each) set to microvolt, in place: no other
+    byte changes (checked)."""
+    nodes = common.fdt_nodes(blob)
+    dram = [props for _path, props in nodes if fdt_string(blob, props, "regulator-name") == "vdd-dram"]
+    if len(dram) != 1:
+        raise BuildError(f"DTB: {len(dram)} regulators named vdd-dram, expected one")
+    out = bytearray(blob)
+    places = []
+    for name in ("regulator-min-microvolt", "regulator-max-microvolt"):
+        offset, length = dram[0].get(name, (None, None))
+        if length != 4:
+            raise BuildError(f"DTB: vdd-dram {name} is not one cell")
+        out[offset:offset + 4] = struct.pack(">I", microvolt)
+        places.append(offset)
+    if any(a != b for i, (a, b) in enumerate(zip(blob, out)) if not any(p <= i < p + 4 for p in places)):
+        raise BuildError("DTB: the vdd-dram twin differs outside the two values")
+    return bytes(out)
+
+
+def memory_trees(name: str, tree: dict, device: dict, pins: dict) -> dict:
+    """One device tree's files on BOOT (MEMORY_DETECT above): {file: {memory_type, blob, report}}, the type whose rail
+    the tree states with the tree's own bytes, the other with vdd_dram_twin; each checked with check_dtb at its type's
+    rail. The extlinux FDT path for them goes in tree["fdt"]."""
+    stem = name[:-len(".dtb")]
+    out = {}
+    for kind in MEMORY_TYPES:
+        file = f"{stem}-{kind}.dtb"
+        if not BOOT_FILE_NAME.fullmatch(file):
+            raise BuildError(f"{name}: {file} is not a usable BOOT file name (too long?)")
+        uv = device["vdd_dram_by_type"][kind]
+        own = kind == tree["memory_type"]
+        blob = tree["blob"] if own else vdd_dram_twin(tree["blob"], uv)
+        try:
+            report = check_dtb(blob, dict(device, vdd_dram=uv))
+        except BuildError as exc:
+            raise BuildError(f"{file} ({kind}): {exc}")
+        report.update(memory_type=kind, made="the tree as built" if own else
+                      f"{name} with only vdd-dram's minimum and maximum set to {uv} uV",
+                      pinned_as=pinned_names(pins, report["sha256"]))
+        out[file] = {"memory_type": kind, "blob": blob, "report": report}
+    tree["fdt"] = f"{stem}-{FDT_MEMORY_TYPE}.dtb"
+    return out
+
+
 def hdmi_status(blob: bytes) -> dict:
     """status of the HDMI controller and connector nodes, for the manifest."""
     found = {}
@@ -1033,15 +1108,16 @@ def load_tree(name: str, item: dict, kdir: str, device: dict) -> dict:
     with open(source, "rb") as fh:
         blob = fh.read()
     try:
-        report = check_dtb(blob, device)
+        kind = tree_memory_type(blob, device)
+        report = check_dtb(blob, dict(device, vdd_dram=device["vdd_dram_by_type"][kind]))
     except BuildError as exc:
         raise BuildError(f"{name}: {exc}")
     nodes = hdmi_status(blob)
     hdmi_on = bool(nodes) and all(v == "okay" for v in nodes.values())
     if "hdmi" in item and item["hdmi"] != hdmi_on:
         raise BuildError(f"{name}: its device_trees item says hdmi {item['hdmi']}, the blob has {nodes}")
-    report.update(source=item["source"], hdmi_nodes=nodes, hdmi_on=hdmi_on)
-    return {"name": name, "blob": blob, "report": report, "hdmi_on": hdmi_on}
+    report.update(source=item["source"], hdmi_nodes=nodes, hdmi_on=hdmi_on, memory_type=kind)
+    return {"name": name, "blob": blob, "report": report, "hdmi_on": hdmi_on, "memory_type": kind}
 
 
 # ---------------------------------------------------------------- extlinux ---
@@ -1149,7 +1225,7 @@ def fallback_extlinux(dflt: dict, kernels: dict, trees: dict, pins: dict, templa
     words = list(device["kernel_args"])
     check_kernel_words(words, {kname: kernels[kname]["raw"]}, f"{FALLBACK_NAME}")
     append = " ".join(words + [f"frontend={word}"] + screen_words(device))
-    data = extlinux_text(template, FALLBACK_LABEL, kname, append, tname)
+    data = extlinux_text(template, FALLBACK_LABEL, kname, append, trees[tname]["fdt"])
     return data, {"file": FALLBACK_NAME, "kernel": kname, "dtb": tname, "kernel_pin": slot["kernel"]["file"],
                   "device_tree_pin": slot["device_tree"]["file"], "sha256": sha256_bytes(data), "text": data.decode(),
                   "why": "the device's default pair, outside the sequence: copy it over extlinux.conf to recover"}
@@ -1218,17 +1294,6 @@ def check_panels(pins: dict, device: dict) -> dict:
     return found
 
 
-def check_memory_type(pins: dict, device: dict) -> str:
-    """The device's memory type (device.json memory.type): no build of its loader pins file is labelled with
-    another one."""
-    want = device["memory_type"]
-    other = sorted(v for v, item in load_built_loader_pins(pins).items() if item.get("memory_type") not in (None, want))
-    if other:
-        raise BuildError(f"{device['data_where']}: memory.type {want}, but the loader pins file pins "
-                         f"{', '.join(other)} for another memory type")
-    return want
-
-
 # ------------------------------------------------------------------ build ---
 
 # ------------------------------------------------- the family's steps ---
@@ -1246,9 +1311,7 @@ def load_boot(*, default_path, device_dir, device_facts, from_default, frontend,
     if frontend and frontend.get("logo") == "on":
         warnings.append("frontend.json asks for the U-Boot logo: there is none on the RG SP; ignored")
     dflt = load_default(default_path or os.path.join(device_dir, DEFAULT_NAME), device)
-    # The device's memory type and panels (device.json memory and display.panels): against the loader pins file and
-    # the device's folder.
-    part_memory_type = check_memory_type(pins, device)
+    # The device's panels (device.json display.panels): against the device's folder.
     panel_trees = check_panels(pins, device)
     if from_default and dflt["default"] is None:
         raise BuildError(f"default: {dflt['where']} names no default yet (a candidate only): there is no plain image "
@@ -1284,13 +1347,17 @@ def load_boot(*, default_path, device_dir, device_facts, from_default, frontend,
     # Inputs, all checked before anything is written to the output folder.
     loader = read_bare_loader(loader_path, pins)
     check_default_loader(loader, dflt["default"]["loader"]["variant"], default_pin, loader_path)
-    check_loader_memory(loader, device, pins)
+    memory_rails = check_loader_memory(loader, device, pins)
     warnings += loader["warnings"]
     required = tuple(pins["kernel"]["required_strings"])
     maps = loader_memory_maps(device, loader)
     kernels = {name: load_kernel(name, item, kernel_dir, device, required, os.path.join(work_dir, "lz4"), maps)
                for name, item in entries["kernels"].items()}
     trees = {name: load_tree(name, item, kernel_dir, device) for name, item in entries["device_trees"].items()}
+    for name, tree in trees.items():
+        tree["by_type"] = memory_trees(name, tree, device, pins)
+        tree["report"]["memory_detect"] = {"fdt": tree["fdt"], "files": {
+            file: item["report"] for file, item in tree["by_type"].items()}}
     default_report = check_default_pins(dflt, kernels, trees, pins) if from_default else None
     if from_default:
         default_report["wireless"] = default_wifi
@@ -1349,7 +1416,7 @@ def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_defaul
         testkit.check_overlay_word_kernel(entry, kernel, device, f"{entries['where']}: {entry['name']}")
         append = " ".join(words + tail)
         name = entry_file(entries, index, entry["name"])
-        extlinux[name] = extlinux_text(template, entry["name"], entry["kernel"], append, entry["dtb"])
+        extlinux[name] = extlinux_text(template, entry["name"], entry["kernel"], append, tree["fdt"])
         entry_report.append({"name": entry["name"], "file": name, "kernel": entry["kernel"],
                              "kernel_format": kernel["report"]["format"], "dtb": entry["dtb"],
                              "dtb_hdmi_on": tree["hdmi_on"], "kernel_hdmi_driver": kernel["hdmi_driver"],
@@ -1384,7 +1451,9 @@ def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_defaul
     overlay_words = sorted({a for e in entries["entries"] for a in e["args"] if a in device.get("overlay_args", {})})
     # BOOT's files, in the order they go on the FAT: kernels, trees, extlinux/, README.txt.
     on_boot = {name: k["blob"] for name, k in kernels.items()}
-    on_boot.update({name: t["blob"] for name, t in trees.items()})
+    for t in trees.values():
+        # The tree once per memory type, never under its own name (MEMORY_DETECT).
+        on_boot.update({file: x["blob"] for file, x in t["by_type"].items()})
     on_boot.update(extlinux)
     if fallback is not None:
         on_boot[FALLBACK_NAME] = fallback
@@ -1442,12 +1511,16 @@ def check_written(*, image_sha, **_):
 
 
 def manifest_part(*, boot_hashes, conf, default_report, device, dflt, entries, entry_report, fallback_report,
-                  from_default, frontend_words_report, kernels, loader, loader_path, maps, notices, on_boot, options,
-                  overlay_words_report, pin_report, readme, sequence, trees, wireless_on, **_):
+                  from_default, frontend_words_report, kernels, loader, loader_path, maps, memory_rails, notices,
+                  on_boot, options, overlay_words_report, pin_report, readme, sequence, trees, wireless_on, **_):
     """The boot module's part of the manifest (pipeline.build: after build_id, image, image_sha256 and image_bytes;
     the layout and the root's part, root.manifest_part, follow)."""
     return {
-        "device": f"{device['name']} (Allwinner H700, {device['memory_type'].upper()})",
+        "device": f"{device['name']} (Allwinner H700)",
+        "memory_detect": {
+            "loader": loader["variant"], "rails_uv": memory_rails,
+            "why": "the loader picks the memory type at boot; U-Boot proper loads the tree whose name ends with the "
+                   "type it trained ($memory_type), and boots none if that file is missing"},
         "status": ("Built and checked on the host only: the default slot of the device's default "
                    f"({entries['where']}), its loader, kernel and device tree each matching their pins"
                    f"{', with Wi-Fi' if wireless_on else ''}. No README.txt on BOOT." if from_default else

@@ -100,6 +100,23 @@ KERNEL_ENTRIES = [("trim", "Image-trim", "rg-sp.dtb", [], 2),
 # kernel's frame has 4 MiB blocks (FLG 0x64 BD 0x70), so the stand-in trim kernel is this large.
 TRIM_SIZE = 2560 * 1024
 HDMI_YES = "CONFIG_DRM_SUN8I_DW_HDMI=y\n"
+# The rails the stand-in loader's pin states and the RG SP's data gives (h700.MEMORY_DETECT), in uV.
+RAILS = {"lpddr3": 1200000, "lpddr4": 1100000}
+
+
+def typed(tree: str, kind: str = "lpddr3") -> str:
+    """A tree's file on BOOT for one memory type (h700.memory_trees); the stand-in trees state LPDDR3's rail."""
+    return f"{tree[:-len('.dtb')]}-{kind}.dtb"
+
+
+def both(tree: str) -> set:
+    """A tree's files on BOOT, one per memory type."""
+    return {typed(tree, kind) for kind in h700.MEMORY_TYPES}
+
+
+def fdt(tree: str) -> str:
+    """extlinux's FDT path for a tree: the type U-Boot trained picks the file."""
+    return f"{tree[:-len('.dtb')]}-${{memory_type}}.dtb"
 HDMI_NO = "# CONFIG_DRM_SUN8I_DW_HDMI is not set\n"
 
 
@@ -486,11 +503,11 @@ class BuiltImage(unittest.TestCase):
         and the README."""
         d = self.dflt
         names = {f"extlinux/extlinux.conf.{n}" for n in self.names}
-        self.assertEqual(set(self.fat), {d.boot_kernel, d.boot_tree, "README.txt", "extlinux/extlinux.conf",
+        self.assertEqual(set(self.fat), {d.boot_kernel, "README.txt", "extlinux/extlinux.conf",
                                          "extlinux/extlinux.conf.default", "extlinux/sequence.txt",
-                                         "extlinux/sequence.state"} | names)
+                                         "extlinux/sequence.state"} | names | both(d.boot_tree))
         self.assertEqual(self.fat[d.boot_kernel], self.inputs.read(d.kernel["file"]))
-        self.assertEqual(self.fat[d.boot_tree], self.inputs.read(d.tree))
+        self.assertEqual(self.fat[typed(d.boot_tree)], self.inputs.read(d.tree))
         self.assertEqual((self.manifest["fallback"]["kernel"], self.manifest["fallback"]["dtb"]),
                          (d.boot_kernel, d.boot_tree))
         self.assertEqual(self.manifest["device_default"]["notices"], [])
@@ -510,7 +527,7 @@ class BuiltImage(unittest.TestCase):
             with self.subTest(entry=name):
                 text = self.extlinux(f"extlinux/extlinux.conf.{name}")
                 lines = text.splitlines()
-                self.assertEqual(lines[:3], [f"LABEL {name}", f"  LINUX /{d.boot_kernel}", f"  FDT /{d.boot_tree}"])
+                self.assertEqual(lines[:3], [f"LABEL {name}", f"  LINUX /{d.boot_kernel}", f"  FDT /{fdt(d.boot_tree)}"])
                 self.assertEqual(len(lines), 4)
                 self.assertEqual(lines[3].split()[1:],
                                  BASE_WORDS + entry["args"] + [f"frontend={FRONTEND_NAME}", SCREEN_WORD,
@@ -519,7 +536,7 @@ class BuiltImage(unittest.TestCase):
                 for key in ("FDTOVERLAYS", "INITRD", "DEFAULT", "TIMEOUT", "MENU", "$"):
                     self.assertNotIn(key, text.upper().split())
         fallback = self.extlinux("extlinux/extlinux.conf.default").splitlines()
-        self.assertEqual(fallback[:3], ["LABEL default", f"  LINUX /{d.boot_kernel}", f"  FDT /{d.boot_tree}"])
+        self.assertEqual(fallback[:3], ["LABEL default", f"  LINUX /{d.boot_kernel}", f"  FDT /{fdt(d.boot_tree)}"])
         self.assertEqual(fallback[3].split()[1:], BASE_WORDS + [f"frontend={FRONTEND_NAME}", SCREEN_WORD],
                          "no pp_entry, no test word")
 
@@ -760,10 +777,10 @@ class CandidateOnly(unittest.TestCase):
         fat = read_image(os.path.join(out, manifest["image"]))["fat"]
         self.assertNotIn("extlinux/extlinux.conf.default", fat, "no default pair to fall back to")
         self.assertIn(self.dflt.boot_kernel, fat, "the candidate's kernel, named as the plain image names it")
-        self.assertIn(self.dflt.boot_tree, fat)
+        self.assertLessEqual(both(self.dflt.boot_tree), set(fat))
         conf = fat["extlinux/extlinux.conf"].decode("ascii")
         self.assertIn(f"/{self.dflt.boot_kernel}", conf)
-        self.assertIn(f"/{self.dflt.boot_tree}", conf)
+        self.assertIn(f"/{fdt(self.dflt.boot_tree)}", conf)
 
     def test_the_plain_image_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -782,6 +799,87 @@ class CandidateOnly(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaisesRegex(h700.BuildError, "its candidate has no single kernel for the kit to boot"):
                 quiet_build(self.inputs, os.path.join(tmp, "out"), os.path.join(tmp, "work"), default_path=path)
+
+
+class MemoryDetect(unittest.TestCase):
+    """The H700 loader detects the memory type (h700.MEMORY_DETECT): the card carries each device tree once per type,
+    the type whose rail the tree states with the tree's own bytes and the other type with only vdd-dram's minimum and
+    maximum changed, each checked at its type's rail; extlinux's FDT path names ${memory_type}; the tree is never on
+    BOOT under its own name. The loader's pin must state both rails, equal to the device's data."""
+
+    @classmethod
+    def setUpClass(cls):
+        need_tools()
+        cls.tmpdir = tempfile.TemporaryDirectory()
+        cls.inputs = Inputs(cls.tmpdir.name)
+        cls.dflt = cls.inputs.default()
+        cls.device = h700.load_device_record(h700.load_pins())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmpdir.cleanup()
+
+    def test_the_card_carries_the_tree_once_per_type(self):
+        out = os.path.join(self.tmpdir.name, "out-detect")
+        manifest = quiet_build(self.inputs, out, os.path.join(self.tmpdir.name, "work-detect"))
+        fat = read_image(os.path.join(out, manifest["image"]))["fat"]
+        tree = self.dflt.boot_tree
+        self.assertNotIn(tree, fat, "never under its own name: U-Boot loads only a typed file")
+        own, other = fat[typed(tree, "lpddr3")], fat[typed(tree, "lpddr4")]
+        self.assertEqual(own, self.inputs.read(self.dflt.tree), "the type whose rail the tree states: its own bytes")
+        self.assertEqual(len(own), len(other))
+        self.assertLessEqual(sum(a != b for a, b in zip(own, other)), 8, "only the two values differ")
+        self.assertEqual(h700.check_dtb(other, dict(self.device, vdd_dram=1100000))["vdd_dram"]["microvolt"], 1100000)
+        with self.assertRaisesRegex(h700.BuildError, r"vdd-dram .* is 1100000-1100000 uV, not 1200000-1200000"):
+            h700.check_dtb(other, dict(self.device, vdd_dram=1200000))
+        for name, data in fat.items():
+            if name.startswith("extlinux/extlinux.conf"):
+                self.assertIn(f"FDT /{fdt(tree)}\n", data.decode("ascii"), name)
+        self.assertEqual(manifest["memory_detect"]["rails_uv"], RAILS)
+        files = manifest["device_trees"][tree]["memory_detect"]["files"]
+        self.assertEqual({f: (r["memory_type"], r["vdd_dram"]["microvolt"]) for f, r in files.items()},
+                         {typed(tree, "lpddr3"): ("lpddr3", 1200000), typed(tree, "lpddr4"): ("lpddr4", 1100000)})
+
+    def test_refusals(self):
+        pin = dict(self.dflt.loader_pins()[self.dflt.variant])
+        for change, pattern in (
+                ({"vdd_dram_mv_lpddr4": None}, r"detects the memory type, and its pin has no vdd_dram_mv_lpddr4"),
+                ({"vdd_dram_mv_lpddr3": 1100}, r"sets 1100 mV for lpddr3, and .* memory\.vdd_dram_mv\.lpddr3 says "
+                                               r"1200 mV"),
+                ({"memory_type": "lpddr3"}, r"is pinned with memory_type lpddr3, not detect"),
+                ({"memory_type": None}, r"is pinned with memory_type None, not detect")):
+            changed = {k: v for k, v in dict(pin, **change).items() if v is not None}
+            with self.subTest(pattern=pattern), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaisesRegex(h700.BuildError, pattern):
+                    quiet_build(self.inputs, os.path.join(tmp, "out"), os.path.join(tmp, "work"),
+                                loader_pins={self.dflt.variant: changed})
+        with tempfile.TemporaryDirectory() as tmp:
+            # The default's loader is refused first (check_default_loader); check_loader_memory refuses any other.
+            with self.assertRaisesRegex(h700.BuildError, r"default: loader m3e is not a build pinned in"):
+                quiet_build(self.inputs, os.path.join(tmp, "out"), os.path.join(tmp, "work"), loader_pins={})
+        with self.assertRaisesRegex(h700.BuildError, r"only a loader build pinned in .* goes on the card"):
+            h700.check_loader_memory({"kind": "bare", "variant": None, "file_sha256": "0" * 64}, self.device,
+                                     h700.load_pins())
+
+    def test_the_twin_is_the_other_rail_value_only(self):
+        self.assertEqual(h700.vdd_dram_twin(fdt_blob(dts_source(1200000)), 1100000), fdt_blob(dts_source(1100000)))
+        with self.assertRaisesRegex(h700.BuildError, r"0 regulators named vdd-dram"):
+            source = dts_source()
+            source[1]["soc"][1]["i2c@7081400"][1]["pmic@34"][1]["regulators"][1].pop("dcdc3")
+            h700.vdd_dram_twin(fdt_blob(source), 1100000)
+
+    def test_a_tree_at_lpddr4s_rail(self):
+        """A tree built at LPDDR4's rail (the RG34XX's, the RG40XXH's) is LPDDR4's file; LPDDR3's is its twin."""
+        blob = fdt_blob(dts_source(1100000))
+        self.assertEqual(h700.tree_memory_type(blob, self.device), "lpddr4")
+        self.assertEqual(h700.tree_memory_type(fdt_blob(dts_source(1200000)), self.device), "lpddr3")
+        tree = {"blob": blob, "memory_type": "lpddr4"}
+        files = h700.memory_trees("x.dtb", tree, self.device, h700.load_pins())
+        self.assertEqual(files["x-lpddr4.dtb"]["blob"], blob)
+        self.assertEqual(files["x-lpddr3.dtb"]["blob"], fdt_blob(dts_source(1200000)))
+        self.assertEqual(tree["fdt"], "x-${memory_type}.dtb")
+        with self.assertRaisesRegex(h700.BuildError, r"is 1000000-1000000 uV, no memory type's rail"):
+            h700.tree_memory_type(fdt_blob(dts_source(1000000)), self.device)
 
 
 class KitKernels(unittest.TestCase):
@@ -805,14 +903,15 @@ class KitKernels(unittest.TestCase):
 
     def test_boot_files(self):
         names = {f"extlinux/extlinux.conf.{n}" for n, *_r in KERNEL_ENTRIES}
-        self.assertEqual(set(self.fat), {"Image-trim", "Image-trim2", "Image-trimhdmi", "Image-trim.gz",
-                                         "Image-trim.lz4", "rg-sp.dtb", "rg-sp-hdmi.dtb", "README.txt",
+        self.assertEqual(set(self.fat) - both("rg-sp.dtb") - both("rg-sp-hdmi.dtb"),
+                                        {"Image-trim", "Image-trim2", "Image-trimhdmi", "Image-trim.gz",
+                                         "Image-trim.lz4", "README.txt",
                                          "extlinux/extlinux.conf", "extlinux/sequence.txt",
                                          "extlinux/sequence.state"} | names)
         for name, rel in (("Image-trim", "trim/Image"), ("Image-trim2", "trim2/Image"),
                           ("Image-trimhdmi", "trim-hdmi/Image"), ("Image-trim.gz", "trim/Image.gz"),
-                          ("Image-trim.lz4", "trim/Image.lz4"), ("rg-sp.dtb", "rg-sp.dtb"),
-                          ("rg-sp-hdmi.dtb", "rg-sp-hdmi.dtb")):
+                          ("Image-trim.lz4", "trim/Image.lz4"), (typed("rg-sp.dtb"), "rg-sp.dtb"),
+                          (typed("rg-sp-hdmi.dtb"), "rg-sp-hdmi.dtb")):
             self.assertEqual(self.fat[name], self.inputs.read(rel), name)
 
     def test_every_entry_file(self):
@@ -820,7 +919,7 @@ class KitKernels(unittest.TestCase):
             with self.subTest(entry=name):
                 text = self.fat[f"extlinux/extlinux.conf.{name}"].decode("ascii")
                 lines = text.splitlines()
-                self.assertEqual(lines[:3], [f"LABEL {name}", f"  LINUX /{kernel}", f"  FDT /{dtb}"])
+                self.assertEqual(lines[:3], [f"LABEL {name}", f"  LINUX /{kernel}", f"  FDT /{fdt(dtb)}"])
                 self.assertEqual(len(lines), 4)
                 self.assertEqual(lines[3].split()[1:],
                                  BASE_WORDS + args + [f"frontend={FRONTEND_NAME}", SCREEN_WORD, f"pp_entry={name}"])
@@ -976,7 +1075,8 @@ class DefaultInputs:
 
     def loader_pins(self, **change) -> dict:
         pin = {"sha256": hashlib.sha256(self.loader_bytes).hexdigest(), "size": len(self.loader_bytes),
-               "set": self.LOADER_SET}
+               "set": self.LOADER_SET, "memory_type": h700.MEMORY_DETECT,
+               **{f"vdd_dram_mv_{kind}": uv // 1000 for kind, uv in RAILS.items()}}
         pins = {self.variant: pin}
         pins.update(change)
         return {k: v for k, v in pins.items() if v is not None}
@@ -1070,11 +1170,11 @@ class DefaultImage(unittest.TestCase):
 
     def test_one_entry_no_sequence_no_readme(self):
         d = self.dflt
-        self.assertEqual(set(self.fat), {d.boot_kernel, d.boot_tree, "extlinux/extlinux.conf"})
+        self.assertEqual(set(self.fat), {d.boot_kernel, "extlinux/extlinux.conf"} | both(d.boot_tree))
         self.assertEqual(self.fat[d.boot_kernel], self.inputs.read(d.kernel["file"]))
-        self.assertEqual(self.fat[d.boot_tree], self.inputs.read(d.tree))
+        self.assertEqual(self.fat[typed(d.boot_tree)], self.inputs.read(d.tree))
         lines = self.fat["extlinux/extlinux.conf"].decode().splitlines()
-        self.assertEqual(lines[:3], [f"LABEL {d.entry}", f"  LINUX /{d.boot_kernel}", f"  FDT /{d.boot_tree}"])
+        self.assertEqual(lines[:3], [f"LABEL {d.entry}", f"  LINUX /{d.boot_kernel}", f"  FDT /{fdt(d.boot_tree)}"])
         # No pp_ word on the plain image's command line but the panel's size (no pp_entry=, no test word).
         self.assertEqual(lines[3].split()[1:], BASE_WORDS + [f"frontend={FRONTEND_NAME}", SCREEN_WORD])
         self.assertNotIn("pp_", lines[3].replace(SCREEN_WORD, ""))
@@ -1552,10 +1652,11 @@ class Refusals(unittest.TestCase):
         self.assertFalse(os.path.exists(out) and os.listdir(out), "nothing written")
 
     # Device trees.
-    def test_dtb_with_lpddr4_voltage(self):
-        self.inputs.put("bad/lpddr4.dtb", fdt_blob(dts_source(vdd_dram=1100000)))
-        self.refused(r"rg-sp.dtb: DTB: vdd-dram .* is 1100000-1100000 uV, not 1200000-1200000",
-                     set_source("device_trees", "rg-sp.dtb", "bad/lpddr4.dtb"))
+    def test_dtb_with_no_memory_types_rail(self):
+        self.inputs.put("bad/vdd.dtb", fdt_blob(dts_source(vdd_dram=1150000)))
+        self.refused(r"rg-sp.dtb: DTB: vdd-dram .* is 1150000-1150000 uV, no memory type's rail \(devices/rg-sp/"
+                     r"device\.json memory\.vdd_dram_mv: lpddr3 1200000, lpddr4 1100000 uV\)",
+                     set_source("device_trees", "rg-sp.dtb", "bad/vdd.dtb"))
 
     def test_dtb_without_the_bl31_reservation(self):
         self.inputs.put("bad/noreserve.dtb", fdt_blob(dts_source(reserved=False)))
@@ -1566,15 +1667,15 @@ class Refusals(unittest.TestCase):
         self.refused(r"covers BL31 but has no no-map", set_source("device_trees", "rg-sp.dtb", "bad/nonomap.dtb"))
 
     def test_hdmi_dtb_gets_the_same_checks(self):
-        self.inputs.put("bad/hdmi-lpddr4.dtb", fdt_blob(dts_source(vdd_dram=1100000, hdmi=True)))
+        self.inputs.put("bad/hdmi-vdd.dtb", fdt_blob(dts_source(vdd_dram=1000000, hdmi=True)))
         self.refused(r"rg-sp-hdmi.dtb: DTB: vdd-dram", set_source("device_trees", "rg-sp-hdmi.dtb",
-                                                                  "bad/hdmi-lpddr4.dtb"))
+                                                                  "bad/hdmi-vdd.dtb"))
 
     def test_hdmi_flag_must_match_the_blob(self):
         self.refused(r"says hdmi True, the blob has", set_source("device_trees", "rg-sp-hdmi.dtb", "rg-sp.dtb"))
 
     def test_dtb_check_passes_on_the_good_source(self):
-        report = h700.check_dtb(fdt_blob(dts_source()), self.device)
+        report = h700.check_dtb(fdt_blob(dts_source()), dict(self.device, vdd_dram=RAILS["lpddr3"]))
         self.assertEqual(report["vdd_dram"]["node"], "/soc/i2c@7081400/pmic@34/regulators/dcdc3")
         self.assertEqual(report["bl31_reserved"][0]["node"], "/reserved-memory/secmon@40000000")
 
@@ -1800,17 +1901,18 @@ class Refusals(unittest.TestCase):
                 h700.read_bare_loader(path, pins)
 
     def test_the_loader_pins_file_is_read(self):
-        """The RG SP's loader pins: m3d, the default."""
+        """The H700 loader pins: m3e, every device's default, with each memory type's rail."""
         built = h700.load_built_loader_pins(h700.load_pins())
         if not built:
             self.skipTest("chips/h700/loader/pins.json not in this tree")
         self.assertEqual({v: item["set"] for v, item in built.items()},
-                         {"m3d": "outputs"})
+                         {"m3e": "outputs"})
         for variant, item in built.items():
             self.assertRegex(item["sha256"], r"^[0-9a-f]{64}$", variant)
             self.assertIsInstance(item["size"], int, variant)
-        self.assertEqual(built["m3d"], {"sha256": "701847f71369cef9f8312d54c76775d9a4f14186ce38f252b6d6691218499bdd",
-                                        "size": 557056, "set": "outputs", "memory_type": "lpddr3"})
+        self.assertEqual(built["m3e"], {"sha256": "058ed13f53033b2aae859f3bdb2a032a677df115a249dee2fb17283bc111174b",
+                                        "size": 557056, "set": "outputs", "memory_type": "detect",
+                                        "vdd_dram_mv_lpddr3": 1200, "vdd_dram_mv_lpddr4": 1100})
 
     def pins_file(self, record):
         path = os.path.join(self.tmpdir.name, f"pins-{len(os.listdir(self.tmpdir.name))}.json")
@@ -1841,35 +1943,33 @@ class Refusals(unittest.TestCase):
 
     def test_memory_maps(self):
         maps = self.device["memory_maps"]
-        self.assertEqual(sorted(maps), ["default", "m3d", "m3d-l4"])
+        self.assertEqual(sorted(maps), ["default", "m3e"])
         for name, mem in maps.items():
             self.assertEqual(mem["name"], name)
             self.assertIsInstance(mem["compressed_runs_unpacked"], bool, name)
             for key in ("fdt_addr_r", "kernel_comp_addr_r", "kernel_comp_size", "bootm_top"):
                 self.assertEqual(mem[key], maps["default"][key], f"{name} {key}")
-        self.assertEqual(dict(maps["m3d-l4"], name="m3d"), maps["m3d"], "m3d-l4 has m3d's map exactly")
         self.assertEqual((maps["default"]["kernel_addr_r"], maps["default"]["compressed_runs_unpacked"]),
                          (0x40080000, False))
-        self.assertEqual((maps["m3d"]["kernel_addr_r"], maps["m3d"]["compressed_runs_unpacked"]), (0x40200000, True))
-        self.assertEqual(maps["m3d"]["bootm_top"], 0x4A000000)
+        self.assertEqual((maps["m3e"]["kernel_addr_r"], maps["m3e"]["compressed_runs_unpacked"]), (0x40200000, True))
+        self.assertEqual(maps["m3e"]["bootm_top"], 0x4A000000)
         pick = lambda **loader: [m["name"] for m in h700.loader_memory_maps(self.device, loader)]
-        self.assertEqual(pick(kind="bare", variant="m3d"), ["m3d"])
-        self.assertEqual(pick(kind="bare", variant="m3d-l4"), ["m3d-l4"])
+        self.assertEqual(pick(kind="bare", variant="m3e"), ["m3e"])
 
     def test_place_kernel(self):
         maps = self.device["memory_maps"]
         header = {"text_offset": 0, "image_size": 0x1870000, "bytes": 24258568}
-        raw = h700.place_kernel("k", header, maps["m3d"], self.device)
+        raw = h700.place_kernel("k", header, maps["m3e"], self.device)
         self.assertEqual((raw["runs_at"], raw["runs_end"], raw["moves_in_memory"]), ("0x40200000", "0x41a70000", []))
         raw = h700.place_kernel("k", header, maps["default"], self.device)
         self.assertEqual((raw["runs_at"], raw["moves_in_memory"]), ("0x40200000", ["Image 0x40080000 -> 0x40200000"]))
-        comp = h700.place_kernel("k", header, maps["m3d"], self.device, compressed_bytes=10726389)
+        comp = h700.place_kernel("k", header, maps["m3e"], self.device, compressed_bytes=10726389)
         self.assertEqual((comp["runs_at"], comp["runs_end"], comp["moves_in_memory"]),
                          ("0x44000000", "0x45870000", []))
         big = dict(header, image_size=0x4A000000 - 0x44000000)
-        with self.assertRaisesRegex(v4.BuildError, r"m3d loader map\): runs at 0x44000000 to 0x4a000000, leaving "
+        with self.assertRaisesRegex(v4.BuildError, r"m3e loader map\): runs at 0x44000000 to 0x4a000000, leaving "
                                                    r"under 0x100000 below 0x4a000000"):
-            h700.place_kernel("k", big, maps["m3d"], self.device, compressed_bytes=10726389)
+            h700.place_kernel("k", big, maps["m3e"], self.device, compressed_bytes=10726389)
         h700.place_kernel("k", big, maps["default"], self.device, compressed_bytes=10726389)
         self.assertEqual(h700.booti_run_address(0x40080000, 0x80000), 0x40080000)
         self.assertEqual(h700.booti_run_address(0x40080000, 0), 0x40200000)
@@ -1878,9 +1978,9 @@ class Refusals(unittest.TestCase):
         good = h700.device_data(h700.load_pins())
         pins = h700.load_pins()
         for change, pattern in (
-                (lambda r: r["u_boot_memory"]["by_loader"]["m3d"].update(why="x"), r"by_loader\.m3d: kernel_addr_r"),
-                (lambda r: r["u_boot_memory"]["by_loader"]["m3d"].update(compressed_runs_unpacked="yes"),
-                 r"by_loader\.m3d"),
+                (lambda r: r["u_boot_memory"]["by_loader"]["m3e"].update(why="x"), r"by_loader\.m3e: kernel_addr_r"),
+                (lambda r: r["u_boot_memory"]["by_loader"]["m3e"].update(compressed_runs_unpacked="yes"),
+                 r"by_loader\.m3e"),
                 (lambda r: r["u_boot_memory"]["by_loader"].update(default={}), r"by_loader\.default"),
                 (lambda r: r["u_boot_memory"].update(by_loader=[]), r"by_loader must be an object")):
             data = copy.deepcopy(good)
@@ -2480,7 +2580,7 @@ class SharedH700Kernel(unittest.TestCase):
         uname_r and pairs them; h1's module sets are the same archive in both manifests, with the TV's sound and
         Bluetooth; --default builds h1 on both, with Bluetooth when Wi-Fi and the libraries are there."""
         trees = {"rg-sp": "h1/rg-sp-hdmi-wifi-gpu.dtb", "rg34xx": "h1/rg34xx-hdmi-wifi-gpu.dtb"}
-        loaders = {"rg-sp": "m3d", "rg34xx": "m3d-l4"}
+        loaders = {"rg-sp": "m3e", "rg34xx": "m3e"}
         sets = {}
         for name, tree in trees.items():
             spec = self.json_file("devices", name, "default.json")
@@ -2490,8 +2590,8 @@ class SharedH700Kernel(unittest.TestCase):
             self.assertEqual((slot["kernel"]["name"], slot["kernel"]["file"], slot["kernel"]["unpacks_to"],
                               slot["device_tree"]["file"], slot["loader"]["variant"]),
                              ("h1", "h1/Image.lz4", "h1/Image", tree, loader), name)
-            for part in ("kernel", "device_tree"):
-                self.assertEqual(slot[part]["evidence"], "Hardware verified", name)
+            for part in ("loader", "kernel", "device_tree"):
+                self.assertTrue(slot[part]["evidence"].startswith("Hardware verified: "), name)
             pins = device_pins(name)
             k = pins["kernel"]
             # The default tree is one panel version's tree (the device's panels: device.json display.panels).
@@ -3947,12 +4047,13 @@ class WirelessParts(unittest.TestCase):
         kp = pins["kernel"]["pins"]
         kernel = {"name": "Image-x.lz4", "raw": fake_kernel("x"), "hdmi_driver": True,
                   "report": {"sha256": kp[slot["kernel"]["file"]], "unpacked_sha256": kp[slot["kernel"]["unpacks_to"]]}}
-        tree = {"name": "x.dtb", "hdmi_on": True, "report": {"sha256": kp[slot["device_tree"]["file"]]}}
+        tree = {"name": "x.dtb", "hdmi_on": True, "report": {"sha256": kp[slot["device_tree"]["file"]]},
+                "fdt": fdt("x.dtb")}
         with open(os.path.join(ROOT, h700.TEMPLATE_PATH)) as fh:
             template = fh.read()
         data, report = h700.fallback_extlinux(dflt, {"Image-x.lz4": kernel}, {"x.dtb": tree}, pins, template, device,
                                               "paperplane")
-        self.assertEqual(data.decode(), "LABEL default\n  LINUX /Image-x.lz4\n  FDT /x.dtb\n  APPEND "
+        self.assertEqual(data.decode(), "LABEL default\n  LINUX /Image-x.lz4\n  FDT /x-${memory_type}.dtb\n  APPEND "
                          + " ".join(device["kernel_args"]) + " frontend=paperplane " + SCREEN_WORD + "\n")
         self.assertNotIn(b"pp_entry", data)
         self.assertEqual(report["file"], "extlinux/extlinux.conf.default")
@@ -4349,7 +4450,7 @@ class SplitPins(unittest.TestCase):
     part holds its pins."""
     PART = "manifest/rgfake-image-inputs.json"
     DATA = {"format": 2, "chip": "h700", "name": "RG Fake", "title": "RG FAKE",
-            "pins": "manifest/rgfake-image-inputs.json", "memory": {"type": "lpddr3", "vdd_dram_mv": 1200},
+            "pins": "manifest/rgfake-image-inputs.json", "memory": {"vdd_dram_mv": {"lpddr3": 1200, "lpddr4": 1100}},
             "display": {"backlight_fallback": 80, "width_px": 720, "height_px": 480,
                         "panels": [{"name": "v1", "table": "firmware/panels/acme,rgfake-panel.panel",
                                     "tree": "rgfake.dtb"}]}}
@@ -4408,8 +4509,8 @@ class SplitPins(unittest.TestCase):
         pins = self.pins()
         chip = locks.read(ROOT, "chips/h700/chip.json")
         device = self.device(pins)
-        self.assertEqual((pins["device"]["path"], pins["image_prefix"], device["memory_type"]),
-                         ("devices/rgfake", "rgfake", "lpddr3"))
+        self.assertEqual((pins["device"]["path"], pins["image_prefix"], device["vdd_dram_by_type"]),
+                         ("devices/rgfake", "rgfake", RAILS))
         for rel in ("h1/Image", "h1/Image.lz4", "h1/Image.gz"):     # the shared kernel, from the chip part
             self.assertEqual(pins["kernel"]["pins"][rel], chip["kernel"]["pins"][rel], rel)
         self.assertEqual(pins["kernel"]["pins"]["h1/rgfake.dtb"], "a" * 64)
@@ -4424,7 +4525,6 @@ class SplitPins(unittest.TestCase):
         h700.check_pairings_record(pins)
         with unittest.mock.patch.object(h700, "REPO_ROOT", self.root), unittest.mock.patch.object(h700, "MANIFEST", self.PART):
             self.assertEqual(h700.check_panels(pins, device), {"v1": "rgfake.dtb"})
-            self.assertEqual(h700.check_memory_type(pins, device), "lpddr3")
         # tools/build_image.py chooses it by its device.json, as a real device.
         import build_image
         saved = h700.MANIFEST
@@ -4441,16 +4541,15 @@ class SplitPins(unittest.TestCase):
             self.assertLess(len(fh.read().splitlines()), 70)
 
     def test_the_real_parts(self):
-        for device, memory, panels in (("rg-sp", "lpddr3", {"sp-v2": "rg-sp-hdmi-wifi-gpu.dtb"}),
-                                       ("rg34xx", "lpddr4", {"old": "rg34xx-hdmi-wifi-gpu.dtb",
-                                                             "boe": "rg34xx-boe-hdmi-wifi-gpu.dtb"})):
+        for device, panels in (("rg-sp", {"sp-v2": "rg-sp-hdmi-wifi-gpu.dtb"}),
+                               ("rg34xx", {"old": "rg34xx-hdmi-wifi-gpu.dtb", "boe": "rg34xx-boe-hdmi-wifi-gpu.dtb"})):
             with open(os.path.join(ROOT, "devices", device, "device.json")) as fh:
                 rel = json.load(fh)["pins"]
             self.assertEqual(rel, f"manifest/{device}-image-inputs.json")
             with unittest.mock.patch.object(h700, "MANIFEST", rel):
                 pins = h700.load_pins()
                 record = h700.load_device_record(pins)
-                self.assertEqual(h700.check_memory_type(pins, record), memory, device)
+                self.assertEqual(record["vdd_dram_by_type"], RAILS, device)
                 self.assertEqual(h700.check_panels(pins, record), panels, device)
             self.assertEqual(pins["chip"], "chips/h700/chip.json")
             # The default's tree is a panel's (the RG34XX's boe tree: pinned, no default, no candidate).
@@ -4491,8 +4590,11 @@ class SplitPins(unittest.TestCase):
         pins = self.pins()
         # The data's form (device.schema.json), then the builder's checks of it.
         for change, pattern in (
-                (lambda d: d["memory"].update(type="ddr5"), r"memory\.type: \"ddr5\" is not one of"),
-                (lambda d: d.pop("memory"), r"memory\.type must be one of lpddr3, lpddr4"),
+                (lambda d: d["memory"]["vdd_dram_mv"].update(ddr5=1500), r"memory\.vdd_dram_mv: ddr5 is not a key of this object"),
+                (lambda d: d["memory"]["vdd_dram_mv"].pop("lpddr4"), r"memory\.vdd_dram_mv: lpddr4 is missing"),
+                (lambda d: d.pop("memory"), r"memory\.vdd_dram_mv must give each memory type \(lpddr3, lpddr4\) its "
+                                            r"own rail value in mV"),
+                (lambda d: d["memory"]["vdd_dram_mv"].update(lpddr4=1200), r"memory\.vdd_dram_mv must give each"),
                 (lambda d: d["display"].update(panels=[]), r"display\.panels: 0 items, out of range"),
                 (lambda d: d["display"]["panels"][0].update(table="panels/acme,rgfake-panel.panel"),
                  r"display\.panels\[0\]\.table: .* does not match"),
@@ -4548,12 +4650,6 @@ class SplitPins(unittest.TestCase):
         refused(r"v1: rgfake\.dtb is pinned under no kernel", unpinned)
         os.remove(dts)
         refused(r"its tree's source devices/rgfake/dts/sun50i-h700-pp-rgfake\.dts is missing")
-        with unittest.mock.patch.object(h700, "REPO_ROOT", self.root), unittest.mock.patch.object(h700, "MANIFEST", self.PART):
-            with unittest.mock.patch.object(h700, "load_built_loader_pins",
-                                            return_value={"m3d": {"sha256": "0" * 64}, "x-l4": {"memory_type": "lpddr4"}}), \
-                    self.assertRaisesRegex(v4.BuildError, r"memory\.type lpddr3, but the loader pins file pins x-l4 for "
-                                                          r"another memory type"):
-                h700.check_memory_type(pins, device)
 
 
 # Ports (frontend.json "ports": true; image/root.py and image/ports.py): stand-ins for the

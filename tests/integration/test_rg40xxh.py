@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The Anbernic RG40XXH's port: its panel tables, its two devices (LPDDR4 and LPDDR3 units), their trees, the joypad,
-their candidates and first-card kits. Host only; reads files, builds nothing.
+"""The Anbernic RG40XXH's port: its panel tables, its device (LPDDR3 and LPDDR4 units, one loader that detects the
+type), its trees, the joypad and its default. Host only; reads files, builds nothing.
 
 Run with: python3 -I tests/integration/test_rg40xxh.py
 """
@@ -10,7 +10,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
@@ -23,12 +22,9 @@ import needs  # noqa: E402  (a missing build output: a skip, or a failure in CI)
 import build_image  # noqa: E402
 import make_panel_h700 as panel  # noqa: E402
 from image.boot import extlinux as h700  # noqa: E402
-from image import testkit  # noqa: E402
 
 KDIR = os.path.join(ROOT, "work", "kernel-build", "h700")
-# The two devices: the model's LPDDR4 and LPDDR3 units (one memory type per device), the same board otherwise.
-DEVICES = {"rg40xxh": ("lpddr4", 1100, "m3d-l4", "chips/h700/loader/rg34xx-pins.json"),
-           "rg40xxh-lpddr3": ("lpddr3", 1200, "m3d", "chips/h700/loader/pins.json")}
+NAME = "rg40xxh"
 # ROCKNIX's tables in its nightly 20261111 (SYSTEM's usr/lib/kernel-overlays/base/lib/firmware/panels/).
 ROCKNIX_PANELS = {"anbernic,rg40xx-panel": "519eae7a9dfe39435581cc53559b10362dc00e7f58a1c87ad0770a61299d39ed",
                   "anbernic,rg40xx-v2-panel": "95bc84fdbbabdaa29a4a5934155c519a5855f19f4d26e7a4b957bb8176a1b743"}
@@ -54,7 +50,7 @@ def body(text):
 
 class Panels(unittest.TestCase):
     def test_each_table_is_its_description_and_rocknixs(self):
-        for name in DEVICES:
+        for name in (NAME,):
             names = sorted(n[:-5] for n in os.listdir(dev(name, "panels")) if n.endswith(".json"))
             self.assertEqual(names, sorted(ROCKNIX_PANELS), name)
             self.assertEqual(sorted(os.listdir(dev(name, "firmware", "panels"))), [n + ".panel" for n in names])
@@ -64,11 +60,6 @@ class Panels(unittest.TestCase):
                 blob = read(dev(name, "firmware", "panels", n + ".panel"))
                 self.assertEqual(panel.panel_bytes(desc), blob, (name, n))
                 self.assertEqual(sha(blob), ROCKNIX_PANELS[n], (name, n))
-
-    def test_the_lpddr3_units_carry_the_same_tables(self):
-        for sub in ("panels", os.path.join("firmware", "panels")):
-            for n in os.listdir(dev("rg40xxh", sub)):
-                self.assertEqual(read(dev("rg40xxh-lpddr3", sub, n)), read(dev("rg40xxh", sub, n)), n)
 
     def test_the_two_revisions(self):
         old = panel.show(read(dev("rg40xxh", "firmware", "panels", "anbernic,rg40xx-panel.panel")))
@@ -84,11 +75,12 @@ class Panels(unittest.TestCase):
 class Records(unittest.TestCase):
     def test_device_data(self):
         sp = h700.common.device_data(ROOT, "rg-sp")
-        for name, (memory, mv, _loader, _pins) in DEVICES.items():
+        for name in (NAME,):
             data = h700.common.device_data(ROOT, name)
             facts, d = data["facts"], data["data"]
             self.assertEqual((facts["PP_DEVICE"], facts["PP_TITLE"], facts["PP_CAP_LID"]), (name, "RG40XXH", "0"))
-            self.assertEqual(d["memory"], {"type": memory, "vdd_dram_mv": mv})
+            # Sold with LPDDR3 or LPDDR4: each type's rail, as the loader sets it.
+            self.assertEqual(d["memory"], {"vdd_dram_mv": {"lpddr3": 1200, "lpddr4": 1100}})
             self.assertEqual((d["capabilities"]["sticks"], d["capabilities"]["rumble"]), (2, False))
             # The joypad driver's device: ROCKNIX's name and identity, the chip's codes plus L3, R3 and four axes.
             self.assertEqual(d["input"]["joypad"], "H700 Gamepad")
@@ -106,17 +98,9 @@ class Records(unittest.TestCase):
             self.assertEqual([(p["name"], p.get("plain_image", False)) for p in d["display"]["panels"]],
                              [("v2", False), ("original", True)])
 
-    def test_the_two_devices_differ_in_memory_and_tree_names_only(self):
-        a = json.loads(read(dev("rg40xxh", "device.json"), "r"))
-        b = json.loads(read(dev("rg40xxh-lpddr3", "device.json"), "r"))
-        for key in ("pins", "memory", "display"):
-            a.pop(key)
-            b.pop(key)
-        self.assertEqual(a, b)
-
 
 class Trees(unittest.TestCase):
-    def test_the_lpddr4_tree(self):
+    def test_the_tree(self):
         text = read(dev("rg40xxh", "dts", "sun50i-h700-pp-rg40xxh-hdmi-wifi-gpu.dts"), "r")
         for line in ('#include "sun50i-h700-anbernic-rg35xx-plus.dts"', '#include "sun50i-h700-pp-sd-timing.dtsi"',
                      '#include "sun50i-h700-pp-hdmi-audio.dtsi"', '#include "sun50i-h700-pp-gpu-opp.dtsi"',
@@ -130,24 +114,15 @@ class Trees(unittest.TestCase):
         for word in ("&uart5", "uart5_ph_pins", "led-rgb", "pwms", "pwm-names"):
             self.assertNotIn(word, " ".join(tokens))
 
-    def test_the_other_trees_change_one_thing_each(self):
+    def test_the_v2_tree_changes_the_panel_only(self):
         v2 = body(read(dev("rg40xxh", "dts", "sun50i-h700-pp-rg40xxh-v2-hdmi-wifi-gpu.dts"), "r"))
         self.assertEqual(v2, ["#include", '"sun50i-h700-pp-rg40xxh-hdmi-wifi-gpu.dts"', "&panel", "{", "compatible",
                               "=", '"anbernic,rg40xx-v2-panel",', '"panel-mipi-dpi-spi";', "};"])
-        l3 = body(read(dev("rg40xxh-lpddr3", "dts", "sun50i-h700-pp-rg40xxh-lpddr3-hdmi-wifi-gpu.dts"), "r"))
-        self.assertEqual(l3, ["#include", '"sun50i-h700-pp-rg40xxh-hdmi-wifi-gpu.dts"',
-                              "&reg_dcdc3", "{", "regulator-min-microvolt", "=", "<1200000>;",
-                              "regulator-max-microvolt", "=", "<1200000>;", "};",
-                              "&panel", "{", "compatible", "=", '"anbernic,rg40xx-panel",', '"panel-mipi-dpi-spi";',
-                              "};"])
-        l3v2 = body(read(dev("rg40xxh-lpddr3", "dts", "sun50i-h700-pp-rg40xxh-lpddr3-v2-hdmi-wifi-gpu.dts"), "r"))
-        self.assertEqual(l3v2, ["#include", '"sun50i-h700-pp-rg40xxh-lpddr3-hdmi-wifi-gpu.dts"', "&panel", "{",
-                                "compatible", "=", '"anbernic,rg40xx-v2-panel",', '"panel-mipi-dpi-spi";', "};"])
 
     def test_the_trees_when_built(self):
         if not os.path.isdir(os.path.join(KDIR, "h1")):
             needs.missing("no work/kernel-build/h700/h1 here (work/, not committed)")
-        for name, (_memory, mv, _loader, _pins) in DEVICES.items():
+        for name, mv in ((NAME, 1100),):
             module = build_image.select(name)
             try:
                 pins = module.load_pins()
@@ -161,7 +136,9 @@ class Trees(unittest.TestCase):
                 if not os.path.isfile(path) or sha(read(path)) != want:
                     needs.missing(f"{path} is not the pinned build")
                 blob = read(path)
-                report = h700.check_dtb(blob, device)
+                # As built, LPDDR4's rail; the card's LPDDR3 file is the same blob at LPDDR3's (memory_trees).
+                self.assertEqual(h700.tree_memory_type(blob, device), "lpddr4", rel)
+                report = h700.check_dtb(blob, dict(device, vdd_dram=mv * 1000))
                 self.assertEqual((report["model"], report["vdd_dram"]["microvolt"]), ("Anbernic RG40XX H", mv * 1000))
                 nodes = dict(h700.common.fdt_nodes(blob))
                 compat = h700.fdt_string(blob, nodes["/spi/panel@0"], "compatible").split("\0")[0]
@@ -175,63 +152,50 @@ class Trees(unittest.TestCase):
 
 
 class Builder(unittest.TestCase):
-    def test_the_default_and_the_candidate(self):
-        """The LPDDR3 device's default is m3d, h1 and the v2 tree; the LPDDR4 device has that pair with its own
-        loader and tree as the candidate."""
-        lp3 = json.loads(read(dev("rg40xxh-lpddr3", "default.json"), "r"))
-        self.assertIsNone(lp3["candidate"])
-        slot = lp3["default"]
+    def test_the_default(self):
+        """The default: loader m3e (one SPL for LPDDR3 and LPDDR4), kernel h1 and the v2 panel revision's tree,
+        whose evidence says it has booted on LPDDR3 and not yet on LPDDR4."""
+        spec = json.loads(read(dev(NAME, "default.json"), "r"))
+        self.assertIsNone(spec["candidate"])
+        slot = spec["default"]
         self.assertEqual((slot["loader"]["variant"], slot["kernel"]["name"], slot["kernel"]["file"],
                           slot["device_tree"]["file"]),
-                         ("m3d", "h1", "h1/Image.lz4", "h1/rg40xxh-lpddr3-v2-hdmi-wifi-gpu.dtb"))
+                         ("m3e", "h1", "h1/Image.lz4", "h1/rg40xxh-v2-hdmi-wifi-gpu.dtb"))
         for part in ("loader", "kernel", "device_tree"):
-            self.assertIn("boots to the menu", slot[part]["evidence"])
-        lp4 = json.loads(read(dev("rg40xxh", "default.json"), "r"))
-        self.assertIsNone(lp4["default"])
-        cand = lp4["candidate"]
-        self.assertEqual((cand["loader"]["variant"], cand["kernel"]["name"], cand["kernel"]["file"],
-                          cand["device_tree"]["file"]),
-                         ("m3d-l4", "h1", "h1/Image.lz4", "h1/rg40xxh-v2-hdmi-wifi-gpu.dtb"))
-        for part in ("loader", "kernel", "device_tree"):
-            self.assertTrue(cand[part]["evidence"].startswith("Proposed"), part)
+            self.assertTrue(slot[part]["evidence"].startswith("Hardware verified on LPDDR3"), part)
+            self.assertIn("Not yet booted on LPDDR4" if part == "kernel" else "not yet booted on LPDDR4",
+                          slot[part]["evidence"], part)
 
     def test_pins(self):
-        for name, (memory, _mv, loader, pins_file) in DEVICES.items():
-            module = build_image.select(name)
-            try:
-                pins = module.load_pins()
-                record = module.load_device_record(pins)
-                self.assertEqual(pins["image_prefix"], name)
-                self.assertEqual(pins["loader"]["built"]["pins_file"], pins_file)
-                built = module.load_built_loader_pins(pins)
-                self.assertEqual({v: b["memory_type"] for v, b in built.items()}, {loader: memory}, name)
-                self.assertEqual(module.check_memory_type(pins, record), memory)
-                self.assertEqual(module.check_panels(pins, record),
-                                 {"original": f"{name}-hdmi-wifi-gpu.dtb", "v2": f"{name}-v2-hdmi-wifi-gpu.dtb"})
-                self.assertIn(loader, record["memory_maps"])
-                trees = locks.read(ROOT, f"manifest/{name}-image-inputs.json")["kernel"]["pins"]
-                self.assertEqual(sorted(k for k in trees if k != "comment"),
-                                 [f"h1/{name}-hdmi-wifi-gpu.dtb", f"h1/{name}-v2-hdmi-wifi-gpu.dtb"])
-                h700.check_pairings_record(pins)
-                # The other memory type's loader is not a build of this device's pins file (read_bare_loader: no
-                # variant), so it is refused on this device's card.
-                other = "m3d" if loader == "m3d-l4" else "m3d-l4"
-                self.assertNotIn(other, built)
-                with self.assertRaisesRegex(h700.BuildError, f"only a loader build pinned with memory_type {memory}"):
-                    module.check_loader_memory({"kind": "bare", "variant": None, "file_sha256": "0" * 64,
-                                                "range_sha256": "1" * 64}, record, pins)
-                if name == "rg40xxh":
-                    with tempfile.TemporaryDirectory() as tmp:
-                        with self.assertRaisesRegex(h700.BuildError, "names no default yet"):
-                            h700.build(tmp, tmp, KDIR, from_default=True)
-            finally:
-                module.MANIFEST = os.path.join("manifest", "rg-sp-image-inputs.json")
+        module = build_image.select(NAME)
+        try:
+            pins = module.load_pins()
+            record = module.load_device_record(pins)
+            self.assertEqual(pins["image_prefix"], NAME)
+            self.assertEqual(pins["loader"]["built"]["pins_file"], "chips/h700/loader/pins.json")
+            built = module.load_built_loader_pins(pins)
+            self.assertEqual({v: b["memory_type"] for v, b in built.items()}, {"m3e": "detect"})
+            self.assertEqual(module.check_panels(pins, record),
+                             {"original": f"{NAME}-hdmi-wifi-gpu.dtb", "v2": f"{NAME}-v2-hdmi-wifi-gpu.dtb"})
+            self.assertIn("m3e", record["memory_maps"])
+            trees = locks.read(ROOT, f"manifest/{NAME}-image-inputs.json")["kernel"]["pins"]
+            self.assertEqual(sorted(k for k in trees if k != "comment"),
+                             [f"h1/{NAME}-hdmi-wifi-gpu.dtb", f"h1/{NAME}-v2-hdmi-wifi-gpu.dtb"])
+            h700.check_pairings_record(pins)
+            # The pinned loader's rails are the device's; a loader that is not a pinned build is refused.
+            self.assertEqual(module.check_loader_memory({"kind": "bare", "variant": "m3e"}, record, pins),
+                             {"lpddr3": 1200000, "lpddr4": 1100000})
+            with self.assertRaisesRegex(h700.BuildError, "only a loader build pinned in"):
+                module.check_loader_memory({"kind": "bare", "variant": None, "file_sha256": "0" * 64,
+                                            "range_sha256": "1" * 64}, record, pins)
+        finally:
+            module.MANIFEST = os.path.join("manifest", "rg-sp-image-inputs.json")
 
     def test_the_menu_is_told_the_640x480_panel(self):
         """Both panel tables are 640x480 (their preferred timing), and the device data says so (display.width_px and
         height_px, required of every device): every entry's APPEND carries pp_screen=640x480. Another size, or none,
         is refused. The RG SP and the RG34XX give 720x480, their tables' size."""
-        for name, size in ((n, (640, 480)) for n in DEVICES):
+        for name, size in ((NAME, (640, 480)),):
             module = build_image.select(name)
             try:
                 pins = module.load_pins()
@@ -258,7 +222,7 @@ class Builder(unittest.TestCase):
     def test_the_plain_image_carries_both_panels(self):
         """The plain image boots the default (v2) tree from extlinux.conf and carries the original panel's tree, with
         one entry file per panel (extlinux/extlinux.conf.v2, .original) to copy over extlinux.conf."""
-        name = "rg40xxh-lpddr3"
+        name = NAME
         module = build_image.select(name)
         try:
             record = module.load_device_record(module.load_pins())
@@ -282,24 +246,6 @@ class Builder(unittest.TestCase):
                 h700.default_entries(other, record)
         finally:
             module.MANIFEST = os.path.join("manifest", "rg-sp-image-inputs.json")
-
-    def test_the_first_test_image_kits(self):
-        for name in DEVICES:
-            kit_dir = os.path.join(ROOT, "tests", "kits", f"{name}-first")
-            kit = testkit.load_kit(kit_dir, name)
-            spec = kit["spec"]
-            self.assertEqual(spec["devices"], [name])
-            self.assertNotIn("text_menu", spec)
-            self.assertEqual(sorted(spec["device_trees"]),
-                             [f"{name}-hdmi-wifi-gpu.dtb", f"{name}-v2-hdmi-wifi-gpu.dtb"])
-            self.assertEqual([(e["name"], e["dtb"], e["args"], e["boots"]) for e in spec["entries"]],
-                             [("v2", f"{name}-v2-hdmi-wifi-gpu.dtb", ["pp_testlog=1"], 1),
-                              ("original", f"{name}-hdmi-wifi-gpu.dtb", ["pp_testlog=1"], 1),
-                              ("v2-test", f"{name}-v2-hdmi-wifi-gpu.dtb", ["pp_testlog=1"], 3)])
-            text = "\n".join(spec["readme"])
-            text.encode("ascii")
-            self.assertIn("LPDDR4" if name == "rg40xxh" else "LPDDR3", spec["readme"][0])
-            self.assertNotIn("GAMES/PaperPlane/wifi.", text.replace("Not GAMES/PaperPlane/wifi.", ""))
 
     def test_the_kernel_carries_the_joypad_and_the_tables(self):
         config = read(os.path.join(ROOT, "chips", "h700", "kernel", "linux.config"), "r").splitlines()
