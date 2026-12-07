@@ -81,7 +81,7 @@ class Records(unittest.TestCase):
         facts = data["facts"]
         self.assertEqual((facts["PP_DEVICE"], facts["PP_CAP_LID"], facts["PP_CAP_SLEEP_ON_CHARGER"]), ("rg34xx", "0", "1"))
         self.assertEqual(data["data"]["memory"], {"vdd_dram_mv": {"lpddr3": 1200, "lpddr4": 1100}})
-        self.assertEqual(list(data["data"]["boot"]["u_boot_memory"]["by_loader"]), ["m3f"])
+        self.assertEqual(list(data["data"]["boot"]["u_boot_memory"]["by_loader"]), ["m3g"])
         # The boot words and the memory maps are chip-wide (chips/h700/chip.json device_defaults); the devices give
         # their memory rails.
         sp = h700.common.device_data(ROOT, "rg-sp")
@@ -151,14 +151,14 @@ class Records(unittest.TestCase):
         self.assertNotIn("empty_includes", recipes["h1"])
 
     def test_the_default(self):
-        """The default: loader m3f with the shared H700 kernel h1 and the old panel's tree (on BOOT once per memory type
+        """The default: loader m3g with the shared H700 kernel h1 and the old panel's tree (on BOOT once per memory type
         and named by its PE6 level, rg34xx-pe6-high-lpddr3.dtb and -lpddr4.dtb); no candidate. The boe tree goes on
         every image too, loaded when PE6 reads low (on the old panel revision it shows pink)."""
         spec = json.loads(read(os.path.join(DEV, "default.json"), "r"))
         slot = spec["default"]
         self.assertEqual((slot["loader"]["variant"], slot["kernel"]["name"], slot["kernel"]["file"],
                           slot["device_tree"]["file"]),
-                         ("m3f", "h1", "h1/Image.lz4", "h1/rg34xx-hdmi-wifi-gpu.dtb"))
+                         ("m3g", "h1", "h1/Image.lz4", "h1/rg34xx-hdmi-wifi-gpu.dtb"))
         for part in ("loader", "kernel", "device_tree"):
             self.assertTrue(slot[part]["evidence"].startswith("Hardware verified: "), part)
         self.assertIsNone(spec["candidate"])
@@ -171,9 +171,9 @@ class Records(unittest.TestCase):
             self.assertEqual(pins["device"]["files"], ["default.json", "device.json"])
             self.assertEqual(pins["loader"]["built"]["pins_file"], "chips/h700/loader/pins.json")
             built = module.load_built_loader_pins(pins)
-            # m3f: the memory type and the panel read at boot.
+            # m3g: the memory type and the panel read at boot.
             self.assertEqual({v: (b["memory_type"], b.get("panel_read")) for v, b in built.items()},
-                             {"m3f": ("detect", "pe6")})
+                             {"m3g": ("detect", "pe6")})
             # h1: the shared H700 kernel, the same build as the RG SP's, pinned in the chip part.
             self.assertEqual(list(pins["games"]["modules"]), ["h1"])
             self.assertEqual(list(pins["wireless"]["modules"]), ["h1"])
@@ -220,7 +220,7 @@ class Builder(unittest.TestCase):
         """The RG34XX's file as it was before its first default: default null, the chosen build as the candidate."""
         spec = json.loads(read(os.path.join(DEV, "default.json"), "r"))
         built = {"evidence": "Proposed: built, never booted."}
-        spec["candidate"] = {"loader": dict(built, variant="m3f"),
+        spec["candidate"] = {"loader": dict(built, variant="m3g"),
                              "kernel": dict(built, name="r34a", file="r34a/Image.lz4", format="lz4", unpacks_to="r34a/Image"),
                              "device_tree": dict(built, file="rg34xx-boe-hdmi-wifi-gpu.dtb"),
                              "picked": "the test"} if candidate else None
@@ -234,7 +234,7 @@ class Builder(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             d = h700.load_default(self.null_default(tmp), self.device)
             self.assertIsNone(d["default"])
-            self.assertTrue(h700.default_summary(d).startswith("none yet (no boot record); candidate: loader m3f"))
+            self.assertTrue(h700.default_summary(d).startswith("none yet (no boot record); candidate: loader m3g"))
             self.assertEqual(h700.default_notices(d, {}, {}, self.pins),
                              [f"the device has no default yet ({d['where']}: a candidate only)"])
             self.assertEqual(h700.fallback_extlinux(d, {}, {}, self.pins, "", self.device, "x"),
@@ -278,20 +278,20 @@ class Builder(unittest.TestCase):
 
     def test_only_the_detecting_build_reaches_the_card(self):
         """The card takes only a pinned build that detects the memory type, with the device's rail for each type."""
-        m3f = {"kind": "bare", "variant": "m3f", "file_sha256": "0" * 64, "range_sha256": "1" * 64}
-        self.assertEqual(h700.check_loader_memory(m3f, self.device, self.pins), {"lpddr3": 1200000, "lpddr4": 1100000})
+        m3g = {"kind": "bare", "variant": "m3g", "file_sha256": "0" * 64, "range_sha256": "1" * 64}
+        self.assertEqual(h700.check_loader_memory(m3g, self.device, self.pins), {"lpddr3": 1200000, "lpddr4": 1100000})
         pin = {"sha256": "d" * 64, "size": 1, "set": "outputs", "memory_type": "detect", "vdd_dram_mv_lpddr3": 1200,
                "vdd_dram_mv_lpddr4": 1100}
         for loader, built, why in (
-                ({"kind": "bare", "variant": None, "file_sha256": "a" * 64, "range_sha256": "b" * 64}, {"m3f": pin},
+                ({"kind": "bare", "variant": None, "file_sha256": "a" * 64, "range_sha256": "b" * 64}, {"m3g": pin},
                  "only a loader build pinned in"),
-                ({"kind": "range", "range_sha256": "c" * 64}, {"m3f": pin}, "only a loader build pinned in"),
-                (m3f, {"m3f": dict(pin, memory_type="lpddr4")}, "m3f is pinned with memory_type lpddr4, not detect"),
-                (m3f, {"m3f": {k: v for k, v in pin.items() if k != "memory_type"}}, "pinned with memory_type None"),
-                (m3f, {"m3f": {k: v for k, v in pin.items() if k != "vdd_dram_mv_lpddr4"}},
+                ({"kind": "range", "range_sha256": "c" * 64}, {"m3g": pin}, "only a loader build pinned in"),
+                (m3g, {"m3g": dict(pin, memory_type="lpddr4")}, "m3g is pinned with memory_type lpddr4, not detect"),
+                (m3g, {"m3g": {k: v for k, v in pin.items() if k != "memory_type"}}, "pinned with memory_type None"),
+                (m3g, {"m3g": {k: v for k, v in pin.items() if k != "vdd_dram_mv_lpddr4"}},
                  "its pin has no vdd_dram_mv_lpddr4"),
-                (m3f, {"m3f": dict(pin, vdd_dram_mv_lpddr3=1100)},
-                 r"m3f sets 1100 mV for lpddr3, and devices/rg34xx/device.json memory\.vdd_dram_mv\.lpddr3 says 1200")):
+                (m3g, {"m3g": dict(pin, vdd_dram_mv_lpddr3=1100)},
+                 r"m3g sets 1100 mV for lpddr3, and devices/rg34xx/device.json memory\.vdd_dram_mv\.lpddr3 says 1200")):
             with unittest.mock.patch.object(h700, "load_built_loader_pins", return_value=built), \
                     self.assertRaisesRegex(h700.BuildError, why):
                 h700.check_loader_memory(loader, self.device, self.pins)
@@ -324,12 +324,12 @@ class Builder(unittest.TestCase):
         self.assertEqual(h700.PANEL_WORD, "pp_panel=${panel_boot}")
         self.assertIn("pp_panel", h700.ARG_RESERVED)
         built = h700.load_built_loader_pins(self.pins)
-        self.assertEqual([v for v, b in sorted(built.items()) if b.get("panel_read") == "pe6"], ["m3f"])
-        self.assertTrue(h700.check_panel_read(self.device, built["m3f"], "m3f"))
+        self.assertEqual([v for v, b in sorted(built.items()) if b.get("panel_read") == "pe6"], ["m3g"])
+        self.assertTrue(h700.check_panel_read(self.device, built["m3g"], "m3g"))
         self.assertFalse(h700.check_panel_read(dict(self.device, panels=self.device["panels"][:1]), {}, "x"))
         with self.assertRaisesRegex(h700.BuildError, r"loader x does not read the panel \(no panel_read pe6 in its "
                                                      r"pin\), which devices/rg34xx/device.json display.panels pe6"):
-            h700.check_panel_read(self.device, {k: v for k, v in built["m3f"].items() if k != "panel_read"}, "x")
+            h700.check_panel_read(self.device, {k: v for k, v in built["m3g"].items() if k != "panel_read"}, "x")
         # APPEND: the panel word is the one "$" allowed.
         h700.extlinux_text("@LABEL@ @KERNEL@ @DTB@ @APPEND@", "x", "k", f"root=/dev/mmcblk0p2 {h700.PANEL_WORD}", "d")
         for bad in ("pp_panel=${other}", "a=$b", f"{h700.PANEL_WORD}x"):
@@ -362,11 +362,11 @@ class Builder(unittest.TestCase):
 
 class Loader(unittest.TestCase):
     def test_the_loader_script_builds_one_loader_for_both_memory_types(self):
-        """The loader recipe (chips/h700/loader/loader.json): m3f, the chip's series and fragment on ROCKNIX's LPDDR4
+        """The loader recipe (chips/h700/loader/loader.json): m3g, the chip's series and fragment on ROCKNIX's LPDDR4
         defconfig, the only H700 loader; the build checks both memory types' settings. The per-type loaders, the
         stock-TPR fallback and test-only patches are gone."""
         recipe = json.loads(read(os.path.join(ROOT, "chips", "h700", "loader", "loader.json"), "r"))
-        self.assertEqual(recipe["loaders"], {"m3f": {"defconfig": "anbernic_rg35xx_h700_lpddr4_defconfig",
+        self.assertEqual(recipe["loaders"], {"m3g": {"defconfig": "anbernic_rg35xx_h700_lpddr4_defconfig",
                                                      "pins": "chips/h700/loader/pins.json"}})
         self.assertNotIn("test_patches", recipe)
         self.assertFalse(os.path.exists(os.path.join(ROOT, "chips", "h700", "loader", "test-patches")))
@@ -393,6 +393,10 @@ class Loader(unittest.TestCase):
             self.assertEqual(fragment[f"CONFIG_SUNXI_DRAM_STRAP_LPDDR3_{key}"], lpddr3[f"CONFIG_DRAM_SUNXI_{key}"], key)
         self.assertEqual(fragment["CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DCDC3_VOLT"], lpddr3["CONFIG_AXP_DCDC3_VOLT"])
         self.assertEqual((lpddr3["CONFIG_DRAM_CLK"], lpddr3["CONFIG_DRAM_SUNXI_TPR2"]), ("672", "0x1"))
+        # The sizes the boards are built with (512 MiB, 1 GiB, 2 GiB): SPL powers off on any other.
+        self.assertEqual((fragment["CONFIG_SUNXI_DRAM_STRAP_MIN_SIZE_MB"], fragment["CONFIG_SUNXI_DRAM_STRAP_MAX_SIZE_MB"]),
+                         ("512", "2048"))
+        self.assertNotIn("CONFIG_SUNXI_DRAM_STRAP_SIZE_MB", fragment)
 
 
 if __name__ == "__main__":

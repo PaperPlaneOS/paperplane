@@ -2,7 +2,7 @@
   "format": 2,
   "default": {
     "loader": {
-      "variant": "m3f",
+      "variant": "m3g",
       "evidence": "Hardware verified: boots to the menu. The current build: Proposed until its first boot."
     },
     "kernel": {
@@ -10,7 +10,7 @@
       "file": "h1/Image.lz4",
       "format": "lz4",
       "unpacks_to": "h1/Image",
-      "evidence": "Hardware verified: boots to the menu."
+      "evidence": "Hardware verified: boots to the menu. The current build: Proposed until its first boot."
     },
     "device_tree": {
       "file": "h1/rg34xx-hdmi-wifi-gpu.dtb",

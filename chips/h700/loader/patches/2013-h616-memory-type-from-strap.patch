@@ -12,9 +12,10 @@ samples 100 us apart, port H written back as it was found. A steady code
 14 is LPDDR3: DCDC3 at the LPDDR3 voltage, then the LPDDR3 settings, PHY
 table and timings. Any other code is LPDDR4 at AXP_DCDC3_VOLT, as before.
 A failed LPDDR3 rail write, a failed training (its panic and reset, caught
-in reset_misc()) or a DRAM size other than SUNXI_DRAM_STRAP_SIZE_MB sets
-DCDC3 to AXP_DCDC3_VOLT and powers the board off through the AXP717:
-never a reset loop, never LPDDR3 training below its voltage.
+in reset_misc()) or a DRAM size that is not a power of two from
+SUNXI_DRAM_STRAP_MIN_SIZE_MB to SUNXI_DRAM_STRAP_MAX_SIZE_MB sets DCDC3 to
+AXP_DCDC3_VOLT and powers the board off through the AXP717: never a reset
+loop, never LPDDR3 training below its voltage.
 
 The LPDDR3 timings are h616_lpddr3.c built a second time under another
 name; the driver picks the settings, PHY table and timings by the type.
@@ -43,7 +44,7 @@ diff --git a/arch/arm/include/asm/arch-sunxi/dram_sun50i_h616.h b/arch/arm/inclu
 diff --git a/arch/arm/mach-sunxi/Kconfig b/arch/arm/mach-sunxi/Kconfig
 --- a/arch/arm/mach-sunxi/Kconfig
 +++ b/arch/arm/mach-sunxi/Kconfig
-@@ -195,6 +195,57 @@ config DRAM_SUNXI_PHY_ADDR_MAP_1
+@@ -195,6 +195,61 @@ config DRAM_SUNXI_PHY_ADDR_MAP_1
  	help
  	  This pin mapping selection should be used by the H700.
  endchoice
@@ -60,8 +61,9 @@ diff --git a/arch/arm/mach-sunxi/Kconfig b/arch/arm/mach-sunxi/Kconfig
 +	  trained with the SUNXI_DRAM_STRAP_LPDDR3_* settings and DCDC3 at
 +	  SUNXI_DRAM_STRAP_LPDDR3_DCDC3_VOLT. Any other code is LPDDR4: the
 +	  settings above and DCDC3 at AXP_DCDC3_VOLT. If training fails or the
-+	  size is not SUNXI_DRAM_STRAP_SIZE_MB, SPL sets DCDC3 to
-+	  AXP_DCDC3_VOLT and powers the board off. U-Boot proper sets
++	  size is not a power of two from SUNXI_DRAM_STRAP_MIN_SIZE_MB to
++	  SUNXI_DRAM_STRAP_MAX_SIZE_MB, SPL sets DCDC3 to AXP_DCDC3_VOLT and
++	  powers the board off. U-Boot proper sets
 +	  $memory_type (lpddr3 or lpddr4) from the type the DRAM controller
 +	  was trained for.
 +
@@ -94,8 +96,11 @@ diff --git a/arch/arm/mach-sunxi/Kconfig b/arch/arm/mach-sunxi/Kconfig
 +config SUNXI_DRAM_STRAP_LPDDR3_DCDC3_VOLT
 +	int "LPDDR3: axp pmic dcdc3 voltage (mV)"
 +
-+config SUNXI_DRAM_STRAP_SIZE_MB
-+	int "DRAM size every board with the strap has (MiB)"
++config SUNXI_DRAM_STRAP_MIN_SIZE_MB
++	int "Smallest DRAM size a board with the strap has (MiB)"
++
++config SUNXI_DRAM_STRAP_MAX_SIZE_MB
++	int "Largest DRAM size a board with the strap has (MiB)"
 +
 +endif
  endif
@@ -244,7 +249,7 @@ diff --git a/arch/arm/mach-sunxi/dram_timings/h616_lpddr3.c b/arch/arm/mach-sunx
 diff --git a/board/sunxi/board.c b/board/sunxi/board.c
 --- a/board/sunxi/board.c
 +++ b/board/sunxi/board.c
-@@ -560,6 +560,110 @@ static void sunxi_spl_store_dram_size(phys_addr_t dram_size)
+@@ -560,6 +560,117 @@ static void sunxi_spl_store_dram_size(phys_addr_t dram_size)
  	spl->dram_size = dram_size >> 20;
  }
  
@@ -345,9 +350,16 @@ diff --git a/board/sunxi/board.c b/board/sunxi/board.c
 +		strap_power_off();
 +}
 +
++/*
++ * The detected size must be one the boards are built with: a power of two
++ * from SUNXI_DRAM_STRAP_MIN_SIZE_MB to SUNXI_DRAM_STRAP_MAX_SIZE_MB. Any
++ * other size is a misdetection: power off.
++ */
 +static void strap_check_dram_size(phys_size_t size)
 +{
-+	if (size != (phys_size_t)CONFIG_SUNXI_DRAM_STRAP_SIZE_MB << 20)
++	if (size < (phys_size_t)CONFIG_SUNXI_DRAM_STRAP_MIN_SIZE_MB << 20 ||
++	    size > (phys_size_t)CONFIG_SUNXI_DRAM_STRAP_MAX_SIZE_MB << 20 ||
++	    (size & (size - 1)))
 +		strap_power_off();
 +}
 +#endif
@@ -355,7 +367,7 @@ diff --git a/board/sunxi/board.c b/board/sunxi/board.c
  void sunxi_board_init(void)
  {
  	int power_failed = 0;
-@@ -615,7 +719,9 @@ void sunxi_board_init(void)
+@@ -615,7 +726,9 @@ void sunxi_board_init(void)
  #ifdef CONFIG_AXP_DCDC2_VOLT
  	power_failed |= axp_set_dcdc2(CONFIG_AXP_DCDC2_VOLT);
  #endif
@@ -366,7 +378,7 @@ diff --git a/board/sunxi/board.c b/board/sunxi/board.c
  	power_failed |= axp_set_dcdc3(CONFIG_AXP_DCDC3_VOLT);
  #endif
  #ifdef CONFIG_AXP_DCDC4_VOLT
-@@ -664,7 +770,14 @@ void sunxi_board_init(void)
+@@ -664,7 +777,14 @@ void sunxi_board_init(void)
  #endif	/* CONFIG_AXPxxx_POWER */
  	printf("DRAM:");
  	pp_spl_early_mark("pp_dram_start");
@@ -381,7 +393,7 @@ diff --git a/board/sunxi/board.c b/board/sunxi/board.c
  	pp_spl_early_mark("pp_dram_done");
  	printf(" %d MiB\n", (int)(gd->ram_size >> 20));
  	if (!gd->ram_size)
-@@ -947,6 +1060,23 @@ int misc_init_r(void)
+@@ -947,6 +1067,23 @@ int misc_init_r(void)
  
  	setup_environment(gd->fdt_blob);
  

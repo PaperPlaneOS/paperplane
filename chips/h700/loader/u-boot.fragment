@@ -1,4 +1,4 @@
-# U-Boot's options for the H700 loader m3f (chips/h700/loader/loader.json), merged into ROCKNIX's LPDDR4 defconfig
+# U-Boot's options for the H700 loader m3g (chips/h700/loader/loader.json), merged into ROCKNIX's LPDDR4 defconfig
 # by tools/build_loader_h700.sh: every line must reach the final .config.
 
 # Boot-stage records in SPL and U-Boot proper, stashed for Linux (patches 2001, 2002): the marks the records keep.
@@ -53,7 +53,8 @@ CONFIG_NO_NET=y
 
 # The memory type from the board's strap at boot (patch 2013): LPDDR4 with the defconfig's settings, or LPDDR3 with
 # these, ROCKNIX's anbernic_rg35xx_h700_lpddr3_defconfig values key for key (tools/build_loader_h700.sh check compares
-# them), each type at its own DCDC3 value. Every board with the strap has 1 GiB.
+# them), each type at its own DCDC3 value. The boards are built with 512 MiB, 1 GiB or 2 GiB: any other detected size
+# powers the board off.
 CONFIG_SUNXI_DRAM_H616_STRAP=y
 CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DX_ODT=0x06060606
 CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DX_DRI=0x0d0d0d0d
@@ -64,7 +65,8 @@ CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR10=0x402f4489
 CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR11=0x10121013
 CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR12=0x0d0e0d0e
 CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DCDC3_VOLT=1200
-CONFIG_SUNXI_DRAM_STRAP_SIZE_MB=1024
+CONFIG_SUNXI_DRAM_STRAP_MIN_SIZE_MB=512
+CONFIG_SUNXI_DRAM_STRAP_MAX_SIZE_MB=2048
 
 # The panel revision (PE6) and Volume Down for extlinux's FDT path, on Anbernic's H700 boards (patch 2014): only an
 # extlinux label whose FDT path names ${panel_pe6_or_high} or ${panel_pe6_or_low} powers the panel for the read.

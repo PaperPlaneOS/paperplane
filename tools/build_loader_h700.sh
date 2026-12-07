@@ -2,8 +2,8 @@
 # Build the Anbernic H700 boot loader (every H700 device's: LPDDR3 or LPDDR4, the type read from the board's strap at
 # boot) inside a throwaway arm64 Docker container, with ROCKNIX's recipe (ROCKNIX/distribution 182cb1a618d4).
 #
-#   tools/build_loader_h700.sh              # the loader (m3f), built twice and compared
-#   tools/build_loader_h700.sh m3f          # built once
+#   tools/build_loader_h700.sh              # the loader (m3g), built twice and compared
+#   tools/build_loader_h700.sh m3g          # built once
 #   tools/build_loader_h700.sh check FILE [CONFIG]
 #                                          # structure check of any loader file, as data
 #
@@ -195,14 +195,15 @@ if config:
         "CONFIG_MACH_SUN50I_H616": "y", "CONFIG_BOOTDELAY": "0",
     }
     # LPDDR3, when the strap selects it (patch 2013): ROCKNIX's anbernic_rg35xx_h700_lpddr3_defconfig key for key
-    # (its clock and TPR2 are LPDDR4's), DCDC3 1200 mV; every board with the strap has 1 GiB.
+    # (its clock and TPR2 are LPDDR4's), DCDC3 1200 mV; the boards' sizes, 512 MiB to 2 GiB.
     want.update({
         "CONFIG_SUNXI_DRAM_H616_STRAP": "y",
         "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DX_ODT": "0x06060606", "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DX_DRI": "0x0d0d0d0d",
         "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_CA_DRI": "0x1919", "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_ODT_EN": "0x9988eeee",
         "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR6": "0x2fb08080", "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR10": "0x402f4489",
         "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR11": "0x10121013", "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_TPR12": "0x0d0e0d0e",
-        "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DCDC3_VOLT": "1200", "CONFIG_SUNXI_DRAM_STRAP_SIZE_MB": "1024",
+        "CONFIG_SUNXI_DRAM_STRAP_LPDDR3_DCDC3_VOLT": "1200",
+        "CONFIG_SUNXI_DRAM_STRAP_MIN_SIZE_MB": "512", "CONFIG_SUNXI_DRAM_STRAP_MAX_SIZE_MB": "2048",
     })
     have = {}
     for line in open(config):

@@ -1,5 +1,5 @@
 {
-  "comment": "The H700 boot loader (u-boot-sunxi-with-spl.bin: SPL, BL31 with the suspend stubs, U-Boot proper), built by tools/build_loader_h700.sh with ROCKNIX's recipe (ROCKNIX/distribution 182cb1a618d4): the suspend stubs (h700-suspend-stub, one each for LPDDR4 and LPDDR3, from the patched U-Boot tree's DRAM driver and ROCKNIX's two defconfigs), TF-A (packages/tf-a) with tf_a_make_args added to its make command line, then U-Boot (packages/u-boot-sunxi, its series first) with this chip's series (patches: applied after the stubs are built, so the stubs do not depend on them) and fragment merged into the loader's defconfig (every line must reach the final .config). fit_align: the FIT's image data external, each image at a multiple of that many bytes, so SPL reads each image straight to its load address. loaders: m3f, every H700 device's loader (devices/*/default.json): one SPL for LPDDR3 and LPDDR4, the type read from the board's strap at boot (patch 2013), on the LPDDR4 defconfig with the LPDDR3 settings in the fragment, and in U-Boot proper the panel revision read for extlinux's FDT path (patch 2014; only for a label whose path names it); the build's check compares the .config with both types' settings and DCDC3 values. pins: the file its outputs are recorded in.",
+  "comment": "The H700 boot loader (u-boot-sunxi-with-spl.bin: SPL, BL31 with the suspend stubs, U-Boot proper), built by tools/build_loader_h700.sh with ROCKNIX's recipe (ROCKNIX/distribution 182cb1a618d4): the suspend stubs (h700-suspend-stub, one each for LPDDR4 and LPDDR3, from the patched U-Boot tree's DRAM driver and ROCKNIX's two defconfigs), TF-A (packages/tf-a) with tf_a_make_args added to its make command line, then U-Boot (packages/u-boot-sunxi, its series first) with this chip's series (patches: applied after the stubs are built, so the stubs do not depend on them) and fragment merged into the loader's defconfig (every line must reach the final .config). fit_align: the FIT's image data external, each image at a multiple of that many bytes, so SPL reads each image straight to its load address. loaders: m3g, every H700 device's loader (devices/*/default.json): one SPL for LPDDR3 and LPDDR4, the type read from the board's strap at boot (patch 2013; 512 MiB, 1 GiB or 2 GiB, any other size powers off), on the LPDDR4 defconfig with the LPDDR3 settings in the fragment, and in U-Boot proper the panel revision read for extlinux's FDT path (patch 2014; only for a label whose path names it); the build's check compares the .config with both types' settings and DCDC3 values. pins: the file its outputs are recorded in.",
   "format": 1,
   "sources": {
     "u-boot": "packages/u-boot-sunxi/package.json",
@@ -121,7 +121,7 @@
   ],
   "fit_align": "0x200",
   "loaders": {
-    "m3f": {
+    "m3g": {
       "defconfig": "anbernic_rg35xx_h700_lpddr4_defconfig",
       "pins": "chips/h700/loader/pins.json"
     }

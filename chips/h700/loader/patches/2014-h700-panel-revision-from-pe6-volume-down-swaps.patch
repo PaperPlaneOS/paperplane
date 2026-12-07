@@ -29,7 +29,7 @@ for a board to read a file beside the PXE file.
 diff --git a/arch/arm/mach-sunxi/Kconfig b/arch/arm/mach-sunxi/Kconfig
 --- a/arch/arm/mach-sunxi/Kconfig
 +++ b/arch/arm/mach-sunxi/Kconfig
-@@ -247,6 +247,20 @@
+@@ -251,6 +251,20 @@
  
  endif
  endif

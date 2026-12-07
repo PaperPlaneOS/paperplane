@@ -13,7 +13,7 @@
  },
  "loader": {
   "built": {
-   "comment": "The H700 loader m3f, built here from ROCKNIX's recipe (tools/build_loader_h700.sh): the bare u-boot-sunxi-with-spl.bin, written at sector 16 with zeros after it up to sector 32767. One SPL for LPDDR3 and LPDDR4: its SHA-256, memory_type detect and each type's rail value are pinned by the loader's own pins file (<set>.<variant>, in every set whose key starts with 'outputs'); the builder takes only that build, with rail values equal to the device's memory.vdd_dram_mv, and puts each device tree on the card once per memory type. Where it puts the kernel: the boot section's u_boot_memory.by_loader (chips/h700/chip.json device_defaults).",
+   "comment": "The H700 loader m3g, built here from ROCKNIX's recipe (tools/build_loader_h700.sh): the bare u-boot-sunxi-with-spl.bin, written at sector 16 with zeros after it up to sector 32767. One SPL for LPDDR3 and LPDDR4: its SHA-256, memory_type detect and each type's rail value are pinned by the loader's own pins file (<set>.<variant>, in every set whose key starts with 'outputs'); the builder takes only that build, with rail values equal to the device's memory.vdd_dram_mv, and puts each device tree on the card once per memory type. Where it puts the kernel: the boot section's u_boot_memory.by_loader (chips/h700/chip.json device_defaults).",
    "pins_file": "chips/h700/loader/pins.json",
    "default_dir": "work/loader-build/h700",
    "file_name": "u-boot-sunxi-with-spl.bin"

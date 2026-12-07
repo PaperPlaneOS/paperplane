@@ -855,7 +855,7 @@ class MemoryDetect(unittest.TestCase):
                                 loader_pins={self.dflt.variant: changed})
         with tempfile.TemporaryDirectory() as tmp:
             # The default's loader is refused first (check_default_loader); check_loader_memory refuses any other.
-            with self.assertRaisesRegex(h700.BuildError, r"default: loader m3f is not a build pinned in"):
+            with self.assertRaisesRegex(h700.BuildError, r"default: loader m3g is not a build pinned in"):
                 quiet_build(self.inputs, os.path.join(tmp, "out"), os.path.join(tmp, "work"), loader_pins={})
         with self.assertRaisesRegex(h700.BuildError, r"only a loader build pinned in .* goes on the card"):
             h700.check_loader_memory({"kind": "bare", "variant": None, "file_sha256": "0" * 64}, self.device,
@@ -1901,17 +1901,17 @@ class Refusals(unittest.TestCase):
                 h700.read_bare_loader(path, pins)
 
     def test_the_loader_pins_file_is_read(self):
-        """The H700 loader pins: m3f, every device's default, with each memory type's rail and the panel read
+        """The H700 loader pins: m3g, every device's default, with each memory type's rail and the panel read
         (panel_read pe6)."""
         built = h700.load_built_loader_pins(h700.load_pins())
         if not built:
             self.skipTest("chips/h700/loader/pins.json not in this tree")
         self.assertEqual({v: item["set"] for v, item in built.items()},
-                         {"m3f": "outputs"})
+                         {"m3g": "outputs"})
         for variant, item in built.items():
             self.assertRegex(item["sha256"], r"^[0-9a-f]{64}$", variant)
             self.assertIsInstance(item["size"], int, variant)
-        self.assertEqual(built["m3f"], {"sha256": "ef31b7e5d922d082291045bf1d73bd69e8eb3fe648b76d2f2cf5ac614d49d829",
+        self.assertEqual(built["m3g"], {"sha256": "a0589b28eb34ba24cb9215eb0b3113ec4a4b0e4fcd52cfb1eddf2872cfcb73e3",
                                         "size": 557056, "set": "outputs", "memory_type": "detect",
                                         "panel_read": "pe6", "vdd_dram_mv_lpddr3": 1200, "vdd_dram_mv_lpddr4": 1100})
 
@@ -1944,7 +1944,7 @@ class Refusals(unittest.TestCase):
 
     def test_memory_maps(self):
         maps = self.device["memory_maps"]
-        self.assertEqual(sorted(maps), ["default", "m3f"])
+        self.assertEqual(sorted(maps), ["default", "m3g"])
         for name, mem in maps.items():
             self.assertEqual(mem["name"], name)
             self.assertIsInstance(mem["compressed_runs_unpacked"], bool, name)
@@ -1952,25 +1952,25 @@ class Refusals(unittest.TestCase):
                 self.assertEqual(mem[key], maps["default"][key], f"{name} {key}")
         self.assertEqual((maps["default"]["kernel_addr_r"], maps["default"]["compressed_runs_unpacked"]),
                          (0x40080000, False))
-        self.assertEqual((maps["m3f"]["kernel_addr_r"], maps["m3f"]["compressed_runs_unpacked"]), (0x40200000, True))
-        self.assertEqual(maps["m3f"]["bootm_top"], 0x4A000000)
+        self.assertEqual((maps["m3g"]["kernel_addr_r"], maps["m3g"]["compressed_runs_unpacked"]), (0x40200000, True))
+        self.assertEqual(maps["m3g"]["bootm_top"], 0x4A000000)
         pick = lambda **loader: [m["name"] for m in h700.loader_memory_maps(self.device, loader)]
-        self.assertEqual(pick(kind="bare", variant="m3f"), ["m3f"])
+        self.assertEqual(pick(kind="bare", variant="m3g"), ["m3g"])
 
     def test_place_kernel(self):
         maps = self.device["memory_maps"]
         header = {"text_offset": 0, "image_size": 0x1870000, "bytes": 24258568}
-        raw = h700.place_kernel("k", header, maps["m3f"], self.device)
+        raw = h700.place_kernel("k", header, maps["m3g"], self.device)
         self.assertEqual((raw["runs_at"], raw["runs_end"], raw["moves_in_memory"]), ("0x40200000", "0x41a70000", []))
         raw = h700.place_kernel("k", header, maps["default"], self.device)
         self.assertEqual((raw["runs_at"], raw["moves_in_memory"]), ("0x40200000", ["Image 0x40080000 -> 0x40200000"]))
-        comp = h700.place_kernel("k", header, maps["m3f"], self.device, compressed_bytes=10726389)
+        comp = h700.place_kernel("k", header, maps["m3g"], self.device, compressed_bytes=10726389)
         self.assertEqual((comp["runs_at"], comp["runs_end"], comp["moves_in_memory"]),
                          ("0x44000000", "0x45870000", []))
         big = dict(header, image_size=0x4A000000 - 0x44000000)
-        with self.assertRaisesRegex(v4.BuildError, r"m3f loader map\): runs at 0x44000000 to 0x4a000000, leaving "
+        with self.assertRaisesRegex(v4.BuildError, r"m3g loader map\): runs at 0x44000000 to 0x4a000000, leaving "
                                                    r"under 0x100000 below 0x4a000000"):
-            h700.place_kernel("k", big, maps["m3f"], self.device, compressed_bytes=10726389)
+            h700.place_kernel("k", big, maps["m3g"], self.device, compressed_bytes=10726389)
         h700.place_kernel("k", big, maps["default"], self.device, compressed_bytes=10726389)
         self.assertEqual(h700.booti_run_address(0x40080000, 0x80000), 0x40080000)
         self.assertEqual(h700.booti_run_address(0x40080000, 0), 0x40200000)
@@ -1979,9 +1979,9 @@ class Refusals(unittest.TestCase):
         good = h700.device_data(h700.load_pins())
         pins = h700.load_pins()
         for change, pattern in (
-                (lambda r: r["u_boot_memory"]["by_loader"]["m3f"].update(why="x"), r"by_loader\.m3f: kernel_addr_r"),
-                (lambda r: r["u_boot_memory"]["by_loader"]["m3f"].update(compressed_runs_unpacked="yes"),
-                 r"by_loader\.m3f"),
+                (lambda r: r["u_boot_memory"]["by_loader"]["m3g"].update(why="x"), r"by_loader\.m3g: kernel_addr_r"),
+                (lambda r: r["u_boot_memory"]["by_loader"]["m3g"].update(compressed_runs_unpacked="yes"),
+                 r"by_loader\.m3g"),
                 (lambda r: r["u_boot_memory"]["by_loader"].update(default={}), r"by_loader\.default"),
                 (lambda r: r["u_boot_memory"].update(by_loader=[]), r"by_loader must be an object")):
             data = copy.deepcopy(good)
@@ -2583,7 +2583,7 @@ class SharedH700Kernel(unittest.TestCase):
         uname_r and pairs them; h1's module sets are the same archive in both manifests, with the TV's sound and
         Bluetooth; --default builds h1 on both, with Bluetooth when Wi-Fi and the libraries are there."""
         trees = {"rg-sp": "h1/rg-sp-hdmi-wifi-gpu.dtb", "rg34xx": "h1/rg34xx-hdmi-wifi-gpu.dtb"}
-        loaders = {"rg-sp": "m3f", "rg34xx": "m3f"}
+        loaders = {"rg-sp": "m3g", "rg34xx": "m3g"}
         sets = {}
         for name, tree in trees.items():
             spec = self.json_file("devices", name, "default.json")

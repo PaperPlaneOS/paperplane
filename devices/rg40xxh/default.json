@@ -2,7 +2,7 @@
   "format": 2,
   "default": {
     "loader": {
-      "variant": "m3f",
+      "variant": "m3g",
       "evidence": "Hardware verified on LPDDR3: boots to the menu. The current build: Proposed until its first boot; not yet booted on LPDDR4."
     },
     "kernel": {
@@ -10,7 +10,7 @@
       "file": "h1/Image.lz4",
       "format": "lz4",
       "unpacks_to": "h1/Image",
-      "evidence": "Hardware verified on LPDDR3: boots to the menu. Not yet booted on LPDDR4."
+      "evidence": "Hardware verified on LPDDR3: boots to the menu. The current build: Proposed until its first boot. Not yet booted on LPDDR4."
     },
     "device_tree": {
       "file": "h1/rg40xxh-v2-hdmi-wifi-gpu.dtb",
