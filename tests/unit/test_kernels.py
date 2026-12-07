@@ -155,32 +155,61 @@ class Recipes(unittest.TestCase):
         self.assertEqual([x[1] for x in words("h700") if x[0] == "firmware"], ["chip"] + family_devices("h700"))
         self.assertFalse([x for x in words("rk3326") if x[0] == "firmware"])
 
-    def test_the_chips_panel_tables_are_rocknixs_and_their_descriptions(self):
-        """chips/h700/kernel/firmware/panels/ holds the tables of models with no device folder yet: each is the bytes
-        its description in chips/h700/kernel/panels/ makes, and ROCKNIX's table of the same name."""
+    def test_every_panel_table_is_its_description_and_rocknixs(self):
+        """Each device's firmware/panels/ table, and each of chips/h700/kernel/firmware/panels/ (the tables of models
+        with no device folder yet), is the bytes its description makes and ROCKNIX's table of the same name (the
+        RG34XX's boe table is PaperPlane's own); a table several folders carry is the same bytes in each."""
         import make_panel_h700 as panel
-        rocknix = {"anbernic,rg34xx-sp-panel": "929432ef1971f7332c8bd3cad6837c1bb6d0a8d5f7176e206e1eea554a8b2c09",
+        rocknix = {"anbernic,rg34xx-panel": "1400dd6c9b9d64bc618da7b544a029c5718af4a8d712894b343280796dc2bcea",
+                   "anbernic,rg34xx-sp-panel": "929432ef1971f7332c8bd3cad6837c1bb6d0a8d5f7176e206e1eea554a8b2c09",
+                   "anbernic,rg34xx-sp-v2-panel": "3ecd82f153a07ce86097a6cf3326484b235a9d6c5556e5ad56299a490096d3c2",
                    "anbernic,rg35xx-plus-panel": "9aaee6fe776a45cc83596bc8df76184c2f3fba8be1b551b2b8224b5bc347afaa",
                    "anbernic,rg35xx-plus-rev6-panel":
                        "f7d3f0cd98be93c95e2af2361f8f309871ae6aea4f9374c1843ac1ca35a7f699",
                    "anbernic,rg35xx-sp-v2-panel": "2251794f1454376faac2c50438a517c1ef76501509b6f4d505a2c5d64bcf6e4f",
-                   "anbernic,rgcubexx-panel": "c8f38b80281e3d90dc68a6bd2c92ccc235e85c3cb4c2ef6db8606b7cf37658d7"}
-        kdir = os.path.join(ROOT, "chips", "h700", "kernel")
-        self.assertEqual(sorted(os.listdir(os.path.join(kdir, "panels"))), sorted(n + ".json" for n in rocknix))
-        self.assertEqual(sorted(os.listdir(os.path.join(kdir, "firmware", "panels"))),
-                         sorted(n + ".panel" for n in rocknix))
+                   "anbernic,rg40xx-panel": "519eae7a9dfe39435581cc53559b10362dc00e7f58a1c87ad0770a61299d39ed",
+                   "anbernic,rg40xx-v2-panel": "95bc84fdbbabdaa29a4a5934155c519a5855f19f4d26e7a4b957bb8176a1b743",
+                   "anbernic,rgcubexx-panel": "c8f38b80281e3d90dc68a6bd2c92ccc235e85c3cb4c2ef6db8606b7cf37658d7",
+                   # PaperPlane's own: the stock RG34XX boe sequence with ROCKNIX's RG34XX header.
+                   "anbernic,rg34xx-boe-panel": "c23b01cfbf8101246f8fc6c46f68efec25ee8d8ea4b8662bbf9131d9d6a1a8fb"}
         blobs = {}
-        for n, want in rocknix.items():
-            desc = json.loads(read("chips", "h700", "kernel", "panels", n + ".json"))
-            self.assertEqual(desc["file"], n + ".panel")
-            with open(os.path.join(kdir, "firmware", "panels", n + ".panel"), "rb") as fh:
-                blobs[n] = fh.read()
-            self.assertEqual(panel.panel_bytes(desc), blobs[n], n)
-            self.assertEqual(hashlib.sha256(blobs[n]).hexdigest(), want, n)
+        folders = {dev: os.path.join(ROOT, "devices", dev) for dev in family_devices("h700")}
+        folders["chip"] = os.path.join(ROOT, "chips", "h700", "kernel")
+        for dev, ddir in folders.items():
+            names = sorted(n[:-len(".panel")] for n in os.listdir(os.path.join(ddir, "firmware", "panels")))
+            # The RG SP's one table has no description (ROCKNIX's file as it is); every other folder has one per table.
+            described = os.path.isdir(os.path.join(ddir, "panels"))
+            if described:
+                self.assertEqual(sorted(os.listdir(os.path.join(ddir, "panels"))), [n + ".json" for n in names], dev)
+            else:
+                self.assertEqual(dev, "rg-sp")
+            for n in names:
+                with open(os.path.join(ddir, "firmware", "panels", n + ".panel"), "rb") as fh:
+                    blob = fh.read()
+                if described:
+                    desc = json.loads(read(os.path.relpath(os.path.join(ddir, "panels", n + ".json"), ROOT)))
+                    self.assertEqual(desc["file"], n + ".panel")
+                    self.assertEqual(panel.panel_bytes(desc), blob, (dev, n))
+                self.assertEqual(hashlib.sha256(blob).hexdigest(), rocknix[n], (dev, n))
+                self.assertEqual(blobs.setdefault(n, blob), blob, (dev, n))
+        self.assertEqual(sorted(blobs), sorted(rocknix))
         cube = panel.show(blobs["anbernic,rgcubexx-panel"])
         self.assertEqual(cube["timings"][cube["preferred_timing"]],
                          {"hactive": 720, "hfp": 34, "hslen": 4, "hbp": 42, "vactive": 720, "vfp": 10, "vslen": 4,
                           "vbp": 16, "dclk_khz": 36000, "flags": 10})
+
+    def test_a_table_two_devices_carry_must_be_the_same_bytes(self):
+        """The plan refuses two device folders with the same table name and different bytes (the kernel build copies
+        every folder into one)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_tree(tmp)
+            shutil.copytree(os.path.join(tmp, "devices", "rg40xxh"), os.path.join(tmp, "devices", "rgdup"))
+            target = os.path.join(tmp, "devices", "rgdup", "firmware", "panels", "anbernic,rg40xx-panel.panel")
+            self.assertEqual(words("h700", root=tmp).count(["firmware", "rgdup"]), 1)
+            with open(target, "ab") as fh:
+                fh.write(b"\0")
+            with self.assertRaisesRegex(kr.RecipeError, "devices/rgdup/firmware/panels/anbernic,rg40xx-panel.panel differs from devices/rg40xxh/firmware"):
+                kr.plan("h700", "h1", root=tmp)
 
     def test_trees_and_their_pins(self):
         """Every tree a kernel builds is pinned under its name in a device's pins file, and every device's default
@@ -206,7 +235,8 @@ class Recipes(unittest.TestCase):
                     self.assertEqual(slot["kernel"]["config"], f"chips/{chip}/kernel/linux.config", dev)
         self.assertEqual(sorted(x[2] for x in words("h700") if x[0] == "tree"),
                          ["rg-sp-hdmi-wifi-gpu", "rg34xx-boe-hdmi-wifi-gpu", "rg34xx-hdmi-wifi-gpu",
-                          "rg40xxh-hdmi-wifi-gpu", "rg40xxh-v2-hdmi-wifi-gpu"])
+                          "rg35xx-plus-hdmi-wifi-gpu", "rg35xx-plus-rev6-hdmi-wifi-gpu", "rg40xxh-hdmi-wifi-gpu",
+                          "rg40xxh-v2-hdmi-wifi-gpu"])
         self.assertEqual([x[1:] for x in words("rk3326") if x[0] == "tree"], [["chip", "r36s-g7"], ["chip", "a10mini-v4-g7"]])
         self.assertEqual(kr.pins_for("rk3326", "g7")["Image"][0],
                          "3b038e757568b0727e9aaacad5c43cc4f01858ab4e395c32635ad4c3529ac66d")

@@ -1,0 +1,36 @@
+{
+  "format": 2,
+  "chip": "h700",
+  "name": "Anbernic RG35XX Plus",
+  "title": "RG35XX PLUS",
+  "pins": "manifest/rg35xx-plus-image-inputs.json",
+  "memory": {
+    "vdd_dram_mv": {
+      "lpddr3": 1200,
+      "lpddr4": 1100
+    }
+  },
+  "display": {
+    "backlight_fallback": 80,
+    "width_px": 640,
+    "height_px": 480,
+    "panels": [
+      {
+        "name": "old",
+        "table": "firmware/panels/anbernic,rg35xx-plus-panel.panel",
+        "tree": "rg35xx-plus-hdmi-wifi-gpu.dtb",
+        "pe6": "high"
+      },
+      {
+        "name": "rev6",
+        "table": "firmware/panels/anbernic,rg35xx-plus-rev6-panel.panel",
+        "tree": "rg35xx-plus-rev6-hdmi-wifi-gpu.dtb",
+        "pe6": "low"
+      }
+    ]
+  },
+  "capabilities": {
+    "sticks": 0,
+    "rumble": false
+  }
+}

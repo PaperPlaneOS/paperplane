@@ -210,9 +210,19 @@ def plan(chip, kernel, root=ROOT):
             lines.append(f"tree chip {t}")
     if os.path.isdir(os.path.join(root, f"chips/{chip}/kernel/firmware")):
         lines.append("firmware chip")
+    # Every device's firmware/ goes into one folder: a file name two devices carry must be the same bytes in both.
+    seen = {}
     for d in devs:
         if os.path.isdir(os.path.join(root, "devices", d, "firmware")):
             lines.append(f"firmware {d}")
+            for dp, _dn, fs in sorted(os.walk(os.path.join(root, "devices", d, "firmware"))):
+                for f in fs:
+                    rel = os.path.relpath(os.path.join(dp, f), os.path.join(root, "devices", d, "firmware"))
+                    with open(os.path.join(dp, f), "rb") as fh:
+                        digest = hashlib.sha256(fh.read()).hexdigest()
+                    if seen.setdefault(rel, (d, digest))[1] != digest:
+                        raise RecipeError(f"devices/{d}/firmware/{rel} differs from devices/{seen[rel][0]}/firmware/{rel}: "
+                                          "a table several devices carry is the same bytes in each folder")
     strings = c["image_strings"]
     if not isinstance(strings, dict) or not all(isinstance(v, int) and v >= 0 and "\n" not in s
                                                 for s, v in strings.items()):

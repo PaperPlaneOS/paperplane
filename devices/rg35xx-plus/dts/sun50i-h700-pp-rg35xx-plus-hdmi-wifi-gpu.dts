@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * PaperPlane's device tree for the Anbernic RG35XX Plus (H700, no lid, no sticks): rg35xx-plus-hdmi-wifi-gpu.dtb,
+ * with the panel revision the stock firmware chooses when PE6 reads high ("old"; ROCKNIX's base RG35XX Plus tree)
+ * (sun50i-h700-pp-rg35xx-plus-rev6-hdmi-wifi-gpu.dts has the PE6-low revision's). No overlays are applied at boot,
+ * so everything the device needs is here.
+ *
+ * Base: the upstream RG35XX Plus tree, as patched by chips/h700/kernel/patches/. ROCKNIX's RG35XX Plus tree
+ * (ROCKNIX/distribution cefc14339a4a, the upstream tree with ROCKNIX's patches, and the DTB of its nightly
+ * 20261111, decompiled; read, not copied) is that tree with the anbernic,rg35xx-plus-panel table; its
+ * sun50i-h700-anbernic-rg35xx-plus-rev6-panel.dts changes only the panel. The stock tree has no hall_key.
+ * The BL31 reservation secmon@40000000 comes from sun50i-h616.dtsi.
+ */
+
+#include "sun50i-h700-anbernic-rg35xx-plus.dts"
+/*
+ * The H700's boot SD slot timing: the stock firmware's 180 degree phases at 50 MHz, pins at 30 mA (a
+ * chip-level default: chips/h700/kernel/dts/sun50i-h700-pp-sd-timing.dtsi).
+ */
+#include "sun50i-h700-pp-sd-timing.dtsi"
+
+/ {
+	model = "Anbernic RG35XX Plus";
+	compatible = "anbernic,rg35xx-plus", "allwinner,sun50i-h700";
+
+	/*
+	 * Fixed MMC names, as the RG SP's tree has them: the boot card 4020000.mmc is mmc0
+	 * (root=/dev/mmcblk0p2), the second slot 4022000.mmc mmc1, the Wi-Fi host 4021000.mmc mmc2.
+	 * The same three nodes as the RG SP's (ROCKNIX's RG35XX Plus and RG SP trees name the same hosts).
+	 */
+	aliases {
+		mmc0 = &mmc0;
+		mmc1 = &mmc2;
+		mmc2 = &mmc1;
+	};
+};
+
+/*
+ * The panel table: panels/anbernic,rg35xx-plus-panel.panel, the revision the stock firmware chooses when PE6
+ * reads high, with ROCKNIX's values (devices/rg35xx-plus/panels/anbernic,rg35xx-plus-panel.json).
+ * The "-rev6" tree names the other revision's table instead.
+ */
+&panel {
+	compatible = "anbernic,rg35xx-plus-panel", "panel-mipi-dpi-spi";
+};
+
+/*
+ * vdd-dram at 1.1 V, the LPDDR4 value the loader's SPL sets
+ * (CONFIG_AXP_DCDC3_VOLT=1100, ROCKNIX's and mainline U-Boot's LPDDR4 defconfigs).
+ * Already the upstream RG35XX 2024 tree's value; stated here so that this file and the image
+ * builder's check (the device data's memory.vdd_dram_mv) name the same value. The model is
+ * listed with LPDDR4; the image builder puts this tree on the card once per
+ * memory type, the LPDDR3 file with only these two values at 1.2 V (image/boot/extlinux.py
+ * memory_trees).
+ */
+&reg_dcdc3 {
+	regulator-min-microvolt = <1100000>;
+	regulator-max-microvolt = <1100000>;
+};
+
+/* HDMI on: the HDMI controller and connector, as the RG SP's tree. */
+&hdmi {
+	status = "okay";
+};
+
+&{/connector} {
+	status = "okay";
+};
+
+/*
+ * HDMI sound, as the RG SP's tree: the chip-level include chips/h700/kernel/dts/sun50i-h700-pp-hdmi-audio.dtsi,
+ * for the kernel's audio hub driver (chips/h700/kernel/patches/2014).
+ */
+#include "sun50i-h700-pp-hdmi-audio.dtsi"
+
+/*
+ * The Wi-Fi SDIO host on (4021000.mmc), with ROCKNIX's 0127 (chips/h700/kernel/patches/2016) as the RG SP's tree:
+ * &mmc1 at the tree's own status, okay. Its supplies (CLDO4, ALDO4), the mmc-pwrseq-simple (PG18) and the
+ * RTL8821CS node come from the RG35XX 2024/Plus trees unchanged.
+ */
+&mmc1 {
+	status = "okay";
+};
+
+/*
+ * The H700's GPU table, as the RG SP's tree: sun50i-h700-pp-gpu-opp.dtsi (chip level: 420-600 MHz at 900 mV,
+ * 696 MHz at 960 mV) and vdd-gpu-sys (&reg_dcdc2) widened from the fixed 940 mV to 900-960 mV (the RG SP's
+ * table). No other clock, voltage, PMIC or DRAM setting changes.
+ */
+#include "sun50i-h700-pp-gpu-opp.dtsi"
+
+&reg_dcdc2 {
+	regulator-min-microvolt = <900000>;
+	regulator-max-microvolt = <960000>;
+};
