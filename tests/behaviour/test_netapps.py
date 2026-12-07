@@ -149,9 +149,10 @@ echo "console=ttyS0" >/r/proc/cmdline
 say() { echo "@@ $*"; }
 st() { "$L/$1" status | $B/tr '\n' ' '; }
 ms() { local s; read -r s _ </proc/uptime; echo $(( ${s%.*} * 1000 + 10#${s#*.} * 10 )); }
-# Processes named $1, the computer's Syncthing (PC) left out.
+# Processes named $1, the computer's Syncthing (PC) left out. Zombies do not count: a killed Syncthing is an orphan
+# that the container's PID 1 reaps only at its next wait, and ppsync rightly treats state Z as gone.
 PC=
-procs() { local n=0 p c; for p in /proc/[0-9]*; do [ "${p#/proc/}" = "$PC" ] && continue; read -r c <"$p/comm" 2>/dev/null; [ "$c" = "$1" ] && n=$((n+1)); done; echo $n; }
+procs() { local n=0 p c; for p in /proc/[0-9]*; do [ "${p#/proc/}" = "$PC" ] && continue; read -r c <"$p/comm" 2>/dev/null; [ "$c" = "$1" ] || continue; [ "$(pstate "${p#/proc/}" 2>/dev/null)" = Z ] || n=$((n+1)); done; echo $n; }
 pstate() { local l; read -r l <"/proc/$1/stat"; set -- ${l##*) }; echo "$1"; }
 net_on() { echo on >/r/run/ppwifi/state; echo "ip=192.0.2.20/24" >/r/run/ppwifi/lease; }
 # The loopback interface's state.
