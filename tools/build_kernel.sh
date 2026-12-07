@@ -58,7 +58,6 @@ build_one() {
   docker run --rm -i --name "$CURRENT" --pull=never --network none --platform linux/arm64 \
     -v "$SRC_DIR:/src:ro" -v "$ROOT/packages/linux/patches:/patches/shared:ro" \
     -v "$ROOT/chips/$CHIP/kernel/patches:/patches/chip:ro" -v "$ROOT/chips/$CHIP/kernel/dts:/dts:ro" \
-    -v "$ROOT/chips/$CHIP/kernel:/chip-kernel:ro" \
     -v "$ROOT/devices:/devices:ro" -v "$CONFIG:/pinned.config:ro" -v "$out:/out" \
     -e JOBS="$JOBS" -e LINUX_VERSION="$VERSION" \
     -e KBUILD_BUILD_USER=paperplane -e KBUILD_BUILD_HOST=docker \
@@ -105,12 +104,11 @@ while read -r what a b; do
     tree) TREES="$TREES $b" ;;
   esac
 done < /out/plan.txt
-# Panel tables (CONFIG_EXTRA_FIRMWARE_DIR=/build/firmware): the chip's firmware/ folder (tables of models with no
-# device folder yet) and every device of the family with a firmware/ folder.
+# Panel tables (CONFIG_EXTRA_FIRMWARE_DIR=/build/firmware): every device of the family with a firmware/ folder (a table
+# several devices carry is the same bytes in each: tools/kernel_recipe.py plan checks it).
 mkdir -p /build/firmware
 while read -r what a _; do
-  if [ "$what" = firmware ] && [ "$a" = chip ]; then cp -R /chip-kernel/firmware/. /build/firmware/
-  elif [ "$what" = firmware ]; then cp -R /devices/"$a"/firmware/. /build/firmware/; fi
+  if [ "$what" = firmware ]; then cp -R /devices/"$a"/firmware/. /build/firmware/; fi
 done < /out/plan.txt
 
 # The config: the pinned file, resolved; it must not change.

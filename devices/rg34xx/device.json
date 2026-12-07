@@ -23,7 +23,7 @@
       },
       {
         "name": "boe",
-        "table": "firmware/panels/anbernic,rg34xx-boe-panel.panel",
+        "table": "firmware/panels/anbernic,rg34xx-sp-panel.panel",
         "tree": "rg34xx-boe-hdmi-wifi-gpu.dtb",
         "pe6": "low"
       }

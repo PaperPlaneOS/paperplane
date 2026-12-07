@@ -1,10 +1,12 @@
 {
- "comment": "The RG34XX panel table for the revision the stock firmware calls 'boe' (lcd_type=boe on the vendor command line): the init sequence of the stock kernel's rg34xx_v1 driver for that revision, with ROCKNIX's RG34XX header (size, waits, timings), so that it differs from anbernic,rg34xx-panel in the init sequence only. Exit-sleep (11) and display-on (29), the end of the stock sequence, are sent by the driver. The H700 kernel builds it in (CONFIG_EXTRA_FIRMWARE); the RG34XX trees named '-boe' name it.",
+ "comment": "The panel table for the RG34XX SP's launch panel (the revision its stock U-Boot chooses when PE6 reads low, 'boe'; the RG34XX SP's revised panel is anbernic,rg34xx-sp-v2-panel, the RG SP's table), as ROCKNIX ships it: every value here is ROCKNIX's table's, which this description reproduces byte for byte (tools/make_panel_h700.py --check). The H700 kernel builds it in (CONFIG_EXTRA_FIRMWARE); ROCKNIX's base RG34XX SP tree names it (anbernic,rg34xx-sp-panel). PaperPlane's RG34XX '-boe' tree names it: the RG34XX's PE6-low ('boe') revision takes ROCKNIX's RG34XX SP launch-panel table, whose init and timings are those of the stock RG34XX 'boe' sequence (stock writes page-1 register 0x23 as a2, ROCKNIX as 00, and ROCKNIX's table ends with one exit-sleep, 11). Each device folder that names it holds the same bytes (tests/unit/test_kernels.py).",
  "sources": [
-  "Init: the stock RG34XX V1.0.6 (BASE-20260526) kernel, rg34xx_v1's code for lcd_type 1 (the lcd_type= handler sets 1 for 'boe'), read as data: 145 items ending 36 09, 3a 55, 11, then 200 ms and 29. Equal, item for item, to knulli devel-c9a9eb9's rg34xx-boe table (its BSP kernel).",
-  "Header: ROCKNIX's anbernic,rg34xx-panel (see that description). The stock kernel uses one set of timings for both revisions (one lcd0 node, driver rg34xx_v1) and the same reset and wait code before and after the two branches."
+  "Values: ROCKNIX/distribution release 20261101 (commit cefc14339a4ae18c02bb69888f27835e50664b60), projects/ROCKNIX/packages/linux-firmware/kernel-firmware/extra-firmware/panels/anbernic,rg34xx-sp-panel.panel, 562 bytes, SHA-256 929432ef1971f7332c8bd3cad6837c1bb6d0a8d5f7176e206e1eea554a8b2c09; the same bytes in ROCKNIX's nightly 20261111 (SYSTEM's usr/lib/kernel-overlays/base/lib/firmware/panels/).",
+  "Waits (reset 1, init 10, sleep 120, backlight 120 ms) and timings (720x480, 26 MHz, 813x533, 60.00 Hz; a second timing at 52 MHz, not preferred): ROCKNIX's. 145 init items.",
+  "Stock: the RG34XX SP V1.0.6 U-Boot's PE6-low ('boe') sequence, 146 items, and its kernel's rg34xxsp_v1 lcd_type 1 table: the same items except page-1 register 0x23 (stock 23 a2, ROCKNIX 23 00) and the stock's display-on (29), which the driver sends. ROCKNIX's table ends with exit-sleep (11), as the stock's does; the driver sends exit-sleep again after the table.",
+  "Shipped as ROCKNIX's, register 0x23 included: ROCKNIX sets 23 00 in every NV3052C table with these bus flags."
  ],
- "file": "anbernic,rg34xx-boe-panel.panel",
+ "file": "anbernic,rg34xx-sp-panel.panel",
  "size_mm": [
   71,
   48
@@ -55,7 +57,7 @@
   "ff 01",
   "e3 01",
   "0a fd",
-  "23 a2",
+  "23 00",
   "25 14",
   "29 01",
   "2a df",
@@ -193,6 +195,7 @@
   "ff 52",
   "ff 00",
   "36 09",
-  "3a 55"
+  "3a 55",
+  "11"
  ]
 }
