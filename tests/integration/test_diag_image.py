@@ -628,7 +628,7 @@ class DeviceFactsOnRoot(ImageCase):
             self.assertEqual(self.fs.read(self.tree[path]).decode(), text, path)
             self.assertEqual(self.fs.inode(self.tree[path])["mode"] & 0o777, 0o644, path)
         self.assertEqual((report["keys"], report["hooks"]["functions"]),
-                         (46, ["pp_dev_test_registers", "pp_dev_reset_reason", "pp_dev_pmic_source"]))  # +HDMI, +BT
+                         (47, ["pp_dev_test_registers", "pp_dev_reset_reason", "pp_dev_pmic_source"]))  # +HDMI, +BT, +sticks
         self.assertEqual(report["sha256"], hashlib.sha256(facts["text"].encode()).hexdigest())
 
 
@@ -848,7 +848,7 @@ class DeviceFactsRecord(unittest.TestCase):
         stage = tempfile.mkdtemp(prefix="pp-stage-")
         self.addCleanup(shutil.rmtree, stage, True)
         report = common.stage_device_facts(stage, facts)
-        self.assertEqual(report["keys"], 46)  # with PP_CAP_HDMI, PP_CAP_BLUETOOTH
+        self.assertEqual(report["keys"], 47)  # with PP_CAP_HDMI, PP_CAP_BLUETOOTH, PP_CAP_STICKS
         for rel in (common.DEVICE_FACTS_CONF, common.DEVICE_HOOKS_PATH):
             self.assertEqual(os.stat(os.path.join(stage, rel)).st_mode & 0o777, 0o644)
         for name in ("paperplane-device", "device-hooks.sh"):

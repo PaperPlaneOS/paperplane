@@ -105,6 +105,21 @@ class Gamepad(unittest.TestCase):
         for device, line in dict(self.LINES, r36s=self.LINES["a10mini-v4"], rg34xx=self.LINES["rg-sp"]).items():
             self.assertEqual(ports.gamepad_line(common.device_data(ROOT, device)["data"]["input"], device), line, device)
 
+    def test_a_one_stick_device_s_line_maps_one_stick(self):
+        """A device with one stick (capabilities.sticks 1, the RG40XX V's shape: the RG40XXH's gamepad with the left
+        stick's axes only): SDL gets leftx and lefty and no right stick, whatever axes the joypad reports beside them."""
+        inp = json.loads(json.dumps(common.device_data(ROOT, "rg40xxh")["data"]["input"]))
+        two = ports.gamepad_line(inp, "rg40xxh")
+        self.assertIn("leftx:a0,lefty:a1,", two)
+        self.assertIn("rightx:a2,righty:a3,", two)
+        inp["gamepad"]["axes"] = {"leftx": 0, "lefty": 1}
+        one = ports.gamepad_line(inp, "rgone")
+        self.assertIn("leftx:a0,lefty:a1,", one)
+        self.assertNotIn("right" + "x", one)
+        self.assertNotIn("right" + "y", one)
+        self.assertEqual(one.replace("leftx:a0,lefty:a1,", ""), two.replace("leftx:a0,lefty:a1,", "").replace(
+            "rightx:a2,righty:a3,", ""))
+
     def test_a_label_that_is_not_the_device_s_code_is_refused(self):
         inp = json.loads(json.dumps(common.device_data(ROOT, "rg-sp")["data"]["input"]))
         inp["gamepad"]["buttons"]["x"] = 307

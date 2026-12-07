@@ -9,6 +9,7 @@ image/common.py's list, with the derived ones right; the validator's keywords; t
 facts. Host only, standard library only.
 """
 
+import copy
 import json
 import os
 import subprocess
@@ -128,6 +129,12 @@ class Facts(unittest.TestCase):
                 self.assertEqual(f["PP_CAP_SEQUENCE"], "1" if "sequence" in d else "0")
                 self.assertEqual(f["PP_CAP_WIFI"], "1" if "wireless" in d else "0")
                 self.assertEqual(f["PP_CAP_WIFI_HOST"], "1" if d["wifi"].get("sdio_host_node") else "0")
+        # The analog sticks, for the menu (none given: the joypad's own report decides there).
+        self.assertEqual({d: devicedata.load(ROOT, d)["facts"]["PP_CAP_STICKS"] for d in DEVICES},
+                         {"a10mini-v4": "0", "r36s": "2", "rg-sp": "0", "rg34xx": "", "rg40xxh": "2"})
+        one = copy.deepcopy(devicedata.load(ROOT, "rg40xxh")["data"])
+        one["capabilities"]["sticks"] = 1
+        self.assertEqual(devicedata.facts("rgone", one)["PP_CAP_STICKS"], "1")
         # The RG SP's record values are its own, not copies of the V4's. The text menu's titles: the device's name
         # without a brand.
         rg = devicedata.load(ROOT, "rg-sp")["facts"]

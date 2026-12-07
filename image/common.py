@@ -899,6 +899,7 @@ DEVICE_FACT_KEYS = {
     # system/ reads them (ppbt has its own device.conf).
     "PP_CAP_HDMI": _FACT_FLAG,
     "PP_CAP_BLUETOOTH": _FACT_FLAG,
+    "PP_CAP_STICKS": r"[0-4]?",
 }
 # The button codes the text menu names from the facts (common.sh key_name, menu.sh): each a different code.
 INPUT_CODE_FACTS = (("select_code", "PP_KEY_SELECT"), ("start_code", "PP_KEY_START"), ("x_code", "PP_KEY_X"),

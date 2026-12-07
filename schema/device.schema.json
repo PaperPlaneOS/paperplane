@@ -146,7 +146,7 @@
         "reboot_test": {"type": "boolean"},
         "hdmi": {"type": "boolean", "description": "A TV output: the custom menu's PP_CAP_HDMI."},
         "sticks": {"type": "integer", "minimum": 0, "maximum": 4,
-                   "description": "Analog sticks (data only until the menu reads it at run time)."},
+                   "description": "Analog sticks: the custom menu's PP_CAP_STICKS (Input test and PPSSPP's sticks take no more)."},
         "rumble": {"type": "boolean", "description": "A rumble motor (data only until the menu reads it at run time)."}
       }
     },

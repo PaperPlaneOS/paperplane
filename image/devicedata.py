@@ -217,6 +217,8 @@ FACT_SOURCES = (
     # The TV output and Bluetooth controllers, read by the menu (one custom menu for every chip).
     ("PP_CAP_HDMI", lambda dev, d: _flag(_get(d, "capabilities.hdmi"))),
     ("PP_CAP_BLUETOOTH", lambda dev, d: _flag(_get(d, "wireless.bluetooth"))),
+    # The analog sticks the device has (none given: the menu takes what the joypad reports).
+    ("PP_CAP_STICKS", ("capabilities.sticks", str)),
 )
 
 

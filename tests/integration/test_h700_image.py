@@ -636,7 +636,7 @@ class BuiltImage(unittest.TestCase):
         self.assertEqual(self.fs.inode(self.tree["/etc/paperplane-device"])["mode"] & 0o777, 0o644)
         self.assertNotIn("/lib/paperplane/device-hooks.sh", self.tree)
         report = self.manifest["root"]["device_facts"]
-        self.assertEqual((report["file"], report["keys"], report["hooks"]), ("/etc/paperplane-device", 46, None))  # with PP_CAP_HDMI, PP_CAP_BLUETOOTH
+        self.assertEqual((report["file"], report["keys"], report["hooks"]), ("/etc/paperplane-device", 47, None))  # with PP_CAP_HDMI, PP_CAP_BLUETOOTH, PP_CAP_STICKS
         self.assertIn("PP_RESTART_WORD='Restarting'\n", facts["text"])
 
     def test_overlay_names_and_modes(self):
