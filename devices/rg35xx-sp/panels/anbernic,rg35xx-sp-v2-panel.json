@@ -1,5 +1,5 @@
 {
- "comment": "The panel table for the RG35XX SP (the revision its stock U-Boot chooses when PE6 reads low, 'boe'; another controller, d7 61 74 97), as ROCKNIX ships it: every value here is ROCKNIX's table's, which this description reproduces byte for byte (tools/make_panel_h700.py --check). The H700 kernel builds it in (CONFIG_EXTRA_FIRMWARE); ROCKNIX's RG35XX SP '-v2-panel' tree names it (anbernic,rg35xx-sp-v2-panel). No PaperPlane device uses it yet.",
+ "comment": "The RG35XX SP table for the revision its stock U-Boot chooses when PE6 reads low ('boe'; another controller, d7 61 74 97), ROCKNIX's byte for byte (tools/make_panel_h700.py --check).",
  "sources": [
   "Values: ROCKNIX/distribution release 20261101 (commit cefc14339a4ae18c02bb69888f27835e50664b60), projects/ROCKNIX/packages/linux-firmware/kernel-firmware/extra-firmware/panels/anbernic,rg35xx-sp-v2-panel.panel, 832 bytes, SHA-256 2251794f1454376faac2c50438a517c1ef76501509b6f4d505a2c5d64bcf6e4f; the same bytes in ROCKNIX's nightly 20261111 (SYSTEM's usr/lib/kernel-overlays/base/lib/firmware/panels/).",
   "Waits (reset 1, init 120, sleep 120, backlight 120 ms) and timings (640x480, 24 MHz, 720x560, 59.52 Hz): ROCKNIX's. 100 init items.",

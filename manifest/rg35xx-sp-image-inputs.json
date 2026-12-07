@@ -1,0 +1,50 @@
+{
+ "comment": "The Anbernic RG35XX SP's own part of the H700 image builder's pins (tools/build_image.py --device rg35xx-sp; devices/rg35xx-sp/device.json \"pins\"): its device files and loader pins file, its trees and their pairings, and the image prefix. Everything else is chip-wide: chips/h700/chip.json (\"chip\"), merged by load_pins. No default yet; the candidate (devices/rg35xx-sp/default.json): loader m3g, kernel h1 and h1/rg35xx-sp-hdmi-wifi-gpu.dtb (the PE6-high panel revision). Both panels' trees go on every image and U-Boot loads the one PE6 names (display.panels pe6). The loader detects the memory type and each tree goes on the card once per type. Its memory rails and panels are its data (devices/rg35xx-sp/device.json memory and display.panels).",
+ "format": 1,
+ "chip": "chips/h700/chip.json",
+ "image_prefix": "rg35xx-sp",
+ "device": {
+  "path": "devices/rg35xx-sp",
+  "overlay": "overlay",
+  "files": [
+   "default.json",
+   "device.json"
+  ]
+ },
+ "loader": {
+  "built": {
+   "comment": "The H700 loader m3g, built here (tools/build_loader_h700.sh) and written at sector 16, zeros after it: one SPL for LPDDR3 and LPDDR4, pinned in chips/h700/loader/pins.json with memory_type detect and each type's rail value; the builder takes only that build, with rail values equal to the device's memory.vdd_dram_mv, and puts each device tree on the card once per memory type.",
+   "pins_file": "chips/h700/loader/pins.json",
+   "default_dir": "work/loader-build/h700",
+   "file_name": "u-boot-sunxi-with-spl.bin"
+  }
+ },
+ "kernel": {
+  "pairings": {
+   "comment": "The RG35XX SP's kernel runs only with its own trees (check_listed_pairing): h1 with its two trees (one per panel version) under h1/, and each tree only with h1.",
+   "kernels": {
+    "h1/Image": {
+     "device_trees": [
+      "h1/rg35xx-sp-hdmi-wifi-gpu.dtb",
+      "h1/rg35xx-sp-v2-hdmi-wifi-gpu.dtb"
+     ],
+     "evidence": "Proposed: not yet booted."
+    }
+   },
+   "device_trees": {
+    "h1/rg35xx-sp-hdmi-wifi-gpu.dtb": {
+     "kernels": [
+      "h1/Image"
+     ],
+     "evidence": "Proposed: not yet booted."
+    },
+    "h1/rg35xx-sp-v2-hdmi-wifi-gpu.dtb": {
+     "kernels": [
+      "h1/Image"
+     ],
+     "evidence": "Proposed: not yet booted."
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "format": 1,
+ "of": "manifest/rg35xx-sp-image-inputs.json",
+ "comment": "The expected outputs of manifest/rg35xx-sp-image-inputs.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "kernel": {
+   "pins": {
+    "comment": "The RG35XX SP's trees, one per panel version (old, v2), under h1/. Its kernel is h1, every H700 device's, pinned chip-wide.",
+    "h1/rg35xx-sp-hdmi-wifi-gpu.dtb": "085dc861b298fd2e6bdb297d64442652d1d2f66284a0db20d9a9152c8ae9245a",
+    "h1/rg35xx-sp-v2-hdmi-wifi-gpu.dtb": "94fd9893785ccf7c5f4dea5bebda631c683423493695d2df7cdfad57dd1e324e"
+   }
+  }
+ }
+}

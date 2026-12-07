@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * PaperPlane's device tree for the Anbernic RG35XX SP (H700, a clamshell with a lid, no sticks):
+ * rg35xx-sp-hdmi-wifi-gpu.dtb, with the panel revision the stock firmware chooses when PE6 reads high ("old";
+ * ROCKNIX's base RG35XX SP tree) (sun50i-h700-pp-rg35xx-sp-v2-hdmi-wifi-gpu.dts has the PE6-low revision's).
+ * No overlays are applied at boot, so everything the device needs is here.
+ *
+ * Base: the upstream RG35XX SP tree as patched by chips/h700/kernel/patches/: the RG35XX Plus board with the lid
+ * on PE7 (gpio-keys-lid, SW_LID, a wake source), the tree PaperPlane's RG SP tree also includes. ROCKNIX's RG35XX
+ * SP tree (ROCKNIX/distribution cefc14339a4a, and the DTB of its nightly 20261111, decompiled; read, not copied) is
+ * that tree with the anbernic,rg35xx-plus-panel table; its sun50i-h700-anbernic-rg35xx-sp-v2-panel.dts changes
+ * only the panel. The model and compatible are the upstream tree's ("Anbernic RG35XX SP", "anbernic,rg35xx-sp").
+ * Everything below is as PaperPlane's RG SP tree has it, except the panel and the memory rail. The BL31
+ * reservation secmon@40000000 comes from sun50i-h616.dtsi.
+ */
+
+#include "sun50i-h700-anbernic-rg35xx-sp.dts"
+
+/*
+ * The panel table: panels/anbernic,rg35xx-plus-panel.panel, the revision the stock firmware chooses when PE6
+ * reads high, with ROCKNIX's values (devices/rg35xx-sp/panels/anbernic,rg35xx-plus-panel.json). The "-v2" tree
+ * names the other revision's table instead.
+ */
+&panel {
+	compatible = "anbernic,rg35xx-plus-panel", "panel-mipi-dpi-spi";
+};
+
+/*
+ * The H700's boot SD slot timing: the stock firmware's 180 degree phases at 50 MHz, pins at 30 mA (a
+ * chip-level default: chips/h700/kernel/dts/sun50i-h700-pp-sd-timing.dtsi).
+ */
+#include "sun50i-h700-pp-sd-timing.dtsi"
+
+/*
+ * Fixed MMC names, so the boot card is always mmc0 / mmcblk0 (root=/dev/mmcblk0p2)
+ * whatever is in the second slot. The same aliases as ROCKNIX's patch 0126
+ * (182cb1a), without the rest of 0126, which turns the second slot on: the
+ * boot card's 4020000.mmc is mmc0, the Wi-Fi chip's 4021000.mmc mmc2 and the
+ * second slot's 4022000.mmc mmc1 (disabled).
+ */
+/ {
+	aliases {
+		mmc0 = &mmc0;
+		mmc1 = &mmc2;
+		mmc2 = &mmc1;
+	};
+};
+
+/*
+ * vdd-dram at 1.1 V, the LPDDR4 value the loader's SPL sets (CONFIG_AXP_DCDC3_VOLT=1100, ROCKNIX's
+ * and mainline U-Boot's LPDDR4 defconfigs); already the upstream RG35XX SP tree's value, stated here
+ * so that this file and the image builder's check (the device data's memory.vdd_dram_mv) name the
+ * same value. RG35XX SP units may have either memory type, so the image builder puts this tree on
+ * the card once per memory type, the LPDDR3 file with only these two values at 1.2 V
+ * (image/boot/extlinux.py memory_trees), and the loader picks the file by the type it detects.
+ */
+&reg_dcdc3 {
+	regulator-min-microvolt = <1100000>;
+	regulator-max-microvolt = <1100000>;
+};
+
+/*
+ * HDMI on: the HDMI controller and the HDMI connector as in ROCKNIX's tree for the RG SP and PaperPlane's
+ * RG SP tree (&hdmi okay, the connector enabled).
+ */
+&hdmi {
+	status = "okay";
+};
+
+&{/connector} {
+	status = "okay";
+};
+
+/*
+ * HDMI sound: the H700's audio hub and the "HDMI" card (a chip-level include,
+ * chips/h700/kernel/dts/sun50i-h700-pp-hdmi-audio.dtsi), for the kernel's audio hub driver
+ * (chips/h700/kernel/patches/2014).
+ */
+#include "sun50i-h700-pp-hdmi-audio.dtsi"
+
+/*
+ * The Wi-Fi SDIO host (4021000.mmc, alias mmc2) on, as ROCKNIX's tree has it (upstream
+ * sun50i-h700-anbernic-rg35xx-plus.dts, and with ROCKNIX's 0127, chips/h700/kernel/patches/2016,
+ * sun50i-h700-anbernic-rg35xx-2024.dts). Its supplies, mmc-pwrseq-simple (200 ms post-power-on wait) and
+ * the RTL8821CS child node come from that tree unchanged.
+ */
+&mmc1 {
+	status = "okay";
+};
+
+/*
+ * The H700's GPU table, sun50i-h700-pp-gpu-opp.dtsi (chips/h700/kernel/dts/): 420-600 MHz at
+ * 900 mV and 696 MHz at 960 mV, and operating-points-v2 on &gpu; and vdd-gpu-sys (&reg_dcdc2, the GPU's
+ * mali-supply) from a fixed 940 mV to 900-960 mV, the range the table's steps ask for. At registration the
+ * regulator keeps the voltage it finds when that is inside the range (drivers/regulator/core.c,
+ * machine_constraints_voltage); Panfrost's first step sets the step's voltage.
+ * No other clock, voltage, PMIC or DRAM setting changes.
+ */
+#include "sun50i-h700-pp-gpu-opp.dtsi"
+
+&reg_dcdc2 {
+	regulator-min-microvolt = <900000>;
+	regulator-max-microvolt = <960000>;
+};
