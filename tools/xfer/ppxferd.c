@@ -2407,7 +2407,13 @@ static void on_readable(struct conn *c)
 		if (r == 0 || (r < 0 && errno != EAGAIN && errno != EINTR)) {
 			/* The client went away mid-body: nothing of an upload is kept. */
 			c->status = 499;
-			if (c->put_open) put_stats(c);
+			if (c->put_open) {
+				put_stats(c);
+				/* The temporary file goes before the log line, so the line means it is gone. */
+				pp_fo_put_abort(&c->put, &g.fo);
+				c->put_open = 0;
+				g.status_dirty = 2;
+			}
 			log_request(c, "aborted=client_gone");
 			conn_close(c);
 			return;
