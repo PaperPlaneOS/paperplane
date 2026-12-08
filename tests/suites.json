@@ -230,6 +230,17 @@
    "limit": 120
   },
   {
+   "name": "test_licences",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_licences.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_root_room",
    "argv": [
     "python3",

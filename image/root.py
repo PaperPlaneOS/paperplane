@@ -22,6 +22,7 @@ import sys
 from image import bluetooth as bt_lib
 from image import common
 from image import games as games_lib
+from image import licences as licences_lib
 from image import netapps as netapps_lib
 from image import ports as ports_lib
 from image import release as release_lib
@@ -314,6 +315,9 @@ def load_inputs(*, bluetooth_on, device_dir, device_facts, frontend, frontend_di
                 raise BuildError(f"ports libs: /{rel} is not the same as Bluetooth's ({ports['libs']['manifest']}, "
                                  f"{bt_in['libs']['manifest']})")
             ports_shared.add(rel)
+    # Debian's copyright file of every package the root takes from the Debian sets (licences_lib).
+    debian_copyrights = licences_lib.load_debian_copyrights(
+        licences_lib.debian_sets(games_in, bt_in, ports, repo_root))
     # The module trees: the menu's sets with games, Wi-Fi's (a USB chip's whole list is its own closure: its host
     # controller is no dependency of its driver), Bluetooth's, Ports', the network services' (tun).
     mod_trees = {}
@@ -345,11 +349,12 @@ def load_inputs(*, bluetooth_on, device_dir, device_facts, frontend, frontend_di
     return locals()
 
 
-def identify(*, boot_identity, bt_in, code, device_hashes, firmware, frontend, games_in, games_readme, image_label,
-             mod_trees, netapps, overlays, pins, ports, prefix, release, root_extras, wifi_tools, wireless, **_):
+def identify(*, boot_identity, bt_in, code, debian_copyrights, device_hashes, firmware, frontend, games_in, games_readme,
+             image_label, mod_trees, netapps, overlays, pins, ports, prefix, release, root_extras, wifi_tools, wireless,
+             **_):
     """The build id (the identity: pins, device files, frontend, games readme, code, system/'s optional parts, the
-    release facts, the games root, Ports, the module trees, Wi-Fi, Bluetooth and the boot module's own
-    (boot_identity); with system/, the device overlay and the frontend's overlay) and the image's names:
+    release facts, the games root, Ports, the module trees, Wi-Fi, Bluetooth, the Debian copyright files and the boot
+    module's own (boot_identity); with system/, the device overlay and the frontend's overlay) and the image's names:
     <image_prefix>-<image_label>-<build id>."""
     identity = {"pins": pins, "device_files": device_hashes, "frontend": frontend,
                 "games_readme": sha256_bytes(games_readme),
@@ -378,6 +383,8 @@ def identify(*, boot_identity, bt_in, code, device_hashes, firmware, frontend, g
                                 "sleep_hook": frontend is None or frontend.get("wifi_sleep_hook") is True}
     if netapps:
         identity["netapps"] = {n: b["sha256"] for n, b in sorted(netapps.items())}
+    if debian_copyrights:
+        identity["debian_copyrights"] = {n: c["sha256"] for n, c in sorted(debian_copyrights.items())}
     if bt_in:
         identity["bluetooth"] = {
             "libs": {r: i.get("link") or sha256_bytes(i["data"]) for r, i in bt_in["libs"]["files"].items()},
@@ -407,12 +414,13 @@ def stage_base(*, device_overlay, frontend, frontend_dir, frontend_overlay, over
     return locals()
 
 
-def stage_root(*, applets, bb_boot, bt_in, device_facts, firmware, frontend, frontend_static, game_dirs, games_in,
-               games_readme, kernels, layout, mod_trees, netapps, pins, pins_file, ports, ports_shared, release,
-               repo_root, stage, warnings, wifi_parameters, wifi_pins, wifi_tools, wireless, **_):
+def stage_root(*, applets, bb_boot, bt_in, debian_copyrights, device_facts, firmware, frontend, frontend_static,
+               game_dirs, games_in, games_readme, kernels, layout, mod_trees, netapps, pins, pins_file, ports,
+               ports_shared, release, repo_root, stage, warnings, wifi_parameters, wifi_pins, wifi_tools, wireless, **_):
     """The rest of the root, after the boot module's own files: the device facts, busybox-boot, the games root
-    (libraries, Mesa, module trees), Wi-Fi, Bluetooth, Ports, the GAMES skeleton and its layout, the boot control and
-    update tools, the release and update keys files (release.stage), the name lookup files;
+    (libraries, Mesa, module trees), Wi-Fi, Bluetooth, Ports, the Debian packages' copyright files, the GAMES skeleton
+    and its layout, the boot control and update tools, the release and update keys files (release.stage), the name
+    lookup files;
     then the checks: the libraries (every dynamic ELF loads) or none, name lookup and TLS, the frontend's static
     programs, the start-up path."""
     device_facts_report = common.stage_device_facts(stage, device_facts)
@@ -434,6 +442,7 @@ def stage_root(*, applets, bb_boot, bt_in, device_facts, firmware, frontend, fro
     # The device's gamepad for SDL (ports_lib.GAMEPAD_DB), where the Ports' SDL is.
     gamepad = ports_lib.gamepad_line(device_facts["data"]["data"]["input"], device_facts["source"]) if ports else None
     ports_staged = ports_lib.stage_ports(stage, ports, applets, bool(wireless), ports_shared, gamepad) if ports else None
+    copyrights_report = licences_lib.stage_debian_copyrights(stage, debian_copyrights) if debian_copyrights else None
     games_report = common.stage_games_setup(stage, pins, repo_root, games_readme, game_dirs, layout)
     boot_control_report = common.stage_boot_control(stage, pins, repo_root)
     update_report = common.stage_update_tool(stage, pins, repo_root)
@@ -482,7 +491,8 @@ def make_ext4(*, config_file, layout, mke2fs, p2_path, stage, warnings, **_):
     return locals()
 
 
-def manifest_part(*, applets, bb, bb_boot, boot_control_report, bt_report, code, device_facts_report, device_hashes, elf, elf_report,
+def manifest_part(*, applets, bb, bb_boot, boot_control_report, bt_report, code, copyrights_report, device_facts_report,
+                  device_hashes, elf, elf_report,
                   ext4_info, frontend, frontend_dir, frontend_files, frontend_overlay, frontend_static_report, games_in,
                   games_pins, games_report, games_staged, libraries_report, libs_dir, mesa_dir, mformat, mke2fs,
                   mod_trees, netapps_report, network_report, overlay_hashes, pins, pins_file, ports, ports_pins, ports_staged,
@@ -537,6 +547,7 @@ def manifest_part(*, applets, bb, bb_boot, boot_control_report, bt_report, code,
             "wireless": wireless_report or "none",
             "bluetooth": bt_report or "none",
             "netapps": netapps_report or "none",
+            "debian_copyrights": copyrights_report or "none",
             "module_trees": {u: {k: t[k] for k in ("build", "uname_r", "vermagic", "archive", "archive_sha256", "load",
                                                      "sets", "kernels", "report", "dep_text")}
                              for u, t in sorted(mod_trees.items())} or None,

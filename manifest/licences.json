@@ -1,0 +1,894 @@
+{
+ "format": 1,
+ "comment": "PaperPlane's notices file, /usr/share/doc/paperplane/LICENSES on every system (tools/licences.py write): per component its name, version, licence, place on the card and licence texts, each copied from its pinned source.",
+ "out": "system/usr/share/doc/paperplane/LICENSES",
+ "components": [
+  {
+   "section": "PaperPlane",
+   "name": "PaperPlane",
+   "version": null,
+   "licence": "GPL-2.0-only",
+   "url": "https://github.com/PaperPlaneOS/paperplane",
+   "where": "the system's own programs and scripts",
+   "texts": [
+    {
+     "repo": "LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "Boot loader",
+   "name": "U-Boot",
+   "version": "2026.01",
+   "licence": "GPL-2.0-or-later",
+   "url": "https://github.com/u-boot/u-boot",
+   "where": "the loader (H700 and RK3326)",
+   "texts": [
+    {
+     "archive": "v2026.01.tar.gz",
+     "archive_sha256": "03bb43c58d2343ee48dd191e0f181f0108425b179d84519add3a977071c3f654",
+     "path": "u-boot-2026.01/Licenses/README"
+    },
+    {
+     "archive": "v2026.01.tar.gz",
+     "archive_sha256": "03bb43c58d2343ee48dd191e0f181f0108425b179d84519add3a977071c3f654",
+     "path": "u-boot-2026.01/Licenses/gpl-2.0.txt"
+    }
+   ]
+  },
+  {
+   "section": "Boot loader",
+   "name": "Trusted Firmware-A",
+   "version": "2.12.0",
+   "licence": "BSD-3-Clause",
+   "url": "https://github.com/TrustedFirmware-A/trusted-firmware-a",
+   "where": "the H700 loader",
+   "texts": [
+    {
+     "archive": "v2.12.0.tar.gz",
+     "archive_sha256": "d95aaf292792c98035910d7e6c64ebfb297c897fef510415db1612f6d39f9223",
+     "path": "trusted-firmware-a-2.12.0/docs/license.rst"
+    }
+   ]
+  },
+  {
+   "section": "Boot loader",
+   "name": "h700-suspend-stub",
+   "version": "712653d1",
+   "licence": "GPL-2.0-or-later",
+   "url": "https://github.com/MagnominusGit/h700-suspend-stub",
+   "where": "the H700 loader",
+   "texts": [
+    {
+     "archive": "712653d11230b2450061ddb8e25f31e072da7a48.tar.gz",
+     "archive_sha256": "3698da9aad40c26c10f6aa31f8366158914e0a351d31f1084c6b8032147f4616",
+     "path": "h700-suspend-stub-712653d11230b2450061ddb8e25f31e072da7a48/COPYING"
+    }
+   ]
+  },
+  {
+   "section": "Boot loader",
+   "name": "Rockchip DDR init, miniloader and BL31",
+   "version": null,
+   "licence": "Rockchip binary licence",
+   "url": "https://github.com/rockchip-linux/rkbin",
+   "where": "the RK3326 loader",
+   "texts": [
+    {
+     "repo": "prebuilt/bootloader/LICENSE.rkbin"
+    }
+   ]
+  },
+  {
+   "section": "Kernel",
+   "name": "Linux",
+   "version": "7.2",
+   "licence": "GPL-2.0 WITH Linux-syscall-note",
+   "url": "https://www.kernel.org",
+   "where": "/boot, /lib/modules",
+   "texts": [
+    {
+     "archive": "linux-7.2.tar.xz",
+     "archive_sha256": "f9fef3d14c0df53819026f4be74459835c2a0b0dcbf5b5bbd9ea19f0829402b3",
+     "path": "linux-7.2/COPYING"
+    },
+    {
+     "archive": "linux-7.2.tar.xz",
+     "archive_sha256": "f9fef3d14c0df53819026f4be74459835c2a0b0dcbf5b5bbd9ea19f0829402b3",
+     "path": "linux-7.2/LICENSES/preferred/GPL-2.0"
+    },
+    {
+     "archive": "linux-7.2.tar.xz",
+     "archive_sha256": "f9fef3d14c0df53819026f4be74459835c2a0b0dcbf5b5bbd9ea19f0829402b3",
+     "path": "linux-7.2/LICENSES/exceptions/Linux-syscall-note"
+    }
+   ]
+  },
+  {
+   "section": "Firmware",
+   "name": "Realtek Wi-Fi and Bluetooth firmware",
+   "version": null,
+   "licence": "Redistributable, LICENCE.rtlwifi_firmware.txt",
+   "url": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git",
+   "where": "/lib/firmware",
+   "texts": [
+    {
+     "archive": "LICENCE.rtlwifi_firmware.txt",
+     "archive_sha256": "a61351665b4f264f6c631364f85b907d8f8f41f8b369533ef4021765f9f3b62e"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "BusyBox",
+   "version": "1.37.0",
+   "licence": "GPL-2.0",
+   "url": "https://busybox.net",
+   "where": "/bin/busybox, /bin/busybox-boot",
+   "texts": [
+    {
+     "archive": "busybox_1.37.0.orig.tar.bz2",
+     "archive_sha256": "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4",
+     "path": "busybox-1.37.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "musl",
+   "version": "1.2.5",
+   "licence": "MIT",
+   "url": "https://musl.libc.org",
+   "where": "linked into the static programs",
+   "texts": [
+    {
+     "archive": "musl_1.2.5-3.1~deb13u1_arm64.deb",
+     "archive_sha256": "46cf1fcaa2d49d1573ef0ceabdb36e04a359a9a37d8e4304024f9018682e3f35",
+     "path": "./usr/share/doc/musl/copyright"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "Monocypher",
+   "version": "4.0.3",
+   "licence": "BSD-2-Clause",
+   "url": "https://monocypher.org",
+   "where": "/usr/sbin/ppupdate",
+   "texts": [
+    {
+     "archive": "monocypher-4.0.3.tar.gz",
+     "archive_sha256": "8cc9bc341a66249016db9bd70e9142d8d0aef9945973744b1ac05dbc55d8ee66",
+     "path": "monocypher-4.0.3/LICENCE.md"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "Zstandard",
+   "version": "1.5.7",
+   "licence": "BSD-3-Clause",
+   "url": "https://github.com/facebook/zstd",
+   "where": "/usr/sbin/ppupdate",
+   "texts": [
+    {
+     "archive": "zstd-1.5.7.tar.gz",
+     "archive_sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
+     "path": "zstd-1.5.7/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "dosfstools",
+   "version": "4.2",
+   "licence": "GPL-3.0-or-later",
+   "url": "https://github.com/dosfstools/dosfstools",
+   "where": "/usr/sbin/fsck.fat",
+   "texts": [
+    {
+     "archive": "dosfstools-4.2.tar.gz",
+     "archive_sha256": "64926eebf90092dca21b14259a5301b7b98e7b1943e8a201c7d726084809b527",
+     "path": "dosfstools-4.2/COPYING"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "wpa_supplicant",
+   "version": "2.12",
+   "licence": "BSD-3-Clause",
+   "url": "https://w1.fi",
+   "where": "/usr/sbin/wpa_supplicant, /usr/sbin/wpa_cli",
+   "texts": [
+    {
+     "archive": "wpa_supplicant-2.12.tar.gz",
+     "archive_sha256": "08e23937e16d0155e55cab2b51f51fbe10d80a1aa91c4e15442645059b737ef6",
+     "path": "wpa_supplicant-2.12/README"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "libnl",
+   "version": "3.12.0",
+   "licence": "LGPL-2.1",
+   "url": "https://github.com/thom311/libnl",
+   "where": "linked into wpa_supplicant",
+   "texts": [
+    {
+     "archive": "libnl-3.12.0.tar.gz",
+     "archive_sha256": "fc51ca7196f1a3f5fdf6ffd3864b50f4f9c02333be28be4eeca057e103c0dd18",
+     "path": "libnl-3.12.0/COPYING"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "Dropbear",
+   "version": "2025.89",
+   "licence": "MIT and others",
+   "url": "https://matt.ucc.asn.au/dropbear/dropbear.html",
+   "where": "/usr/sbin/dropbear",
+   "texts": [
+    {
+     "archive": "dropbear_2025.89.orig.tar.bz2",
+     "archive_sha256": "0d1f7ca711cfc336dc8a85e672cab9cfd8223a02fe2da0a4a7aeb58c9e113634",
+     "path": "dropbear-2025.89/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "OpenSSH sftp-server",
+   "version": "10.0p1",
+   "licence": "BSD-2-Clause AND BSD-3-Clause",
+   "url": "https://www.openssh.com",
+   "where": "/usr/sbin/sftp-server",
+   "texts": [
+    {
+     "archive": "openssh_10.0p1.orig.tar.gz",
+     "archive_sha256": "021a2e709a0edf4250b1256bd5a9e500411a90dddabea830ed59cef90eb9d85c",
+     "path": "openssh-10.0p1/LICENCE"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "Mozilla CA certificates",
+   "version": "2026-11-05",
+   "licence": "MPL-2.0",
+   "url": "https://curl.se/docs/caextract.html",
+   "where": "/etc/ssl/certs/ca-certificates.crt",
+   "texts": [
+    {
+     "archive": "cacert-2026-11-05.pem",
+     "archive_sha256": "427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285",
+     "lines": [
+      1,
+      20
+     ]
+    },
+    {
+     "archive": "syncthing-linux-arm64-v2.1.7.tar.gz",
+     "archive_sha256": "48e456690cd2b97e7d26b02b5ac35f62a3b36172267b144cfeaf02c993ab955c",
+     "path": "syncthing-linux-arm64-v2.1.7/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "Tailscale",
+   "version": "1.106.4",
+   "licence": "BSD-3-Clause",
+   "url": "https://github.com/tailscale/tailscale",
+   "where": "/usr/sbin/tailscaled, /usr/sbin/tailscale",
+   "texts": [
+    {
+     "archive": "tailscale-1.106.4.tar.gz",
+     "archive_sha256": "6bfa4ff98d97323bce5d6628b02263f6aa01ca9e956bcea1483ac8f68165a66b",
+     "path": "tailscale-1.106.4/LICENSE"
+    },
+    {
+     "archive": "tailscale-1.106.4.tar.gz",
+     "archive_sha256": "6bfa4ff98d97323bce5d6628b02263f6aa01ca9e956bcea1483ac8f68165a66b",
+     "path": "tailscale-1.106.4/PATENTS"
+    },
+    {
+     "archive": "tailscale-1.106.4.tar.gz",
+     "archive_sha256": "6bfa4ff98d97323bce5d6628b02263f6aa01ca9e956bcea1483ac8f68165a66b",
+     "path": "tailscale-1.106.4/licenses/tailscale.md"
+    }
+   ]
+  },
+  {
+   "section": "System",
+   "name": "Syncthing",
+   "version": "2.1.7",
+   "licence": "MPL-2.0",
+   "url": "https://syncthing.net (source: https://github.com/syncthing/syncthing/releases/download/v2.1.7/syncthing-source-v2.1.7.tar.gz)",
+   "where": "/usr/sbin/syncthing",
+   "texts": [
+    {
+     "archive": "syncthing-linux-arm64-v2.1.7.tar.gz",
+     "archive_sha256": "48e456690cd2b97e7d26b02b5ac35f62a3b36172267b144cfeaf02c993ab955c",
+     "path": "syncthing-linux-arm64-v2.1.7/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "section": "Games",
+   "name": "Mesa",
+   "version": "26.2.4",
+   "licence": "MIT and others",
+   "url": "https://mesa3d.org",
+   "where": "/usr/lib/aarch64-linux-gnu",
+   "texts": [
+    {
+     "archive": "mesa-26.2.4.tar.xz",
+     "archive_sha256": "bce5f7fbebb934373b86c999a064d52fb5065878dc57f287f95346648ec832e9",
+     "path": "mesa-26.2.4/docs/license.rst"
+    },
+    {
+     "archive": "mesa-26.2.4.tar.xz",
+     "archive_sha256": "bce5f7fbebb934373b86c999a064d52fb5065878dc57f287f95346648ec832e9",
+     "path": "mesa-26.2.4/licenses/MIT"
+    },
+    {
+     "archive": "mesa-26.2.4.tar.xz",
+     "archive_sha256": "bce5f7fbebb934373b86c999a064d52fb5065878dc57f287f95346648ec832e9",
+     "path": "mesa-26.2.4/licenses/SGI-B-2.0"
+    },
+    {
+     "archive": "mesa-26.2.4.tar.xz",
+     "archive_sha256": "bce5f7fbebb934373b86c999a064d52fb5065878dc57f287f95346648ec832e9",
+     "path": "mesa-26.2.4/licenses/BSL-1.0"
+    },
+    {
+     "archive": "mesa-26.2.4.tar.xz",
+     "archive_sha256": "bce5f7fbebb934373b86c999a064d52fb5065878dc57f287f95346648ec832e9",
+     "path": "mesa-26.2.4/licenses/Apache-2.0"
+    }
+   ]
+  },
+  {
+   "section": "Games",
+   "name": "SDL2",
+   "version": "2.32.10",
+   "licence": "Zlib",
+   "url": "https://www.libsdl.org",
+   "where": "/usr/lib/aarch64-linux-gnu",
+   "texts": [
+    {
+     "archive": "SDL2-2.32.10.tar.gz",
+     "archive_sha256": "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165",
+     "path": "SDL2-2.32.10/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "section": "Games",
+   "name": "SDL2_image",
+   "version": "2.8.8",
+   "licence": "Zlib",
+   "url": "https://www.libsdl.org",
+   "where": "/usr/lib/aarch64-linux-gnu",
+   "texts": [
+    {
+     "archive": "SDL2_image-2.8.8.tar.gz",
+     "archive_sha256": "2213b56fdaff2220d0e38c8e420cbe1a83c87374190cba8c70af2156097ce30a",
+     "path": "SDL2_image-2.8.8/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "section": "Games",
+   "name": "SDL2_mixer",
+   "version": "2.8.1",
+   "licence": "Zlib",
+   "url": "https://www.libsdl.org",
+   "where": "/usr/lib/aarch64-linux-gnu",
+   "texts": [
+    {
+     "archive": "SDL2_mixer-2.8.1.tar.gz",
+     "archive_sha256": "cb760211b056bfe44f4a1e180cc7cb201137e4d1572f2002cc1be728efd22660",
+     "path": "SDL2_mixer-2.8.1/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "section": "Games",
+   "name": "SDL2_ttf",
+   "version": "2.24.0",
+   "licence": "Zlib",
+   "url": "https://www.libsdl.org",
+   "where": "/usr/lib/aarch64-linux-gnu",
+   "texts": [
+    {
+     "archive": "SDL2_ttf-2.24.0.tar.gz",
+     "archive_sha256": "0b2bf1e7b6568adbdbc9bb924643f79d9dedafe061fa1ed687d1d9ac4e453bfd",
+     "path": "SDL2_ttf-2.24.0/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "section": "Games",
+   "name": "SDL3",
+   "version": "3.4.22",
+   "licence": "Zlib",
+   "url": "https://www.libsdl.org",
+   "where": "linked into standalone PPSSPP",
+   "texts": [
+    {
+     "archive": "SDL3-3.4.22.tar.gz",
+     "archive_sha256": "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427",
+     "path": "SDL3-3.4.22/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "section": "Games",
+   "name": "libjpeg-turbo",
+   "version": "2.1.5",
+   "licence": "IJG AND BSD-3-Clause AND Zlib",
+   "url": "https://libjpeg-turbo.org",
+   "where": "/usr/lib/aarch64-linux-gnu/libjpeg.so.8",
+   "texts": [
+    {
+     "archive": "libjpeg-turbo_2.1.5.orig.tar.gz",
+     "archive_sha256": "254f3642b04e309fee775123133c6464181addc150499561020312ec61c1bf7c",
+     "path": "libjpeg-turbo-2.1.5/LICENSE.md"
+    },
+    {
+     "archive": "libjpeg-turbo_2.1.5.orig.tar.gz",
+     "archive_sha256": "254f3642b04e309fee775123133c6464181addc150499561020312ec61c1bf7c",
+     "path": "libjpeg-turbo-2.1.5/README.ijg"
+    }
+   ]
+  },
+  {
+   "section": "Games",
+   "name": "FluidSynth",
+   "version": "2.4.4",
+   "licence": "LGPL-2.1-or-later",
+   "url": "https://www.fluidsynth.org",
+   "where": "/usr/lib/aarch64-linux-gnu/libfluidsynth.so.3",
+   "texts": [
+    {
+     "archive": "fluidsynth_2.4.4+dfsg.orig.tar.xz",
+     "archive_sha256": "f2521f3c5107340e9f652d29f632a98c1f2d1a6e1736dfa0e6cfe2cc76125636",
+     "path": "fluidsynth-2.4.4/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "Games",
+   "name": "FFmpeg",
+   "version": "4.3.9",
+   "licence": "LGPL-2.1-or-later",
+   "url": "https://ffmpeg.org",
+   "where": "/usr/lib/aarch64-linux-gnu (libavcodec.so.58 and others)",
+   "texts": [
+    {
+     "archive": "ffmpeg_4.3.9.orig.tar.xz",
+     "archive_sha256": "9e2a718f3956fa87a7dbc73e647d74171bf23b8964b6478d868b9aa623d03374",
+     "path": "ffmpeg-4.3.9/LICENSE.md"
+    },
+    {
+     "archive": "ffmpeg_4.3.9.orig.tar.xz",
+     "archive_sha256": "9e2a718f3956fa87a7dbc73e647d74171bf23b8964b6478d868b9aa623d03374",
+     "path": "ffmpeg-4.3.9/COPYING.LGPLv2.1"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "RetroArch",
+   "version": "1.22.2",
+   "licence": "GPL-3.0-or-later",
+   "url": "https://github.com/libretro/RetroArch",
+   "where": "/usr/bin/retroarch",
+   "texts": [
+    {
+     "archive": "retroarch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576.tar.gz",
+     "archive_sha256": "b4bfa46ea5ce09008494099b967816de8da7a146ede2f7d1a52d5842a6aae215",
+     "path": "RetroArch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576/COPYING"
+    },
+    {
+     "archive": "retroarch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576.tar.gz",
+     "archive_sha256": "b4bfa46ea5ce09008494099b967816de8da7a146ede2f7d1a52d5842a6aae215",
+     "path": "RetroArch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576/deps/bearssl-0.6/LICENSE.txt"
+    },
+    {
+     "archive": "retroarch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576.tar.gz",
+     "archive_sha256": "b4bfa46ea5ce09008494099b967816de8da7a146ede2f7d1a52d5842a6aae215",
+     "path": "RetroArch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576/deps/rcheevos/LICENSE"
+    },
+    {
+     "archive": "retroarch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576.tar.gz",
+     "archive_sha256": "b4bfa46ea5ce09008494099b967816de8da7a146ede2f7d1a52d5842a6aae215",
+     "path": "RetroArch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576/deps/SPIRV-Cross/LICENSE"
+    },
+    {
+     "archive": "retroarch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576.tar.gz",
+     "archive_sha256": "b4bfa46ea5ce09008494099b967816de8da7a146ede2f7d1a52d5842a6aae215",
+     "path": "RetroArch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576/deps/libFLAC/COPYING.Xiph"
+    },
+    {
+     "archive": "retroarch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576.tar.gz",
+     "archive_sha256": "b4bfa46ea5ce09008494099b967816de8da7a146ede2f7d1a52d5842a6aae215",
+     "path": "RetroArch-69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576/deps/zstd/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "gpSP",
+   "version": null,
+   "licence": "GPL-2.0-or-later",
+   "url": "https://github.com/libretro/gpsp",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "gpsp-5819380c2ffb0900219d700a382ee68c464ebb99.tar.gz",
+     "archive_sha256": "1dfc919966cd58ce1d8f2580041d9bffe2e313d9442260c713ed0286a048a733",
+     "path": "gpsp-5819380c2ffb0900219d700a382ee68c464ebb99/COPYING"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "Gambatte",
+   "version": null,
+   "licence": "GPL-2.0-only",
+   "url": "https://github.com/libretro/gambatte-libretro",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "gambatte-77f2567d718b8973d02caa2daa8dce4953faf811.tar.gz",
+     "archive_sha256": "45e63bc79390093b78de025172ea289ded139f4ecf1e8072242f34d7dd540338",
+     "path": "gambatte-libretro-77f2567d718b8973d02caa2daa8dce4953faf811/COPYING"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "FCEUmm",
+   "version": null,
+   "licence": "GPL-2.0-or-later",
+   "url": "https://github.com/libretro/libretro-fceumm",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "fceumm-e0f3086a8104f8fbbe49a2615b10401504a9533f.tar.gz",
+     "archive_sha256": "7a81aa960e0424f736ceaf3221b93663f7ae0b0a68483ac17f8eb0c4afff28f7",
+     "path": "libretro-fceumm-e0f3086a8104f8fbbe49a2615b10401504a9533f/Copying"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "Snes9x",
+   "version": null,
+   "licence": "Snes9x licence, non-commercial",
+   "url": "https://github.com/libretro/snes9x",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "snes9x-fae2fea08f74180759ef540ee94259213f503480.tar.gz",
+     "archive_sha256": "0d4b0c4181d66668ec0040eb17f90a559f7b7fa6cbd9198593c3bdbe79acd029",
+     "path": "snes9x-fae2fea08f74180759ef540ee94259213f503480/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "PCSX ReARMed",
+   "version": null,
+   "licence": "GPL-2.0",
+   "url": "https://github.com/libretro/pcsx_rearmed",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "pcsx_rearmed-7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e.tar.gz",
+     "archive_sha256": "4f47bd98bac6cdf62dd4f7a56069b0b0d9999aa6800e636334d1788c5cf38ccf",
+     "path": "pcsx_rearmed-7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e/COPYING"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "PicoDrive",
+   "version": null,
+   "licence": "PicoDrive licence, non-commercial",
+   "url": "https://github.com/irixxxx/picodrive",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "picodrive-b0be121b7d58d6ee1ee2809974e62893c80a8264.tar.gz",
+     "archive_sha256": "6ca90eac9c04f4c33f9a25d0b8928c18fbb0c8b7a7cb4b3a8a5c184478d7712c",
+     "path": "picodrive-b0be121b7d58d6ee1ee2809974e62893c80a8264/COPYING"
+    },
+    {
+     "archive": "picodrive_emu2413-a2dfc20ff507e4fd075cd325620bcea655e2c1f7.tar.gz",
+     "archive_sha256": "bd816079cfbf13c56a260c095d6b8e260c2f877e5b13f50d4e570b96e8b92830",
+     "path": "emu2413-a2dfc20ff507e4fd075cd325620bcea655e2c1f7/LICENSE"
+    },
+    {
+     "archive": "picodrive_libchdr-e62ac5995b1c7ef65ece35293914843b8ee57d49.tar.gz",
+     "archive_sha256": "59b99005d3d6317a0d1e45e1c4abf0e551070dbf32c8fdc66ed5b4ae6d8ea702",
+     "path": "libchdr-e62ac5995b1c7ef65ece35293914843b8ee57d49/LICENSE.txt"
+    },
+    {
+     "archive": "picodrive_dr_libs-dd762b861ecadf5ddd5fb03e9ca1db6707b54fbb.tar.gz",
+     "archive_sha256": "8f0be8a4aa27cd4ddaba41acbb845b1641964f2cc2f5a5f7b4b72f73368c1c12",
+     "path": "dr_libs-dd762b861ecadf5ddd5fb03e9ca1db6707b54fbb/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "mGBA",
+   "version": null,
+   "licence": "MPL-2.0",
+   "url": "https://github.com/libretro/mgba",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "mgba-7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6.tar.gz",
+     "archive_sha256": "5cbf639e527fb586bf33e14d59037eab35f78f45154e0b79c784fff474c3bc37",
+     "path": "mgba-7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "Beetle PCE Fast",
+   "version": null,
+   "licence": "GPL-2.0-or-later",
+   "url": "https://github.com/libretro/beetle-pce-fast-libretro",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "pce_fast-2de1ce1c3f237b161c126c54ba407990bb86d1e9.tar.gz",
+     "archive_sha256": "6a6846f6d3b25d5883b23a80b78ea968127b306c36e21c9499a3b5be00f6831a",
+     "path": "beetle-pce-fast-libretro-2de1ce1c3f237b161c126c54ba407990bb86d1e9/COPYING"
+    },
+    {
+     "archive": "pce_fast-2de1ce1c3f237b161c126c54ba407990bb86d1e9.tar.gz",
+     "archive_sha256": "6a6846f6d3b25d5883b23a80b78ea968127b306c36e21c9499a3b5be00f6831a",
+     "path": "beetle-pce-fast-libretro-2de1ce1c3f237b161c126c54ba407990bb86d1e9/mednafen/tremor/COPYING"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "RACE",
+   "version": null,
+   "licence": "GPL-2.0-or-later",
+   "url": "https://github.com/libretro/race",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "race-c7810dd7f172827bfa2004813bc000b13786636b.tar.gz",
+     "archive_sha256": "9a7c2e4041753c8235f403bfa48f93b6049509f857d45e42e0657efffbebd898",
+     "path": "RACE-c7810dd7f172827bfa2004813bc000b13786636b/license.txt"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "fake-08",
+   "version": null,
+   "licence": "MIT",
+   "url": "https://github.com/jtothebell/fake-08",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "fake08-814991a2571ad3970e386cef48f3b148aa1c27b9.tar.gz",
+     "archive_sha256": "c3ac9b0b93c0e4caa473128a48585e16c4304f8a1aa1b170f8622985202a852c",
+     "path": "fake-08-814991a2571ad3970e386cef48f3b148aa1c27b9/LICENSE.MD"
+    },
+    {
+     "archive": "fake08-814991a2571ad3970e386cef48f3b148aa1c27b9.tar.gz",
+     "archive_sha256": "c3ac9b0b93c0e4caa473128a48585e16c4304f8a1aa1b170f8622985202a852c",
+     "path": "fake-08-814991a2571ad3970e386cef48f3b148aa1c27b9/libs/lodepng/LICENSE"
+    },
+    {
+     "archive": "fake08-814991a2571ad3970e386cef48f3b148aa1c27b9.tar.gz",
+     "archive_sha256": "c3ac9b0b93c0e4caa473128a48585e16c4304f8a1aa1b170f8622985202a852c",
+     "path": "fake-08-814991a2571ad3970e386cef48f3b148aa1c27b9/libs/miniz/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "PokeMini",
+   "version": null,
+   "licence": "GPL-3.0-or-later",
+   "url": "https://github.com/libretro/PokeMini",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "pokemini-78656d4615691c393e65e48672ce5fff5b1f97d3.tar.gz",
+     "archive_sha256": "ded9849c2bc8c3b9ca363202324760f4d967f1536eb557364ef94e757fa675d2",
+     "path": "PokeMini-78656d4615691c393e65e48672ce5fff5b1f97d3/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "Beetle WonderSwan",
+   "version": null,
+   "licence": "GPL-2.0-or-later",
+   "url": "https://github.com/libretro/beetle-wswan-libretro",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "wswan-4b01295838ea89e3f1355bbe4cb5cf98aa6108cd.tar.gz",
+     "archive_sha256": "bce15c0e2505e15b7b55fa1d51b4a12219d07a67be62bbca5c26678d0d89c659",
+     "path": "beetle-wswan-libretro-4b01295838ea89e3f1355bbe4cb5cf98aa6108cd/COPYING"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "ParaLLEl N64",
+   "version": null,
+   "licence": "GPL-2.0 and others",
+   "url": "https://github.com/libretro/parallel-n64",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "parallel_n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d.tar.gz",
+     "archive_sha256": "fbc32797e66f54007784a93fa7f2972227f086f862edaa1203efd29a80eb55a6",
+     "path": "parallel-n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d/mupen64plus-core/LICENSES"
+    },
+    {
+     "archive": "parallel_n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d.tar.gz",
+     "archive_sha256": "fbc32797e66f54007784a93fa7f2972227f086f862edaa1203efd29a80eb55a6",
+     "path": "parallel-n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d/mupen64plus-rsp-hle/LICENSES"
+    },
+    {
+     "archive": "parallel_n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d.tar.gz",
+     "archive_sha256": "fbc32797e66f54007784a93fa7f2972227f086f862edaa1203efd29a80eb55a6",
+     "path": "parallel-n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d/mupen64plus-video-paraLLEl/parallel-rdp/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "Flycast VL",
+   "version": null,
+   "licence": "GPL-2.0",
+   "url": "https://github.com/libretro/flycast",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "flycastvl-4a913e063c95d1fae98afc64645831de0bcad57e.tar.gz",
+     "archive_sha256": "37c56185e2cb7d88042161c5f5ae2fd38f7648ccc76e999659bcf333d2f28f4c",
+     "path": "parallel-dc-4a913e063c95d1fae98afc64645831de0bcad57e/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "PPSSPP",
+   "version": "ad7d2994573f",
+   "licence": "GPL-3.0-or-later as built (GPL-2.0-or-later with GPL-3.0-or-later parts)",
+   "url": "https://github.com/hrydgard/ppsspp",
+   "where": "/frontend/paperplane/cores (core), /frontend/paperplane/ppsspp (standalone)",
+   "texts": [
+    {
+     "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+     "archive_sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+     "path": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d/LICENSE.TXT"
+    },
+    {
+     "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+     "archive_sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+     "path": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d/ext/ffmpeg/LICENSE.md"
+    },
+    {
+     "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+     "archive_sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+     "path": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d/ext/ffmpeg/COPYING.LGPLv2.1"
+    },
+    {
+     "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+     "archive_sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+     "path": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d/ext/snappy/COPYING"
+    },
+    {
+     "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+     "archive_sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+     "path": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d/ext/zlib/LICENSE"
+    },
+    {
+     "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+     "archive_sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+     "path": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d/ext/libdeflate/COPYING"
+    },
+    {
+     "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+     "archive_sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+     "path": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d/ext/cityhash/COPYING"
+    },
+    {
+     "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+     "archive_sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+     "path": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d/ext/gason/LICENSE"
+    },
+    {
+     "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+     "archive_sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+     "path": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d/ext/naett-lib/LICENSE"
+    },
+    {
+     "archive": "ppsspp_armips-62adab4ef30da765f5cf22a451eb08a59c54dc8b.tar.gz",
+     "archive_sha256": "f7a65102febb4811a336a06e6d93c7e84cc86548182d54e1b1b4e2bffe562f56",
+     "path": "armips-62adab4ef30da765f5cf22a451eb08a59c54dc8b/LICENSE.txt"
+    },
+    {
+     "archive": "ppsspp_armips_filesystem-3f1c185ab414e764c694b8171d1c4d8c5c437517.tar.gz",
+     "archive_sha256": "cc1c5439d29031477868bdea25b68b4210dc8ed018bb63a65e708afe405db4e1",
+     "path": "filesystem-3f1c185ab414e764c694b8171d1c4d8c5c437517/LICENSE"
+    },
+    {
+     "archive": "ppsspp_cpu_features-fd4ffc1632db7b4e763bd28ffa6fc9d761cf3587.tar.gz",
+     "archive_sha256": "60b2e0e7adfbf40f0c69fb77ad197440a8435532285a83b19f99b4f886cca67a",
+     "path": "cpu_features-fd4ffc1632db7b4e763bd28ffa6fc9d761cf3587/LICENSE"
+    },
+    {
+     "archive": "ppsspp_glslang-50e0708ec3a5c16020c4f845c654b80b8edb80bd.tar.gz",
+     "archive_sha256": "15941716c09bdb476e8eefcec24b8c8359e5e7bca3bfebe648b6a2206689c485",
+     "path": "glslang-50e0708ec3a5c16020c4f845c654b80b8edb80bd/LICENSE.txt"
+    },
+    {
+     "archive": "ppsspp_libchdr-47d794151b2b64f6aba60304e6480f4f5a2bc24b.tar.gz",
+     "archive_sha256": "ee1131e748a2c7d7559b7054540ebe49637433901f92071560df52e369f7c7af",
+     "path": "libchdr-47d794151b2b64f6aba60304e6480f4f5a2bc24b/LICENSE.txt"
+    },
+    {
+     "archive": "ppsspp_rapidjson-73063f5002612c6bf64fe24f851cd5cc0d83eef9.tar.gz",
+     "archive_sha256": "896eb817fb2bc62a0a84ca65fac3e3c385b410e6dbf70d69c411e25776663e39",
+     "path": "rapidjson-73063f5002612c6bf64fe24f851cd5cc0d83eef9/license.txt"
+    },
+    {
+     "archive": "ppsspp_rcheevos-eea6461f172d37d36b0d56568f13a505e0a9fd86.tar.gz",
+     "archive_sha256": "b7ef4553facaf2fc05d0231e0df6d5d19ac7f140dd47fa40b396107dad5618b0",
+     "path": "rcheevos-eea6461f172d37d36b0d56568f13a505e0a9fd86/LICENSE"
+    },
+    {
+     "archive": "ppsspp_spirv_cross-f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7.tar.gz",
+     "archive_sha256": "92b0458889ed77eac9892b3be5a41e3cf716849fd90f39632e159e555abf3d03",
+     "path": "SPIRV-Cross-f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7/LICENSE"
+    },
+    {
+     "archive": "ppsspp_zstd-916e8e70b33317d469a41ee837e47317807815c8.tar.gz",
+     "archive_sha256": "c6fef18ad5398c2d09fdacc58955ba5e8a088494b876aad9d8bb4d7258ead641",
+     "path": "zstd-916e8e70b33317d469a41ee837e47317807815c8/LICENSE"
+    },
+    {
+     "archive": "ppsspp_nanosvg-478dbb8f7ed11c3d9b20b3986a8ee2283f483ef7.tar.gz",
+     "archive_sha256": "0f5702795d506807c82a3d933827a3988cf4b9ffa6032cb67538de90791fc0a6",
+     "path": "nanosvg-478dbb8f7ed11c3d9b20b3986a8ee2283f483ef7/LICENSE.txt"
+    },
+    {
+     "archive": "ppsspp_aemu_postoffice-5605688fa5b5c8d44934b726a01e0a4cb938bb50.tar.gz",
+     "archive_sha256": "d2e1dbad2b6909df183b2163092509b0f22a94d6e995e8cfa56c07d587a61bdf",
+     "path": "aemu_postoffice-5605688fa5b5c8d44934b726a01e0a4cb938bb50/LICENSE"
+    },
+    {
+     "archive": "ppsspp_lua-7648485f14e8e5ee45e8e39b1eb4d3206dbd405a.tar.gz",
+     "archive_sha256": "ee31027159979d7be564e19710e10339179992f6d663d38337e78340dd31987b",
+     "path": "ppsspp-lua-7648485f14e8e5ee45e8e39b1eb4d3206dbd405a/lua.h",
+     "lines": [
+      499,
+      520
+     ]
+    }
+   ]
+  }
+ ]
+}

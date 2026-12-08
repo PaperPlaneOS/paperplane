@@ -4,7 +4,13 @@ PaperPlane is licensed under GPL-2.0-only; see `LICENSE`. Third-party components
 package recipe (`packages/*/package.json`), kernel recipe (`chips/*/kernel/kernels.json`) and patch (`Origin:` line)
 names its source and licence; committed binaries are listed in `prebuilt/PREBUILT.json`.
 
-The frontend folder is covered by the PaperPlane menu's `THIRD_PARTY.md`. The Snes9x, PicoDrive and ParaLLEl N64
+Every image carries the notices in its system: `/usr/share/doc/paperplane/LICENSES` (made by `tools/licences.py` from
+`manifest/licences.json`: each component's licence and notice texts, copied from its pinned source) and each Debian
+package's own `copyright` file at `/usr/share/doc/<package>/copyright`. BOOT carries no copy: BOOT is never updated,
+so a copy there would go stale after the first system update.
+
+The frontend folder is covered by the PaperPlane menu's `THIRD_PARTY.md`; the notices file covers RetroArch, the
+cores and PPSSPP, which PaperPlane's package recipes pin. The Snes9x, PicoDrive and ParaLLEl N64
 cores and the Art Book Next theme are for non-commercial use only.
 
 ## Boot loader
@@ -64,7 +70,7 @@ The U-Boot in every image is built from the U-Boot 2026.01 source archive pinned
 | libjpeg-turbo | IJG AND BSD-3-Clause AND Zlib | https://libjpeg-turbo.org |
 | FluidSynth | LGPL-2.1-or-later | https://www.fluidsynth.org |
 | FFmpeg 4.3 | LGPL-2.1-or-later | https://ffmpeg.org |
-| Debian 13 binary packages: glibc, GCC runtime, libglvnd, ALSA, BlueZ, D-Bus, GLib, Python, OpenSSL, curl and others; lists in `packages/debian-sets/` | As stated in each package's `copyright` file | https://snapshot.debian.org |
+| Debian 13 binary packages: glibc, GCC runtime, libglvnd, ALSA, BlueZ, D-Bus, GLib, Python, OpenSSL, curl (the program, ppupdate's downloader, and libcurl) and others; lists in `packages/debian-sets/` | As stated in each package's `copyright` file | https://snapshot.debian.org |
 
 ## Build tools
 

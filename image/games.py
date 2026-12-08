@@ -225,7 +225,7 @@ def check_tree_against(tree: dict, files: dict, links: dict, what: str, where: s
 
 def load_games_libs(libs_dir: str, games: dict, repo_root: str = None) -> dict:
     """The library set (--libs DIR) checked against its manifest (packages/debian-sets/games-libs.json): each package's
-    files (path, size, sha256, mode; or link) and added_links. Returns {files, manifest_sha256}:
+    files (path, size, sha256, mode; or link) and added_links. Returns {files, manifest, manifest_sha256, dir}:
     files {rel: {"data", "mode"} or {"link"}} with the pinned modes. With games.glvnd, glvnd's run-time
     libraries (its default_dir, checked the same way against their own manifest) join the set: Mesa is built with
     glvnd, so RetroArch's libEGL.so.1 and libGLESv2.so.2 are glvnd's. They have a manifest of their own because the
@@ -272,7 +272,7 @@ def load_lib_set(libs_dir: str, rel: str) -> dict:
     for path in out:
         if not (path.startswith(GAMES_OWNED_PREFIXES) or path in GAMES_OWNED_FILES):
             raise BuildError(f"libs: {path} is outside the library paths {GAMES_OWNED_PREFIXES + GAMES_OWNED_FILES}")
-    return {"files": out, "manifest": rel, "manifest_sha256": digest}
+    return {"files": out, "manifest": rel, "manifest_sha256": digest, "dir": libs_dir}
 
 
 def load_games_mesa(mesa_dir: str, games: dict) -> dict:

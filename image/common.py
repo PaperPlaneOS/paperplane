@@ -1120,11 +1120,12 @@ def overlay_files(overlay: str) -> list:
 
 
 def overlay_mode(rel: str) -> int:
-    """Only common.sh and netapps.sh are sourced rather than executed. /etc and .cfg files hold data; /etc/shadow
-    (root's password for SSH) is root's alone."""
+    """Only common.sh and netapps.sh are sourced rather than executed. /etc, /usr/share and .cfg files hold data;
+    /etc/shadow (root's password for SSH) is root's alone."""
     if rel == "etc/shadow":
         return 0o600
-    return 0o644 if rel.endswith(("common.sh", "netapps.sh", ".cfg")) or rel.startswith("etc/") else 0o755
+    return 0o644 if rel.endswith(("common.sh", "netapps.sh", ".cfg")) or rel.startswith(("etc/", "usr/share/")) \
+        else 0o755
 
 
 def copy_overlay(stage: str, overlay: str, skip=()) -> None:

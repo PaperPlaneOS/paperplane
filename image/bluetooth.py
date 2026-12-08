@@ -125,7 +125,8 @@ def load_libs(bt_pins: dict, repo_root: str) -> dict:
         links[item["path"]] = item["target"]
     if not files:
         raise BuildError(f"bluetooth libs: {rel} pins no files")
-    tree = read_tree(os.path.join(repo_root, bt_pins["libs"]["default_dir"]), "bluetooth libs")
+    tree_dir = os.path.join(repo_root, bt_pins["libs"]["default_dir"])
+    tree = read_tree(tree_dir, "bluetooth libs")
     check_tree_against(tree, files, links, "bluetooth libs", rel)
     for path, mode in modes.items():
         if mode & ~0o755:
@@ -137,7 +138,7 @@ def load_libs(bt_pins: dict, repo_root: str) -> dict:
     for path in BT_PROGRAMS:
         if path not in out or "link" in out[path]:
             raise BuildError(f"bluetooth libs: {rel} has no program {path}")
-    return {"files": out, "manifest": rel, "manifest_sha256": digest}
+    return {"files": out, "manifest": rel, "manifest_sha256": digest, "dir": tree_dir}
 
 
 def read_agent(bt_pins: dict, repo_root: str, pins_file: str) -> dict:

@@ -132,7 +132,7 @@ def load_ports_tree(tree_dir: str, rel: str, what: str) -> dict:
     """One Ports tree checked whole against its manifest: the libs manifest's packages' files (as
     load_games_libs reads them) or the build manifest's install.files and install.links. Every path must be
     a Ports program or inside PORTS_TREE_PREFIXES; modes at most 0755. Returns {files, manifest,
-    manifest_sha256}."""
+    manifest_sha256, dir}."""
     record, digest = read_json(rel, what)
     files, links, modes = {}, {}, {}
     if "packages" in record:
@@ -165,7 +165,7 @@ def load_ports_tree(tree_dir: str, rel: str, what: str) -> dict:
     for path in out:
         if not (path in PORTS_PROGRAMS or path.startswith(PORTS_TREE_PREFIXES)):
             raise BuildError(f"{what}: {path} is outside the Ports paths {PORTS_PROGRAMS + PORTS_TREE_PREFIXES}")
-    return {"files": out, "manifest": rel, "manifest_sha256": digest}
+    return {"files": out, "manifest": rel, "manifest_sha256": digest, "dir": tree_dir}
 
 
 def load_ports(libs_dir, build_dir, ports_pins: dict, extra_dir=None, where: str = PINS, repo_root: str = None) -> dict:
