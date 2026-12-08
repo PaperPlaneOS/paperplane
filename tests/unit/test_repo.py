@@ -246,7 +246,7 @@ class Prebuilt(unittest.TestCase):
 
     def test_u_boot_variants_are_listed_with_matching_hashes(self):
         variants = locks.read(ROOT, "chips/rk3326/chip.json")["u_boot"]["variants"]
-        self.assertEqual(sorted(variants), ["T2", "T3"], "T2, every device's, and T3 for a test kit that names it")
+        self.assertEqual(sorted(variants), ["T4", "T5"], "T4, every device's, and T5 for a test kit that names it")
         for name, entry in variants.items():
             self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$", name)
             # A build of tools/build_loader_rk3326.sh: its slot image and .config pinned in its pins file.

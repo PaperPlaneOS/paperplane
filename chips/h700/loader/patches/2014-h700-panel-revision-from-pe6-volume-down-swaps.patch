@@ -17,23 +17,22 @@ samples are the level; otherwise the read is unclear. Then the panel is
 powered off and every register written back as found. About 3 ms.
 
 Holding Volume Down (PE2) at power-on swaps to the other level; the file
-panel-swap beside extlinux.conf keeps the swap (swap = file XOR button),
-and Linux makes the file match. ${panel_boot} holds the outcome for
-APPEND.
+extlinux/panel-swap on BOOT (partition 1 of the card) keeps the swap
+(swap = file XOR button), and Linux makes the file match. It is read from
+BOOT whichever partition the extlinux file came from, so a system update
+never changes it. ${panel_boot} holds the outcome for APPEND.
 
 pxe_utils: a weak board hook, pxe_board_label(), called once the kernel is
-read and before APPEND and the FDT path are expanded, and pxe_get_relfile()
-for a board to read a file beside the PXE file.
+read and before APPEND and the FDT path are expanded.
 
 ---
 diff --git a/arch/arm/mach-sunxi/Kconfig b/arch/arm/mach-sunxi/Kconfig
 --- a/arch/arm/mach-sunxi/Kconfig
 +++ b/arch/arm/mach-sunxi/Kconfig
-@@ -251,6 +251,20 @@
+@@ -252,6 +252,20 @@
+ endif
+ endif
  
- endif
- endif
-+
 +config SUNXI_H700_PANEL_ID
 +	bool "Panel revision (PE6) and Volume Down for extlinux's FDT path"
 +	depends on MACH_SUN50I_H616 && PXE_UTILS
@@ -44,12 +43,13 @@ diff --git a/arch/arm/mach-sunxi/Kconfig b/arch/arm/mach-sunxi/Kconfig
 +	  PE6's level ("high" or "low") as the panel drives it once powered,
 +	  or the level the name gives when the read is unclear; holding
 +	  Volume Down (PE2) at power-on swaps to the other level, and a file
-+	  panel-swap beside extlinux.conf keeps that swap. ${panel_boot} holds
++	  extlinux/panel-swap on BOOT keeps that swap. ${panel_boot} holds
 +	  the outcome for APPEND. Labels that name neither variable skip the
 +	  read: the panel is not powered.
- 
++
  config SUN6I_PRCM
  	bool
+ 	help
 diff --git a/board/sunxi/Makefile b/board/sunxi/Makefile
 --- a/board/sunxi/Makefile
 +++ b/board/sunxi/Makefile
@@ -63,7 +63,7 @@ diff --git a/board/sunxi/panel_h700.c b/board/sunxi/panel_h700.c
 new file mode 100644
 --- /dev/null
 +++ b/board/sunxi/panel_h700.c
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,210 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * The panel revision of Anbernic's H700 boards, for extlinux's FDT path.
@@ -93,7 +93,7 @@ new file mode 100644
 + *
 + * The swap: holding Volume Down (PE2, active low, sampled with its pull-up at
 + * the same times) at power-on swaps to the other panel, and the choice is
-+ * kept: swap = (panel-swap is beside extlinux.conf) XOR (Volume Down held).
++ * kept: swap = (extlinux/panel-swap is on BOOT) XOR (Volume Down held).
 + * Linux makes the file match swap after the boot. The outcome, for APPEND
 + * (pp_panel=${panel_boot}):
 + *
@@ -101,6 +101,7 @@ new file mode 100644
 + */
 +
 +#include <env.h>
++#include <fs.h>
 +#include <pxe_utils.h>
 +#include <sunxi_gpio.h>
 +#include <time.h>
@@ -139,7 +140,9 @@ new file mode 100644
 +#define PANEL_SECOND_US	3000
 +#define PANEL_PULL_US	100
 +
-+#define PANEL_SWAP_FILE	"panel-swap"
++/* BOOT, partition 1 of the card, keeps the swap: never the system partition the label is read from */
++#define PANEL_SWAP_PART	"0:1"
++#define PANEL_SWAP_FILE	"/extlinux/panel-swap"
 +
 +static const char *const panel_vars[] = { "panel_pe6_or_high", "panel_pe6_or_low" };
 +
@@ -179,15 +182,13 @@ new file mode 100644
 +	return up << 1 | down;
 +}
 +
-+/* The swap file beside extlinux.conf, read to where the tree goes next */
-+static int panel_swap_file(struct pxe_context *ctx)
++/* The swap file on BOOT (fs_exists() leaves no file system open) */
++static int panel_swap_file(void)
 +{
-+	ulong addr = env_get_hex("fdt_addr_r", 0);
-+
-+	return addr && pxe_get_relfile(ctx, PANEL_SWAP_FILE, addr, NULL) > 0;
++	return !fs_set_blk_dev("mmc", PANEL_SWAP_PART, FS_TYPE_ANY) && fs_exists(PANEL_SWAP_FILE);
 +}
 +
-+static void panel_read(struct pxe_context *ctx)
++static void panel_read(void)
 +{
 +	u32 pe_cfg0 = readl(PANEL_PE + PANEL_CFG0);
 +	u32 pe_pull0 = readl(PANEL_PE + PANEL_PULL0);
@@ -211,7 +212,7 @@ new file mode 100644
 +	t0 = timer_get_us();
 +
 +	/* The card meanwhile */
-+	panel_flag = panel_swap_file(ctx);
++	panel_flag = panel_swap_file();
 +
 +	first = panel_sample(t0, PANEL_FIRST_US);
 +	vol = !panel_pin(PANEL_VOLDOWN);
@@ -257,7 +258,7 @@ new file mode 100644
 +		return;
 +
 +	if (!panel_done) {
-+		panel_read(ctx);
++		panel_read();
 +		panel_done = 1;
 +	}
 +	swap = panel_flag ^ panel_voldown;
@@ -276,17 +277,10 @@ new file mode 100644
 diff --git a/boot/pxe_utils.c b/boot/pxe_utils.c
 --- a/boot/pxe_utils.c
 +++ b/boot/pxe_utils.c
-@@ -137,6 +137,18 @@
+@@ -137,6 +137,11 @@
  	return 1;
  }
  
-+int pxe_get_relfile(struct pxe_context *ctx, const char *file_path,
-+		    ulong file_addr, ulong *filesizep)
-+{
-+	return get_relfile(ctx, file_path, file_addr,
-+			   (enum bootflow_img_t)IH_TYPE_INVALID, filesizep);
-+}
-+
 +/* Nothing by default: a board sets variables for a label's paths here */
 +__weak void pxe_board_label(struct pxe_context *ctx, struct pxe_label *label)
 +{
@@ -295,7 +289,7 @@ diff --git a/boot/pxe_utils.c b/boot/pxe_utils.c
  int get_pxe_file(struct pxe_context *ctx, const char *file_path,
  		 ulong file_addr)
  {
-@@ -584,6 +596,9 @@
+@@ -584,6 +589,9 @@
  	}
  	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, "pp_kernel_read");
  
@@ -308,23 +302,10 @@ diff --git a/boot/pxe_utils.c b/boot/pxe_utils.c
 diff --git a/include/pxe_utils.h b/include/pxe_utils.h
 --- a/include/pxe_utils.h
 +++ b/include/pxe_utils.h
-@@ -141,6 +141,30 @@
-  * @cfg: Config to destroy, previous returned from parse_pxefile()
+@@ -142,6 +142,18 @@
   */
  void destroy_pxe_menu(struct pxe_menu *cfg);
-+
-+/**
-+ * pxe_get_relfile() - read a file named relative to the PXE file
-+ *
-+ * @ctx: PXE context
-+ * @file_path: File path to read (relative to the PXE file)
-+ * @file_addr: Address to load the file to
-+ * @filesizep: If not NULL, returns the file size in bytes
-+ * Return: 1 on success, < 0 on error (no such file, for one)
-+ */
-+int pxe_get_relfile(struct pxe_context *ctx, const char *file_path,
-+		    ulong file_addr, ulong *filesizep);
-+
+ 
 +/**
 + * pxe_board_label() - board hook: variables for a label about to boot
 + *
@@ -336,6 +317,7 @@ diff --git a/include/pxe_utils.h b/include/pxe_utils.h
 + * @label: The label being booted
 + */
 +void pxe_board_label(struct pxe_context *ctx, struct pxe_label *label);
- 
++
  /**
   * get_pxe_file() - Read a file
+  *

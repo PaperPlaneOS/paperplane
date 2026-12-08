@@ -15,20 +15,20 @@
   },
   "u_boot": {
    "variants": {
-    "T2": {
-     "sha256": "224611489813b83fd17b2a1417b84b552e11f8e56a1f284380fa608b0c2f00bf",
-     "loader_range_sha256": "e0f4252fc3868830232edf4bb26e270f05aa5c4dd363e9a7d99108b969e56821",
-     "config_sha256": "2896e0ce222dfa5c629d14de695a404bceceb343596b4844c20da4e0ac0f205d"
+    "T4": {
+     "sha256": "87804ff53368e6b0f50a47c0c38cd4c22213ac20c18104d84b53400e8916c2b8",
+     "loader_range_sha256": "2a1d281303d44010e9422a6b9349fcaa2497bbef78930c2dcda214888acc76ec",
+     "config_sha256": "7222034248cb01208ee9a56080e0d0ef94d7dd6fb3d9073b6aae565a3266ef3c"
     },
-    "T3": {
-     "sha256": "fefbb0a94bb61e573e6775b79a592d7126ff8613e82b5266c8239b13272a9267",
-     "loader_range_sha256": "d701091264d90e536ab0bb685026b06788cb6f189a4e2aacf8d9c563fade7d2e",
-     "config_sha256": "56535f7096e5bb546a5e3da5a4d812ad80f5884a53b817bc6ee3429df696d488"
+    "T5": {
+     "sha256": "03b8ffe1e21f4b7b1bf133534131278dd5ac33c82a4c8f390a1de14958ebdf9f",
+     "loader_range_sha256": "25a48f40886568cdbb4aefebe4b698ae7e7cadb49776eb30f29e3fc5f3b19818",
+     "config_sha256": "44ffda3f1b1a1293fe3a8d5162cfba78aeb72f0bd2511d14e0b5f46971b381a2"
     }
    }
   },
   "loader": {
-   "range_sha256": "e0f4252fc3868830232edf4bb26e270f05aa5c4dd363e9a7d99108b969e56821"
+   "range_sha256": "2a1d281303d44010e9422a6b9349fcaa2497bbef78930c2dcda214888acc76ec"
   },
   "games": {
    "modules": {

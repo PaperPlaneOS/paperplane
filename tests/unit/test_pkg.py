@@ -323,8 +323,8 @@ class Locks(unittest.TestCase):
             self.assertEqual(locks.missing(locks.read(ROOT, rel), spec), [], rel)
 
     def test_a_value_in_both_is_refused(self):
-        self.edit(self.REL, lambda d: d["u_boot"]["variants"]["T2"].update(sha256="0" * 64))
-        with self.assertRaisesRegex(locks.LockError, r"u_boot\.variants\.T2\.sha256 is in the pins file and in its lock"):
+        self.edit(self.REL, lambda d: d["u_boot"]["variants"]["T4"].update(sha256="0" * 64))
+        with self.assertRaisesRegex(locks.LockError, r"u_boot\.variants\.T4\.sha256 is in the pins file and in its lock"):
             locks.read(self.root, self.REL)
         self.assertTrue(any("locked values in the pins file" in p for p in locks.check(self.root)))
 

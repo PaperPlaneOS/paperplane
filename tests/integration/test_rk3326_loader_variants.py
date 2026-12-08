@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The RK3326 U-Boot variants in an image: the testlog kit's R36S image (variant T2, every device's U-Boot) and the
-same kit naming variant T3 (the early data cache option), built into a scratch folder.
+"""The RK3326 U-Boot variants in an image: the testlog kit's R36S image (variant T4, every device's U-Boot) and the
+same kit naming variant T5 (the early data cache option), built into a scratch folder.
 
 Run with: python3 -I tests/integration/test_rk3326_loader_variants.py
 
@@ -30,7 +30,7 @@ import locks  # noqa: E402
 
 SECTOR = 512
 SLOT = (16384 * SECTOR, 24576 * SECTOR)
-VARIANTS = ("T2", "T3")
+VARIANTS = ("T4", "T5")
 KIT = os.path.join(ROOT, "tests", "kits", "testlog")
 
 
@@ -44,14 +44,14 @@ class LoaderVariants(unittest.TestCase):
             if not os.path.isfile(os.path.join(ROOT, v["default_dir"], v["loader"], "uboot.img")):
                 raise unittest.SkipTest(f"no U-Boot build {v['loader']} in {v['default_dir']}")
         cls.tmp = tempfile.mkdtemp(prefix="pp-loader-variants-")
-        t3_kit = os.path.join(cls.tmp, "kit-t3")
-        os.makedirs(t3_kit)
+        t5_kit = os.path.join(cls.tmp, "kit-t5")
+        os.makedirs(t5_kit)
         with open(os.path.join(KIT, "kit.json")) as fh:
             spec = json.load(fh)
-        with open(os.path.join(t3_kit, "kit.json"), "w") as fh:
-            json.dump(dict(spec, name="testlog-t3", u_boot_variant="T3"), fh)
+        with open(os.path.join(t5_kit, "kit.json"), "w") as fh:
+            json.dump(dict(spec, name="testlog-t5", u_boot_variant="T5"), fh)
         cls.images, cls.manifests = {}, {}
-        for name, kit in (("T2", KIT), ("T3", t3_kit)):
+        for name, kit in (("T4", KIT), ("T5", t5_kit)):
             out, work = os.path.join(cls.tmp, name), os.path.join(cls.tmp, name + "-work")
             run = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "build_image.py"), "--device", "r36s",
                                   "--test", kit, "--out", out, "--work-dir", work], capture_output=True, text=True)
@@ -68,11 +68,11 @@ class LoaderVariants(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_images_differ_only_in_the_u_boot_slot(self):
-        t2, t3 = self.images["T2"], self.images["T3"]
-        self.assertEqual(len(t2), len(t3))
-        self.assertEqual(t2[:SLOT[0]], t3[:SLOT[0]])
-        self.assertEqual(t2[SLOT[1]:], t3[SLOT[1]:])
-        self.assertNotEqual(t2[SLOT[0]:SLOT[1]], t3[SLOT[0]:SLOT[1]])
+        t4, t5 = self.images["T4"], self.images["T5"]
+        self.assertEqual(len(t4), len(t5))
+        self.assertEqual(t4[:SLOT[0]], t5[:SLOT[0]])
+        self.assertEqual(t4[SLOT[1]:], t5[SLOT[1]:])
+        self.assertNotEqual(t4[SLOT[0]:SLOT[1]], t5[SLOT[0]:SLOT[1]])
         self.assertEqual(len({m["build_id"] for m in self.manifests.values()}), 1)
 
     def test_each_image_has_its_variants_slot_and_the_bl31_only_trust_image(self):
@@ -84,8 +84,8 @@ class LoaderVariants(unittest.TestCase):
                                  v["loader_range_sha256"])
                 self.assertEqual([c["id"] for c in m["u_boot"]["trust"]["components"]], ["BL31"] * 5)
                 self.assertEqual(m["u_boot"]["variant"], name)
-        self.assertEqual(self.manifests["T2"]["u_boot"]["chosen_by"], "devices/r36s/device.json boot")
-        self.assertEqual(self.manifests["T3"]["u_boot"]["chosen_by"], "the test kit")
+        self.assertEqual(self.manifests["T4"]["u_boot"]["chosen_by"], "devices/r36s/device.json boot")
+        self.assertEqual(self.manifests["T5"]["u_boot"]["chosen_by"], "the test kit")
 
     def test_boot_command_and_memory(self):
         for name in VARIANTS:
@@ -96,7 +96,7 @@ class LoaderVariants(unittest.TestCase):
                 files = self.manifests[name]["extlinux"]["files"]
                 self.assertEqual(sorted(files), ["extlinux/extlinux.conf", "extlinux/fallback.conf"])
                 self.assertIn("pp_testlog=1 ${pp_sdtune} pp_lz=1", files["extlinux/extlinux.conf"]["text"])
-        self.assertEqual(self.manifests["T2"]["extlinux"], self.manifests["T3"]["extlinux"])
+        self.assertEqual(self.manifests["T4"]["extlinux"], self.manifests["T5"]["extlinux"])
 
 
 if __name__ == "__main__":

@@ -127,14 +127,14 @@ class Recipe(unittest.TestCase):
         self.assertEqual(self.recipe["slot"], {"load": "0x00200000", "copy_kib": 1024, "copies": 4})
         self.assertEqual(self.recipe["defconfig"], "evb-px30_defconfig")
         loaders = self.recipe["loaders"]
-        self.assertEqual({n: l["trust"] for n, l in loaders.items()}, {"t2": "bl31", "t3": "bl31"})
-        self.assertEqual(loaders["t2"]["config"], ["CONFIG_PAPERPLANE_NO_PRERELOC_SCAN=y"])
-        self.assertEqual(loaders["t3"]["config"], ["CONFIG_PAPERPLANE_NO_PRERELOC_SCAN=y",
+        self.assertEqual({n: l["trust"] for n, l in loaders.items()}, {"t4": "bl31", "t5": "bl31"})
+        self.assertEqual(loaders["t4"]["config"], ["CONFIG_PAPERPLANE_NO_PRERELOC_SCAN=y"])
+        self.assertEqual(loaders["t5"]["config"], ["CONFIG_PAPERPLANE_NO_PRERELOC_SCAN=y",
                                                    "CONFIG_PAPERPLANE_BOARD_F_DCACHE=y"])
 
     def test_t3_stays_buildable_with_its_option_off_unless_set(self):
-        """t3's option (patch 1110) is in the series, defaults to off, and only loader t3 sets it: the build every
-        device boots (t2) never has it."""
+        """t5's option (patch 1110) is in the series, defaults to off, and only loader t5 sets it: the build every
+        device boots (t4) never has it."""
         series = "".join(read(f"{HERE}/patches/{p['file']}") for p in self.recipe["patches"])
         patch = read(f"{HERE}/patches/1110-arm64-data-cache-on-before-relocation.patch")
         self.assertIn("\n+config PAPERPLANE_BOARD_F_DCACHE\n", patch)
@@ -143,10 +143,10 @@ class Recipe(unittest.TestCase):
         self.assertIn("CONFIG_PAPERPLANE_BOARD_F_DCACHE", series)
         self.assertNotIn("PAPERPLANE_BOARD_F_DCACHE", read(f"{HERE}/u-boot.fragment"))
         setters = [n for n, l in self.recipe["loaders"].items() if "CONFIG_PAPERPLANE_BOARD_F_DCACHE=y" in l["config"]]
-        self.assertEqual(setters, ["t3"])
+        self.assertEqual(setters, ["t5"])
         chip = locks.read(ROOT, "chips/rk3326/chip.json")
-        self.assertEqual(chip["u_boot"]["variants"]["T3"]["loader"], "t3")
-        self.assertEqual(chip["device_defaults"]["boot"]["u_boot"]["variant"], "T2")
+        self.assertEqual(chip["u_boot"]["variants"]["T5"]["loader"], "t5")
+        self.assertEqual(chip["device_defaults"]["boot"]["u_boot"]["variant"], "T4")
 
     def test_each_option_a_loader_sets_is_defined_by_a_patch_of_the_series(self):
         series = "".join(read(f"{HERE}/patches/{p['file']}") for p in self.recipe["patches"])
@@ -234,17 +234,35 @@ class Environment(unittest.TestCase):
         broken = self.env["pp_boot"].replace("setexpr.q", "setexpr.l")
         with self.assertRaises(common.BuildError):
             rockchip.check_boot_command(self.slot(pp_boot=broken), self.support, True)
+        # The slot's files, the good slot's after a trial start, then BOOT's: each sysboot with its kernel address.
+        self.assertEqual([(s["partition"], s["file"], s["kernel"]) for s in report["sysboots"]],
+                         [("${pp_slot}", "/boot/extlinux/extlinux.conf", "uimage"),
+                          ("${pp_slot}", "/boot/extlinux/fallback.conf", "image"),
+                          ("${pp_slot}", "/boot/extlinux/extlinux.conf", "uimage"),
+                          ("${pp_slot}", "/boot/extlinux/fallback.conf", "image"),
+                          ("1", "/extlinux/extlinux.conf", "uimage"), ("1", "/extlinux/fallback.conf", "image")])
+        command = self.env["pp_boot"]
+        other = command[command.index("if ppslot other"):command.index("fi;", command.index("if ppslot other")) + 3]
+        for change in (command.replace("ppslot select mmc 0; ", ""),          # no boot control record read
+                       command.replace(other, ""),                             # no good slot after a trial
+                       command.replace("mmc 0:${pp_slot}", "mmc 0:2", 1),      # a fixed partition
+                       command.replace("setenv kernel_addr_r 0x02080000; ", "", 1),  # the raw Image at the uImage's
+                       command + "; sysboot mmc 0:1 any ${scriptaddr} /extlinux/other.conf"):
+            with self.assertRaises(common.BuildError):
+                rockchip.check_boot_command(self.slot(pp_boot=change), self.support, True)
 
     def test_memory_layout_stays_out_of_bl31_and_needs_a_tree_that_reserves_nothing(self):
         dtb = tiny_dtb([])
-        sizes = {"scriptaddr": 200, "fdt_addr_r": 60000, "kernel_addr_r": [4_700_000, 12_000_000]}
+        # Six sysboots: the chosen slot's two files, the good slot's two after a trial start, BOOT's two; each
+        # extlinux.conf reads the uImage at kernel_addr_c, each fallback.conf the raw Image at 0x02080000.
+        sizes = {"scriptaddr": 200, "fdt_addr_r": 60000, "kernel_addr_r": [4_700_000, 12_000_000] * 3}
         report = rockchip.check_memory(self.slot(), self.env["pp_boot"], sizes, dtb)
-        self.assertEqual(len(report["layouts"]), 2)
-        first = {w: (int(a, 16), int(b, 16)) for a, b, w in report["layouts"][0]["ranges"]}
-        self.assertEqual(first["kernel_comp_addr_r"], (0x0A000000, 0x0C000000))
-        self.assertEqual(first["kernel_addr_r"][0], 0x03E80000)
-        second = {w: (int(a, 16), int(b, 16)) for a, b, w in report["layouts"][1]["ranges"]}
-        self.assertEqual(second["kernel_addr_r"][0], 0x02080000)
+        self.assertEqual(len(report["layouts"]), 6)
+        for n, layout in enumerate(report["layouts"]):
+            ranges = {w: (int(a, 16), int(b, 16)) for a, b, w in layout["ranges"]}
+            self.assertEqual(ranges["kernel_comp_addr_r"], (0x0A000000, 0x0C000000))
+            self.assertEqual(ranges["kernel_addr_r"],
+                             (0x03E80000, 0x03E80000 + 4_700_000) if n % 2 == 0 else (0x02080000, 0x02080000 + 12_000_000))
         self.assertEqual([w for _a, _b, w in report["forbidden"]], ["BL31"])
         with self.assertRaisesRegex(common.BuildError, "overlaps BL31"):
             rockchip.check_memory(self.slot(scriptaddr="0x00100000"), self.env["pp_boot"], sizes, dtb)
@@ -310,13 +328,13 @@ class Kits(unittest.TestCase):
     def test_kit_variant_names(self):
         base = {"format": 1, "name": "k", "devices": ["r36s"], "entries": [{"name": "t", "args": ["pp_testlog=1"]}]}
         self.assertIsNone(testkit.kit_u_boot_variant(self.kit(base)))
-        self.assertEqual(testkit.kit_u_boot_variant(self.kit(dict(base, u_boot_variant="T2"))), "T2")
+        self.assertEqual(testkit.kit_u_boot_variant(self.kit(dict(base, u_boot_variant="T4"))), "T4")
         for bad in ("m", "M M", 1, ""):
             with self.subTest(bad=bad), self.assertRaises(common.BuildError):
                 testkit.kit_u_boot_variant(self.kit(dict(base, u_boot_variant=bad)))
 
     def test_the_soak_kits_differ_in_the_variant_only(self):
-        kits = {v: json.loads(read(f"tests/kits/soak-{v.lower()}/kit.json")) for v in ("T2", "T3")}
+        kits = {v: json.loads(read(f"tests/kits/soak-{v.lower()}/kit.json")) for v in ("T4", "T5")}
         for v, soak in kits.items():
             self.assertEqual((soak["u_boot_variant"], soak["soak_test"], soak["text_menu"]), (v, True, True))
             self.assertNotIn("reboot_test", soak, "the soak test keeps the frontend; the reboot test leaves it")
@@ -325,36 +343,37 @@ class Kits(unittest.TestCase):
             for dev in soak["devices"]:
                 kit = testkit.load_kit(os.path.join(ROOT, f"tests/kits/soak-{v.lower()}"), dev)
                 self.assertEqual(testkit.kit_u_boot_variant(kit), v)
-        self.assertEqual({k: x for k, x in kits["T2"].items() if k not in ("name", "comment", "u_boot_variant")},
-                         {k: x for k, x in kits["T3"].items() if k not in ("name", "comment", "u_boot_variant")})
+        self.assertEqual({k: x for k, x in kits["T4"].items() if k not in ("name", "comment", "u_boot_variant")},
+                         {k: x for k, x in kits["T5"].items() if k not in ("name", "comment", "u_boot_variant")})
         self.assertEqual(sorted(n for n in os.listdir(os.path.join(ROOT, "tests", "kits")) if "uboot" in n), [])
 
 
 class BuiltLoader(unittest.TestCase):
-    """The chip's variants T2 and T3, their pins file and lock, and the builds in work/ when present."""
+    """The chip's variants T4 and T5, their pins file and lock, and the builds in work/ when present."""
 
-    def test_variants_t2_t3_are_their_pins_files_builds(self):
+    def test_variants_t4_t5_are_their_pins_files_builds(self):
         chip = locks.read(ROOT, "chips/rk3326/chip.json")
         variants = chip["u_boot"]["variants"]
-        self.assertEqual(sorted(variants), ["T2", "T3"])
-        for name, loader in (("T2", "t2"), ("T3", "t3")):
+        self.assertEqual(sorted(variants), ["T4", "T5"])
+        for name, loader in (("T4", "t4"), ("T5", "t5")):
             m = variants[name]
             self.assertEqual((m["pins_file"], m["default_dir"], m["loader"]),
                              (f"{HERE}/pins.json", "work/loader-build/rk3326", loader))
             files = rockchip.variant_files(name, m)
             self.assertEqual(files["slot_pin"]["path"], f"work/loader-build/rk3326/{loader}/uboot.img")
             self.assertIs(m["malloc_clear"], False, "the malloc area is not cleared at start")
-        self.assertEqual(chip["device_defaults"]["boot"]["u_boot"]["variant"], "T2", "T2 is every device's U-Boot")
-        self.assertEqual(chip["device_defaults"]["boot"]["u_boot"]["slot_sha256"], variants["T2"]["sha256"])
-        self.assertEqual(chip["loader"]["range_sha256"], variants["T2"]["loader_range_sha256"])
+        self.assertEqual(chip["device_defaults"]["boot"]["u_boot"]["variant"], "T4", "T4 is every device's U-Boot")
+        self.assertEqual(chip["device_defaults"]["boot"]["u_boot"]["slot_sha256"], variants["T4"]["sha256"])
+        self.assertEqual(chip["loader"]["range_sha256"], variants["T4"]["loader_range_sha256"])
         for dev in ("a10mini-v4", "r36s"):
             loader = json.loads(read(f"devices/{dev}/default.json"))["default"]["loader"]
             self.assertEqual((loader["variant"], loader["slot_sha256"], loader["loader_range_sha256"]),
-                             ("T2", variants["T2"]["sha256"], variants["T2"]["loader_range_sha256"]))
-            self.assertEqual(loader["evidence"], "Hardware verified")
+                             ("T4", variants["T4"]["sha256"], variants["T4"]["loader_range_sha256"]))
+            self.assertTrue(loader["evidence"].startswith("Hardware verified for t2"), dev)
+            self.assertIn("Proposed until its first boot", loader["evidence"])
 
     def test_the_builds_in_work_are_the_pinned_ones(self):
-        for name in ("T2", "T3"):
+        for name in ("T4", "T5"):
             with self.subTest(name):
                 self.check_build(name)
 
@@ -386,10 +405,11 @@ class BuiltLoader(unittest.TestCase):
         self.assertIn(b"\0verify=n\0", img[:rockchip.UBOOT_SLOT_COPY_BYTES])
         with open(os.path.join(folder, ".config")) as fh:
             config = fh.read()
-        for line in ("CONFIG_SILENT_U_BOOT_ONLY=y", "# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set"):
+        for line in ("CONFIG_SILENT_U_BOOT_ONLY=y", "# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set", "CONFIG_CMD_PPSLOT=y",
+                     "CONFIG_FS_EXT4=y", "# CONFIG_EXT4_WRITE is not set"):
             self.assertIn(line + "\n", config)
-        self.assertEqual("CONFIG_PAPERPLANE_NO_PRERELOC_SCAN=y\n" in config, name in ("T2", "T3"))
-        self.assertEqual("CONFIG_PAPERPLANE_BOARD_F_DCACHE=y\n" in config, name == "T3")
+        self.assertEqual("CONFIG_PAPERPLANE_NO_PRERELOC_SCAN=y\n" in config, name in ("T4", "T5"))
+        self.assertEqual("CONFIG_PAPERPLANE_BOARD_F_DCACHE=y\n" in config, name == "T5")
 
 
 if __name__ == "__main__":

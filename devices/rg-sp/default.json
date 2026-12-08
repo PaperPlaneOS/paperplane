@@ -2,8 +2,8 @@
   "format": 2,
   "default": {
     "loader": {
-      "variant": "m3g",
-      "evidence": "Hardware verified: boots to the menu."
+      "variant": "m3h",
+      "evidence": "Hardware verified: boots to the menu. The current build: Proposed until its first boot."
     },
     "kernel": {
       "name": "h1",

@@ -22,11 +22,11 @@
   },
   "loader-rk3326": {
    "paths": [
-    "work/loader-build/rk3326/t2/uboot.img",
-    "work/loader-build/rk3326/t2/.config",
-    "work/loader-build/rk3326/t2/u-boot.dtb"
+    "work/loader-build/rk3326/t4/uboot.img",
+    "work/loader-build/rk3326/t4/.config",
+    "work/loader-build/rk3326/t4/u-boot.dtb"
    ],
-   "build": "tools/build_loader_rk3326.sh t2"
+   "build": "tools/build_loader_rk3326.sh t4"
   },
   "loader-h700": {
    "paths": [

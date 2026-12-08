@@ -51,6 +51,12 @@ CONFIG_CMD_FS_GENERIC=y
 CONFIG_CMD_FAT=y
 CONFIG_FS_FAT=y
 
+# The system partitions: ext4 read (the kernel and extlinux.conf in the chosen system's /boot), and ppslot (patch 1111),
+# which reads the card's boot control record and writes it on a trial start.
+CONFIG_FS_EXT4=y
+# CONFIG_EXT4_WRITE is not set
+CONFIG_CMD_PPSLOT=y
+
 # Boot-stage records for Linux (/proc/device-tree/bootstage; patches 1101, 1102).
 CONFIG_BOOTSTAGE=y
 CONFIG_BOOTSTAGE_RECORD_COUNT=50
@@ -78,8 +84,8 @@ CONFIG_NO_NET=y
 
 # A smaller U-Boot: the miniloader reads and checks the whole of it before it starts (about 0.1 ms per KiB on the
 # A10 Mini V4). None of these is used by the boot command or by a driver the boot needs: no SPI flash, PWM, ADC
-# (so no download-key check either; the tree enables no ADC), GPT, ext4, writing to FAT, gzip, LZO or regex, and
-# no interactive commands.
+# (so no download-key check either; the tree enables no ADC), GPT, ext4 commands, writing to FAT, gzip, LZO or
+# regex, and no interactive commands.
 # CONFIG_CMD_BDI is not set
 # CONFIG_CMD_CONSOLE is not set
 # CONFIG_CMD_HELP is not set
@@ -104,7 +110,6 @@ CONFIG_NO_NET=y
 # CONFIG_CMD_EXT2 is not set
 # CONFIG_CMD_EXT4 is not set
 # CONFIG_CMD_CYCLIC is not set
-# CONFIG_FS_EXT4 is not set
 # CONFIG_FAT_WRITE is not set
 # CONFIG_EFI_PARTITION is not set
 # CONFIG_SUPPORT_EMMC_RPMB is not set

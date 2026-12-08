@@ -94,8 +94,8 @@
       "kernel_format": "lz4",
       "kernel_addr_c": "0x03e80000",
       "u_boot": {
-        "variant": "T2",
-        "slot_sha256": "224611489813b83fd17b2a1417b84b552e11f8e56a1f284380fa608b0c2f00bf",
+        "variant": "T4",
+        "slot_sha256": "87804ff53368e6b0f50a47c0c38cd4c22213ac20c18104d84b53400e8916c2b8",
         "malloc_clear": false
       },
       "soak": {
@@ -178,26 +178,26 @@
         "sector": 24576
       }
     ],
-    "range_note": "Sectors 64-32767: the rkbin DDR blob and miniloader (idbloader, sector 64), sectors 2048-4566 as ArkOS4Clone 20261008 has them, the U-Boot slot (sectors 16384-24575, the piece u_boot_slot: the slot image of the device's U-Boot variant, u_boot.variants, built by tools/build_loader_rk3326.sh) and the BL31-only trust image (sector 24576, prebuilt/bootloader/trust.img). The builder checks the range against the variant's loader_range_sha256; range_sha256 is the default variant T2's."
+    "range_note": "Sectors 64-32767: the rkbin DDR blob and miniloader (idbloader, sector 64), sectors 2048-4566 as ArkOS4Clone 20261008 has them, the U-Boot slot (sectors 16384-24575, the piece u_boot_slot: the slot image of the device's U-Boot variant, u_boot.variants, built by tools/build_loader_rk3326.sh) and the BL31-only trust image (sector 24576, prebuilt/bootloader/trust.img). The builder checks the range against the variant's loader_range_sha256; range_sha256 is the default variant T4's."
   },
   "u_boot": {
-    "note": "The RK3326 U-Boot: mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline: recipe loader.json, built by tools/build_loader_rk3326.sh <loader> into work/loader-build/rk3326/<loader>/, outputs pinned in loader-mainline/pins.json), one build for the A10 Mini V4 and the R36S, in the card's U-Boot slot behind the rkbin DDR blob and miniloader, with the BL31-only trust image. Its built-in boot command boots extlinux/extlinux.conf on BOOT. variants: the builds a device (boot.u_boot.variant) or a test kit (u_boot_variant) can name. docs/design/rk3326-loader.md describes the chain, the patches and the variants.",
+    "note": "The RK3326 U-Boot: mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline: recipe loader.json, built by tools/build_loader_rk3326.sh <loader> into work/loader-build/rk3326/<loader>/, outputs pinned in loader-mainline/pins.json), one build for the A10 Mini V4 and the R36S, in the card's U-Boot slot behind the rkbin DDR blob and miniloader, with the BL31-only trust image. Its built-in boot command boots /boot/extlinux/extlinux.conf in the system partition the card's boot control record names (ppslot), then BOOT's extlinux/extlinux.conf. variants: the builds a device (boot.u_boot.variant) or a test kit (u_boot_variant) can name. docs/design/rk3326-loader.md describes the chain, the patches and the variants.",
     "variants": {
-      "T2": {
+      "T4": {
         "pins_file": "chips/rk3326/loader-mainline/pins.json",
-        "loader": "t2",
+        "loader": "t4",
         "default_dir": "work/loader-build/rk3326",
-        "built_by": "tools/build_loader_rk3326.sh t2",
+        "built_by": "tools/build_loader_rk3326.sh t4",
         "malloc_clear": false,
-        "role": "Every RK3326 device's U-Boot (device_defaults boot.u_boot): build t2. board_f with the instruction cache on (patch 1108) and no device bound before relocation (CONFIG_PAPERPLANE_NO_PRERELOC_SCAN, patch 1109); no malloc clear, no uImage data CRC (verify=n), LZ4 and memmove in words, SILENT_U_BOOT_ONLY, a smaller build."
+        "role": "Every RK3326 device's U-Boot: build t4, with the instruction cache on in board_f (patch 1108), no device bound before relocation (patch 1109) and the system partition chosen by the card's boot control record (ppslot, patch 1111)."
       },
-      "T3": {
+      "T5": {
         "pins_file": "chips/rk3326/loader-mainline/pins.json",
-        "loader": "t3",
+        "loader": "t5",
         "default_dir": "work/loader-build/rk3326",
-        "built_by": "tools/build_loader_rk3326.sh t3",
+        "built_by": "tools/build_loader_rk3326.sh t5",
         "malloc_clear": false,
-        "role": "Build t3: t2 with the MMU and data cache on in board_f (CONFIG_PAPERPLANE_BOARD_F_DCACHE, patch 1110); no device's default."
+        "role": "Build t5: t4 with the MMU and data cache on in board_f (CONFIG_PAPERPLANE_BOARD_F_DCACHE, patch 1110); no device's default."
       }
     }
   },

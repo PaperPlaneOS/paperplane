@@ -41,9 +41,8 @@ import scratch_data  # noqa: E402  (the device data)
 # Linux 7.2's EXT4_FEATURE_{COMPAT,INCOMPAT,RO_COMPAT}_SUPP (fs/ext4/ext4.h of the pinned source): the root's
 # features must be within them.
 EXT4_SUPP = {"COMPAT": 0x1008, "INCOMPAT": 0x3e7d6, "RO_COMPAT": 0x1a77f}
-# Variant T2 (mainline U-Boot v2026.01, tools/build_loader_rk3326.sh t2): every RK3326 device's U-Boot, the V4
-# record's.
-UBOOT_T2_SHA256 = "224611489813b83fd17b2a1417b84b552e11f8e56a1f284380fa608b0c2f00bf"
+# Variant T4 (mainline U-Boot v2026.01, tools/build_loader_rk3326.sh t4): every RK3326 device's U-Boot.
+UBOOT_T4_SHA256 = "87804ff53368e6b0f50a47c0c38cd4c22213ac20c18104d84b53400e8916c2b8"
 UBOOT_SLOT = (16384 * 512, 24576 * 512)  # 8 MiB to 12 MiB
 # Sectors 64-32767 with the U-Boot slot zeroed: ArkOS4Clone 20261008's range with its trust image repacked without
 # OP-TEE (prebuilt/bootloader/trust.img), so nothing else in it changed.
@@ -200,8 +199,8 @@ class Layout(ImageCase):
         self.assertEqual(hashlib.sha256(self.image[64 * SECTOR:32768 * SECTOR]).hexdigest(),
                          variant["loader_range_sha256"])
         self.assertEqual(PINS["loader"]["range_sha256"],
-                         "e0f4252fc3868830232edf4bb26e270f05aa5c4dd363e9a7d99108b969e56821")
-        self.assertEqual(PINS["u_boot"]["variants"]["T2"]["loader_range_sha256"], PINS["loader"]["range_sha256"])
+                         "2a1d281303d44010e9422a6b9349fcaa2497bbef78930c2dcda214888acc76ec")
+        self.assertEqual(PINS["u_boot"]["variants"]["T4"]["loader_range_sha256"], PINS["loader"]["range_sha256"])
 
     def test_u_boot_slot_holds_the_recorded_variant(self):
         slot = self.image[UBOOT_SLOT[0]:UBOOT_SLOT[1]]
@@ -211,11 +210,11 @@ class Layout(ImageCase):
         self.assertEqual(self.manifest["u_boot"]["variant"], record["variant"])
         self.assertEqual(self.manifest["u_boot"]["malloc_clear"], record["malloc_clear"])
         self.assertEqual(PINS["u_boot"]["variants"][record["variant"]]["sha256"], record["slot_sha256"])
-        # T2 is every device's; T3 goes only into a test kit's image that names it.
-        self.assertEqual(sorted(PINS["u_boot"]["variants"]), ["T2", "T3"])
-        self.assertEqual(PINS["u_boot"]["variants"]["T2"]["sha256"], UBOOT_T2_SHA256)
+        # T4 is every device's; T5 goes only into a test kit's image that names it.
+        self.assertEqual(sorted(PINS["u_boot"]["variants"]), ["T4", "T5"])
+        self.assertEqual(PINS["u_boot"]["variants"]["T4"]["sha256"], UBOOT_T4_SHA256)
         self.assertIn({"u_boot_slot": True, "sector": builder.UBOOT_SLOT_SECTOR}, PINS["loader"]["pieces"])
-        self.assertEqual(record["slot_sha256"], UBOOT_T2_SHA256)
+        self.assertEqual(record["slot_sha256"], UBOOT_T4_SHA256)
 
     def test_slot_header_crc_is_what_the_logger_prints(self):
         slot = self.image[UBOOT_SLOT[0]:UBOOT_SLOT[1]]
@@ -1693,7 +1692,7 @@ class Safety(unittest.TestCase):
     def test_build_refuses_a_changed_bootloader(self):
         self.refuses(lambda dev, chip: chip["loader"].update({"range_sha256": "0" * 64}), "bootloader sectors")
         # The variant the V4 record names: its own range hash is the one checked.
-        self.refuses(lambda dev, chip: chip["u_boot"]["variants"]["T2"].update({"loader_range_sha256": "0" * 64}),
+        self.refuses(lambda dev, chip: chip["u_boot"]["variants"]["T4"].update({"loader_range_sha256": "0" * 64}),
                      "bootloader sectors")
 
     def test_build_refuses_a_key_of_the_chip_in_the_device_part(self):

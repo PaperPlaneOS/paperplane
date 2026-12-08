@@ -26,8 +26,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 DEVICE = os.path.join(ROOT, "devices", "a10mini-v4")
 # A hash no variant has, for the refusals (the vendor U-Boot's slot).
 UBOOT_OTHER_SHA256 = "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd"
-# Variant T2, every RK3326 device's U-Boot.
-UBOOT_T2_SHA256 = "224611489813b83fd17b2a1417b84b552e11f8e56a1f284380fa608b0c2f00bf"
+# Variant T4, every RK3326 device's U-Boot.
+UBOOT_T4_SHA256 = "87804ff53368e6b0f50a47c0c38cd4c22213ac20c18104d84b53400e8916c2b8"
 # The Linux 7.2 kernel (g7, the default) and its uImage, made with lz4 v1.10.0 by the builder's own make_lz4_uimage:
 # the images' Image-lz4.uimg.
 TESTED_UIMAGE_SHA256 = "da57feb114a5f271cf1257386094c20ab34b2e9b38f0b0317419e6eb25332319"
@@ -96,17 +96,18 @@ class BootRecord(unittest.TestCase):
         """The V4's boot section (the chip's: the V4's device.json gives none of its own)."""
         return copy.deepcopy(scratch_data.data("a10mini-v4")["boot"])
 
-    def test_v4_record_is_t2_and_lz4_with_the_soak_pending(self):
-        """T2 with the LZ4 7.2 kernel; its soak is pending, which prints the warning on every build."""
+    def test_v4_record_is_t4_and_lz4_with_the_soak_pending(self):
+        """T4 with the LZ4 7.2 kernel (t2, the same build without ppslot, has booted); its soak is pending. Pending prints the warning
+        on every build."""
         boot = builder.load_boot_record(DEVICE, PINS)
         self.assertEqual(boot["record"]["kernel_format"], "lz4")
-        self.assertEqual(boot["variant_name"], "T2")
-        self.assertEqual(boot["record"]["u_boot"]["slot_sha256"], UBOOT_T2_SHA256)
+        self.assertEqual(boot["variant_name"], "T4")
+        self.assertEqual(boot["record"]["u_boot"]["slot_sha256"], UBOOT_T4_SHA256)
         self.assertFalse(boot["record"]["u_boot"]["malloc_clear"])
         self.assertEqual(boot["record"]["soak"]["status"], "pending")
         self.assertEqual(boot["source"], "devices/a10mini-v4/device.json")
         self.assertEqual(len(boot["warnings"]), 1)
-        self.assertIn("soak pending for U-Boot T2", boot["warnings"][0])
+        self.assertIn("soak pending for U-Boot T4", boot["warnings"][0])
         self.assertEqual(builder.check_lz4_support(boot),
                          {"kernel_addr_c": 0x03E80000, "sys_bootm_len": 64 << 20})
 
@@ -168,7 +169,7 @@ class BootRecord(unittest.TestCase):
         record = self.v4()
         record["u_boot"]["slot_sha256"] = UBOOT_OTHER_SHA256
         tmp, pins = self.device_dir(record)
-        with self.assertRaisesRegex(builder.BuildError, "is not variant T2's"):
+        with self.assertRaisesRegex(builder.BuildError, "is not variant T4's"):
             builder.load_boot_record(tmp, pins)
 
     def test_malloc_clear_must_match_the_variant(self):
@@ -329,28 +330,28 @@ class UBootSlot(unittest.TestCase):
         return builder.assemble_loader(ROOT, PINS["loader"], dict(v, slot_pin=files["slot_pin"]))
 
     def test_the_variant_assembles_to_its_pinned_range(self):
-        self.assertEqual(sorted(PINS["u_boot"]["variants"]), ["T2", "T3"], "T3 only for a test kit that names it")
-        loader = self.loader("T2")
+        self.assertEqual(sorted(PINS["u_boot"]["variants"]), ["T4", "T5"], "T5 only for a test kit that names it")
+        loader = self.loader("T4")
         first = (builder.UBOOT_SLOT_SECTOR - 64) * 512
         slot = loader[first:first + builder.UBOOT_SLOT_SECTORS * 512]
-        self.assertEqual(hashlib.sha256(slot).hexdigest(), UBOOT_T2_SHA256)
-        self.assertEqual(PINS["u_boot"]["variants"]["T2"]["loader_range_sha256"], PINS["loader"]["range_sha256"])
+        self.assertEqual(hashlib.sha256(slot).hexdigest(), UBOOT_T4_SHA256)
+        self.assertEqual(PINS["u_boot"]["variants"]["T4"]["loader_range_sha256"], PINS["loader"]["range_sha256"])
 
     def test_t2_record_with_another_u_boot_in_the_slot_is_refused(self):
         boot = builder.load_boot_record(DEVICE, PINS)
-        loader = bytearray(self.loader("T2"))
+        loader = bytearray(self.loader("T4"))
         at = (builder.UBOOT_SLOT_SECTOR - 64) * 512 + 4096
         loader[at] ^= 1
         with self.assertRaisesRegex(builder.BuildError, "U-Boot slot holds [0-9a-f]{64}, but devices/a10mini-v4"):
             builder.check_uboot_slot(bytes(loader), boot)
         with self.assertRaisesRegex(builder.BuildError, "but devices/a10mini-v4"):
-            builder.check_uboot_slot(self.loader("T3"), boot)
+            builder.check_uboot_slot(self.loader("T5"), boot)
 
     def test_slot_report_names_the_logger_value(self):
         boot = builder.load_boot_record(DEVICE, PINS)
-        report = builder.check_uboot_slot(self.loader("T2"), boot)
-        # The value the boot records carry with T2: u_boot_slot=crc32:ae7e616e.
-        self.assertEqual(report["slot_header_crc32"], "ae7e616e")
+        report = builder.check_uboot_slot(self.loader("T4"), boot)
+        # The value the boot records carry with T4: u_boot_slot=crc32:6ec4ec37.
+        self.assertEqual(report["slot_header_crc32"], "6ec4ec37")
 
 
 class FakeKernel:

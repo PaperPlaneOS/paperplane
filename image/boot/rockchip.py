@@ -5,8 +5,10 @@ a10mini-v4|r36s.
 
 These are the chip's own steps of image/pipeline.py; the root is image/root.py's. The loader range holds the rkbin DDR
 blob and miniloader (idbloader), U-Boot proper in its slot and the BL31-only trust image. U-Boot's built-in boot
-command (chips/rk3326/loader-mainline/paperplane.env) reads the SD tuning cache, then boots extlinux/extlinux.conf on
-BOOT (the LZ4 uImage through bootm), then extlinux/fallback.conf (the raw Image through booti).
+command (chips/rk3326/loader-mainline/paperplane.env) reads the SD tuning cache from BOOT, then boots the system
+partition the card's boot control record names (ppslot): its /boot/extlinux/extlinux.conf (the LZ4 uImage through
+bootm), then /boot/extlinux/fallback.conf (the raw Image through booti); after a trial start that returned, the good
+slot's two files; last, BOOT's extlinux/extlinux.conf and extlinux/fallback.conf.
 
 bootm resets the board, with no fallback, on a payload that fails to decode or is too large, so the builder checks
 that the U-Boot build boots the LZ4 uImage (check_lz4_support), that the uImage decodes to the kernel with room below
@@ -91,6 +93,17 @@ EXTLINUX_DIR = "extlinux"
 EXTLINUX_NAME = "extlinux/extlinux.conf"
 EXTLINUX_FALLBACK_NAME = "extlinux/fallback.conf"
 EXTLINUX_LABEL = "paperplane"
+# The system partition's extlinux files (in its /boot), which the boot command reads from the partition the card's boot
+# control record names (ppslot select sets pp_slot, 2 or 4; packages/ppbootctl/ppbc.h): BOOT_SYSBOOTS in this order,
+# the two of the chosen slot, the two of the good slot after a trial start that returned (ppslot other), then BOOT's.
+SYSTEM_BOOT_DIR = "boot"
+SYSTEM_EXTLINUX_NAME = f"{SYSTEM_BOOT_DIR}/{EXTLINUX_NAME}"
+SYSTEM_EXTLINUX_FALLBACK_NAME = f"{SYSTEM_BOOT_DIR}/{EXTLINUX_FALLBACK_NAME}"
+BOOT_CONTROL_SELECT = "ppslot select mmc 0"
+BOOT_CONTROL_OTHER = "ppslot other"
+BOOT_SYSBOOTS = (("${pp_slot}", f"/{SYSTEM_EXTLINUX_NAME}"), ("${pp_slot}", f"/{SYSTEM_EXTLINUX_FALLBACK_NAME}"),
+                 ("${pp_slot}", f"/{SYSTEM_EXTLINUX_NAME}"), ("${pp_slot}", f"/{SYSTEM_EXTLINUX_FALLBACK_NAME}"),
+                 ("1", f"/{EXTLINUX_NAME}"), ("1", f"/{EXTLINUX_FALLBACK_NAME}"))
 # The SD tuning cache's word as the boot command leaves it (pp_sdtune=<three hex words>, or nothing without
 # sdtune.bin); U-Boot expands it in APPEND (boot/pxe_utils.c, cli_simple_process_macros). The only "$" an APPEND has.
 EXTLINUX_SDTUNE = "${pp_sdtune}"
@@ -335,7 +348,7 @@ def load_boot_record(device_dir: str, pins: dict, kit_variant: str = None) -> di
     still checked.
 
         {"kernel_format": "lz4", "kernel_addr_c": "0x03e80000",
-         "u_boot": {"variant": "T2", "slot_sha256": "...", "malloc_clear": false},
+         "u_boot": {"variant": "T4", "slot_sha256": "...", "malloc_clear": false},
          "soak": {"status": "pending" | "passed"}, "reboot_sd_powercut": {...}, "kernel_args": [...]}
     """
     variants = pins["u_boot"]["variants"]
@@ -541,7 +554,8 @@ def check_lz4_support(boot: dict) -> dict:
     config, where = boot["config"], boot["files"]["config_rel"]
     wanted = {"CONFIG_LZ4": "y", "CONFIG_CMD_BOOTM": "y", "CONFIG_CMD_BOOTI": "y", "CONFIG_LEGACY_IMAGE_FORMAT": "y",
               "CONFIG_CMD_SYSBOOT": "y", "CONFIG_CMD_SETEXPR": "y", "CONFIG_ARM64": "y",
-              "CONFIG_CMD_FS_GENERIC": "y", "CONFIG_FS_FAT": "y", "CONFIG_HUSH_PARSER": "y"}
+              "CONFIG_CMD_FS_GENERIC": "y", "CONFIG_FS_FAT": "y", "CONFIG_HUSH_PARSER": "y",
+              "CONFIG_FS_EXT4": "y", "CONFIG_CMD_PPSLOT": "y"}
     for key, value in wanted.items():
         if config.get(key) != value:
             raise BuildError(f"{where}: {key} is not {value}: the boot needs it")
@@ -572,9 +586,12 @@ def boot_command(slot: bytes) -> str:
 
 def check_boot_command(slot: bytes, support: dict, sdtune: bool) -> dict:
     """The boot command built into the slot reads the files this builder writes, at the addresses it checked: the
-    SD tuning record at SDTUNE_ADDR (SDTUNE_BYTES, three 64-bit words), the uImage at kernel_addr_c (its room below,
-    check_lz4_uimage), the kernel tree at DTB_LOADADDR, then EXTLINUX_NAME and EXTLINUX_FALLBACK_NAME, the raw
-    Image at LOADADDR for the fallback. Returns the command and what was checked."""
+    SD tuning record from BOOT at SDTUNE_ADDR (SDTUNE_BYTES, three 64-bit words), the kernel tree at DTB_LOADADDR,
+    then the system partition the boot control record names (BOOT_CONTROL_SELECT) and its SYSTEM_EXTLINUX_NAME (the
+    uImage at kernel_addr_c, its room below checked by check_lz4_uimage) and SYSTEM_EXTLINUX_FALLBACK_NAME (the raw
+    Image at LOADADDR); on a trial start that returned, the good slot's two files the same way (BOOT_CONTROL_OTHER);
+    last, BOOT's two files. Every sysboot (BOOT_SYSBOOTS) with the kernel address its file needs. Returns the command,
+    what was checked and each sysboot's file kind ("uimage" or "image", for check_memory)."""
     text = boot_command(slot)
     want = [
         f"setenv kernel_addr_r 0x{support['kernel_addr_c']:08x};",
@@ -585,17 +602,32 @@ def check_boot_command(slot: bytes, support: dict, sdtune: bool) -> dict:
         f"setexpr.q pp_sdt1 *0x{SDTUNE_ADDR + 8:08x};",
         f"setexpr.q pp_sdt2 *0x{SDTUNE_ADDR + 16:08x};",
         "setenv pp_sdtune pp_sdtune=${pp_sdt0},${pp_sdt1},${pp_sdt2};",
-        f"sysboot mmc 0:1 any ${{scriptaddr}} /{EXTLINUX_NAME};",
-        f"setenv kernel_addr_r 0x{LOADADDR:08x};",
-        f"sysboot mmc 0:1 any ${{scriptaddr}} /{EXTLINUX_FALLBACK_NAME}",
+        "fi;",
+        f"{BOOT_CONTROL_SELECT};",
     ]
+    addr = {"uimage": f"setenv kernel_addr_r 0x{support['kernel_addr_c']:08x};",
+            "image": f"setenv kernel_addr_r 0x{LOADADDR:08x};"}
+    sysboots = []
+    for n, (part, path) in enumerate(BOOT_SYSBOOTS):
+        kind = "uimage" if path.endswith("/extlinux.conf") else "image"
+        if n == 2:
+            want.append(f"if {BOOT_CONTROL_OTHER}; then")
+        if n == 4:
+            want.append("fi;")
+        if n:
+            want.append(addr[kind])
+        want.append(f"sysboot mmc 0:{part} any ${{scriptaddr}} {path}" + (";" if n < len(BOOT_SYSBOOTS) - 1 else ""))
+        sysboots.append({"partition": part, "file": path, "kernel": kind})
     at = 0
     for part in want:
         found = text.find(part, at)
         if found < 0:
             raise BuildError(f"the U-Boot slot's boot command lacks {part!r} (in this order): {text!r}")
         at = found + len(part)
-    return {"command": text, "checked_in_order": want,
+    if text[at:].strip() or text.count("sysboot ") != len(BOOT_SYSBOOTS):
+        raise BuildError(f"the U-Boot slot's boot command runs other sysboots or commands than {len(BOOT_SYSBOOTS)} "
+                         f"sysboots: {text!r}")
+    return {"command": text, "checked_in_order": want, "sysboots": sysboots,
             "sd_tuning_cache": "read by the boot command; the extlinux APPEND passes it" if sdtune else
                                "read by the boot command; the extlinux APPEND does not pass it"}
 
@@ -1103,8 +1135,9 @@ def kernel_words(*, boot, boot_command_report, device_facts, kernel_blob, kernel
         EXTLINUX_NAME: extlinux_conf(bootargs, UIMAGE_NAME, kernel_dtb_name, "1", sdtune),
         EXTLINUX_FALLBACK_NAME: extlinux_conf(bootargs, KERNEL_NAME, kernel_dtb_name, "fallback", sdtune),
     }
+    kernel_bytes = {"uimage": len(uimage), "image": len(kernel_blob)}
     sizes = {"scriptaddr": max(len(d) for d in extlinux_files.values()), "fdt_addr_r": len(kernel_tree),
-             "kernel_addr_r": [len(uimage), len(kernel_blob)]}
+             "kernel_addr_r": [kernel_bytes[s["kernel"]] for s in boot_command_report["sysboots"]]}
     memory = check_memory(slot, boot_command_report["command"], sizes, u_boot_dtb)
     run = int(kernel_info["booti_run_address"], 16)
     end = run + int(kernel_info["image_size"], 16)

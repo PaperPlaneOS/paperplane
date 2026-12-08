@@ -3,7 +3,7 @@
 # arm64 Docker container, and pack it as the card's U-Boot slot image (uboot.img).
 #
 #   tools/build_loader_rk3326.sh              # every loader of the recipe, each built twice and compared
-#   tools/build_loader_rk3326.sh t2           # one loader, built once
+#   tools/build_loader_rk3326.sh t4           # one loader, built once
 #   tools/build_loader_rk3326.sh check DIR    # the structure of a build's outputs, read as data
 #
 # The recipe is chips/rk3326/loader-mainline/loader.json: the U-Boot source pin (the H700 loader's), the defconfig,

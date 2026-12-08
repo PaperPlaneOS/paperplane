@@ -174,8 +174,11 @@ class DefaultRecord(unittest.TestCase):
         self.assertEqual(default["loader"]["trust_sha256"],
                          "6121995388043d191590bc324a18c034e6771ae3938c147939c391c17303b7a4")
         self.assertEqual(record["format"], 2)
-        self.assertEqual({p: record["default"][p]["evidence"] for p in ("loader", "kernel", "device_tree")},
-                         dict.fromkeys(("loader", "kernel", "device_tree"), "Hardware verified"))
+        self.assertEqual({p: record["default"][p]["evidence"] for p in ("kernel", "device_tree")},
+                         dict.fromkeys(("kernel", "device_tree"), "Hardware verified"))
+        # The loader: t2's records, and t4 (t2 with ppslot) not yet booted.
+        self.assertTrue(record["default"]["loader"]["evidence"].startswith("Hardware verified for t2"))
+        self.assertIn("Proposed until its first boot", record["default"]["loader"]["evidence"])
         return record
 
     def test_r36s(self):

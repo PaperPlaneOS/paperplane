@@ -1,4 +1,4 @@
-# U-Boot's options for the H700 loader m3g (chips/h700/loader/loader.json), merged into ROCKNIX's LPDDR4 defconfig
+# U-Boot's options for the H700 loader m3h (chips/h700/loader/loader.json), merged into ROCKNIX's LPDDR4 defconfig
 # by tools/build_loader_h700.sh: every line must reach the final .config.
 
 # Boot-stage records in SPL and U-Boot proper, stashed for Linux (patches 2001, 2002): the marks the records keep.
@@ -18,8 +18,11 @@ CONFIG_SILENT_U_BOOT_ONLY=y
 CONFIG_SPL_SILENT_CONSOLE=y
 # CONFIG_SPL_BANNER_PRINT is not set
 
-# The boot command: extlinux.conf on partition 1 first.
-CONFIG_BOOTCOMMAND="sysboot mmc 0:1 any ${scriptaddr} /extlinux/extlinux.conf; run distro_bootcmd"
+# The boot command (patch 2015): ppslot chooses the system partition (2 or 4) from the card's boot control record and
+# its extlinux.conf boots (root=/dev/mmcblk0p${pp_slot} ${pp_bc} in APPEND); after a trial slot's boot returned, the
+# good slot; then extlinux.conf on BOOT (partition 1), then the distro boot.
+CONFIG_BOOTCOMMAND="ppslot select mmc 0; sysboot mmc 0:${pp_slot} any ${scriptaddr} /boot/extlinux/extlinux.conf; ppslot other && sysboot mmc 0:${pp_slot} any ${scriptaddr} /boot/extlinux/extlinux.conf; sysboot mmc 0:1 any ${scriptaddr} /extlinux/extlinux.conf; run distro_bootcmd"
+CONFIG_CMD_PPSLOT=y
 
 # No stored environment: the built-in one.
 CONFIG_ENV_IS_NOWHERE=y

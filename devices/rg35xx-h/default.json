@@ -4,7 +4,7 @@
   "candidate": {
     "picked": "The loader and kernel every H700 device boots, and this model's tree.",
     "loader": {
-      "variant": "m3g",
+      "variant": "m3h",
       "evidence": "Proposed: not yet booted."
     },
     "kernel": {

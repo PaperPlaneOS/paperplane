@@ -2,8 +2,8 @@
 # Build the Anbernic H700 boot loader (every H700 device's: LPDDR3 or LPDDR4, the type read from the board's strap at
 # boot) inside a throwaway arm64 Docker container, with ROCKNIX's recipe (ROCKNIX/distribution 182cb1a618d4).
 #
-#   tools/build_loader_h700.sh              # the loader (m3g), built twice and compared
-#   tools/build_loader_h700.sh m3g          # built once
+#   tools/build_loader_h700.sh              # the loader (m3h), built twice and compared
+#   tools/build_loader_h700.sh m3h          # built once
 #   tools/build_loader_h700.sh check FILE [CONFIG]
 #                                          # structure check of any loader file, as data
 #

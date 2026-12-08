@@ -2,11 +2,11 @@
   "format": 2,
   "default": {
     "loader": {
-      "variant": "T2",
-      "slot_sha256": "224611489813b83fd17b2a1417b84b552e11f8e56a1f284380fa608b0c2f00bf",
+      "variant": "T4",
+      "slot_sha256": "87804ff53368e6b0f50a47c0c38cd4c22213ac20c18104d84b53400e8916c2b8",
       "trust_sha256": "6121995388043d191590bc324a18c034e6771ae3938c147939c391c17303b7a4",
-      "loader_range_sha256": "e0f4252fc3868830232edf4bb26e270f05aa5c4dd363e9a7d99108b969e56821",
-      "evidence": "Hardware verified",
+      "loader_range_sha256": "2a1d281303d44010e9422a6b9349fcaa2497bbef78930c2dcda214888acc76ec",
+      "evidence": "Hardware verified for t2: boots to the menu. The current build: Proposed until its first boot.",
       "records": "t2: boots to the menu from both system partitions.",
       "agreed": "In place of U-Boot D."
     },
