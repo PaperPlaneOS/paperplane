@@ -71,8 +71,8 @@ HEX64 = re.compile(r"[0-9a-f]{64}")
 # turns long-distance matching on). ppupdate's decoder takes a window of at most 2**DEVICE_WINDOW_LOG_MAX bytes
 # (WINDOW_LOG_MAX in packages/ppupdate/ppupdate.c; tests/unit/test_make_update.py checks they agree): a frame whose
 # window is larger is refused here.
-ZSTD_LEVEL, ZSTD_WINDOW_LOG = 19, None
-DEVICE_WINDOW_LOG_MAX = 27
+ZSTD_LEVEL, ZSTD_WINDOW_LOG = 22, 26
+DEVICE_WINDOW_LOG_MAX = 26
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 INDEX_NAME = "paperplane.index"
 INDEX_MAX = 16384

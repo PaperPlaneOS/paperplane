@@ -485,6 +485,20 @@ class Installer(Card):
         self.assert_unchanged_except_slot(before, slot_bytes=4 * MiB)
         self.assertEqual(self.record()["trial"], "0")
 
+    def test_window_over_the_decoders_limit(self):
+        # a frame without its content size keeps the window it was made with: one step over ppupdate's limit
+        from compression import zstd
+        p = zstd.CompressionParameter
+        c = zstd.ZstdCompressor(options={p.compression_level: 3, p.window_log: make_update.DEVICE_WINDOW_LOG_MAX + 1,
+                                         p.checksum_flag: 1, p.content_size_flag: 0})
+        payload = c.compress(self.system) + c.flush(zstd.ZstdCompressor.FLUSH_FRAME)
+        self.assertEqual(make_update.frame_window(payload), 1 << (make_update.DEVICE_WINDOW_LOG_MAX + 1))
+        path = self.put("a.update", update_file(self.seed, self.system, payload=payload))
+        before = self.snapshot()
+        p = self.install(path)
+        self.assertEqual((p.stdout, p.returncode), ("progress 0\nerror invalid\n", 2), p.stderr)
+        self.assertEqual(before, self.snapshot())
+
     def test_system_with_metadata_checksums(self):
         # found by the first write's check, before any byte reaches the card
         path = self.put("a.update", update_file(self.seed, fake_system(csum=True)))

@@ -108,7 +108,7 @@
 #define IN_CHUNK (128u << 10)		/* one read of the payload */
 #define SYNC_EVERY (8u << 20)		/* bytes written between data syncs */
 #define FIRST_PART_SECTOR 32768u	/* every partition of layout 1 starts after the loader range */
-#define WINDOW_LOG_MAX 27		/* zstd window limit: 128 MiB */
+#define WINDOW_LOG_MAX 26		/* zstd window limit: 64 MiB; a frame asking for more is invalid */
 #define TRIAL_TRIES "1"
 #define CARD_NAME "CARD    TXT"	/* BOOT/card.txt as an 8.3 directory entry */
 #define FAT_ROOT_MAX_CLUSTERS 4096u	/* a root directory longer than this is not BOOT's */

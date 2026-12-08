@@ -403,9 +403,10 @@ class Zstd(unittest.TestCase):
         self.assertEqual(mu.frame_window(frame), len(data))  # one segment: the window is the content
         for descriptor, window in ((17 << 3, 1 << 27), ((17 << 3) | 4, (1 << 27) + (1 << 26)), (0, 1024)):
             self.assertEqual(mu.frame_window(mu.ZSTD_MAGIC + bytes([0, descriptor])), window)
-        mu.check_window(mu.ZSTD_MAGIC + bytes([0, 17 << 3]))
+        limit = (mu.DEVICE_WINDOW_LOG_MAX - 10) << 3  # the descriptor of a window of exactly the limit
+        mu.check_window(mu.ZSTD_MAGIC + bytes([0, limit]))
         with self.assertRaises(mu.UpdateError):
-            mu.check_window(mu.ZSTD_MAGIC + bytes([0, (17 << 3) | 1]))
+            mu.check_window(mu.ZSTD_MAGIC + bytes([0, limit | 1]))
         with self.assertRaises(mu.UpdateError):
             mu.frame_window(b"PK\3\4xx")
 
