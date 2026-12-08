@@ -10,6 +10,12 @@ MBR and a SYSTEM-A ext4 made with mke2fs -d from a staged root holding /etc/pape
 (zstd, one frame, the system's bytes), the file's name, the same bytes from two builds; every refusal (a key's role
 against the version, a key not listed, an image that is not its manifest's, a system without the release file, a
 manifest whose release record is missing or differs from the release file, a label other than SYSTEM-A); verify's checks of a changed header, payload, length and key.
+The zstd setting: the window log within ppupdate's decoder limit (WINDOW_LOG_MAX in packages/ppupdate/ppupdate.c, read
+here), frame windows read from frame headers, a frame over the limit refused. The index: its exact text from two
+devices' files, the same bytes twice, verify-index; every refusal (files of two versions, two files for one device, a
+file for several devices, a file not named as the index names it, a file or index key with the wrong role or not
+listed) writes nothing; verify-index refuses a changed byte, an untrusted key, unsorted devices, text after the
+signature.
 
 Keys are made here; no other key is read. Skipped parts: openssl without Ed25519, no mke2fs (brew install
 e2fsprogs). Host only, standard library only. Writes only its scratch folder (removed afterwards); no bytecode.
@@ -32,6 +38,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import make_update as mu  # noqa: E402
 
 TOOL = os.path.join(ROOT, "tools", "make_update.py")
+PPUPDATE_C = os.path.join(ROOT, "packages", "ppupdate", "ppupdate.c")
 TOOL_DIRS = ("/opt/homebrew/bin", "/opt/homebrew/opt/e2fsprogs/sbin", "/usr/local/bin",
              "/usr/local/opt/e2fsprogs/sbin", "/usr/sbin", "/sbin")
 SECTOR = 512
@@ -377,6 +384,187 @@ class Build(unittest.TestCase):
         p = self.verify(path)
         self.assertEqual(p.returncode, 1)
         self.assertIn("not in", p.stderr)
+
+
+
+class Zstd(unittest.TestCase):
+    def test_window_within_the_decoders_limit(self):
+        import re
+        with open(PPUPDATE_C) as fh:
+            m = re.search(r"^#define WINDOW_LOG_MAX (\d+)\b", fh.read(), re.M)
+        self.assertTrue(m, "ppupdate.c has no WINDOW_LOG_MAX")
+        self.assertEqual(int(m.group(1)), mu.DEVICE_WINDOW_LOG_MAX)
+        self.assertTrue(mu.ZSTD_WINDOW_LOG is None or 10 <= mu.ZSTD_WINDOW_LOG <= mu.DEVICE_WINDOW_LOG_MAX)
+        self.assertIn(mu.ZSTD_LEVEL, range(1, 23))
+
+    def test_frame_window(self):
+        data = os.urandom(5000) * 20
+        frame = mu.compress(data)
+        self.assertEqual(mu.frame_window(frame), len(data))  # one segment: the window is the content
+        for descriptor, window in ((17 << 3, 1 << 27), ((17 << 3) | 4, (1 << 27) + (1 << 26)), (0, 1024)):
+            self.assertEqual(mu.frame_window(mu.ZSTD_MAGIC + bytes([0, descriptor])), window)
+        mu.check_window(mu.ZSTD_MAGIC + bytes([0, 17 << 3]))
+        with self.assertRaises(mu.UpdateError):
+            mu.check_window(mu.ZSTD_MAGIC + bytes([0, (17 << 3) | 1]))
+        with self.assertRaises(mu.UpdateError):
+            mu.frame_window(b"PK\3\4xx")
+
+    def test_frame_over_the_limit_refused(self):
+        saved = mu.DEVICE_WINDOW_LOG_MAX
+        mu.DEVICE_WINDOW_LOG_MAX = 12
+        try:
+            with self.assertRaises(mu.UpdateError):
+                mu.compress(os.urandom(8192))
+        finally:
+            mu.DEVICE_WINDOW_LOG_MAX = saved
+
+
+def update_file(folder, seed, version, device="rg-sp", layout="1", loader="ppslot", name=None):
+    """An update file made with make_update's functions from a small stand-in system (an ext4 superblock magic)."""
+    system = bytearray(os.urandom(4096) * 16)
+    system[1024:2048] = bytes(1024)
+    struct.pack_into("<H", system, 1024 + 0x38, 0xEF53)
+    payload = mu.compress(bytes(system))
+    fields = {"format": 1, "version": version, "sequence": mu.version_sequence(version), "devices": device,
+              "chip": "h700", "layout": layout, "loader": loader, "compression": "zstd",
+              "payload_bytes": len(payload), "payload_sha256": hashlib.sha256(payload).hexdigest(),
+              "system_bytes": len(system), "system_sha256": hashlib.sha256(system).hexdigest(), "build_id": "pp-1"}
+    head = mu.header_text(fields)
+    head += f"sig={mu.public_key(seed).hex()} {mu.sign(seed, head).hex()}\n\n".encode()
+    path = os.path.join(folder, name or mu.update_name(device, version))
+    with open(path, "wb") as fh:
+        fh.write(head + payload)
+    return path
+
+
+class Index(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="make-update-index-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.dev_seed, self.rel_seed, self.other_seed = os.urandom(32), os.urandom(32), os.urandom(32)
+        self.keys_json = os.path.join(self.tmp, "update-keys.json")
+        with open(self.keys_json, "w") as fh:
+            json.dump({"keys": [
+                {"name": "test-development", "role": "development", "public": mu.public_key(self.dev_seed).hex()},
+                {"name": "test-release", "role": "release", "public": mu.public_key(self.rel_seed).hex()}]}, fh)
+        self.device_keys = os.path.join(self.tmp, "paperplane-update-keys")
+        with open(self.device_keys, "w") as fh:
+            fh.write(f"{mu.public_key(self.dev_seed).hex()} test-development\n"
+                     f"{mu.public_key(self.rel_seed).hex()} test-release\n")
+        self.keys = {}
+        for name, seed in (("dev", self.dev_seed), ("rel", self.rel_seed), ("other", self.other_seed)):
+            self.keys[name] = os.path.join(self.tmp, name + ".key")
+            with open(self.keys[name], "w") as fh:
+                fh.write(seed.hex() + "\n")
+        self.files = os.path.join(self.tmp, "files")
+        self.out = os.path.join(self.tmp, "out")
+        os.makedirs(self.files)
+        os.makedirs(self.out)
+
+    def run_tool(self, *args):
+        return subprocess.run([sys.executable, "-I", TOOL] + list(args), capture_output=True, text=True)
+
+    def index(self, key, *files):
+        return self.run_tool("index", "--key", self.keys[key], "--out", self.out, "--keys-json", self.keys_json,
+                             *files)
+
+    def test_index_text_and_verify(self):
+        a = update_file(self.files, self.rel_seed, "2026.12.2", "rg34xx")
+        b = update_file(self.files, self.rel_seed, "2026.12.2", "rg-sp")
+        p = self.index("rel", a, b)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        path = os.path.join(self.out, "paperplane.index")
+        self.assertEqual(p.stdout.strip(), path)
+        with open(path, "rb") as fh:
+            text = fh.read()
+        lines = text.decode().split("\n")
+        file_lines = []
+        for f in (b, a):  # sorted by device: rg-sp before rg34xx
+            with open(f, "rb") as fh:
+                data = fh.read()
+            dev = os.path.basename(f).split("-2026")[0][len("paperplane-"):]
+            file_lines.append(f"file={dev} {os.path.basename(f)} {len(data)} {hashlib.sha256(data).hexdigest()}")
+        self.assertEqual(lines[:8], ["PPINDEX 1", "format=1", "version=2026.12.2", "sequence=202612002", "layout=1",
+                                     "loader=ppslot"] + file_lines)
+        pub, sig = lines[8][4:].split(" ")
+        self.assertEqual(pub, mu.public_key(self.rel_seed).hex())
+        self.assertEqual(lines[9:], ["", ""])
+        self.assertTrue(mu.verify_signature(bytes.fromhex(pub), text[:text.index(b"sig=")], bytes.fromhex(sig)))
+        for keys in (self.device_keys, self.keys_json):
+            p = self.run_tool("verify-index", path, "--keys", keys)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(p.stdout, "ok version=2026.12.2 sequence=202612002 layout=1 loader=ppslot "
+                                       "key=test-release devices=rg-sp,rg34xx\n")
+        os.unlink(path)
+        self.assertEqual(self.index("rel", b, a).returncode, 0)
+        with open(path, "rb") as fh:
+            self.assertEqual(fh.read(), text, "the same files give the same index")
+
+    def test_development_index(self):
+        f = update_file(self.files, self.dev_seed, "0000.00.4")
+        self.assertEqual(self.index("dev", f).returncode, 0)
+
+    def test_refusals(self):
+        rel = update_file(self.files, self.rel_seed, "2026.12.2")
+        cases = {
+            "two versions": ("rel", [rel, update_file(self.files, self.rel_seed, "2026.12.3", "rg34xx")],
+                             "one version"),
+            "two layouts": ("rel", [rel, update_file(self.files, self.rel_seed, "2026.12.2", "rg34xx", layout="2")],
+                            "one version"),
+            "several devices": ("rel", [update_file(self.files, self.rel_seed, "2026.12.2", "rg-sp,rg34xx")],
+                                "several devices"),
+            "misnamed": ("rel", [update_file(self.files, self.rel_seed, "2026.12.2", name="update.update")],
+                         "names this file"),
+            "release file signed with a development key": (
+                "rel", [update_file(self.files, self.dev_seed, "2026.12.4", "rg40xxh")], "release key"),
+            "file key not listed": ("rel", [update_file(self.files, self.other_seed, "2026.12.2", "rg28xx")],
+                                    "not in"),
+            "index key with the wrong role": ("dev", [rel], "release key"),
+            "index key not listed": ("other", [rel], "is not in"),
+            "no file": ("rel", [], "the following arguments are required"),
+        }
+        for name, (key, files, word) in cases.items():
+            with self.subTest(name=name):
+                p = self.index(key, *files)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn(word, p.stderr)
+                self.assertEqual(os.listdir(self.out), [])
+
+    def test_two_files_for_one_device(self):
+        a = update_file(self.files, self.rel_seed, "2026.12.2")
+        other = os.path.join(self.tmp, "other")
+        os.makedirs(other)
+        b = update_file(other, self.rel_seed, "2026.12.2")
+        p = self.index("rel", a, b)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("a second file for rg-sp", p.stderr)
+
+    def test_verify_index_refusals(self):
+        f = update_file(self.files, self.rel_seed, "2026.12.2")
+        self.assertEqual(self.index("rel", f).returncode, 0)
+        path = os.path.join(self.out, "paperplane.index")
+        with open(path, "rb") as fh:
+            good = fh.read()
+
+        def signed(text: bytes, seed=self.rel_seed) -> bytes:
+            return text + f"sig={mu.public_key(seed).hex()} {mu.sign(seed, text).hex()}\n\n".encode()
+
+        body = good[:good.index(b"sig=")]
+        extra = f"file=a-dev paperplane-a-dev-2026.12.2.update 5 {'0' * 64}\n".encode()
+        cases = {
+            "changed": good.replace(b"layout=1", b"layout=2"),
+            "after": good + b"x",
+            "unsorted": signed(body + extra),
+            "untrusted": signed(body, self.other_seed),
+            "no file": signed(body[:body.index(b"file=")]),
+            "sequence": signed(body.replace(b"sequence=202612002", b"sequence=202612003")),
+        }
+        for name, data in cases.items():
+            with self.subTest(name=name):
+                bad = os.path.join(self.tmp, name + ".index")
+                with open(bad, "wb") as fh:
+                    fh.write(data)
+                self.assertEqual(self.run_tool("verify-index", bad, "--keys", self.device_keys).returncode, 1)
 
 
 if __name__ == "__main__":

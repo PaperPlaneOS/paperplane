@@ -8,14 +8,26 @@
         the update file for the image's system: DIR/paperplane-<device>-<version>.update (default DIR: the image's)
   python3 -I tools/make_update.py verify FILE --keys KEYSFILE
         every check the device makes that needs no card: header, signature, trusted key (KEYSFILE: "HEX NAME" lines,
-        as /etc/paperplane-update-keys, or update-keys.json), payload and system sizes and SHA-256
+        as /etc/paperplane-update-keys, or update-keys.json), payload and system sizes and SHA-256, zstd window
+  python3 -I tools/make_update.py index --key KEYFILE --out DIR [--keys-json manifest/update-keys.json] FILE...
+        the signed index of one version's update files (each verified, one per device): DIR/paperplane.index
+  python3 -I tools/make_update.py verify-index FILE --keys KEYSFILE
+        the index's form, trusted key and signature, as the device checks them
 
-The file: a text header, at most 4096 bytes, then the payload (the system's ext4, zstd level 19, one frame with its
-content size and checksum):
+The file: a text header, at most 4096 bytes, then the payload (the system's ext4, zstd at ZSTD_LEVEL and
+ZSTD_WINDOW_LOG, one frame with its content size and checksum):
 
   PPUPDATE 1
   format=1 / version / sequence / devices / chip / layout / loader / compression=zstd / payload_bytes /
   payload_sha256 / system_bytes / system_sha256 / build_id      (one key=value per line, in this order)
+  sig=<public key hex> <signature hex>
+  (an empty line)
+
+The index (paperplane.index, at most 16384 bytes, next to the update files at the update URL):
+
+  PPINDEX 1
+  format=1 / version / sequence / layout / loader      (one key=value per line, in this order)
+  file=<device> paperplane-<device>-<version>.update <bytes> <sha256>      (one per device, sorted by device)
   sig=<public key hex> <signature hex>
   (an empty line)
 
@@ -26,7 +38,8 @@ release record (version, sequence, device, chip; image/release.py writes both); 
 checked against the system's /etc/paperplane-build-id.
 
 A key's role comes from manifest/update-keys.json: a release version (YYYY.MM.N) is signed only with a release key,
-a development version (0000.00.N) only with a development key; a key not listed there is refused. The same image,
+a development version (0000.00.N) only with a development key; a key not listed there is refused. The same rule holds
+for an index and for each update file it lists. The same image,
 key and image give the same bytes (zstd and Ed25519 are deterministic).
 
 Host only, standard library only (Python 3.14's compression.zstd). The image and files read are data: nothing in
@@ -54,7 +67,18 @@ NAME_LIST = re.compile(r"[a-z0-9_-]+(,[a-z0-9_-]+)*")
 NAME = re.compile(r"[a-z0-9_-]+")
 VERSION = re.compile(r"(\d{4})\.(\d{2})\.([1-9]\d{0,2})")
 HEX64 = re.compile(r"[0-9a-f]{64}")
-ZSTD_LEVEL = 19
+# The zstd setting: level and window log (None: the level's own window, with no long-distance matching; a window log
+# turns long-distance matching on). ppupdate's decoder takes a window of at most 2**DEVICE_WINDOW_LOG_MAX bytes
+# (WINDOW_LOG_MAX in packages/ppupdate/ppupdate.c; tests/unit/test_make_update.py checks they agree): a frame whose
+# window is larger is refused here.
+ZSTD_LEVEL, ZSTD_WINDOW_LOG = 19, None
+DEVICE_WINDOW_LOG_MAX = 27
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+INDEX_NAME = "paperplane.index"
+INDEX_MAX = 16384
+INDEX_MAGIC = b"PPINDEX 1\n"
+INDEX_KEYS = ("format", "version", "sequence", "layout", "loader")
+INDEX_FILE = re.compile(r"file=([a-z0-9_-]+) (\S+) ([1-9]\d{0,18}) ([0-9a-f]{64})")
 SECTOR = 512
 ALIGN = 4096
 CHUNK = 4 << 20
@@ -469,15 +493,63 @@ def image_facts(image: str, manifest: str) -> tuple:
     return fields, system
 
 
+def frame_window(frame: bytes) -> int:
+    """The window a zstd frame needs its decoder to hold, in bytes (RFC 8878 3.1.1.1: the window descriptor, or the
+    content size for a single-segment frame)."""
+    if len(frame) < 6 or frame[:4] != ZSTD_MAGIC:
+        raise UpdateError("not a zstd frame")
+    fhd = frame[4]
+    if not fhd & 0x20:
+        exponent, mantissa = frame[5] >> 3, frame[5] & 7
+        base = 1 << (10 + exponent)
+        return base + base // 8 * mantissa
+    at = 5 + (0, 1, 2, 4)[fhd & 3]
+    size = (1, 2, 4, 8)[fhd >> 6]
+    if len(frame) < at + size:
+        raise UpdateError("zstd frame header cut short")
+    return int.from_bytes(frame[at:at + size], "little") + (256 if size == 2 else 0)
+
+
+def check_window(frame: bytes) -> None:
+    window = frame_window(frame)
+    if window > 1 << DEVICE_WINDOW_LOG_MAX:
+        raise UpdateError(f"zstd window {window} bytes: ppupdate takes at most 2**{DEVICE_WINDOW_LOG_MAX}")
+
+
 def compress(system) -> bytes:
     from compression import zstd
-    c = zstd.ZstdCompressor(options={zstd.CompressionParameter.compression_level: ZSTD_LEVEL,
-                                     zstd.CompressionParameter.checksum_flag: 1,
-                                     zstd.CompressionParameter.content_size_flag: 1})
+    p = zstd.CompressionParameter
+    options = {p.compression_level: ZSTD_LEVEL, p.checksum_flag: 1, p.content_size_flag: 1}
+    if ZSTD_WINDOW_LOG is not None:
+        options.update({p.window_log: ZSTD_WINDOW_LOG, p.enable_long_distance_matching: 1})
+    c = zstd.ZstdCompressor(options=options)
     c.set_pledged_input_size(len(system))
     out = [c.compress(system[i:i + CHUNK]) for i in range(0, len(system), CHUNK)]
     out.append(c.flush(zstd.ZstdCompressor.FLUSH_FRAME))
-    return b"".join(out)
+    frame = b"".join(out)
+    check_window(frame)
+    return frame
+
+
+def check_role(version: str, role: str, name: str) -> None:
+    """A development version is signed only with a development key, a release only with a release key."""
+    if is_development(version) and role != "development":
+        raise UpdateError(f"development version {version}: signed only with a development key ({name} is {role})")
+    if not is_development(version) and role != "release":
+        raise UpdateError(f"release version {version}: signed only with a release key ({name} is {role})")
+
+
+def write_atomic(path: str, data: bytes) -> None:
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".make_update-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def build(image: str, manifest: str, key: str, out_dir: str = None, keys_json: str = KEYS_JSON) -> str:
@@ -487,12 +559,7 @@ def build(image: str, manifest: str, key: str, out_dir: str = None, keys_json: s
     roles = key_roles(keys_json)
     if pub not in roles:
         raise UpdateError(f"{key}: public key {pub[:12]} is not in {keys_json}")
-    name, role = roles[pub]
-    if is_development(fields["version"]) and role != "development":
-        raise UpdateError(f"development version {fields['version']}: signed only with a development key "
-                          f"({name} is {role})")
-    if not is_development(fields["version"]) and role != "release":
-        raise UpdateError(f"release version {fields['version']}: signed only with a release key ({name} is {role})")
+    check_role(fields["version"], roles[pub][1], roles[pub][0])
     payload = compress(memoryview(system))
     fields.update(payload_bytes=len(payload), payload_sha256=hashlib.sha256(payload).hexdigest(),
                   system_bytes=len(system), system_sha256=hashlib.sha256(system).hexdigest())
@@ -501,19 +568,13 @@ def build(image: str, manifest: str, key: str, out_dir: str = None, keys_json: s
     if len(head) > HEADER_MAX:
         raise UpdateError(f"header is {len(head)} bytes, more than {HEADER_MAX}")
     out_dir = out_dir or os.path.dirname(os.path.abspath(image))
-    out = os.path.join(out_dir, f"paperplane-{fields['devices']}-{fields['version']}.update")
-    fd, tmp = tempfile.mkstemp(dir=out_dir, prefix=".make_update-")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(head)
-            fh.write(payload)
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, out)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+    out = os.path.join(out_dir, update_name(fields["devices"], fields["version"]))
+    write_atomic(out, head + payload)
     return out
+
+
+def update_name(device: str, version: str) -> str:
+    return f"paperplane-{device}-{version}.update"
 
 
 def verify(path: str, keys_file: str) -> dict:
@@ -533,6 +594,7 @@ def verify(path: str, keys_file: str) -> dict:
         raise UpdateError("file size does not match its header")
     if hashlib.sha256(payload).hexdigest() != fields["payload_sha256"]:
         raise UpdateError("payload SHA-256 does not match the header")
+    check_window(payload)
     d = zstd.ZstdDecompressor()
     system = d.decompress(payload, max_length=int(fields["system_bytes"]) + 1)
     if not d.eof or d.unused_data or len(system) != int(fields["system_bytes"]):
@@ -541,7 +603,119 @@ def verify(path: str, keys_file: str) -> dict:
         raise UpdateError("system SHA-256 does not match the header")
     superblock_ok(system[:4096])
     fields["key_name"] = keys[pub]
+    fields["key_public"] = pub.hex()
     return fields
+
+
+# ------------------------------------------------------------------ the index ---
+
+def index(key: str, out_dir: str, files: list, keys_json: str = KEYS_JSON) -> str:
+    """The signed index of the update files (each verified against keys_json, one version, one device each and one
+    file per device, named as the index names it); written to out_dir/paperplane.index."""
+    seed = read_seed(key)
+    pub = public_key(seed).hex()
+    roles = key_roles(keys_json)
+    if pub not in roles:
+        raise UpdateError(f"{key}: public key {pub[:12]} is not in {keys_json}")
+    if not files:
+        raise UpdateError("an index lists at least one update file")
+    entries, facts = {}, set()
+    for path in files:
+        try:
+            f = verify(path, keys_json)
+        except UpdateError as exc:
+            raise UpdateError(f"{path}: {exc}") from None
+        check_role(f["version"], roles[f["key_public"]][1], f["key_name"])
+        device = f["devices"]
+        if "," in device:
+            raise UpdateError(f"{path}: for several devices ({device}); an index line names one")
+        name = update_name(device, f["version"])
+        if os.path.basename(path) != name:
+            raise UpdateError(f"{path}: an index names this file {name}")
+        if device in entries:
+            raise UpdateError(f"{path}: a second file for {device}")
+        facts.add((f["version"], f["sequence"], f["layout"], f["loader"]))
+        h, size = hashlib.sha256(), 0
+        with open(path, "rb") as fh:
+            for block in iter(lambda: fh.read(CHUNK), b""):
+                h.update(block)
+                size += len(block)
+        entries[device] = (name, size, h.hexdigest())
+    if len(facts) != 1:
+        raise UpdateError("the files differ in version, layout or loader: an index lists one version")
+    version, sequence, layout, loader = facts.pop()
+    check_role(version, roles[pub][1], roles[pub][0])
+    lines = [INDEX_MAGIC] + [f"{k}={v}\n".encode() for k, v in zip(INDEX_KEYS, ("1", version, sequence, layout,
+                                                                               loader))]
+    lines += [f"file={d} {n} {b} {h}\n".encode() for d, (n, b, h) in sorted(entries.items())]
+    signed = b"".join(lines)
+    text = signed + f"sig={pub} {sign(seed, signed).hex()}\n\n".encode()
+    if len(text) > INDEX_MAX:
+        raise UpdateError(f"the index is {len(text)} bytes, more than {INDEX_MAX}")
+    parse_index(text)
+    out = os.path.join(out_dir, INDEX_NAME)
+    write_atomic(out, text)
+    return out
+
+
+def parse_index(data: bytes) -> tuple:
+    """(fields, [(device, name, bytes, sha256)], signed bytes, public key, signature) from an index, its form as
+    ppupdate reads it; UpdateError otherwise."""
+    if len(data) > INDEX_MAX or not data.startswith(INDEX_MAGIC):
+        raise UpdateError("not an index")
+    try:
+        text = data.decode("ascii")
+    except UnicodeDecodeError:
+        raise UpdateError("an index is ASCII text") from None
+    lines = text.split("\n")
+    fields = {}
+    for i, k in enumerate(INDEX_KEYS, 1):
+        key, sep, value = lines[i].partition("=") if i < len(lines) else ("", "", "")
+        if key != k or not sep or not VALUE.fullmatch(value):
+            raise UpdateError(f"index line {k} missing, out of order or not valid")
+        fields[k] = value
+    check_fields_index(fields)
+    files, at = [], len(INDEX_KEYS) + 1
+    while at < len(lines) and lines[at].startswith("file="):
+        m = INDEX_FILE.fullmatch(lines[at])
+        if not m:
+            raise UpdateError(f"index line {at + 1} not valid")
+        device, name, size, sha = m.groups()
+        if name != update_name(device, fields["version"]):
+            raise UpdateError(f"index line {at + 1}: the file is named {update_name(device, fields['version'])}")
+        if files and files[-1][0] >= device:
+            raise UpdateError(f"index line {at + 1}: devices not sorted or listed twice")
+        files.append((device, name, int(size), sha))
+        at += 1
+    if not files:
+        raise UpdateError("the index lists no file")
+    m = re.fullmatch(r"sig=([0-9a-f]{64}) ([0-9a-f]{128})", lines[at]) if at < len(lines) else None
+    if not m or lines[at + 1:] != ["", ""]:
+        raise UpdateError("no signature, or text after it")
+    signed = "\n".join(lines[:at]).encode() + b"\n"
+    return fields, files, signed, bytes.fromhex(m.group(1)), bytes.fromhex(m.group(2))
+
+
+def check_fields_index(f: dict) -> None:
+    if f["format"] != "1":
+        raise UpdateError("index format not known")
+    if not re.fullmatch(r"[1-9]\d{0,18}", f["sequence"]) or version_sequence(f["version"]) != int(f["sequence"]):
+        raise UpdateError("sequence does not match the version")
+    if not NAME.fullmatch(f["layout"]) or not NAME_LIST.fullmatch(f["loader"]):
+        raise UpdateError("layout or loader not valid")
+
+
+def verify_index(path: str, keys_file: str) -> dict:
+    """Checks an index as the device does: form, trusted key, signature. Returns its fields, files and key name."""
+    keys = trusted_keys(keys_file)
+    with open(path, "rb") as fh:
+        data = fh.read(INDEX_MAX + 1)
+    fields, files, signed, pub, sig = parse_index(data)
+    if pub not in keys:
+        raise UpdateError(f"signed with key {pub.hex()[:12]}, not in {keys_file}")
+    if not verify_signature(pub, signed, sig):
+        raise UpdateError("signature not valid")
+    return dict(fields, files=files, key_name=keys[pub])
 
 
 def main(argv=None) -> int:
@@ -559,6 +733,14 @@ def main(argv=None) -> int:
     v = sub.add_parser("verify")
     v.add_argument("file")
     v.add_argument("--keys", required=True)
+    i = sub.add_parser("index")
+    i.add_argument("--key", required=True)
+    i.add_argument("--out", required=True)
+    i.add_argument("--keys-json", default=KEYS_JSON)
+    i.add_argument("files", nargs="+")
+    vi = sub.add_parser("verify-index")
+    vi.add_argument("file")
+    vi.add_argument("--keys", required=True)
     args = ap.parse_args(argv)
     try:
         if args.cmd == "keygen":
@@ -567,6 +749,12 @@ def main(argv=None) -> int:
                 print(f"key {key_path}\npublic {fh.read().strip()}")
         elif args.cmd == "build":
             print(build(args.image, args.manifest, args.key, args.out, args.keys_json))
+        elif args.cmd == "index":
+            print(index(args.key, args.out, args.files, args.keys_json))
+        elif args.cmd == "verify-index":
+            f = verify_index(args.file, args.keys)
+            print(f"ok version={f['version']} sequence={f['sequence']} layout={f['layout']} loader={f['loader']} "
+                  f"key={f['key_name']} devices={','.join(d for d, *_ in f['files'])}")
         else:
             f = verify(args.file, args.keys)
             print(f"ok version={f['version']} sequence={f['sequence']} devices={f['devices']} chip={f['chip']} "

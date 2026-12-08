@@ -208,6 +208,17 @@
    "limit": 120
   },
   {
+   "name": "test_update_online",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_update_online.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_release",
    "argv": [
     "python3",

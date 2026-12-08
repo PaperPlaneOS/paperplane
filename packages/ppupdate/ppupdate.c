@@ -1,20 +1,33 @@
-/* ppupdate: checks and installs a signed system update from a file on GAMES into the other system
- * partition, then sets that partition's trial start in the boot control record (through ppbootctl).
+/* ppupdate: checks, downloads and installs a signed system update. Install writes the update from a
+ * file on GAMES into the other system partition, then sets that partition's trial start in the boot
+ * control record (through ppbootctl).
  * PaperPlane, GPL-2.0-only (see LICENSE). Written here; Monocypher (Ed25519 verify) and zstd
  * (decompression) are linked in unchanged (THIRD_PARTY.md).
  *
  * Commands (stdout: exactly the lines below; messages on stderr):
  *
- *   ppupdate check [GAMES_DIR]   one line: found VERSION PATH | none | invalid | device
- *                                (GAMES_DIR default /mnt/games; files in its Update folder)
- *   ppupdate install PATH        progress N (0-100) lines, then ready, or one line
- *                                error invalid|device|none|failed
- *   ppupdate done [GAMES_DIR]    after a trial start was marked good: removes the update files that
- *                                verify, are for this device and hold the running version;
- *                                one line: removed N
+ *   ppupdate check [GAMES_DIR]     one line: found VERSION PATH | none | current | invalid | device |
+ *                                  reflash (GAMES_DIR default /mnt/games; files in its Update folder)
+ *   ppupdate install PATH          progress N (0-100) lines, then ready, or one line
+ *                                  error invalid|device|reflash|none|failed
+ *   ppupdate done [GAMES_DIR]      after a trial start was marked good: removes the update files that
+ *                                  verify, are for this device and hold the running version;
+ *                                  one line: removed N
+ *   ppupdate online [GAMES_DIR]    fetches and verifies the signed index at UPDATE_URL; one line:
+ *                                  available VERSION BYTES | current | error connect|invalid|reflash
+ *   ppupdate download [GAMES_DIR]  fetches the index again, then this device's update file into
+ *                                  GAMES/Update (resuming a partial download): progress N (0-100)
+ *                                  lines, then done PATH, or current, or
+ *                                  error connect|nospace|invalid|reflash|failed
  *
- * Exit codes: 0 found, none, ready or done; 1 usage; 2 invalid, device, or install's none;
- * 3 failed (I/O, written data that does not read back, the boot control record refused).
+ * "device": the file is for another device or chip. "reflash": it is for this device, but the card
+ * does not take it (card layout, loader capabilities, system partition size): a new card image is
+ * needed.
+ *
+ * Exit codes: 0 found, none, current, available, ready, done or removed; 1 usage; 2 invalid, device,
+ * reflash, connect, nospace, or install's none; 3 failed (I/O, written data that does not read back,
+ * the boot control record refused). Stopped by SIGTERM, SIGINT or SIGHUP, online and download end
+ * the download program first and keep the partial file; the signal then ends ppupdate.
  *
  * The update file: a text header of at most HEADER_MAX bytes, then the zstd payload:
  *   PPUPDATE 1
@@ -40,8 +53,20 @@
  * slot's ext4 label is written, then ppbootctl trial. Until that last write the record still names
  * the running system, so a power cut at any point before it starts the running system again.
  *
+ * Online: the index (paperplane.index at the base URL, UPDATE_URL in /etc/paperplane-release) is a
+ * signed text file, at most INDEX_MAX bytes, with the same trust and signature rules:
+ *   PPINDEX 1
+ *   format=1   version=YYYY.MM.N   sequence=<derived>   layout=<card layout>   loader=<caps>
+ *   file=<device> paperplane-<device>-<version>.update <bytes> <sha256>   (one or more, sorted)
+ *   sig=<public key hex> <Ed25519 signature hex>
+ *   (an empty line)
+ * The update file's URL is the base URL followed by /<name>. Both are fetched with /usr/bin/curl,
+ * run without a shell and with a fixed environment: https only (redirects included), the system's
+ * CA bundle; http only for a development version (0000.*).
+ *
  * PPUPDATE_ROOT (unset on the device) is a prefix for every path the program opens: tests point it at
- * a folder holding etc/, proc/, usr/sbin/ppbootctl and dev/<card> (a disk image file).
+ * a folder holding etc/, proc/, run/, usr/sbin/ppbootctl, usr/bin/curl and dev/<card> (a disk image
+ * file).
  */
 #define _GNU_SOURCE
 #include <ctype.h>
@@ -49,15 +74,21 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 
 #include "monocypher-ed25519.h"
 #include "sha256.h"
@@ -81,6 +112,19 @@
 #define TRIAL_TRIES "1"
 #define CARD_NAME "CARD    TXT"	/* BOOT/card.txt as an 8.3 directory entry */
 #define FAT_ROOT_MAX_CLUSTERS 4096u	/* a root directory longer than this is not BOOT's */
+#define INDEX_MAX 16384			/* the index file's size limit */
+#define INDEX_MAGIC "PPINDEX 1\n"
+#define INDEX_NAME "paperplane.index"
+#define URL_MAX 512
+#define CURL "/usr/bin/curl"
+#define CA_BUNDLE "/etc/ssl/certs/ca-certificates.crt"
+#define SPACE_MARGIN (1u << 20)		/* free space kept on GAMES beyond the download */
+#define TICK_NS 25000000L		/* how often a running download program is looked at */
+#define PROGRESS_TICKS 10		/* the partial file's size is read every 10 ticks (250 ms) */
+#define ATTEMPTS 3			/* downloads per run, while each one adds bytes */
+#define CURL_WRITE_ERROR 23		/* curl's exit codes (curl's libcurl-errors) */
+#define CURL_RANGE_ERROR 33
+#define CURL_TOO_LARGE 63
 
 /* ext4 superblock fields (at 1024 bytes into the slot) */
 #define SB_OFFSET 1024u
@@ -91,8 +135,13 @@
 #define EXT4_MAGIC 0xEF53u
 #define RO_COMPAT_METADATA_CSUM 0x400u
 
-enum result { RES_OK, RES_NONE, RES_INVALID, RES_DEVICE, RES_FAILED };
-static const char *const result_word[] = {"ok", "none", "invalid", "device", "failed"};
+enum result {
+	RES_OK, RES_NONE, RES_INVALID, RES_DEVICE, RES_FAILED, RES_REFLASH, RES_CONNECT, RES_NOSPACE,
+	RES_CURRENT,
+};
+static const char *const result_word[] = {
+	"ok", "none", "invalid", "device", "failed", "reflash", "connect", "nospace", "current",
+};
 
 static const char *root_prefix = "";
 
@@ -118,6 +167,7 @@ struct facts {
 	uint64_t seq;
 	char device[VALUE_MAX + 1];
 	char chip[VALUE_MAX + 1];
+	char url[URL_MAX];		/* UPDATE_URL, empty when not set */
 	int card_ok;
 	char layout[VALUE_MAX + 1];
 	char caps[VALUE_MAX + 1];
@@ -128,7 +178,8 @@ struct facts {
 
 #ifdef PPUPDATE_TEST_HOOKS
 /* Host tests only: PPUPDATE_TEST_CUT=N ends the program at the Nth write boundary, as a power
- * cut there would; the boundaries passed are counted on stderr at a normal end. */
+ * cut there would; the boundaries passed are counted on stderr at a normal end.
+ * PPUPDATE_TEST_FREE=N replaces GAMES' free space in bytes. */
 static long cut_at, boundaries;
 static void boundary(void)
 {
@@ -339,6 +390,8 @@ static void load_release(struct facts *f)
 		msg("%s: %s", path, "VERSION, SEQUENCE, DEVICE or CHIP missing or not valid");
 		return;
 	}
+	if (kv_get(text, "UPDATE_URL", f->url, sizeof f->url))
+		f->url[0] = 0;
 	f->release_ok = 1;
 }
 
@@ -703,21 +756,14 @@ static enum result read_header(int fd, const char *name, struct manifest *m)
 	return RES_OK;
 }
 
-/* Whether the update is for this device and card: RES_OK or RES_DEVICE. */
-static enum result for_this_device(const struct manifest *m, const struct facts *f, const char *name,
-				   int need_card)
+/* Whether the card takes a system of this layout and loader capabilities: RES_OK or RES_REFLASH. */
+static enum result card_takes(const struct facts *f, const char *layout, const char *loader, const char *name)
 {
-	const char *p = m->loader;
+	const char *p = loader;
 
-	if (!f->release_ok || !in_list(m->devices, f->device) || strcmp(m->chip, f->chip)) {
-		msg("%s: %s", name, "for another device");
-		return RES_DEVICE;
-	}
-	if (!need_card)
-		return RES_OK;
-	if (!f->card_ok || strcmp(m->layout, f->layout)) {
+	if (!f->card_ok || strcmp(layout, f->layout)) {
 		msg("%s: %s", name, "for another card layout");
-		return RES_DEVICE;
+		return RES_REFLASH;
 	}
 	while (*p) {
 		char cap[VALUE_MAX + 1];
@@ -728,13 +774,26 @@ static enum result for_this_device(const struct manifest *m, const struct facts 
 		cap[len] = 0;
 		if (!in_list(f->caps, cap)) {
 			msg("%s: the card's loader lacks %s", name, cap);
-			return RES_DEVICE;
+			return RES_REFLASH;
 		}
 		if (!end)
 			break;
 		p = end + 1;
 	}
 	return RES_OK;
+}
+
+/* Whether the update is for this device (RES_DEVICE when not) and its card (RES_REFLASH when not). */
+static enum result for_this_device(const struct manifest *m, const struct facts *f, const char *name,
+				   int need_card)
+{
+	if (!f->release_ok || !in_list(m->devices, f->device) || strcmp(m->chip, f->chip)) {
+		msg("%s: %s", name, "for another device");
+		return RES_DEVICE;
+	}
+	if (!need_card)
+		return RES_OK;
+	return card_takes(f, m->layout, m->loader, name);
 }
 
 /* ------------------------------------------------------------------------------- the card --- */
@@ -744,7 +803,7 @@ struct part {
 	uint32_t start, sectors;
 };
 
-/* The target slot's MBR entry, checked: RES_OK, RES_DEVICE (too small for the system) or RES_FAILED. */
+/* The target slot's MBR entry, checked: RES_OK, RES_REFLASH (too small for the system) or RES_FAILED. */
 static enum result target_part(const struct facts *f, unsigned int target, uint64_t system_bytes,
 			       struct part *t)
 {
@@ -792,7 +851,7 @@ static enum result target_part(const struct facts *f, unsigned int target, uint6
 	}
 	if (system_bytes > (uint64_t)t->sectors * SECTOR) {
 		msg("%s: %s", path, "the other system partition is too small");
-		return RES_DEVICE;
+		return RES_REFLASH;
 	}
 	return RES_OK;
 }
@@ -1310,9 +1369,10 @@ static int cmd_check(const char *arg)
 	struct candidate *list;
 	struct facts f;
 	char best_version[16] = "";
+	enum result r;
 	size_t n, i, best = 0;
 	uint64_t best_seq = 0;
-	int seen_invalid = 0, seen_device = 0;
+	int seen_invalid = 0, seen_device = 0, seen_reflash = 0, seen_current = 0;
 
 	if (games_dir(games, arg) || list_candidates(games, &list, &n) || !n) {
 		printf("none\n");
@@ -1325,7 +1385,6 @@ static int cmd_check(const char *arg)
 	for (i = 0; i < n; i++) {
 		struct manifest m;
 		struct part t;
-		enum result r;
 		int fd = open(list[i].path, O_RDONLY | O_CLOEXEC);
 
 		if (fd < 0) {
@@ -1337,15 +1396,19 @@ static int cmd_check(const char *arg)
 		if (r == RES_OK)
 			r = for_this_device(&m, &f, list[i].path, 1);
 		if (r == RES_OK && !f.disk_ok)
-			r = RES_DEVICE;
+			r = RES_REFLASH;
+		/* a card whose other slot is missing, overlapping or too small takes no update */
 		if (r == RES_OK && target_part(&f, f.running == 2 ? 4 : 2, m.system_bytes, &t) != RES_OK)
-			r = RES_DEVICE;
+			r = RES_REFLASH;
 		if (r == RES_INVALID)
 			seen_invalid = 1;
 		else if (r == RES_DEVICE)
 			seen_device = 1;
-		else if (m.seq > f.seq && (m.seq > best_seq || (m.seq == best_seq &&
-							       strcmp(list[i].name, list[best].name) > 0))) {
+		else if (r == RES_REFLASH)
+			seen_reflash = 1;
+		else if (m.seq <= f.seq)
+			seen_current = 1;
+		else if (m.seq > best_seq || (m.seq == best_seq && strcmp(list[i].name, list[best].name) > 0)) {
 			best = i;
 			best_seq = m.seq;
 			strcpy(best_version, m.version);
@@ -1357,8 +1420,11 @@ static int cmd_check(const char *arg)
 		return 0;
 	}
 	free(list);
-	printf("%s\n", seen_invalid ? "invalid" : seen_device ? "device" : "none");
-	return seen_invalid || seen_device ? 2 : 0;
+	/* found > invalid > reflash > device > current > none */
+	r = seen_invalid ? RES_INVALID : seen_reflash ? RES_REFLASH : seen_device ? RES_DEVICE :
+	    seen_current ? RES_CURRENT : RES_NONE;
+	printf("%s\n", result_word[r]);
+	return r == RES_CURRENT || r == RES_NONE ? 0 : 2;
 }
 
 static int cmd_done(const char *arg)
@@ -1409,11 +1475,632 @@ static int cmd_done(const char *arg)
 	return failed ? 3 : 0;
 }
 
+/* ------------------------------------------------------------------------------ online --- */
+
+/* An ASCII letter or digit (the program never sets a locale, but URL rules are ASCII by definition). */
+static int alnum(int c)
+{
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+
+/*
+ * The base URL's form: http(s)://host[:port][/segment]... with a host of letters, digits, dots and
+ * hyphens (starting and ending with a letter or digit), a port 1-65535, path segments of letters,
+ * digits and ._~- that are not empty, "." or "..", and no trailing slash.
+ * Returns 1 for https, 2 for http, 0 when the URL does not have this form.
+ */
+static int url_scheme(const char *u)
+{
+	const char *p, *start;
+	int scheme;
+
+	if (!strncmp(u, "https://", 8)) {
+		scheme = 1;
+		p = u + 8;
+	} else if (!strncmp(u, "http://", 7)) {
+		scheme = 2;
+		p = u + 7;
+	} else {
+		return 0;
+	}
+	for (start = p; alnum(*p) || *p == '.' || *p == '-'; p++)
+		;
+	if (p == start || !alnum(start[0]) || !alnum(p[-1]))
+		return 0;
+	if (*p == ':') {
+		unsigned long port = 0;
+
+		for (start = ++p; *p >= '0' && *p <= '9' && p - start < 5; p++)
+			port = port * 10 + (unsigned long)(*p - '0');
+		if (p == start || *start == '0' || port > 65535)
+			return 0;
+	}
+	while (*p == '/') {
+		size_t len;
+
+		for (start = ++p; alnum(*p) || *p == '.' || *p == '_' || *p == '~' || *p == '-'; p++)
+			;
+		len = (size_t)(p - start);
+		if (!len || (len == 1 && start[0] == '.') || (len == 2 && start[0] == '.' && start[1] == '.'))
+			return 0;
+	}
+	return *p ? 0 : scheme;
+}
+
+/* The base URL from the release facts, or RES_CONNECT (none, not valid, or http on a release). */
+static enum result base_url(const struct facts *f, int *https)
+{
+	int scheme;
+
+	if (!f->release_ok || !f->url[0]) {
+		msg("%s: %s", "/etc/paperplane-release", "no UPDATE_URL");
+		return RES_CONNECT;
+	}
+	scheme = url_scheme(f->url);
+	if (!scheme) {
+		msg("%s: %s", f->url, "UPDATE_URL not valid");
+		return RES_CONNECT;
+	}
+	/* plain http is accepted only on a development build */
+	if (scheme == 2 && strncmp(f->version, "0000.", 5)) {
+		msg("%s: %s", f->url, "http is refused on a release");
+		return RES_CONNECT;
+	}
+	*https = scheme == 1;
+	return RES_OK;
+}
+
+static volatile sig_atomic_t stop_signal;
+
+static void on_stop(int sig)
+{
+	stop_signal = sig;
+}
+
+/* SIGTERM, SIGINT and SIGHUP end the download program, then ppupdate (stop_now). */
+static void catch_stop(void)
+{
+	struct sigaction sa;
+
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = on_stop;
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGINT, &sa, NULL);
+	sigaction(SIGHUP, &sa, NULL);
+}
+
+static void stop_now(void)
+{
+	int sig = stop_signal;
+
+	fflush(stdout);
+	signal(sig, SIG_DFL);
+	raise(sig);
+	_exit(128 + sig);
+}
+
+/* The size of a file in bytes, or -1 when it does not exist or is not a regular file. */
+static int64_t file_size(const char *path)
+{
+	struct stat st;
+
+	if (stat(path, &st) || !S_ISREG(st.st_mode))
+		return -1;
+	return (int64_t)st.st_size;
+}
+
+static int dl_last = -1;
+
+/* Download progress, 0-99 from the partial file's size, printed when it changes. */
+static void dl_progress(int64_t have, uint64_t total)
+{
+	int n = have <= 0 ? 0 : (int)((uint64_t)have * 100 / total);
+
+	if (n > 99)
+		n = 99;
+	if (n != dl_last) {
+		printf("progress %d\n", n);
+		dl_last = n;
+	}
+}
+
+/*
+ * Runs curl with args (NULL-terminated, without the program name) and a fixed environment; stdin and
+ * stdout are /dev/null, stderr is ppupdate's. With watch, the file's size is read every
+ * PROGRESS_TICKS ticks for progress lines, and curl is stopped when the file grows past total.
+ * Returns curl's exit code, -1 when it could not run or was ended by a signal, -2 when ppupdate was
+ * asked to stop (curl ended).
+ */
+static int run_curl(const char *const *args, const char *watch, uint64_t total)
+{
+	char path[PATH_MAX_LEN];
+	char *argv[32], *envp[] = {"PATH=/usr/bin:/bin", "LC_ALL=C", NULL};
+	pid_t pid, parent = getpid();
+	size_t i;
+	unsigned int tick;
+	int status;
+
+	path_of(path, CURL);
+	argv[0] = "curl";
+	for (i = 0; args[i] && i + 2 < sizeof argv / sizeof argv[0]; i++)
+		argv[i + 1] = (char *)args[i];
+	argv[i + 1] = NULL;
+	fflush(stdout);
+	fflush(stderr);
+	pid = fork();
+	if (pid < 0)
+		return -1;
+	if (!pid) {
+		int null = open("/dev/null", O_RDWR);
+
+#ifdef __linux__
+		/* curl ends with ppupdate, even when ppupdate is killed */
+		prctl(PR_SET_PDEATHSIG, SIGTERM);
+		if (getppid() != parent)
+			_exit(127);
+#else
+		(void)parent;
+#endif
+		if (null < 0 || dup2(null, 0) < 0 || dup2(null, 1) < 0)
+			_exit(127);
+		execve(path, argv, envp);
+		_exit(127);
+	}
+	for (tick = 0;; tick++) {
+		struct timespec ts = {0, TICK_NS};
+		pid_t w = waitpid(pid, &status, WNOHANG);
+		int64_t have = -1;
+
+		if (w == pid)
+			break;
+		if (w < 0 && errno != EINTR)
+			return -1;
+		if (watch && tick % PROGRESS_TICKS == 0) {
+			have = file_size(watch);
+			if (have <= (int64_t)total)
+				dl_progress(have, total);
+		}
+		if (stop_signal || have > (int64_t)total) {
+			kill(pid, SIGTERM);
+			while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+				;
+			return stop_signal ? -2 : -1;
+		}
+		nanosleep(&ts, NULL);
+	}
+	if (stop_signal)
+		return -2;
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+struct index {
+	char version[16];
+	uint64_t seq;
+	char layout[VALUE_MAX + 1];
+	char loader[VALUE_MAX + 1];
+	int found;			/* a file line for this device */
+	char name[NAME_MAX_LEN];
+	uint64_t bytes;
+	uint8_t sha[32];
+};
+
+/* The next line of the index (without its newline) into out; the line after it, or NULL. */
+static const char *index_line(const char *p, char *out, size_t size)
+{
+	const char *end = strchr(p, '\n');
+	size_t len;
+
+	if (!end)
+		return NULL;
+	len = (size_t)(end - p);
+	if (len >= size)
+		return NULL;
+	memcpy(out, p, len);
+	out[len] = 0;
+	return end + 1;
+}
+
+/* key=value on one line: the value, or NULL when the key differs or the value is empty or too long. */
+static const char *line_value(const char *line, const char *key)
+{
+	size_t klen = strlen(key), vlen;
+
+	if (strncmp(line, key, klen) || line[klen] != '=')
+		return NULL;
+	vlen = strlen(line + klen + 1);
+	return vlen && vlen <= VALUE_MAX ? line + klen + 1 : NULL;
+}
+
+/*
+ * The index text (len bytes, NUL-terminated): its form, then the key, then the signature, then the
+ * values; the file line for device kept. RES_OK or RES_INVALID.
+ */
+static enum result parse_index(const char *text, size_t len, const char *device, struct index *x)
+{
+	static const char *const keys[] = {"format", "version", "sequence", "layout", "loader"};
+	char line[512], values[5][VALUE_MAX + 1], prev[VALUE_MAX + 1] = "";
+	const char *p = text, *v, *c;
+	uint8_t pub[32], sig[64];
+	uint64_t check;
+	size_t i, files = 0, signed_len;
+
+	memset(x, 0, sizeof *x);
+	if (strlen(text) != len || strncmp(text, INDEX_MAGIC, strlen(INDEX_MAGIC)))
+		goto bad;
+	p += strlen(INDEX_MAGIC);
+	for (i = 0; i < 5; i++) {
+		p = index_line(p, line, sizeof line);
+		if (!p || !(v = line_value(line, keys[i])))
+			goto bad;
+		for (c = v; *c; c++)
+			if (*c <= ' ' || *c > '~')
+				goto bad;
+		strcpy(values[i], v);
+	}
+	if (strcmp(values[0], "1") || strlen(values[1]) >= sizeof x->version || version_seq(values[1], &check) ||
+	    parse_u64(values[2], &x->seq) || check != x->seq || valid_list(values[3]) || strchr(values[3], ',') ||
+	    valid_list(values[4]))
+		goto bad;
+	strcpy(x->version, values[1]);
+	strcpy(x->layout, values[3]);
+	strcpy(x->loader, values[4]);
+	/* file=<device> <name> <bytes> <sha256>, sorted by device, each device once */
+	for (;;) {
+		char dev[VALUE_MAX + 1], name[NAME_MAX_LEN], want[512], num[24], hex[65];
+		const char *next = index_line(p, line, sizeof line);
+		uint64_t bytes;
+		uint8_t sha[32];
+
+		if (!next || strncmp(line, "file=", 5))
+			break;
+		if (sscanf(line + 5, "%200[a-z0-9_-] %255[a-z0-9_.-] %23[0-9] %64[0-9a-f]", dev, name, num, hex) != 4 ||
+		    strlen(hex) != 64 || hex_decode(hex, 32, sha) || parse_u64(num, &bytes) || !bytes)
+			goto bad;
+		/* exactly one space between the fields, and the name this device's file must have */
+		if (snprintf(want, sizeof want, "%s %s %s %s", dev, name, num, hex) >= (int)sizeof want ||
+		    strcmp(want, line + 5) || strcmp(prev, dev) >= 0)
+			goto bad;
+		if (snprintf(want, sizeof want, "paperplane-%s-%s.update", dev, x->version) >= (int)sizeof want ||
+		    strcmp(name, want))
+			goto bad;
+		strcpy(prev, dev);
+		files++;
+		if (!strcmp(dev, device)) {
+			x->found = 1;
+			strcpy(x->name, name);
+			x->bytes = bytes;
+			memcpy(x->sha, sha, 32);
+		}
+		p = next;
+	}
+	if (!files)
+		goto bad;
+	signed_len = (size_t)(p - text);
+	/* sig=<64 hex> <128 hex>\n\n and the end of the file */
+	if (strncmp(p, "sig=", 4) || strlen(p) != 4 + 64 + 1 + 128 + 2 || p[4 + 64] != ' ' ||
+	    p[4 + 64 + 1 + 128] != '\n' || p[4 + 64 + 1 + 128 + 1] != '\n' || hex_decode(p + 4, 32, pub) ||
+	    hex_decode(p + 4 + 64 + 1, 64, sig))
+		goto bad;
+	if (!trusted(pub)) {
+		msg("%s: %s", INDEX_NAME, "signed with a key this system does not trust");
+		return RES_INVALID;
+	}
+	if (crypto_ed25519_check(sig, pub, (const uint8_t *)text, signed_len)) {
+		msg("%s: %s", INDEX_NAME, "signature not valid");
+		return RES_INVALID;
+	}
+	return RES_OK;
+bad:
+	msg("%s: %s", INDEX_NAME, "not a valid index");
+	return RES_INVALID;
+}
+
+/*
+ * Fetches the index into a private folder under /run, reads it and removes it, then parses and
+ * verifies it: RES_OK, RES_CONNECT or RES_INVALID. Ends ppupdate when asked to stop.
+ */
+static enum result fetch_index(const struct facts *f, struct index *x)
+{
+	char dir[PATH_MAX_LEN], file[PATH_MAX_LEN], ca[PATH_MAX_LEN], url[URL_MAX + 32];
+	char *text;
+	const char *proto;
+	enum result r = RES_CONNECT;
+	int https, rc, fd;
+	ssize_t n = -1;
+
+	if (base_url(f, &https) != RES_OK)
+		return RES_CONNECT;
+	proto = https ? "=https" : "=http";
+	snprintf(url, sizeof url, "%s/%s", f->url, INDEX_NAME);	/* fits: f->url is shorter than URL_MAX */
+	path_of(ca, CA_BUNDLE);
+	path_of(dir, "/run/ppupdate-XXXXXX");
+	if (!dir[0] || !ca[0] || !mkdtemp(dir)) {
+		msg("%s: %s", "/run", strerror(errno));
+		return RES_FAILED;
+	}
+	if (snprintf(file, sizeof file, "%s/%s", dir, INDEX_NAME) >= (int)sizeof file) {
+		rmdir(dir);
+		return RES_FAILED;
+	}
+	{
+		const char *args[] = {
+			"-q", "-sS", "-f", "-L", "--max-redirs", "5", "--proto", proto, "--proto-redir", proto,
+			"--cacert", ca, "--connect-timeout", "15", "--max-time", "60", "--max-filesize", "16384",
+			"-o", file, url, NULL,
+		};
+
+		rc = run_curl(args, NULL, 0);
+	}
+	text = malloc(INDEX_MAX + 2);
+	fd = rc == 0 && text ? open(file, O_RDONLY | O_CLOEXEC) : -1;
+	if (fd >= 0) {
+		n = read(fd, text, INDEX_MAX + 1);
+		close(fd);
+	}
+	unlink(file);
+	rmdir(dir);
+	if (rc == -2)
+		stop_now();
+	if (rc == CURL_TOO_LARGE || (n > INDEX_MAX)) {
+		msg("%s: %s", url, "larger than an index");
+		r = RES_INVALID;
+	} else if (rc) {
+		msg("%s: download ended with %s", url, rc < 0 ? "a signal" : "an error");
+	} else if (n < 0 || !text) {
+		msg("%s: %s", file, "not readable");
+		r = RES_FAILED;
+	} else {
+		text[n] = 0;
+		r = parse_index(text, (size_t)n, f->device, x);
+	}
+	free(text);
+	return r;
+}
+
+/* The facts online and download need; the index fetched and checked against them. */
+static enum result online_state(struct facts *f, struct index *x)
+{
+	enum result r;
+
+	memset(f, 0, sizeof *f);
+	load_release(f);
+	if (!f->release_ok)
+		return RES_CONNECT;
+	r = fetch_index(f, x);
+	if (r != RES_OK)
+		return r;
+	if (!x->found || x->seq <= f->seq)
+		return RES_CURRENT;
+	load_cmdline(f);
+	load_card(f);
+	return card_takes(f, x->layout, x->loader, INDEX_NAME);
+}
+
+static int cmd_online(void)
+{
+	struct facts f;
+	struct index x;
+	enum result r;
+
+	catch_stop();
+	r = online_state(&f, &x);
+	if (r == RES_OK) {
+		printf("available %s %" PRIu64 "\n", x.version, x.bytes);
+		return 0;
+	}
+	if (r == RES_CURRENT) {
+		printf("current\n");
+		return 0;
+	}
+	if (r == RES_FAILED)
+		r = RES_CONNECT;	/* online writes nothing the user keeps: a local error is a failed check */
+	printf("error %s\n", result_word[r]);
+	return 2;
+}
+
+/* The file's SHA-256 equals sha (and the file holds bytes bytes): 0; -1 when not, -2 on a read error. */
+static int file_matches(const char *path, uint64_t bytes, const uint8_t sha[32])
+{
+	struct sha256 h;
+	uint8_t *buf = malloc(IN_CHUNK), digest[32];
+	uint64_t done = 0;
+	int fd = open(path, O_RDONLY | O_CLOEXEC), r = -2;
+
+	if (fd < 0 || !buf)
+		goto out;
+	sha256_init(&h);
+	for (;;) {
+		ssize_t n = read(fd, buf, IN_CHUNK);
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0)
+			goto out;
+		if (!n)
+			break;
+		sha256_update(&h, buf, (size_t)n);
+		done += (uint64_t)n;
+	}
+	sha256_final(&h, digest);
+	r = done == bytes && !memcmp(digest, sha, 32) ? 0 : -1;
+out:
+	if (fd >= 0)
+		close(fd);
+	free(buf);
+	return r;
+}
+
+/* GAMES' free space in bytes. */
+static uint64_t free_bytes(const char *games)
+{
+	struct statvfs sv;
+
+#ifdef PPUPDATE_TEST_HOOKS
+	if (getenv("PPUPDATE_TEST_FREE"))
+		return strtoull(getenv("PPUPDATE_TEST_FREE"), NULL, 10);
+#endif
+	if (statvfs(games, &sv))
+		return 0;
+	return (uint64_t)sv.f_bavail * sv.f_frsize;
+}
+
+/* Removes the partial downloads in dir other than keep (a name). */
+static void remove_other_partials(const char *dir, const char *keep)
+{
+	struct dirent *d;
+	DIR *dh = opendir(dir);
+	size_t len;
+
+	if (!dh)
+		return;
+	while ((d = readdir(dh))) {
+		len = strlen(d->d_name);
+		if (strncmp(d->d_name, ".partial-paperplane-", 20) || len < 28 || strcmp(d->d_name + len - 7, ".update") ||
+		    !strcmp(d->d_name, keep))
+			continue;
+		if (unlinkat(dirfd(dh), d->d_name, 0))
+			msg("%s: %s", d->d_name, strerror(errno));
+	}
+	closedir(dh);
+}
+
+static int fsync_path(const char *path, int flags)
+{
+	int fd = open(path, flags | O_CLOEXEC), r;
+
+	if (fd < 0)
+		return -1;
+	r = fsync(fd);
+	close(fd);
+	return r;
+}
+
+static int download_end(enum result r, const char *path)
+{
+	if (r == RES_OK) {
+		printf("done %s\n", path);
+		return 0;
+	}
+	if (r == RES_CURRENT) {
+		printf("current\n");
+		return 0;
+	}
+	printf("error %s\n", result_word[r]);
+	return r == RES_FAILED ? 3 : 2;
+}
+
+static int cmd_download(const char *arg)
+{
+	char games[GAMES_MAX], dir[GAMES_MAX + 8], final[PATH_MAX_LEN], partial[PATH_MAX_LEN],
+	     pname[NAME_MAX_LEN + 16], ca[PATH_MAX_LEN], url[URL_MAX + NAME_MAX_LEN + 2];
+	struct facts f;
+	struct index x;
+	enum result r;
+	int64_t have;
+	int https = 1, attempt, rc = -1, restarted = 0;
+
+	catch_stop();
+	if (games_dir(games, arg))
+		return download_end(RES_FAILED, NULL);
+	r = online_state(&f, &x);
+	if (r != RES_OK)
+		return download_end(r, NULL);
+	/* GAMES_DIR is shorter than GAMES_MAX and a name than NAME_MAX_LEN: every path fits */
+	snprintf(dir, sizeof dir, "%s/Update", games);
+	if (snprintf(final, sizeof final, "%s/%s", dir, x.name) >= (int)sizeof final ||
+	    snprintf(pname, sizeof pname, ".partial-%s", x.name) >= (int)sizeof pname ||
+	    snprintf(partial, sizeof partial, "%s/%s", dir, pname) >= (int)sizeof partial)
+		return download_end(RES_FAILED, NULL);
+	if (mkdir(dir, 0755) && errno != EEXIST) {
+		msg("%s: %s", dir, strerror(errno));
+		return download_end(RES_FAILED, NULL);
+	}
+	/* already downloaded: nothing to fetch */
+	if (file_size(final) == (int64_t)x.bytes && !file_matches(final, x.bytes, x.sha))
+		return download_end(RES_OK, final);
+	remove_other_partials(dir, pname);
+	have = file_size(partial);
+	if (have > (int64_t)x.bytes) {
+		unlink(partial);
+		have = -1;
+	}
+	if (have < 0)
+		have = 0;
+	if (free_bytes(games) < x.bytes - (uint64_t)have + SPACE_MARGIN) {
+		msg("%s: %s", games, "not enough free space");
+		return download_end(RES_NOSPACE, NULL);
+	}
+	base_url(&f, &https);
+	if (snprintf(url, sizeof url, "%s/%s", f.url, x.name) >= (int)sizeof url)
+		return download_end(RES_FAILED, NULL);
+	path_of(ca, CA_BUNDLE);
+	dl_progress(have, x.bytes);
+	for (attempt = 0; attempt < ATTEMPTS; attempt++) {
+		const char *proto = https ? "=https" : "=http";
+		const char *args[] = {
+			"-q", "-sS", "-f", "-L", "--max-redirs", "5", "--proto", proto, "--proto-redir", proto,
+			"--cacert", ca, "--connect-timeout", "15", "--speed-limit", "1024", "--speed-time", "20",
+			"-C", "-", "-o", partial, url, NULL,
+		};
+		int64_t before = file_size(partial);
+
+		if (before == (int64_t)x.bytes) {
+			rc = 0;	/* complete: a resume from its end would be refused by the server */
+			break;
+		}
+		rc = run_curl(args, partial, x.bytes);
+		if (rc == -2)
+			stop_now();
+		if (file_size(partial) > (int64_t)x.bytes) {
+			msg("%s: %s", url, "larger than the index says");
+			unlink(partial);
+			return download_end(RES_INVALID, NULL);
+		}
+		if (!rc || rc == CURL_WRITE_ERROR)
+			break;
+		if (rc == CURL_RANGE_ERROR && !restarted) {
+			/* the server does not resume: start once more from the beginning */
+			msg("%s: %s", url, "no resume; starting again");
+			unlink(partial);
+			restarted = 1;
+			continue;
+		}
+		msg("%s: download ended with %s", url, rc < 0 ? "a signal" : "an error");
+		if (file_size(partial) <= before)
+			break;
+	}
+	if (rc == CURL_WRITE_ERROR) {
+		msg("%s: %s", partial, "not writable");
+		return download_end(RES_FAILED, NULL);
+	}
+	if (rc)
+		return download_end(RES_CONNECT, NULL);	/* the partial stays: the next download resumes it */
+	rc = file_matches(partial, x.bytes, x.sha);
+	if (rc == -2) {
+		msg("%s: %s", partial, strerror(errno));
+		return download_end(RES_FAILED, NULL);
+	}
+	if (rc) {
+		msg("%s: %s", partial, "size or SHA-256 is not the index's");
+		unlink(partial);
+		return download_end(RES_INVALID, NULL);
+	}
+	if (fsync_path(partial, O_RDONLY) || rename(partial, final) || fsync_path(dir, O_RDONLY | O_DIRECTORY)) {
+		msg("%s: %s", final, strerror(errno));
+		return download_end(RES_FAILED, NULL);
+	}
+	printf("progress 100\n");
+	return download_end(RES_OK, final);
+}
+
 static int usage(void)
 {
 	fprintf(stderr, "usage: ppupdate check [GAMES_DIR]\n"
 			"       ppupdate install PATH\n"
-			"       ppupdate done [GAMES_DIR]\n");
+			"       ppupdate done [GAMES_DIR]\n"
+			"       ppupdate online [GAMES_DIR]\n"
+			"       ppupdate download [GAMES_DIR]\n");
 	return 1;
 }
 
@@ -1435,5 +2122,9 @@ int main(int argc, char **argv)
 		return cmd_install(argv[2]);
 	if (!strcmp(cmd, "done") && argc <= 3)
 		return cmd_done(argc == 3 ? argv[2] : NULL);
+	if (!strcmp(cmd, "online") && argc <= 3)
+		return cmd_online();
+	if (!strcmp(cmd, "download") && argc <= 3)
+		return cmd_download(argc == 3 ? argv[2] : NULL);
 	return usage();
 }

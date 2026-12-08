@@ -16,12 +16,13 @@ are checked against each other. Keys are made here; no other key is read.
 
 Checks: SHA-256 against FIPS 180-4's examples and hashlib; a good install (the slot written and read back, its label,
 the record a trial of the other slot with one try as ppbootctl decodes it, every other byte of the card and every
-file on BOOT and GAMES unchanged); every refusal (signature, key, unsigned, payload, device, chip, layout, loader,
-slot size, versions, record states, a mounted slot) writes nothing or leaves the record as it was; card.txt read
-from BOOT's FAT32 without a mount, and every malformed BOOT (no file, a deleted entry, a long name only, a corrupt
-boot sector, a broken cluster chain, entry 1 not FAT) gives "device"; a cut at every
-write leaves the record naming the running system and the next install works; check's choice among several files;
-done removes only the installed version's file; the device build has no test hook.
+file on BOOT and GAMES unchanged); every refusal (signature, key, unsigned, payload, device and chip ("device"),
+layout, loader and slot size ("reflash"), versions, record states, a mounted slot) writes nothing or leaves the
+record as it was; card.txt read from BOOT's FAT32 without a mount, and every malformed BOOT (no file, a deleted
+entry, a long name only, a corrupt boot sector, a broken cluster chain, entry 1 not FAT) gives "reflash"; a cut at
+every write leaves the record naming the running system and the next install works; check's choice among several
+files and the order of its results (found, invalid, reflash, device, current, none); done removes only the installed
+version's file; the device build has no test hook.
 
 Skipped without a C compiler or mtools, or when the pinned archives are neither in the download cache nor downloadable.
 Host only, standard library only. Writes only its scratch folder (removed afterwards); no bytecode.
@@ -61,6 +62,7 @@ CMDLINE = "console=ttyS0 root=/dev/mmcblk0p2 rootwait init=/init\n"
 DEVICE, CHIP = "rg-sp", "h700"
 RUNNING = "2026.12.1"
 HOOK_WORD = b"PPUPDATE_TEST_CUT"
+FREE_HOOK_WORD = b"PPUPDATE_TEST_FREE"
 CARD = "LAYOUT=1\nLOADER=m3h\nLOADER_CAPS=ppslot\n"
 
 
@@ -175,7 +177,10 @@ def find_tool_or_none(name):
 
 @unittest.skipUnless(compiler(), "no C compiler")
 @unittest.skipUnless(all(find_tool_or_none(n) for n in ("mformat", "mcopy", "mmd")), "no mtools")
-class Installer(unittest.TestCase):
+class Card(unittest.TestCase):
+    """The programs built once, and a fresh device folder with its card for each test (no tests of its own; also
+    used by tests/unit/test_update_online.py)."""
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="ppupdate-test-")
@@ -235,9 +240,10 @@ class Installer(unittest.TestCase):
             fh.write(data)
         return path
 
-    def release(self, version: str, device=DEVICE, chip=CHIP) -> None:
+    def release(self, version: str, device=DEVICE, chip=CHIP, url=None) -> None:
         self.write("etc/paperplane-release", f"VERSION={version}\nSEQUENCE={make_update.version_sequence(version)}\n"
-                                             f"DEVICE={device}\nCHIP={chip}\nLAYOUT=1\nLOADER=ppslot\n")
+                                             f"DEVICE={device}\nCHIP={chip}\nLAYOUT=1\nLOADER=ppslot\n"
+                                             + (f"UPDATE_URL={url}\n" if url is not None else ""))
 
     def card_txt(self, text, fillers: int = 0) -> None:
         """BOOT (MBR entry 1) rebuilt as the image builder makes it (common.build_fat, FAT32, one-sector clusters
@@ -355,9 +361,13 @@ class Installer(unittest.TestCase):
         p = self.install(os.path.join(self.root, "mnt/games/Update", f"paperplane-{DEVICE}-x.update"))
         self.assertEqual(p.stdout, f"error {word}\n", p.stderr)
         self.assertEqual(p.returncode, 3 if word == "failed" else 2)
+        if (check_word or word) in ("none", "current"):
+            self.assertEqual(self.run_tool("check", os.path.join(self.root, "mnt/games")).returncode, 0)
         self.assertEqual(before, self.snapshot())
         self.assertEqual(rec, self.record())
 
+
+class Installer(Card):
     # ---- SHA-256
 
     def test_sha256_examples_and_hashlib(self):
@@ -494,16 +504,16 @@ class Installer(unittest.TestCase):
         self.assert_refused(update_file(self.seed, self.system, chip="rk3326"), "device")
 
     def test_layout_mismatch(self):
-        self.assert_refused(update_file(self.seed, self.system, layout="2"), "device")
+        self.assert_refused(update_file(self.seed, self.system, layout="2"), "reflash")
 
     def test_loader_lacks_a_capability(self):
-        self.assert_refused(update_file(self.seed, self.system, loader="ppslot,ppother"), "device")
+        self.assert_refused(update_file(self.seed, self.system, loader="ppslot,ppother"), "reflash")
 
     def test_card_txt_missing_or_other(self):
         self.card_txt(None)
-        self.assert_refused(self.good, "device")
+        self.assert_refused(self.good, "reflash")
         self.card_txt("LAYOUT=1\nLOADER=m3g\nLOADER_CAPS=\n")
-        self.assert_refused(self.good, "device")
+        self.assert_refused(self.good, "reflash")
         self.card_txt("LAYOUT=1\r\nLOADER=m3h\r\nLOADER_CAPS=ppslot\r\n")  # edited on Windows: still read
         path = os.path.join(self.root, "mnt/games/Update", f"paperplane-{DEVICE}-x.update")
         self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
@@ -524,12 +534,12 @@ class Installer(unittest.TestCase):
 
     def test_card_txt_deleted(self):
         self.poke(self.card_entry(), b"\xe5")
-        self.assert_refused(self.good, "device")
+        self.assert_refused(self.good, "reflash")
 
     def test_card_txt_long_name_only(self):
         # the long name says card.txt, the 8.3 name does not: only the 8.3 name counts
         self.poke(self.card_entry(), b"CARD~1  TXT")
-        self.assert_refused(self.good, "device")
+        self.assert_refused(self.good, "reflash")
 
     def test_card_txt_lower_case_short_name(self):
         entry = self.card_entry()
@@ -544,7 +554,7 @@ class Installer(unittest.TestCase):
             with self.subTest(name=name):
                 self.make_disk()
                 self.poke(P1 * SECTOR + offset, data)
-                self.assert_refused(self.good, "device")
+                self.assert_refused(self.good, "reflash")
 
     def test_card_txt_chain_broken(self):
         self.card_txt("# " + "x" * 1200 + "\n" + CARD)
@@ -559,20 +569,21 @@ class Installer(unittest.TestCase):
         for name, value in (("loop", first), ("free", 0), ("past the end", 0x0FFFFFF0), ("bad", 0x0FFFFFF7)):
             with self.subTest(name=name):
                 self.poke(fat + first * 4, struct.pack("<I", value))
-                self.assert_refused(self.good, "device")
+                self.assert_refused(self.good, "reflash")
 
     def test_mbr_entry_1_not_fat(self):
         self.poke(446 + 4, b"\x83")
-        self.assert_refused(self.good, "device")
+        self.assert_refused(self.good, "reflash")
 
     def test_slot_too_small(self):
         self.make_disk(p4_sectors=(SYSTEM_BYTES // SECTOR) - 8)
-        self.assert_refused(self.good, "device")
+        self.assert_refused(self.good, "reflash")
 
     def test_older_and_same_version(self):
         for version in ("2026.12.1", "2026.11.9", "0000.00.5"):
             with self.subTest(version=version):
-                self.assert_refused(update_file(self.seed, self.system, version=version), "none")
+                self.assert_refused(update_file(self.seed, self.system, version=version), "none",
+                                    check_word="current")
 
     def test_dev_build_takes_a_newer_dev_file(self):
         self.release("0000.00.1")
@@ -596,7 +607,7 @@ class Installer(unittest.TestCase):
 
     def test_no_root_on_the_command_line(self):
         self.write("proc/cmdline", "console=ttyS0 rootwait\n")
-        self.assert_refused(self.good, "device")
+        self.assert_refused(self.good, "reflash")
 
     def test_missing_file(self):
         p = self.install(os.path.join(self.root, "mnt/games/Update/none.update"))
@@ -659,13 +670,22 @@ class Installer(unittest.TestCase):
         self.put("f.UPDATE", update_file(self.seed, self.system, version="2026.12.9"))
         self.assertEqual(self.check(), f"found 2027.01.1 {newest}\n")
 
-    def test_check_reports_invalid_before_device(self):
-        self.put("a.update", update_file(self.seed, self.system, devices="rg34xx"))
-        self.assertEqual(self.check(), "device\n")
-        self.put("b.update", b"garbage")
-        self.assertEqual(self.check(), "invalid\n")
-        self.put("c.update", update_file(self.seed, self.system, version="2026.12.1"))  # running: none
-        self.assertEqual(self.check(), "invalid\n")
+    def test_check_order_of_results(self):
+        # found > invalid > reflash > device > current > none
+        steps = (
+            ("a.update", update_file(self.seed, self.system, version="2026.12.1"), "current"),  # the running version
+            ("b.update", update_file(self.seed, self.system, devices="rg34xx"), "device"),
+            ("c.update", update_file(self.seed, self.system, layout="2"), "reflash"),
+            ("d.update", b"garbage", "invalid"),
+            ("e.update", self.good, "found"),
+        )
+        self.assertEqual(self.check(), "none\n")
+        for name, data, word in steps:
+            with self.subTest(word=word):
+                self.put(name, data)
+                p = self.run_tool("check", os.path.join(self.root, "mnt/games"))
+                self.assertEqual(p.stdout.split()[0], word)
+                self.assertEqual(p.returncode, 0 if word in ("found", "current", "none") else 2)
 
     # ---- done
 
@@ -698,9 +718,13 @@ class Installer(unittest.TestCase):
 
     def test_device_build_has_no_test_hook(self):
         with open(self.device_tool, "rb") as fh:
-            self.assertNotIn(HOOK_WORD, fh.read())
+            data = fh.read()
+            self.assertNotIn(HOOK_WORD, data)
+            self.assertNotIn(FREE_HOOK_WORD, data)
         with open(self.tool, "rb") as fh:
-            self.assertIn(HOOK_WORD, fh.read())
+            data = fh.read()
+            self.assertIn(HOOK_WORD, data)
+            self.assertIn(FREE_HOOK_WORD, data)
         path = self.put("a.update", self.good)
         p = self.install(path, tool=self.device_tool, cut=1)
         self.assertEqual(p.stdout.splitlines()[-1], "ready", p.stderr)
