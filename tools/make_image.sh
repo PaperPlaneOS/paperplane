@@ -7,8 +7,8 @@
 #   tools/make_image.sh [--device NAME] KIND [--rebuild quick|full|none] [--frontend DIR] [--test KIT] [--out DIR] [--verify]
 #
 # --device: a folder of devices/ (a10mini-v4, the default; r36s, rg-sp, rg34xx, rg40xxh, rg35xx-plus, rg35xx-sp,
-# rg40xxv, rgcubexx, rg35xx-h, rg35xx-pro), first or among the options. A device whose default.json names a candidate
-# only builds with --test.
+# rg40xxv, rgcubexx, rg35xx-h, rg35xx-pro, rg34xx-sp), first or among the options. A device whose default.json names a
+# candidate only builds with --test.
 #
 # KIND:
 #   paperplane  the custom menu, from PAPERPLANE_MENU (default ../paperplane-menu beside this one), built for the

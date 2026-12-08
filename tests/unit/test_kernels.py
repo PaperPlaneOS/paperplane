@@ -230,11 +230,11 @@ class Recipes(unittest.TestCase):
                     self.assertEqual(slot["kernel"]["config"], f"chips/{chip}/kernel/linux.config", dev)
         self.assertEqual(sorted(x[2] for x in words("h700") if x[0] == "tree"),
                          ["rg-sp-hdmi-wifi-gpu", "rg34xx-boe-hdmi-wifi-gpu", "rg34xx-hdmi-wifi-gpu",
-                          "rg35xx-h-hdmi-wifi-gpu", "rg35xx-h-rev6-hdmi-wifi-gpu", "rg35xx-plus-hdmi-wifi-gpu",
-                          "rg35xx-plus-rev6-hdmi-wifi-gpu", "rg35xx-pro-hdmi-wifi-gpu", "rg35xx-pro-rev6-hdmi-wifi-gpu",
-                          "rg35xx-sp-hdmi-wifi-gpu", "rg35xx-sp-v2-hdmi-wifi-gpu", "rg40xxh-hdmi-wifi-gpu",
-                          "rg40xxh-v2-hdmi-wifi-gpu", "rg40xxv-hdmi-wifi-gpu", "rg40xxv-v2-hdmi-wifi-gpu",
-                          "rgcubexx-hdmi-wifi-gpu"])
+                          "rg34xx-sp-hdmi-wifi-gpu", "rg34xx-sp-v2-hdmi-wifi-gpu", "rg35xx-h-hdmi-wifi-gpu",
+                          "rg35xx-h-rev6-hdmi-wifi-gpu", "rg35xx-plus-hdmi-wifi-gpu", "rg35xx-plus-rev6-hdmi-wifi-gpu",
+                          "rg35xx-pro-hdmi-wifi-gpu", "rg35xx-pro-rev6-hdmi-wifi-gpu", "rg35xx-sp-hdmi-wifi-gpu",
+                          "rg35xx-sp-v2-hdmi-wifi-gpu", "rg40xxh-hdmi-wifi-gpu", "rg40xxh-v2-hdmi-wifi-gpu",
+                          "rg40xxv-hdmi-wifi-gpu", "rg40xxv-v2-hdmi-wifi-gpu", "rgcubexx-hdmi-wifi-gpu"])
         self.assertEqual([x[1:] for x in words("rk3326") if x[0] == "tree"], [["chip", "r36s-g7"], ["chip", "a10mini-v4-g7"]])
         self.assertEqual(kr.pins_for("rk3326", "g7")["Image"][0],
                          "3b038e757568b0727e9aaacad5c43cc4f01858ab4e395c32635ad4c3529ac66d")

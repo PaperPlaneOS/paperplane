@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * rg34xx-sp-hdmi-wifi-gpu.dtb with the panel table of the revised panel, the revision the stock firmware chooses
+ * when PE6 reads high ("old"; ROCKNIX's "v2 panel") (rg34xx-sp-v2-hdmi-wifi-gpu.dtb):
+ * panels/anbernic,rg34xx-sp-v2-panel.panel (devices/rg34xx-sp/panels/anbernic,rg34xx-sp-v2-panel.json, ROCKNIX's
+ * table, the RG SP's). ROCKNIX's sun50i-h700-anbernic-rg34xx-sp-v2-panel.dts is its RG34XX SP tree with this one
+ * change (and its own rocknix-dt-id). Nothing else changes.
+ */
+
+#include "sun50i-h700-pp-rg34xx-sp-hdmi-wifi-gpu.dts"
+
+&panel {
+	compatible = "anbernic,rg34xx-sp-v2-panel", "panel-mipi-dpi-spi";
+};

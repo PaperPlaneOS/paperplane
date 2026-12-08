@@ -1,0 +1,54 @@
+{
+  "format": 2,
+  "chip": "h700",
+  "name": "Anbernic RG34XX SP",
+  "title": "RG34XX SP",
+  "pins": "manifest/rg34xx-sp-image-inputs.json",
+  "memory": {
+    "vdd_dram_mv": {
+      "lpddr3": 1200,
+      "lpddr4": 1100
+    }
+  },
+  "input": {
+    "joypad": "H700 Gamepad",
+    "gamepad": {
+      "vendor": "0x484b",
+      "product": "0x14df",
+      "buttons": {
+        "leftstick": 317,
+        "rightstick": 318
+      },
+      "axes": {
+        "leftx": 0,
+        "lefty": 1,
+        "rightx": 3,
+        "righty": 4
+      }
+    }
+  },
+  "display": {
+    "backlight_fallback": 80,
+    "width_px": 720,
+    "height_px": 480,
+    "panels": [
+      {
+        "name": "v2",
+        "table": "firmware/panels/anbernic,rg34xx-sp-v2-panel.panel",
+        "tree": "rg34xx-sp-v2-hdmi-wifi-gpu.dtb",
+        "pe6": "high"
+      },
+      {
+        "name": "original",
+        "table": "firmware/panels/anbernic,rg34xx-sp-panel.panel",
+        "tree": "rg34xx-sp-hdmi-wifi-gpu.dtb",
+        "pe6": "low"
+      }
+    ]
+  },
+  "capabilities": {
+    "lid": true,
+    "sticks": 2,
+    "rumble": false
+  }
+}
