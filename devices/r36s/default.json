@@ -16,12 +16,12 @@
       "config": "chips/rk3326/kernel/linux.config",
       "pins": "chips/rk3326/chip.json kernel (g7/Image)",
       "format": "lz4",
-      "evidence": "Hardware verified for g7: boots to the menu. The current build: Proposed until its first boot."
+      "evidence": "Hardware verified for g7: boots to the menu."
     },
     "device_tree": {
       "file": "rk3326-pp-r36s-g7.dtb",
       "sha256": "df160093d6f0d703116396c3323ef8fd3ff40d822b5958d7edde19a0e5831541",
-      "evidence": "Hardware verified: boots to the menu. The current build: Proposed until its first boot."
+      "evidence": "Hardware verified: boots to the menu."
     }
   },
   "candidate": null
