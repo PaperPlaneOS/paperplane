@@ -3,7 +3,8 @@
  * PaperPlane, RK3326 mainline: the R36S V30's buttons, sticks, volume keys, backlight and LED.
  * Taken from the device's 4.4 device tree as the vendor U-Boot loaded it,
  * rk3326-r36s-v30.dtb (SHA-256 b5c080edd9d540e251cffc3378617a6b9ad45363ade275dd00f35ddf4f65959a), value for value: /odroidgo3-joypad
- * and its pin group, /odroidgo3-keys, /backlight, /arkos4clone-leds.
+ * and its pin group, /odroidgo3-keys, /backlight, /arkos4clone-leds. The stick values (button-adc-fuzz,
+ * button-adc-flat, stick-range, stick-deadzone) are PaperPlane's.
  */
 
 / {
@@ -26,18 +27,15 @@
 		amux-b-gpios = <&gpio3 8 GPIO_ACTIVE_LOW>;
 		amux-en-gpios = <&gpio3 13 GPIO_ACTIVE_LOW>;
 		button-adc-scale = <0x2>;
-		button-adc-deadzone = <0x40>;
-		button-adc-fuzz = <0x20>;
-		button-adc-flat = <0x20>;
+		button-adc-fuzz = <4>;
+		button-adc-flat = <0>;
 		button-adc-max-step = <0xe1>;
-		abs_x-p-tuning = <0xc8>;
-		abs_x-n-tuning = <0xc8>;
-		abs_y-p-tuning = <0xc8>;
-		abs_y-n-tuning = <0xc8>;
-		abs_rx-p-tuning = <0xc8>;
-		abs_rx-n-tuning = <0xc8>;
-		abs_ry-p-tuning = <0xc8>;
-		abs_ry-n-tuning = <0xc8>;
+		/*
+		 * Sticks: full output at stick-range (mV x scale) from the centre until the driver has learnt each
+		 * direction's travel; a round deadzone of stick-deadzone (output, of 1800).
+		 */
+		stick-range = <1150>;
+		stick-deadzone = <45>;
 		poll-interval = <0xa>;
 		invert-absx;
 		invert-absy;

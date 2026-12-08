@@ -12,11 +12,11 @@
     },
     "kernel": {
       "release": "7.2.0-pp1-g7",
-      "image_sha256": "3b038e757568b0727e9aaacad5c43cc4f01858ab4e395c32635ad4c3529ac66d",
+      "image_sha256": "61e06352133a1923b1c4daeac095d2503f62eba8b0383ae74f8fcf42e2b54f45",
       "config": "chips/rk3326/kernel/linux.config",
       "pins": "chips/rk3326/chip.json kernel (g7/Image)",
       "format": "lz4",
-      "evidence": "Hardware verified"
+      "evidence": "Hardware verified for g7: boots to the menu. The current build: Proposed until its first boot."
     },
     "device_tree": {
       "file": "rk3326-pp-a10mini-v4-g7.dtb",

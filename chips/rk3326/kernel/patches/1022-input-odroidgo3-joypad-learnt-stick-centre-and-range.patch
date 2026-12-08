@@ -1,0 +1,746 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] input: odroidgo3-joypad: learnt stick centre and range, round shape
+
+PaperPlane, RK3326 kernel (the R36S; the A10 Mini V4 has no sticks),
+applied after patch 1004. Needs pp-stick.h (packages/linux patch 0004).
+
+What:
+ - Each stick pair goes through pp_stick_update(): the averaged centre at
+   open (pp_stick_samples), refined at rest, a range per axis and side that
+   starts at the device tree's stick-range and widens to the furthest
+   distance held, a round deadzone (stick-deadzone, output units) rescaled
+   from 0 at its edge, and a round clamp to +-900 x scale. This replaces the
+   per-direction tuning percentages (abs_*-tuning), the unscaled radial
+   deadzone (button-adc-deadzone, also its boot.ini word) and the per-axis
+   clamp; those are no longer read. The glitch filter (button-adc-max-step)
+   stays, after the shaping.
+ - sysfs: joypad_tuning (writable gains) is replaced by the read-only
+   attribute sticks, the same format as the H700 driver's: the last poll's
+   count and time, the shaping values, fuzz and flat, and per axis the ADC
+   value, learnt centre, ranges, furthest held distances and output.
+   adc_fuzz, adc_flat and adc_deadzone are read-only (their writes changed
+   nothing the input core uses after registration); adc_cal is read-only
+   and shows the learnt centres (its write re-took the centre and would now
+   bypass the learning).
+
+Cost: open takes the same readings as before; probe reads two more device
+tree values. The poll does the same reads; the math is a few integer
+operations and one square root per stick under a spinlock.
+
+
+diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/odroidgo3-joypad.c
+--- a/drivers/input/joystick/odroidgo3-joypad.c
++++ b/drivers/input/joystick/odroidgo3-joypad.c
+@@ -11,7 +11,7 @@
+  *   - 基于 ADC 的按键（电阻梯）
+  *   - 组合键上报
+  *   - 基于 PWM 或 GPIO 的振动马达
+- *   - 通过 sysfs 运行时校准
++ *   - 摇杆中心和行程自学习 (pp-stick.h), 圆形死区和钳位
+  *   - 可选的ADC毛刺滤波 (button-adc-max-step, 丢弃超过阈值的孤立跳变)
+  *   - 按键交换 sysfs (swap_ab/swap_xy: 分别交换A/B和X/Y, 0=原样上报)
+  *
+@@ -40,6 +40,9 @@
+ #include <linux/delay.h>
+ #include <linux/ktime.h>
+ #include <linux/pwm.h>
++#include <linux/math64.h>
++#include <linux/spinlock.h>
++#include "pp-stick.h"
+ 
+ /*
+  * PaperPlane, Linux 7.2: two helpers for calls that 7.2 no longer has, with the 4.4 behaviour.
+@@ -71,13 +74,7 @@
+ #define DRV_NAME "odroidgo3_joypad"
+ 
+ /*----------------------------------------------------------------------------*/
+-/* 调试：通过 sysfs 暴露摇杆调谐值 */
+-#define JOYPAD_DEBUG_TUNING	1	/* 设为 1 启用 sysfs 调谐接口 */
+-
+-/*----------------------------------------------------------------------------*/
+ #define	ADC_MAX_VOLTAGE		1800
+-#define	ADC_DATA_TUNING(x, p)	((x * p) / 100)
+-#define	ADC_TUNING_DEFAULT	180
+ #define	CLAMP(x, low, high)  (((x) > (high)) ? (high) : (((x) < (low)) ? (low) : (x)))
+ 
+ /*----------------------------------------------------------------------------*/
+@@ -111,16 +108,11 @@
+ 	int value;			/* 上报值 (mV) */
+ 	int reported;			/* 上次上报值 (毛刺滤波后, 反转前) */
+ 	int prev;			/* 上一个采样值 (含丢弃的毛刺) */
+-#if JOYPAD_DEBUG_TUNING
+-	int raw;			/* 校准前的原始 ADC 值 */
+-#endif
+ 	int report_type;		/* 上报类型 (EV_ABS) */
+ 	int max, min;			/* 输入设备范围 (mV) */
+-	int cal;			/* 校准后的 ADC 值 */
+ 	int scale;			/* ADC 缩放值 */
+ 	bool invert;			/* 是否反转上报值 */
+ 	int amux_ch;			/* AMUX 通道号 */
+-	int tuning_p, tuning_n;		/* ADC 调谐值（百分比），p=正方向，n=负方向 */
+ };
+ 
+ /* 模拟多路复用器结构 */
+@@ -184,7 +176,6 @@
+ 
+ 	int bt_adc_fuzz, bt_adc_flat;	/* 上报阈值 (mV) */
+ 	int bt_adc_scale;		/* ADC 读值缩放 */
+-	int bt_adc_deadzone;		/* 摇杆死区控制 */
+ 	int bt_adc_max_step;		/* 毛刺判定阈值 (0 = 关闭滤波) */
+ 
+ 	struct mutex lock;
+@@ -207,6 +198,13 @@
+ 	/* 摇杆切换功能（按住切换键时左摇杆→右摇杆） */
+ 	int stick_switch_code;		/* 切换键的 linux code */
+ 	bool stick_switch_active;	/* 切换键是否按下 */
++
++	/* Stick shaping (pp-stick.h): one per axis pair, under stick_lock */
++	struct pp_stick_cfg stick_cfg;
++	struct pp_stick *sticks;
++	spinlock_t stick_lock;
++	u64 stick_polls;
++	s64 stick_us;
+ };
+ 
+ /* ---------- 振动辅助函数 (GPIO + PWM 备选) ---------- */
+@@ -295,7 +293,6 @@
+ static unsigned int g_button_adc_fuzz = 0;
+ static unsigned int g_button_adc_flat = 0;
+ static unsigned int g_button_adc_scale = 0;
+-static unsigned int g_button_adc_deadzone = 0;
+ 
+ static int button_adc_fuzz(char *str)
+ {
+@@ -324,15 +321,6 @@
+ }
+ __setup("button-adc-scale=", button_adc_scale);
+ 
+-static int button_adc_deadzone(char *str)
+-{
+-	if (!str)
+-		return -EINVAL;
+-	g_button_adc_deadzone = simple_strtoul(str, NULL, 10);
+-	return 0;
+-}
+-__setup("button-adc-deadzone=", button_adc_deadzone);
+-
+ /*
+  * PaperPlane: how many readings joypad_open() averages for each stick's centre,
+  * pp_stick_samples=N on the kernel command line, 1 to PP_STICK_SAMPLES_MAX. Without
+@@ -500,9 +488,8 @@
+ /*
+  * 属性:
+  *
+- * /sys/devices/platform/odroidgo3_joypad/adc_fuzz [读写/只读]
++ * /sys/devices/platform/odroidgo3_joypad/adc_fuzz [只读]
+  * 用于过滤事件流中的噪声值
+- * JOYPAD_DEBUG_TUNING=1 时可写, 否则只读
+  */
+ /*----------------------------------------------------------------------------*/
+ static ssize_t joypad_show_adc_fuzz(struct device *dev,
+@@ -516,39 +503,14 @@
+ }
+ 
+ /*----------------------------------------------------------------------------*/
+-#if JOYPAD_DEBUG_TUNING
+-static ssize_t joypad_store_adc_fuzz(struct device *dev,
+-				      struct device_attribute *attr,
+-				      const char *buf,
+-				      size_t count)
+-{
+-	struct platform_device *pdev  = to_platform_device(dev);
+-	struct joypad *joypad = platform_get_drvdata(pdev);
+-
+-	mutex_lock(&joypad->lock);
+-	joypad->bt_adc_fuzz = simple_strtoul(buf, NULL, 10);
+-	mutex_unlock(&joypad->lock);
+-
+-	return count;
+-}
+-#endif
+-
+-/*----------------------------------------------------------------------------*/
+-static DEVICE_ATTR(adc_fuzz, S_IWUSR | S_IRUGO,
+-		   joypad_show_adc_fuzz,
+-#if JOYPAD_DEBUG_TUNING
+-		   joypad_store_adc_fuzz);
+-#else
+-		   NULL);
+-#endif
++static DEVICE_ATTR(adc_fuzz, S_IRUGO, joypad_show_adc_fuzz, NULL);
+ 
+ /*----------------------------------------------------------------------------*/
+ /*
+  * 属性:
+  *
+- * /sys/devices/platform/odroidgo3_joypad/adc_flat [读写/只读]
++ * /sys/devices/platform/odroidgo3_joypad/adc_flat [只读]
+  * 在此值范围内的值将被丢弃并报告为0
+- * JOYPAD_DEBUG_TUNING=1 时可写, 否则只读
+  */
+ /*----------------------------------------------------------------------------*/
+ static ssize_t joypad_show_adc_flat(struct device *dev,
+@@ -562,39 +524,14 @@
+ }
+ 
+ /*----------------------------------------------------------------------------*/
+-#if JOYPAD_DEBUG_TUNING
+-static ssize_t joypad_store_adc_flat(struct device *dev,
+-				      struct device_attribute *attr,
+-				      const char *buf,
+-				      size_t count)
+-{
+-	struct platform_device *pdev  = to_platform_device(dev);
+-	struct joypad *joypad = platform_get_drvdata(pdev);
++static DEVICE_ATTR(adc_flat, S_IRUGO, joypad_show_adc_flat, NULL);
+ 
+-	mutex_lock(&joypad->lock);
+-	joypad->bt_adc_flat = simple_strtoul(buf, NULL, 10);
+-	mutex_unlock(&joypad->lock);
+-
+-	return count;
+-}
+-#endif
+-
+ /*----------------------------------------------------------------------------*/
+-static DEVICE_ATTR(adc_flat, S_IWUSR | S_IRUGO,
+-		   joypad_show_adc_flat,
+-#if JOYPAD_DEBUG_TUNING
+-		   joypad_store_adc_flat);
+-#else
+-		   NULL);
+-#endif
+-
+-/*----------------------------------------------------------------------------*/
+ /*
+  * 属性:
+  *
+- * /sys/devices/platform/odroidgo3_joypad/adc_deadzone [读写/只读]
+- * 摇杆死区值，中心附近的值将被归零
+- * JOYPAD_DEBUG_TUNING=1 时可写, 否则只读
++ * /sys/devices/platform/odroidgo3_joypad/adc_deadzone [只读]
++ * The round deadzone of the sticks (stick-deadzone, output units).
+  */
+ /*----------------------------------------------------------------------------*/
+ static ssize_t joypad_show_adc_deadzone(struct device *dev,
+@@ -604,35 +541,11 @@
+ 	struct platform_device *pdev  = to_platform_device(dev);
+ 	struct joypad *joypad = platform_get_drvdata(pdev);
+ 
+-	return sprintf(buf, "%d\n", joypad->bt_adc_deadzone);
++	return sprintf(buf, "%d\n", joypad->stick_cfg.deadzone);
+ }
+ 
+ /*----------------------------------------------------------------------------*/
+-#if JOYPAD_DEBUG_TUNING
+-static ssize_t joypad_store_adc_deadzone(struct device *dev,
+-					  struct device_attribute *attr,
+-					  const char *buf,
+-					  size_t count)
+-{
+-	struct platform_device *pdev  = to_platform_device(dev);
+-	struct joypad *joypad = platform_get_drvdata(pdev);
+-
+-	mutex_lock(&joypad->lock);
+-	joypad->bt_adc_deadzone = simple_strtoul(buf, NULL, 10);
+-	mutex_unlock(&joypad->lock);
+-
+-	return count;
+-}
+-#endif
+-
+-/*----------------------------------------------------------------------------*/
+-static DEVICE_ATTR(adc_deadzone, S_IWUSR | S_IRUGO,
+-		   joypad_show_adc_deadzone,
+-#if JOYPAD_DEBUG_TUNING
+-		   joypad_store_adc_deadzone);
+-#else
+-		   NULL);
+-#endif
++static DEVICE_ATTR(adc_deadzone, S_IRUGO, joypad_show_adc_deadzone, NULL);
+ 
+ /*----------------------------------------------------------------------------*/
+ /*
+@@ -676,72 +589,8 @@
+ /*
+  * 属性:
+  *
+- * /sys/devices/platform/odroidgo2_joypad/adc_cal [读写]
++ * /sys/devices/platform/odroidgo2_joypad/adc_cal [ro]: each axis's learnt centre
+  */
+-/*----------------------------------------------------------------------------*/
+-static ssize_t joypad_store_adc_cal(struct device *dev,
+-				      struct device_attribute *attr,
+-				      const char *buf,
+-				      size_t count)
+-{
+-	struct platform_device *pdev  = to_platform_device(dev);
+-	struct joypad *joypad = platform_get_drvdata(pdev);
+-	bool calibration;
+-	if (!joypad->amux_count)
+-		return count;
+-
+-	calibration = simple_strtoul(buf, NULL, 10);
+-
+-	if (calibration) {
+-		int nbtn;
+-		#define ADC_CAL_SAMPLES  50
+-
+-		mutex_lock(&joypad->lock);
+-		for (nbtn = 0; nbtn < joypad->amux_count; nbtn++) {
+-			struct bt_adc *adc = &joypad->adcs[nbtn];
+-			int value, ret;
+-			long sum = 0;
+-			int samples = 0;
+-			int i;
+-
+-			/*
+-			 * 直接ADC模式固定为2轴 (ABS_X/ABS_Y). 不应用 skip_absr/skip_absl.
+-			 */
+-			if (!joypad->direct_adc_mode) {
+-				/* 跳过整个右摇杆对: 索引 0 和 1 */
+-				if (joypad->skip_absr && (nbtn == 0 || nbtn == 1))
+-					continue;
+-				/* 跳过整个左摇杆对: 索引 2 和 3 */
+-				if (joypad->skip_absl && (nbtn == 2 || nbtn == 3))
+-					continue;
+-			}
+-
+-			/* 多次采样取平均值 */
+-			for (i = 0; i < ADC_CAL_SAMPLES; i++) {
+-				ret = joypad_adc_read(joypad, adc, &value);
+-				if (ret) {
+-					dev_err(joypad->dev, "%s: adc read failed [%d], err=%d\n",
+-						__func__, nbtn, ret);
+-					continue;
+-				}
+-				sum += value;
+-				samples++;
+-				usleep_range(1000, 2000);  // 1ms间隔
+-			}
+-
+-			if (samples == 0)
+-				continue;
+-
+-			value = sum / samples;
+-			adc->value = value;
+-			adc->cal = value;
+-		}
+-		mutex_unlock(&joypad->lock);
+-		#undef ADC_CAL_SAMPLES
+-	}
+-	return count;
+-}
+-
+ /*----------------------------------------------------------------------------*/
+ static ssize_t joypad_show_adc_cal(struct device *dev,
+ 				     struct device_attribute *attr,
+@@ -754,19 +603,22 @@
+ 
+ 	if (!joypad->amux_count)
+ 		return sprintf(buf, "adc disabled\n");
+-	for (nbtn = 0, pos = 0; nbtn < joypad->amux_count; nbtn++) {
+-		struct bt_adc *adc = &joypad->adcs[nbtn];
++	spin_lock(&joypad->stick_lock);
++	for (nbtn = 0, pos = 0; nbtn + 1 < joypad->amux_count; nbtn += 2) {
++		struct pp_stick *st = &joypad->sticks[nbtn / 2];
++
+ 		pos += sprintf(&buf[pos], "adc[%d]->cal = %d\n",
+-				nbtn, adc->cal);
++				nbtn, pp_stick_centre(&st->x));
++		pos += sprintf(&buf[pos], "adc[%d]->cal = %d\n",
++				nbtn + 1, pp_stick_centre(&st->y));
+ 	}
++	spin_unlock(&joypad->stick_lock);
+ 	pos += sprintf(&buf[pos], "adc scale = %d\n", joypad->bt_adc_scale);
+ 	return pos;
+ }
+ 
+ /*----------------------------------------------------------------------------*/
+-static DEVICE_ATTR(adc_cal, S_IWUSR | S_IRUGO,
+-		   joypad_show_adc_cal,
+-		   joypad_store_adc_cal);
++static DEVICE_ATTR(adc_cal, S_IRUGO, joypad_show_adc_cal, NULL);
+ 
+ /*----------------------------------------------------------------------------*/
+ /*
+@@ -973,85 +825,60 @@
+ 		   joypad_store_boost_weak);
+ 
+ /*----------------------------------------------------------------------------*/
+-#if JOYPAD_DEBUG_TUNING
+ /*
+- * 单个sysfs节点用于转储/设置所有调优值.
++ * /sys/devices/platform/odroidgo3-joypad/sticks [ro]
+  *
+- * 读取: cat /sys/devices/platform/odroidgo3_joypad/joypad_tuning
+- *   每轴输出: 原始ADC, 校准值, 最终值, 调优正/负
+- *
+- * 写入: echo "x_p 200" > /sys/devices/platform/odroidgo3_joypad/joypad_tuning
+- *   键: x_p, x_n, y_p, y_n, rx_p, rx_n, ry_p, ry_n
++ * The last poll's stick state: a first line with the poll count, its time,
++ * the shaping values and the input core's fuzz and flat, then one line per
++ * axis with the ADC value (after the scale), the learnt centre, the range and
++ * the furthest held distance on each side (_n below the centre, _p above) and
++ * the output before inversion and before the glitch filter.
+  */
+-static const char * const tuning_names[] = {
+-	"ry_p", "ry_n", "rx_p", "rx_n",
+-	"y_p",  "y_n",  "x_p",  "x_n",
+-};
+-static const int tuning_adc_idx[] = { 0, 0, 1, 1, 2, 2, 3, 3 };
+-static const bool tuning_is_p[] =   { 1, 0, 1, 0, 1, 0, 1, 0 };
++static const char *joypad_axis_name(int report_type)
++{
++	switch (report_type) {
++	case ABS_X:  return "x";
++	case ABS_Y:  return "y";
++	case ABS_RX: return "rx";
++	case ABS_RY: return "ry";
++	default:     return "?";
++	}
++}
+ 
+-static ssize_t joypad_show_tuning(struct device *dev,
++static ssize_t joypad_show_sticks(struct device *dev,
+ 				  struct device_attribute *attr, char *buf)
+ {
+-	struct platform_device *pdev = to_platform_device(dev);
+-	struct joypad *joypad = platform_get_drvdata(pdev);
+-	int i, len = 0;
++	struct joypad *joypad = platform_get_drvdata(to_platform_device(dev));
++	struct pp_stick sticks[2];
++	int pairs = joypad->sticks ? min(joypad->amux_count / 2, 2) : 0;
++	u64 polls;
++	s64 us;
++	int i, len;
+ 
+-	if (!joypad->adcs)
+-		return sprintf(buf, "no adcs\n");
++	spin_lock(&joypad->stick_lock);
++	if (pairs)
++		memcpy(sticks, joypad->sticks, pairs * sizeof(*sticks));
++	polls = joypad->stick_polls;
++	us = joypad->stick_us;
++	spin_unlock(&joypad->stick_lock);
+ 
+-	for (i = 0; i < joypad->amux_count && i < 4; i++) {
+-		struct bt_adc *adc = &joypad->adcs[i];
+-		const char *name;
++	len = sysfs_emit(buf, "poll=%llu t_us=%lld full=%d range=%d deadzone=%d adc_max=%d fuzz=%d flat=%d\n",
++			 polls, us, joypad->stick_cfg.full, joypad->stick_cfg.range,
++			 joypad->stick_cfg.deadzone, joypad->stick_cfg.adc_max,
++			 joypad->bt_adc_fuzz, joypad->bt_adc_flat);
++	for (i = 0; i < pairs * 2; i++) {
++		const struct pp_stick_axis *a = i & 1 ? &sticks[i / 2].y : &sticks[i / 2].x;
+ 
+-		switch (adc->report_type) {
+-		case ABS_X:  name = "x";  break;
+-		case ABS_Y:  name = "y";  break;
+-		case ABS_RX: name = "rx"; break;
+-		case ABS_RY: name = "ry"; break;
+-		default:     name = "?";  break;
+-		}
+-		len += scnprintf(buf + len, PAGE_SIZE - len,
+-			"%s: raw=%d cal=%d val=%d  tuning_p=%d tuning_n=%d\n",
+-			name, adc->raw, adc->cal, adc->value,
+-			adc->tuning_p, adc->tuning_n);
++		len += sysfs_emit_at(buf, len,
++			"%s: raw=%d centre=%d range_n=%d range_p=%d reach_n=%d reach_p=%d out=%d\n",
++			joypad_axis_name(joypad->adcs[i].report_type), a->raw,
++			pp_stick_centre(a), a->range[0], a->range[1],
++			a->reach[0], a->reach[1], a->out);
+ 	}
+ 	return len;
+-}
+-
+-static ssize_t joypad_store_tuning(struct device *dev,
+-				   struct device_attribute *attr,
+-				   const char *buf, size_t count)
+-{
+-	struct platform_device *pdev = to_platform_device(dev);
+-	struct joypad *joypad = platform_get_drvdata(pdev);
+-	struct bt_adc *adc;
+-	char key[8];
+-	int val, i;
+-
+-	if (sscanf(buf, "%7s %d", key, &val) != 2)
+-		return -EINVAL;
+-
+-	for (i = 0; i < ARRAY_SIZE(tuning_names); i++) {
+-		if (!joypad->adcs || tuning_adc_idx[i] >= joypad->amux_count)
+-			continue;
+-		if (strcmp(key, tuning_names[i]))
+-			continue;
+-
+-		adc = &joypad->adcs[tuning_adc_idx[i]];
+-		if (tuning_is_p[i])
+-			adc->tuning_p = val;
+-		else
+-			adc->tuning_n = val;
+-		return count;
+-	}
+-	return -EINVAL;
+ }
+ 
+-static DEVICE_ATTR(joypad_tuning, S_IWUSR | S_IRUGO,
+-		   joypad_show_tuning,
+-		   joypad_store_tuning);
+-#endif /* JOYPAD_DEBUG_TUNING */
++static DEVICE_ATTR(sticks, S_IRUGO, joypad_show_sticks, NULL);
+ 
+ /*----------------------------------------------------------------------------*/
+ /*
+@@ -1239,9 +1066,7 @@
+ 	&dev_attr_rumble_boost_strong.attr,
+ 	&dev_attr_rumble_boost_weak.attr,
+ 	&dev_attr_stick_switch_key.attr,
+-#if JOYPAD_DEBUG_TUNING
+-	&dev_attr_joypad_tuning.attr,
+-#endif
++	&dev_attr_sticks.attr,
+ 	NULL,
+ };
+ 
+@@ -1419,15 +1244,14 @@
+  * @adcy:     Y轴ADC结构体
+  * @idx:      X轴索引 (仅用于错误日志)
+  *
+- * 处理流程: 读取 → 校准偏移 → 径向死区 → 方向调优 →
+- *           钳位 → 摇杆切换映射 → 反转 → 上报.
++ * 处理流程: 读取 → pp_stick_update() (learnt centre and range, round
++ *           deadzone and clamp) → 毛刺滤波 → 摇杆切换映射 → 反转 → 上报.
+  */
+ static void joypad_adc_report_pair(struct joypad *joypad,
+ 				   struct input_polled_dev *poll_dev,
+ 				   struct bt_adc *adcx, struct bt_adc *adcy,
+ 				   int idx)
+ {
+-	int mag, deadzone = joypad->bt_adc_deadzone;
+ 	int report_type_x, report_type_y;
+ 	int value_x, value_y, ret;
+ 
+@@ -1445,40 +1269,12 @@
+ 		return;
+ 	}
+ 
+-	adcx->value = value_x;
+-	adcy->value = value_y;
+-
+-#if JOYPAD_DEBUG_TUNING
+-	/* 存储校准前的原始值用于调试 */
+-	adcx->raw = value_x;
+-	adcy->raw = value_y;
+-#endif
+-
+-	/* 校准 */
+-	adcx->value -= adcx->cal;
+-	adcy->value -= adcy->cal;
+-
+-	/* 径向死区 */
+-	mag = int_sqrt((adcx->value * adcx->value) + (adcy->value * adcy->value));
+-	if (deadzone && mag <= deadzone) {
+-		adcx->value = 0;
+-		adcy->value = 0;
+-	}
+-
+-	/* 应用调优 */
+-	if (adcx->tuning_n && adcx->value < 0)
+-		adcx->value = ADC_DATA_TUNING(adcx->value, adcx->tuning_n);
+-	if (adcx->tuning_p && adcx->value > 0)
+-		adcx->value = ADC_DATA_TUNING(adcx->value, adcx->tuning_p);
+-	if (adcy->tuning_n && adcy->value < 0)
+-		adcy->value = ADC_DATA_TUNING(adcy->value, adcy->tuning_n);
+-	if (adcy->tuning_p && adcy->value > 0)
+-		adcy->value = ADC_DATA_TUNING(adcy->value, adcy->tuning_p);
++	/* Learnt centre and per-direction range, round deadzone and clamp */
++	spin_lock(&joypad->stick_lock);
++	pp_stick_update(&joypad->sticks[idx / 2], &joypad->stick_cfg,
++			value_x, value_y, &adcx->value, &adcy->value);
++	spin_unlock(&joypad->stick_lock);
+ 
+-	/* 限制范围 */
+-	adcx->value = CLAMP(adcx->value, adcx->min, adcx->max);
+-	adcy->value = CLAMP(adcy->value, adcy->min, adcy->max);
+-
+ 	/*
+ 	 * 毛刺滤波 (可选, DTS: button-adc-max-step, 输出值单位).
+ 	 * 丢弃同时偏离上次上报值和上一采样超过 max_step 的孤立大跳变
+@@ -1613,8 +1409,13 @@
+ 		joypad_stick_switch_update(joypad, poll_dev);
+ 
+ 		/* 2. 报告ADC摇杆轴 */
+-		if (joypad->amux_count)
++		if (joypad->amux_count) {
+ 			joypad_adc_check(poll_dev);
++			spin_lock(&joypad->stick_lock);
++			joypad->stick_polls++;
++			joypad->stick_us = ktime_to_us(ktime_get());
++			spin_unlock(&joypad->stick_lock);
++		}
+ 
+ 		/* 3. 报告所有按钮状态 */
+ 		joypad_gpio_check(poll_dev);
+@@ -1698,9 +1499,10 @@
+ 		value_x = sum_x / samples;
+ 		value_y = sum_y / samples;
+ 
+-		/* 校准：以当前位置作为中心点 */
+-		adcx->cal = value_x;
+-		adcy->cal = value_y;
++		/* 校准：以当前位置作为中心点 (the ranges learnt so far stay) */
++		spin_lock(&joypad->stick_lock);
++		pp_stick_centre_at(&joypad->sticks[nbtn / 2], value_x, value_y);
++		spin_unlock(&joypad->stick_lock);
+ 
+ 		/* 上报初始位置（校准后偏移为0） */
+ 		adcx->value = 0;
+@@ -1713,7 +1515,7 @@
+ 		adcy->prev = 0;
+ 
+ 		dev_dbg(joypad->dev, "%s: adc[%d] calibrated = %d, adc[%d] calibrated = %d\n",
+-			__func__, nbtn, adcx->cal, nbtn + 1, adcy->cal);
++			__func__, nbtn, value_x, nbtn + 1, value_y);
+ 	}
+ 	#undef CALIBRATION_SAMPLES
+ 	if (joypad->amux_count)
+@@ -1905,10 +1707,6 @@
+ 	adc->amux_ch = 0; /* 直接ADC模式中未使用 */
+ 	adc->invert = joypad->invert_absx;
+ 	adc->report_type = ABS_X;
+-	if (device_property_read_u32(dev, "abs_x-p-tuning", &adc->tuning_p))
+-		adc->tuning_p = ADC_TUNING_DEFAULT;
+-	if (device_property_read_u32(dev, "abs_x-n-tuning", &adc->tuning_n))
+-		adc->tuning_n = ADC_TUNING_DEFAULT;
+ 
+ 	/* 轴1: Y */
+ 	adc = &joypad->adcs[1];
+@@ -1936,10 +1734,6 @@
+ 	adc->amux_ch = 1; /* 直接ADC模式中未使用 */
+ 	adc->invert = joypad->invert_absy;
+ 	adc->report_type = ABS_Y;
+-	if (device_property_read_u32(dev, "abs_y-p-tuning", &adc->tuning_p))
+-		adc->tuning_p = ADC_TUNING_DEFAULT;
+-	if (device_property_read_u32(dev, "abs_y-n-tuning", &adc->tuning_n))
+-		adc->tuning_n = ADC_TUNING_DEFAULT;
+ 
+ 	return 0;
+ }
+@@ -2003,34 +1797,6 @@
+ 		adc->report_type = report_type;
+ 		adc->invert = invert;
+ 
+-		/* 解析调优值 */
+-		switch (report_type) {
+-		case ABS_RY:
+-			if (device_property_read_u32(dev, "abs_ry-p-tuning", &adc->tuning_p))
+-				adc->tuning_p = ADC_TUNING_DEFAULT;
+-			if (device_property_read_u32(dev, "abs_ry-n-tuning", &adc->tuning_n))
+-				adc->tuning_n = ADC_TUNING_DEFAULT;
+-			break;
+-		case ABS_RX:
+-			if (device_property_read_u32(dev, "abs_rx-p-tuning", &adc->tuning_p))
+-				adc->tuning_p = ADC_TUNING_DEFAULT;
+-			if (device_property_read_u32(dev, "abs_rx-n-tuning", &adc->tuning_n))
+-				adc->tuning_n = ADC_TUNING_DEFAULT;
+-			break;
+-		case ABS_Y:
+-			if (device_property_read_u32(dev, "abs_y-p-tuning", &adc->tuning_p))
+-				adc->tuning_p = ADC_TUNING_DEFAULT;
+-			if (device_property_read_u32(dev, "abs_y-n-tuning", &adc->tuning_n))
+-				adc->tuning_n = ADC_TUNING_DEFAULT;
+-			break;
+-		case ABS_X:
+-			if (device_property_read_u32(dev, "abs_x-p-tuning", &adc->tuning_p))
+-				adc->tuning_p = ADC_TUNING_DEFAULT;
+-			if (device_property_read_u32(dev, "abs_x-n-tuning", &adc->tuning_n))
+-				adc->tuning_n = ADC_TUNING_DEFAULT;
+-			break;
+-		}
+-
+ 		/*
+ 		 * 如果指定了 "amux-channel-mapping", 则覆盖物理AMUX通道.
+ 		 * DTS示例: amux-channel-mapping = <2 3 1 0>;
+@@ -2059,6 +1825,10 @@
+  */
+ static int joypad_adc_setup(struct device *dev, struct joypad *joypad)
+ {
++	struct pp_stick_cfg *c = &joypad->stick_cfg;
++	u32 range = 0, deadzone = 0;
++	int error, i;
++
+ 	/* 分配ADC轴结构体 */
+ 	joypad->adcs = devm_kzalloc(dev, joypad->amux_count *
+ 				sizeof(struct bt_adc), GFP_KERNEL);
+@@ -2069,9 +1839,35 @@
+ 
+ 	/* 委托给特定模式的设置 */
+ 	if (joypad->direct_adc_mode)
+-		return joypad_adc_setup_direct(dev, joypad);
++		error = joypad_adc_setup_direct(dev, joypad);
+ 	else
+-		return joypad_adc_setup_legacy(dev, joypad);
++		error = joypad_adc_setup_legacy(dev, joypad);
++	if (error)
++		return error;
++
++	/*
++	 * Stick shaping from the device tree: stick-range (mV times the scale,
++	 * the default distance from the centre to full output) and
++	 * stick-deadzone (output units). The ADC's end is ADC_MAX_VOLTAGE.
++	 */
++	device_property_read_u32(dev, "stick-range", &range);
++	device_property_read_u32(dev, "stick-deadzone", &deadzone);
++	c->full = joypad->adcs[0].max;
++	c->adc_max = ADC_MAX_VOLTAGE * max(joypad->bt_adc_scale, 1);
++	c->range = range;
++	c->deadzone = deadzone;
++	if (!pp_stick_cfg_valid(c)) {
++		dev_err(dev, "invalid stick-range %u or stick-deadzone %u\n",
++			range, deadzone);
++		return -EINVAL;
++	}
++	joypad->sticks = devm_kcalloc(dev, joypad->amux_count / 2,
++				      sizeof(*joypad->sticks), GFP_KERNEL);
++	if (!joypad->sticks)
++		return -ENOMEM;
++	for (i = 0; i < joypad->amux_count / 2; i++)
++		pp_stick_init(&joypad->sticks[i], c);
++	return 0;
+ }
+ 
+ /*----------------------------------------------------------------------------*/
+@@ -2332,10 +2128,7 @@
+ 				" fuzz = %d, flat = %d, deadzone = %d\n",
+ 				__func__, adc->scale, adc->min, adc->max,
+ 				joypad->bt_adc_fuzz, joypad->bt_adc_flat,
+-				joypad->bt_adc_deadzone);
+-			dev_info(dev,
+-				"%s : adc tuning_p = %d, adc_tuning_n = %d\n\n",
+-				__func__, adc->tuning_p, adc->tuning_n);
++				joypad->stick_cfg.deadzone);
+ 		}
+ 	}
+ 
+@@ -2449,13 +2242,6 @@
+ 		device_property_read_u32(dev, "button-adc-scale",
+ 					&joypad->bt_adc_scale);
+ 
+-	/* 摇杆死区值控制 */
+-	if (g_button_adc_deadzone)
+-		joypad->bt_adc_deadzone = g_button_adc_deadzone;
+-	else
+-		device_property_read_u32(dev, "button-adc-deadzone",
+-					&joypad->bt_adc_deadzone);
+-
+ 	/*
+ 		毛刺滤波阈值(可选):
+ 		与上次上报值和上一采样偏差都超过该值的采样视为孤立毛刺
+@@ -2718,6 +2504,7 @@
+ 		dev_err(dev, "joypad devm_kzmalloc error!");
+ 		return -ENOMEM;
+ 	}
++	spin_lock_init(&joypad->stick_lock);
+ 
+ 	/* 设备树数据解析 */
+ 	error = joypad_dt_parse(dev, joypad);

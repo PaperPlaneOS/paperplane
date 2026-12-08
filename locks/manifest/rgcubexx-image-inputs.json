@@ -6,7 +6,7 @@
   "kernel": {
    "pins": {
     "comment": "The RG CubeXX's trees, one, its one panel, under h1/. Its kernel is h1, every H700 device's, pinned chip-wide.",
-    "h1/rgcubexx-hdmi-wifi-gpu.dtb": "5810785305bca634ad1c8cd0742bb9ebc1bd99c5ce308a9b6ada6ba4d79f757d"
+    "h1/rgcubexx-hdmi-wifi-gpu.dtb": "9caf828328a57ec02bf491fcd46b4e87e68c563641b90c24db678aea8b2a1451"
    }
   }
  }

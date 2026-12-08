@@ -45,6 +45,7 @@
 	 * amux-count 4, invert-absrx and invert-absry), without the rumble motor (pwms, pwm-names and the rumble
 	 * boosts: PWM3 on PI13 in ROCKNIX's tree), which nothing here drives yet. Sticks: GPADC channel 0 behind a
 	 * 4-way multiplexer, selected by PI1 and PI2 (active low), PI0 an output; polled every 10 ms with the buttons.
+	 * The stick values (fuzz, flat, stick-range, stick-deadzone) are PaperPlane's, the same on every H700 model.
 	 */
 	joypad: rocknix-singleadc-joypad {
 		compatible = "rocknix-singleadc-joypad";
@@ -70,25 +71,19 @@
 		amux-b-gpios = <&pio 8 2 GPIO_ACTIVE_LOW>;	/* PI2 */
 
 		button-adc-scale = <2>;
-		button-adc-deadzone = <128>;
-		button-adc-fuzz = <32>;
-		button-adc-flat = <32>;
+		button-adc-fuzz = <4>;
+		button-adc-flat = <0>;
 
-		/* Reported value = raw value * tuning / 100, per direction. */
-		abs_x-p-tuning = <70>;
-		abs_x-n-tuning = <70>;
+		/*
+		 * Sticks, the same on every H700 model: full output at stick-range (ADC value x scale) from the centre
+		 * until the driver has learnt each direction's travel; a round deadzone of stick-deadzone (output, of 1800).
+		 */
+		stick-range = <3400>;
+		stick-deadzone = <45>;
+
 		invert-absx;
-
-		abs_y-p-tuning = <70>;
-		abs_y-n-tuning = <70>;
 		invert-absy;
-
-		abs_rx-p-tuning = <70>;
-		abs_rx-n-tuning = <70>;
 		invert-absrx;
-
-		abs_ry-p-tuning = <70>;
-		abs_ry-n-tuning = <70>;
 		invert-absry;
 
 		poll-interval = <10>;

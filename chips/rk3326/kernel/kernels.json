@@ -338,6 +338,13 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "1022-input-odroidgo3-joypad-learnt-stick-centre-and-range.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
     }
   ],
   "kernels": {

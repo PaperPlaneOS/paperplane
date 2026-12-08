@@ -5,7 +5,7 @@
  "locked": {
   "kernel": {
    "pins": {
-    "g7/Image": "3b038e757568b0727e9aaacad5c43cc4f01858ab4e395c32635ad4c3529ac66d"
+    "g7/Image": "61e06352133a1923b1c4daeac095d2503f62eba8b0383ae74f8fcf42e2b54f45"
    },
    "config_sha256": "2447f4be20ac2185450416da70b87e6a7f411cc1831fc9032ed37302fb64160f"
   },

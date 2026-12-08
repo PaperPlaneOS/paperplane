@@ -34,6 +34,13 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "0004-input-joystick-shared-analog-stick-shaping.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
     }
   ]
 }

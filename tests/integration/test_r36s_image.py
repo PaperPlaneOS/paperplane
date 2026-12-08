@@ -167,7 +167,7 @@ class DefaultRecord(unittest.TestCase):
         kp = pins["kernel"]
         self.assertEqual(default["kernel"]["image_sha256"], kp["pins"][kp["image"]])
         self.assertEqual(default["kernel"]["image_sha256"],
-                         "3b038e757568b0727e9aaacad5c43cc4f01858ab4e395c32635ad4c3529ac66d")
+                         "61e06352133a1923b1c4daeac095d2503f62eba8b0383ae74f8fcf42e2b54f45")
         self.assertEqual(default["kernel"]["release"], kp["uname_r"][kp["image"]])
         self.assertEqual(default["kernel"]["format"], boot["kernel_format"])
         self.assertEqual(default["device_tree"]["file"], builder.kernel_tree_name(pins))
@@ -177,8 +177,9 @@ class DefaultRecord(unittest.TestCase):
         self.assertEqual(default["loader"]["trust_sha256"],
                          "6121995388043d191590bc324a18c034e6771ae3938c147939c391c17303b7a4")
         self.assertEqual(record["format"], 2)
-        self.assertEqual({p: record["default"][p]["evidence"] for p in ("kernel", "device_tree")},
-                         dict.fromkeys(("kernel", "device_tree"), "Hardware verified"))
+        # Both have booted; a later content change of g7 (the stick shaping) has to boot again before it counts.
+        for part in ("kernel", "device_tree"):
+            self.assertTrue(record["default"][part]["evidence"].startswith("Hardware verified"), part)
         # The loader: t2's records, then t4's (t2 with ppslot) own boots on each device.
         evidence = record["default"]["loader"]["evidence"]
         self.assertTrue(evidence.startswith("Hardware verified for t2"))
@@ -188,7 +189,7 @@ class DefaultRecord(unittest.TestCase):
     def test_r36s(self):
         record = self.check("r36s", PINS_FILE, "r36s-g7.dtb")
         self.assertEqual(record["default"]["device_tree"]["sha256"],
-                         "840e1a9d8da78ca72e77aaee3b45b7697ced7b107c5436738f6783000e680b35")
+                         "df160093d6f0d703116396c3323ef8fd3ff40d822b5958d7edde19a0e5831541")
 
     def test_a10mini_v4(self):
         record = self.check("a10mini-v4", V4_PINS_FILE, "a10mini-v4-g7.dtb")
@@ -394,7 +395,7 @@ class BuiltImage(unittest.TestCase):
             "/Image", "/rk3326-pp-r36s-g7.dtb", "/extlinux/extlinux.conf", "/extlinux/fallback.conf",
             "/Image-lz4.uimg"]))
         self.assertEqual(sha256(self.system["/rk3326-pp-r36s-g7.dtb"]),
-                         "840e1a9d8da78ca72e77aaee3b45b7697ced7b107c5436738f6783000e680b35")
+                         "df160093d6f0d703116396c3323ef8fd3ff40d822b5958d7edde19a0e5831541")
 
     def test_extlinux_files(self):
         for name, lz in (("/extlinux/extlinux.conf", "1"), ("/extlinux/fallback.conf", "fallback")):

@@ -1,0 +1,445 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] input: rocknix-singleadc-joypad: learnt stick centre and range, round shape
+
+PaperPlane, H700 kernel (every H700 device with sticks), applied after
+patch 2018. Needs pp-stick.h (packages/linux patch 0004).
+
+What:
+ - Each stick pair goes through pp_stick_update(): a centre taken at open
+   and refined at rest, a range per axis and side that starts at the device
+   tree's stick-range and widens to the furthest distance held, a round
+   deadzone (stick-deadzone, output units) rescaled from 0 at its edge, and
+   a round clamp to +-900 x scale. This replaces the per-direction tuning
+   percentages (abs_*-tuning), the radial deadzone in ADC units
+   (button-adc-deadzone) and the per-axis clamp; those properties are no
+   longer read.
+ - A reading of 0 is a reading (the ADC's end), not a failed read: the read
+   returns its error separately.
+ - The ADC's end for the range comes from the IIO channel's scale (12 bits
+   on the H700's GPADC).
+ - New read-only attribute /sys/devices/platform/rocknix-singleadc-joypad/
+   sticks: the last poll's count and time, the shaping values, fuzz and
+   flat, and per axis the ADC value, learnt centre, ranges, furthest held
+   distances and output.
+
+Cost: open reads each axis once, as before; probe reads two more device
+tree values and the channel scale (no ADC conversion). The poll does the
+same reads; the math is a few integer operations and one square root per
+stick under a spinlock.
+
+
+diff -urN a/drivers/input/joystick/rocknix-singleadc-joypad.c b/drivers/input/joystick/rocknix-singleadc-joypad.c
+--- a/drivers/input/joystick/rocknix-singleadc-joypad.c
++++ b/drivers/input/joystick/rocknix-singleadc-joypad.c
+@@ -15,7 +15,11 @@
+ #include <linux/delay.h>
+ #include <linux/of.h>
+ #include <linux/pwm.h>
++#include <linux/math64.h>
++#include <linux/spinlock.h>
++#include <linux/ktime.h>
+ #include "rocknix-joypad.h"
++#include "pp-stick.h"
+ 
+ #include <linux/kthread.h>
+ #include <linux/tty.h>
+@@ -31,8 +35,6 @@
+ #define DRV_NAME "rocknix-singleadc-joypad"
+ /*----------------------------------------------------------------------------*/
+ #define	ADC_MAX_VOLTAGE		1800
+-#define	ADC_DATA_TUNING(x, p)	((x * p) / 100)
+-#define	ADC_TUNING_DEFAULT	180
+ #define	CLAMP(x, low, high)  (((x) > (high)) ? (high) : (((x) < (low)) ? (low) : (x)))
+ 
+ /* We add a 5s inactivity timeout for re-opening ttyS1 */
+@@ -45,16 +47,12 @@
+ 	int report_type;
+ 	/* input device init value (mV) */
+ 	int max, min;
+-	/* calibrated adc value */
+-	int cal;
+ 	/*  adc scale value */
+ 	int scale;
+ 	/* invert report */
+ 	bool invert;
+ 	/* amux channel */
+ 	int amux_ch;
+-	/* adc data tuning value([percent), p = positive, n = negative */
+-	int tuning_p, tuning_n;
+ };
+ 
+ struct analog_mux {
+@@ -189,9 +187,14 @@
+ 	int bt_adc_fuzz, bt_adc_flat;
+ 	/* adc read value scale */
+ 	int bt_adc_scale;
+-	/* joystick deadzone control */
+-	int bt_adc_deadzone;
+ 
++	/* stick shaping (pp-stick.h): one per axis pair, under stick_lock */
++	struct pp_stick_cfg stick_cfg;
++	struct pp_stick *sticks;
++	spinlock_t stick_lock;
++	u64 stick_polls;
++	s64 stick_us;
++
+ 	struct mutex lock;
+ 
+ 	/* pwm device for rumble*/
+@@ -321,20 +324,19 @@
+ }
+ 
+ /*----------------------------------------------------------------------------*/
+-static int joypad_adc_read(struct analog_mux *amux, struct bt_adc *adc)
++static int joypad_adc_read(struct analog_mux *amux, struct bt_adc *adc, int *value)
+ {
+-	int value;
++	int ret;
+ 
+-
+ 	if (joypad_amux_select(amux, adc->amux_ch))
+-		return 0;
++		return -EINVAL;
+ 
+-	if (iio_read_channel_raw(amux->iio_ch, &value) < 0)
+-		return 0;
++	ret = iio_read_channel_raw(amux->iio_ch, value);
++	if (ret < 0)
++		return ret;
+ 
+-	value *= adc->scale;
+-
+-	return value;
++	*value *= adc->scale;
++	return 0;
+ }
+ 
+ /*----------------------------------------------------------------------------*/
+@@ -401,7 +403,62 @@
+ static struct attribute_group joypad_rumble_attr_group = {
+ 	.attrs = joypad_rumble_attrs,
+ };
++
++/*----------------------------------------------------------------------------*/
++/*
++ * /sys/devices/platform/rocknix-singleadc-joypad/sticks [ro]
++ *
++ * The last poll's stick state: a first line with the poll count, its time,
++ * the shaping values and the input core's fuzz and flat, then one line per
++ * axis with the ADC value (after the scale), the learnt centre, the range and
++ * the furthest held distance on each side (_n below the centre, _p above) and
++ * the output before inversion.
++ */
++static const char *joypad_axis_name(int report_type)
++{
++	switch (report_type) {
++	case ABS_X:  return "x";
++	case ABS_Y:  return "y";
++	case ABS_RX: return "rx";
++	case ABS_RY: return "ry";
++	default:     return "?";
++	}
++}
++
++static ssize_t joypad_show_sticks(struct device *dev,
++				  struct device_attribute *attr, char *buf)
++{
++	struct joypad *joypad = platform_get_drvdata(to_platform_device(dev));
++	struct pp_stick sticks[2];
++	int pairs = min(joypad->amux_count / 2, 2);
++	u64 polls;
++	s64 us;
++	int i, len;
+ 
++	spin_lock(&joypad->stick_lock);
++	memcpy(sticks, joypad->sticks, pairs * sizeof(*sticks));
++	polls = joypad->stick_polls;
++	us = joypad->stick_us;
++	spin_unlock(&joypad->stick_lock);
++
++	len = sysfs_emit(buf, "poll=%llu t_us=%lld full=%d range=%d deadzone=%d adc_max=%d fuzz=%d flat=%d\n",
++			 polls, us, joypad->stick_cfg.full, joypad->stick_cfg.range,
++			 joypad->stick_cfg.deadzone, joypad->stick_cfg.adc_max,
++			 joypad->bt_adc_fuzz, joypad->bt_adc_flat);
++	for (i = 0; i < pairs * 2; i++) {
++		const struct pp_stick_axis *a = i & 1 ? &sticks[i / 2].y : &sticks[i / 2].x;
++
++		len += sysfs_emit_at(buf, len,
++			"%s: raw=%d centre=%d range_n=%d range_p=%d reach_n=%d reach_p=%d out=%d\n",
++			joypad_axis_name(joypad->adcs[i].report_type), a->raw,
++			pp_stick_centre(a), a->range[0], a->range[1],
++			a->reach[0], a->reach[1], a->out);
++	}
++	return len;
++}
++
++static DEVICE_ATTR(sticks, S_IRUGO, joypad_show_sticks, NULL);
++
+ /*----------------------------------------------------------------------------*/
+ static void joypad_gpio_check(struct input_dev *input)
+ {
+@@ -427,8 +484,7 @@
+ static void joypad_adc_check(struct input_dev *input)
+ {
+ 	struct joypad *joypad = input_get_drvdata(input);
+-	int nbtn;
+-	int mag;
++	int nbtn, raw_x, raw_y;
+ 
+ 	/* Assumes an even number of axes and that joystick axis pairs are sequential */
+ 	/* e.g. left stick Y immediately follows left stick X */
+@@ -436,54 +492,16 @@
+ 		struct bt_adc *adcx = &joypad->adcs[nbtn];
+ 		struct bt_adc *adcy = &joypad->adcs[nbtn + 1];
+ 
+-		/* Read first joystick axis */
+-		adcx->value = joypad_adc_read(joypad->amux, adcx);
+-		if (!adcx->value) {
+-			//dev_err(joypad->dev, "saradc channels[%d]! adc->value : %d\n", nbtn, adc->value);
++		if (joypad_adc_read(joypad->amux, adcx, &raw_x) ||
++		    joypad_adc_read(joypad->amux, adcy, &raw_y))
+ 			continue;
+-		}
+-		adcx->value = adcx->value - adcx->cal;
+ 
+-		/* Read second joystick axis */
+-		adcy->value = joypad_adc_read(joypad->amux, adcy);
+-		if (!adcy->value) {
+-			//dev_err(joypad->dev, "saradc channels[%d]! adc->value : %d\n", nbtn, adc->value);
+-			continue;
+-		}
+-		adcy->value = adcy->value - adcy->cal;
+-
+-		/* Scaled Radial Deadzone */
+-		/* https://web.archive.org/web/20190129113357/http://www.third-helix.com/2013/04/12/doing-thumbstick-dead-zones-right.html */
+-		mag = int_sqrt((adcx->value * adcx->value) + (adcy->value * adcy->value));
+-		if (joypad->bt_adc_deadzone) {
+-			if (mag <= joypad->bt_adc_deadzone) {
+-				adcx->value = 0;
+-				adcy->value = 0;
+-			}
+-			else {
+-				/* Assumes adcx->max == -adcx->min == adcy->max == -adcy->min */
+-				/* Order of operations is critical to avoid integer overflow */
+-				adcx->value = (((adcx->max * adcx->value) / mag) * (mag - joypad->bt_adc_deadzone)) / (adcx->max - joypad->bt_adc_deadzone);
+-				adcy->value = (((adcy->max * adcy->value) / mag) * (mag - joypad->bt_adc_deadzone)) / (adcy->max - joypad->bt_adc_deadzone);
+-			}
+-		}
+-
+-		/* adc data tuning */
+-		if (adcx->tuning_n && adcx->value < 0)
+-			adcx->value = ADC_DATA_TUNING(adcx->value, adcx->tuning_n);
+-		if (adcx->tuning_p && adcx->value > 0)
+-			adcx->value = ADC_DATA_TUNING(adcx->value, adcx->tuning_p);
+-		if (adcy->tuning_n && adcy->value < 0)
+-			adcy->value = ADC_DATA_TUNING(adcy->value, adcy->tuning_n);
+-		if (adcy->tuning_p && adcy->value > 0)
+-			adcy->value = ADC_DATA_TUNING(adcy->value, adcy->tuning_p);
++		/* Learnt centre and per-direction range, round deadzone and clamp */
++		spin_lock(&joypad->stick_lock);
++		pp_stick_update(&joypad->sticks[nbtn / 2], &joypad->stick_cfg,
++				raw_x, raw_y, &adcx->value, &adcy->value);
++		spin_unlock(&joypad->stick_lock);
+ 
+-		/* Clamp to [min, max] */
+-		adcx->value = adcx->value > adcx->max ? adcx->max : adcx->value;
+-		adcx->value = adcx->value < adcx->min ? adcx->min : adcx->value;
+-		adcy->value = adcy->value > adcy->max ? adcy->max : adcy->value;
+-		adcy->value = adcy->value < adcy->min ? adcy->min : adcy->value;
+-
+ 		input_report_abs(input,
+ 			adcx->report_type,
+ 			adcx->invert ? adcx->value * (-1) : adcx->value);
+@@ -491,6 +509,10 @@
+ 			adcy->report_type,
+ 			adcy->invert ? adcy->value * (-1) : adcy->value);
+ 	}
++	spin_lock(&joypad->stick_lock);
++	joypad->stick_polls++;
++	joypad->stick_us = ktime_to_us(ktime_get());
++	spin_unlock(&joypad->stick_lock);
+ 	input_sync(input);
+ }
+ 
+@@ -540,15 +562,18 @@
+ 	}
+ 	input_sync(input);
+ 
+-	for (nbtn = 0; nbtn < joypad->amux_count; nbtn++) {
+-		struct bt_adc *adc = &joypad->adcs[nbtn];
++	/* Each stick's centre: one reading per axis; the ranges learnt so far stay */
++	for (nbtn = 0; nbtn + 1 < joypad->amux_count; nbtn += 2) {
++		int cx, cy;
+ 
+-		adc->value = joypad_adc_read(joypad->amux, adc);
+-		if (!adc->value) {
++		if (joypad_adc_read(joypad->amux, &joypad->adcs[nbtn], &cx) ||
++		    joypad_adc_read(joypad->amux, &joypad->adcs[nbtn + 1], &cy)) {
+ 			dev_err(joypad->dev, "saradc channels[%d]!\n", nbtn);
+ 			continue;
+ 		}
+-		adc->cal = adc->value;
++		spin_lock(&joypad->stick_lock);
++		pp_stick_centre_at(&joypad->sticks[nbtn / 2], cx, cy);
++		spin_unlock(&joypad->stick_lock);
+ 	}
+ 	/* buttons status sync */
+ 	joypad_adc_check(input);
+@@ -676,53 +701,21 @@
+ 				if (joypad->invert_absry)
+ 					adc->invert = true;
+ 				adc->report_type = ABS_RY;
+-				if (device_property_read_u32(dev,
+-					"abs_ry-p-tuning",
+-					&adc->tuning_p))
+-					adc->tuning_p = ADC_TUNING_DEFAULT;
+-				if (device_property_read_u32(dev,
+-					"abs_ry-n-tuning",
+-					&adc->tuning_n))
+-					adc->tuning_n = ADC_TUNING_DEFAULT;
+ 				break;
+ 			case 1:
+ 				if (joypad->invert_absrx)
+ 					adc->invert = true;
+ 				adc->report_type = ABS_RX;
+-				if (device_property_read_u32(dev,
+-					"abs_rx-p-tuning",
+-					&adc->tuning_p))
+-					adc->tuning_p = ADC_TUNING_DEFAULT;
+-				if (device_property_read_u32(dev,
+-					"abs_rx-n-tuning",
+-					&adc->tuning_n))
+-					adc->tuning_n = ADC_TUNING_DEFAULT;
+ 				break;
+ 			case 2:
+ 				if (joypad->invert_absy)
+ 					adc->invert = true;
+ 				adc->report_type = ABS_Y;
+-				if (device_property_read_u32(dev,
+-					"abs_y-p-tuning",
+-					&adc->tuning_p))
+-					adc->tuning_p = ADC_TUNING_DEFAULT;
+-				if (device_property_read_u32(dev,
+-					"abs_y-n-tuning",
+-					&adc->tuning_n))
+-					adc->tuning_n = ADC_TUNING_DEFAULT;
+ 				break;
+ 			case 3:
+ 				if (joypad->invert_absx)
+ 					adc->invert = true;
+ 				adc->report_type = ABS_X;
+-				if (device_property_read_u32(dev,
+-					"abs_x-p-tuning",
+-					&adc->tuning_p))
+-					adc->tuning_p = ADC_TUNING_DEFAULT;
+-				if (device_property_read_u32(dev,
+-					"abs_x-n-tuning",
+-					&adc->tuning_n))
+-					adc->tuning_n = ADC_TUNING_DEFAULT;
+ 				break;
+ 			default :
+ 				dev_err(dev, "amux count(%d) error!", nbtn);
+@@ -734,6 +727,43 @@
+ }
+ 
+ /*----------------------------------------------------------------------------*/
++/*
++ * Stick shaping from the device tree: stick-range (ADC units after the scale,
++ * the default distance from the centre to full output) and stick-deadzone
++ * (output units). The ADC's end comes from its scale (12 bits on the H700's
++ * GPADC).
++ */
++static int joypad_stick_setup(struct device *dev, struct joypad *joypad)
++{
++	struct pp_stick_cfg *c = &joypad->stick_cfg;
++	int bits = 12, val, val2, i;
++	u32 range = 0, deadzone = 0;
++
++	if (iio_read_channel_scale(joypad->amux->iio_ch, &val, &val2) ==
++	    IIO_VAL_FRACTIONAL_LOG2 && val2 > 0 && val2 < 24)
++		bits = val2;
++	device_property_read_u32(dev, "stick-range", &range);
++	device_property_read_u32(dev, "stick-deadzone", &deadzone);
++	c->full = joypad->adcs[0].max;
++	c->range = range;
++	c->deadzone = deadzone;
++	c->adc_max = ((1 << bits) - 1) * max(joypad->bt_adc_scale, 1);
++	if (!pp_stick_cfg_valid(c)) {
++		dev_err(dev, "invalid stick-range %u or stick-deadzone %u\n",
++			range, deadzone);
++		return -EINVAL;
++	}
++
++	joypad->sticks = devm_kcalloc(dev, joypad->amux_count / 2,
++				      sizeof(*joypad->sticks), GFP_KERNEL);
++	if (!joypad->sticks)
++		return -ENOMEM;
++	for (i = 0; i < joypad->amux_count / 2; i++)
++		pp_stick_init(&joypad->sticks[i], c);
++	return 0;
++}
++
++/*----------------------------------------------------------------------------*/
+ static int joypad_gpio_setup(struct device *dev, struct joypad *joypad)
+ {
+ 	struct device_node *node, *pp;
+@@ -899,13 +929,9 @@
+ 				joypad->bt_adc_flat);
+ 		dev_info(dev,
+ 			"SCALE = %d, ABS min = %d, max = %d,"
+-			" fuzz = %d, flat = %d, deadzone = %d\n",
++			" fuzz = %d, flat = %d\n",
+ 			adc->scale, adc->min, adc->max,
+-			joypad->bt_adc_fuzz, joypad->bt_adc_flat,
+-			joypad->bt_adc_deadzone);
+-		dev_info(dev,
+-			"adc tuning_p = %d, adc_tuning_n = %d\n\n",
+-			adc->tuning_p, adc->tuning_n);
++			joypad->bt_adc_fuzz, joypad->bt_adc_flat);
+ 	}
+ 
+ 	/*
+@@ -1268,8 +1294,6 @@
+ 				&joypad->bt_adc_flat);
+ 	device_property_read_u32(dev, "button-adc-scale",
+ 				&joypad->bt_adc_scale);
+-	device_property_read_u32(dev, "button-adc-deadzone",
+-				&joypad->bt_adc_deadzone);
+ 
+ 	device_property_read_u32(dev, "amux-count",
+ 				&joypad->amux_count);
+@@ -1305,6 +1329,10 @@
+ 		error = joypad_amux_setup(dev, joypad);
+ 		if (error)
+ 			return error;
++
++		error = joypad_stick_setup(dev, joypad);
++		if (error)
++			return error;
+ 	}
+ 
+ 	error = joypad_gpio_setup(dev, joypad);
+@@ -1394,6 +1422,7 @@
+ 		dev_err(dev, "joypad devm_kzmalloc error!");
+ 		return -ENOMEM;
+ 	}
++	spin_lock_init(&joypad->stick_lock);
+ 
+ 	/* device tree data parse */
+ 	error = joypad_dt_parse(dev, joypad);
+@@ -1412,6 +1441,15 @@
+ 		return error;
+ 	}
+ 
++	if (joypad->amux_count >= 2) {
++		error = device_create_file(dev, &dev_attr_sticks);
++		if (error) {
++			dev_err(dev, "create sticks attribute fail, error: %d\n",
++				error);
++			return error;
++		}
++	}
++
+         if (joypad->has_rumble) {
+ 		/* rumble setup */
+ 		error = sysfs_create_group(&pdev->dev.kobj, &joypad_rumble_attr_group);

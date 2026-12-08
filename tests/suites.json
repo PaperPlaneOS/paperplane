@@ -419,6 +419,17 @@
    ]
   },
   {
+   "name": "test_sticks",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_sticks.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_kernels",
    "argv": [
     "python3",

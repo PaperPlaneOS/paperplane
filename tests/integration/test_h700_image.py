@@ -2725,16 +2725,18 @@ class HdmiBluetoothKernels(unittest.TestCase):
         ROCKNIX's 0127 (2016), PaperPlane's (2017: the RGB output's panel orientation before registration), ROCKNIX's
         joypad driver for the stick models (2018), PaperPlane's dw-hdmi fix (2019: a force cleared by a "detect"
         reaches the driver, so its unplug interrupts are not left masked), then PaperPlane's codec shutdown (2020: the
-        speaker amplifier off, then the card powered down, before a power-off or reboot)."""
+        speaker amplifier off, then the card powered down, before a power-off or reboot) and the joypad driver's
+        learnt stick centre and range (2021)."""
         data = json.load(open(os.path.join(ROOT, "chips", "h700", "kernel", "kernels.json")))
         series = [(e["file"], e["fuzz"]) for e in data["patches"]]
-        self.assertEqual(series[-7:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
+        self.assertEqual(series[-8:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
                                        ("2015-hid-nintendo-register-the-input-device-last.patch", 0),
                                        ("2016-enable-mmc1-for-RG35XX-2024.patch", 2),
                                        ("2017-drm-sun4i-rgb-set-the-panel-orientation-before-registration.patch", 0),
                                        ("2018-input-joystick-add-the-rocknix-singleadc-joypad-driver.patch", 0),
                                        ("2019-drm-bridge-dw-hdmi-drop-a-stale-force-on-detect.patch", 0),
-                                       ("2020-asoc-sun4i-codec-speaker-amplifier-off-at-shutdown.patch", 0)])
+                                       ("2020-asoc-sun4i-codec-speaker-amplifier-off-at-shutdown.patch", 0),
+                                       ("2021-input-rocknix-singleadc-joypad-learnt-stick-centre-and-range.patch", 0)])
 
 
 class SharedH700Kernel(unittest.TestCase):

@@ -1,0 +1,264 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] input: joystick: shared analog stick shaping (learnt centre and range, round shape)
+
+PaperPlane, every chip: one header, drivers/input/joystick/pp-stick.h, with
+the stick math both joypad drivers use (rocknix-singleadc-joypad on the
+H700, patch 2021; odroidgo3-joypad on the RK3326, patch 1022). No code is
+built from this patch alone.
+
+What, per stick and poll (static inline, integer only, no allocation):
+ - centre: the reading at open, refined at rest: after each block of 32
+   polls with both axes within half the deadzone of that reading and steady
+   (no axis moving more than that window within the block), the centre moves
+   half way to the block's average; it never leaves that window;
+ - range, per axis and side: starts at the device tree's default and widens
+   to the furthest distance held for 4 polls in a row (the smallest value of
+   that run), less 3 %, never past the ADC's end; it never narrows, and a
+   new centre at the next open keeps it;
+ - each axis divided by its side's range, then a round deadzone rescaled so
+   the output starts from 0 at its edge, and a round clamp to full scale.
+
+Why: the drivers' fixed gain and per-axis clamp reach full output at
+51-74 % of the stick's travel and pull the rim toward the diagonals; a
+per-axis dead band (fuzz and flat 32) made a slight off-axis push read 0
+on the side axis. Ranges learnt per direction reach full output at about
+97 % of each direction's travel after one push to the rim, and the round
+shape keeps the direction everywhere.
+
+The host test tests/unit/test_sticks.py compiles this header and checks
+its behaviour.
+
+Status: built, not booted.
+
+--- /dev/null
++++ b/drivers/input/joystick/pp-stick.h
+@@ -0,0 +1,229 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/*
++ * Analog stick shaping shared by PaperPlane's joypad drivers
++ * (rocknix-singleadc-joypad, odroidgo3-joypad).
++ *
++ * Input: one ADC value per axis, in the driver's units (the ADC value times
++ * the driver's scale). Output: -full..full per axis, before any inversion.
++ *
++ * Centre: the reading at open (the anchor), refined at rest. After each
++ * block of PP_STICK_REST_POLLS polls in a row with both axes within the rest
++ * window of the anchor and steady (each axis's highest and lowest value in
++ * the block no further apart than the window), the centre moves half way to
++ * the block's average. The refined centre never leaves the window around the
++ * anchor, so a stick held slightly off cannot carry it away. The rest window
++ * is half the deadzone, in ADC units at the default range.
++ *
++ * Range: for each axis and side, the distance from the centre that gives
++ * full output. It starts at the default range and widens to the furthest
++ * distance held for PP_STICK_SUSTAIN polls in a row (the smallest distance
++ * of that run, so one stray reading cannot widen it), less PP_STICK_MARGIN
++ * percent, and never past the end of the ADC. It never narrows, and a new
++ * centre at the next open keeps it.
++ *
++ * Shape: each axis is divided by its side's range, then a round deadzone
++ * rescaled so that the output starts from 0 at its edge, and a round clamp
++ * to full, so the direction is kept everywhere (no snap to an axis, no pull
++ * toward the diagonals at the rim).
++ *
++ * The including file provides abs(), min(), max(), int_sqrt64(),
++ * div64_s64(), INT_MAX, s64 and u64 (the kernel's linux/kernel.h and
++ * linux/math64.h).
++ */
++#ifndef PP_STICK_H
++#define PP_STICK_H
++
++#define PP_STICK_SUSTAIN	4	/* polls a distance must hold before the range widens to it */
++#define PP_STICK_MARGIN		3	/* full output this many percent before the furthest held distance */
++#define PP_STICK_REST_POLLS	32	/* polls at rest that refine the centre once */
++#define PP_STICK_FRAC		8	/* fractional bits of the refined centre */
++
++struct pp_stick_cfg {
++	int full;	/* output at full deflection */
++	int range;	/* default range from the centre to full output (ADC units) */
++	int deadzone;	/* radius of the round deadzone (output units) */
++	int adc_max;	/* largest value the ADC returns (ADC units) */
++};
++
++struct pp_stick_axis {
++	int anchor;	/* centre taken at open */
++	int centre_fp;	/* refined centre << PP_STICK_FRAC */
++	int range[2];	/* distance to full output: [0] below the centre, [1] above */
++	int reach[2];	/* furthest distance held on each side */
++	int run[2];	/* consecutive polls beyond reach on each side */
++	int run_min[2];	/* smallest distance during that run */
++	int rest_sum;	/* sum, lowest and highest input in the rest block */
++	int rest_min, rest_max;
++	int raw;	/* last input */
++	int out;	/* last output */
++};
++
++struct pp_stick {
++	struct pp_stick_axis x, y;
++	int rest;	/* polls in the current rest block */
++};
++
++/* The values a driver may use: 0 < range <= adc_max, 0 <= deadzone < full. */
++static inline bool pp_stick_cfg_valid(const struct pp_stick_cfg *c)
++{
++	return c->full > 0 && c->range > 0 && c->range <= c->adc_max &&
++	       c->adc_max <= INT_MAX / c->full &&
++	       c->deadzone >= 0 && c->deadzone < c->full;
++}
++
++static inline int pp_stick_centre(const struct pp_stick_axis *a)
++{
++	return (a->centre_fp + (1 << (PP_STICK_FRAC - 1))) >> PP_STICK_FRAC;
++}
++
++/* Half the deadzone, in ADC units at the default range. */
++static inline int pp_stick_rest_window(const struct pp_stick_cfg *c)
++{
++	return c->deadzone * c->range / c->full / 2;
++}
++
++static inline void pp_stick_axis_init(struct pp_stick_axis *a,
++				      const struct pp_stick_cfg *c, int centre)
++{
++	int side;
++
++	a->anchor = centre;
++	a->centre_fp = centre << PP_STICK_FRAC;
++	for (side = 0; side < 2; side++) {
++		a->range[side] = c->range;
++		a->reach[side] = 0;
++		a->run[side] = 0;
++		a->run_min[side] = 0;
++	}
++	a->raw = centre;
++	a->out = 0;
++}
++
++/* Default ranges, nothing learnt, the centre at the middle of the ADC. */
++static inline void pp_stick_init(struct pp_stick *s, const struct pp_stick_cfg *c)
++{
++	pp_stick_axis_init(&s->x, c, c->adc_max / 2);
++	pp_stick_axis_init(&s->y, c, c->adc_max / 2);
++	s->rest = 0;
++}
++
++static inline void pp_stick_axis_centre_at(struct pp_stick_axis *a, int centre)
++{
++	a->anchor = centre;
++	a->centre_fp = centre << PP_STICK_FRAC;
++	a->run[0] = 0;
++	a->run[1] = 0;
++	a->raw = centre;
++	a->out = 0;
++}
++
++/* A new centre (the readings at open); the ranges learnt so far are kept. */
++static inline void pp_stick_centre_at(struct pp_stick *s, int centre_x, int centre_y)
++{
++	pp_stick_axis_centre_at(&s->x, centre_x);
++	pp_stick_axis_centre_at(&s->y, centre_y);
++	s->rest = 0;
++}
++
++/* Widens one side's range to a distance held for PP_STICK_SUSTAIN polls. */
++static inline void pp_stick_learn_range(struct pp_stick_axis *a,
++					const struct pp_stick_cfg *c, int d)
++{
++	int side = d > 0;
++	int dist = abs(d);
++	int end;
++
++	a->run[!side] = 0;
++	if (dist <= a->reach[side]) {
++		a->run[side] = 0;
++		return;
++	}
++	a->run_min[side] = a->run[side] ? min(a->run_min[side], dist) : dist;
++	if (++a->run[side] < PP_STICK_SUSTAIN)
++		return;
++	a->run[side] = 0;
++	/* The end of the ADC on this side, seen from the anchor. */
++	end = side ? c->adc_max - a->anchor : a->anchor;
++	a->reach[side] = min(a->run_min[side], end);
++	a->range[side] = max(c->range,
++			     a->reach[side] - a->reach[side] * PP_STICK_MARGIN / 100);
++}
++
++/* Adds a poll to the rest block (the first poll starts it). */
++static inline void pp_stick_rest_add(struct pp_stick_axis *a, int raw, bool first)
++{
++	if (first) {
++		a->rest_sum = 0;
++		a->rest_min = raw;
++		a->rest_max = raw;
++	}
++	a->rest_sum += raw;
++	a->rest_min = min(a->rest_min, raw);
++	a->rest_max = max(a->rest_max, raw);
++}
++
++/* A full rest block: the centre half way to its average, if it was steady. */
++static inline bool pp_stick_rest_steady(const struct pp_stick_axis *a, int window)
++{
++	return a->rest_max - a->rest_min <= window;
++}
++
++static inline void pp_stick_refine_centre(struct pp_stick_axis *a)
++{
++	int mean_fp = (a->rest_sum << PP_STICK_FRAC) / PP_STICK_REST_POLLS;
++
++	a->centre_fp += (mean_fp - a->centre_fp) / 2;
++}
++
++/* One poll: the two ADC values in, the two outputs out (also kept in s). */
++static inline void pp_stick_update(struct pp_stick *s, const struct pp_stick_cfg *c,
++				   int raw_x, int raw_y, int *out_x, int *out_y)
++{
++	int window = pp_stick_rest_window(c);
++	int dx, dy, nx, ny, mag, len;
++	s64 num, den;
++
++	s->x.raw = raw_x;
++	s->y.raw = raw_y;
++
++	if (abs(raw_x - s->x.anchor) <= window && abs(raw_y - s->y.anchor) <= window) {
++		pp_stick_rest_add(&s->x, raw_x, s->rest == 0);
++		pp_stick_rest_add(&s->y, raw_y, s->rest == 0);
++		if (++s->rest == PP_STICK_REST_POLLS) {
++			if (pp_stick_rest_steady(&s->x, window) &&
++			    pp_stick_rest_steady(&s->y, window)) {
++				pp_stick_refine_centre(&s->x);
++				pp_stick_refine_centre(&s->y);
++			}
++			s->rest = 0;
++		}
++	} else {
++		s->rest = 0;
++	}
++
++	dx = raw_x - pp_stick_centre(&s->x);
++	dy = raw_y - pp_stick_centre(&s->y);
++	pp_stick_learn_range(&s->x, c, dx);
++	pp_stick_learn_range(&s->y, c, dy);
++
++	/* Each axis on its own side's scale: full output at that side's range. */
++	nx = dx * c->full / s->x.range[dx > 0];
++	ny = dy * c->full / s->y.range[dy > 0];
++	mag = int_sqrt64((u64)((s64)nx * nx) + (u64)((s64)ny * ny));
++
++	if (mag <= c->deadzone) {
++		s->x.out = 0;
++		s->y.out = 0;
++	} else {
++		/* Length (deadzone..full) mapped onto 0..full, direction kept. */
++		len = min(mag, c->full);
++		num = (s64)(len - c->deadzone) * c->full;
++		den = (s64)(c->full - c->deadzone) * mag;
++		s->x.out = (int)div64_s64(nx * num, den);
++		s->y.out = (int)div64_s64(ny * num, den);
++	}
++	*out_x = s->x.out;
++	*out_y = s->y.out;
++}
++
++#endif /* PP_STICK_H */
