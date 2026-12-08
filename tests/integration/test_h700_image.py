@@ -1727,6 +1727,32 @@ class DefaultRefusals(unittest.TestCase):
         self.assertNotIn("slot_test", kit["spec"])
         self.assertTrue(testkit.readme_text(entries).startswith("PaperPlane update test image for the RG SP\n"))
 
+    def test_the_tester_kits(self):
+        """tester-<device> for the H700 devices with a default: one entry booted from the system's /boot with the test
+        word only (Power as on the plain image), no text menu, reboot, soak or slot test, a plain ASCII README that
+        names the device."""
+        device = h700.load_device_record(h700.load_pins())
+        for name in ("rg-sp", "rg34xx", "rg40xxh"):
+            with self.subTest(device=name):
+                kit = testkit.load_kit(os.path.join(ROOT, "tests", "kits", f"tester-{name}"), name)
+                spec = kit["spec"]
+                self.assertEqual(spec["devices"], [name])
+                self.assertEqual(spec["entries"], [{"name": "test", "args": ["pp_testlog=1"]}])
+                self.assertIs(spec["sequence"], False)
+                self.assertFalse({"text_menu", "reboot_test", "soak_test", "slot_test"} & set(spec))
+                self.assertEqual(common.root_extras({"name": "paperplane"}, kit, {}, "d"),
+                                 {"text_menu": False, "reboot_test": False, "soak_test": False, "slot_test": False})
+                with open(os.path.join(ROOT, "devices", name, "device.json")) as fh:
+                    title = json.load(fh)["title"]
+                readme = testkit.readme_text({"spec": spec, "options": {"sequence": False}, "where": kit["where"]})
+                self.assertTrue(readme.startswith(f"PaperPlane test image for the {title}\n"))
+                self.assertNotIn("pp_ignore_power", json.dumps(spec))
+        kit = testkit.load_kit(os.path.join(ROOT, "tests", "kits", "tester-rg-sp"), "rg-sp")
+        dflt = h700.load_default(os.path.join(ROOT, "devices", "rg-sp", "default.json"), device)
+        entries = testkit.kit_entries(kit, device, h700, dflt["default"])
+        self.assertEqual([e["args"] for e in entries["entries"]], [["pp_testlog=1"]])
+        self.assertFalse(entries["options"]["sequence"])
+
     def test_test_words_come_from_the_manifest(self):
         """The test words are the manifest's (and the boot section's) pp_ words; pm_async=off, initcall_debug,
         log_buf_len=4M, frontend= and pp_entry= are not. They are PaperPlane's one list for every device

@@ -1,0 +1,17 @@
+{
+ "format": 1,
+ "name": "tester-rk3326",
+ "comment": "The RK3326 device test image: the plain frontend image with a development version that trusts the release and development update keys, and pp_testlog=1.",
+ "devices": [
+  "a10mini-v4",
+  "r36s"
+ ],
+ "entries": [
+  {
+   "name": "test",
+   "args": [
+    "pp_testlog=1"
+   ]
+  }
+ ]
+}

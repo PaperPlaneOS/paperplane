@@ -1,0 +1,48 @@
+{
+ "format": 1,
+ "name": "tester-rg40xxh",
+ "comment": "The RG40XXH device test image: the default pair from SYSTEM-A's /boot, a development version that trusts the release and development update keys, and pp_testlog=1.",
+ "devices": [
+  "rg40xxh"
+ ],
+ "sequence": false,
+ "entries": [
+  {
+   "name": "test",
+   "args": [
+    "pp_testlog=1"
+   ]
+  }
+ ],
+ "readme": [
+  "PaperPlane test image for the RG40XXH",
+  "",
+  "Use a spare card. The first boot sets up the card and takes",
+  "longer. Every boot writes a test log. On every boot write down:",
+  "the boot number, whether the picture is clear, and anything odd.",
+  "",
+  "1. Power on, wait for the menu, power off from the menu.",
+  "2. On battery, 3 times: power on, wait for the menu, power off.",
+  "3. On the charger: power on, wait for the menu, power off.",
+  "4. Settings, Input test: press every button, move both sticks",
+  "   all round, press L3 and R3.",
+  "5. Tap Power: it sleeps. Tap Power: it wakes.",
+  "6. Wi-Fi on, connect to a network.",
+  "7. Copy a game you own to its folder in GAMES/Roms (a GBA game",
+  "   to Roms/GBA). Play it a few minutes, sleep and wake once.",
+  "8. After that, use it as you like.",
+  "",
+  "If the screen lights but the picture is pink, garbled or",
+  "missing: power off, then hold Volume Down while you power on",
+  "and for 3 seconds after. The unit keeps that choice until you",
+  "hold Volume Down at power-on again. Note which boots.",
+  "",
+  "If the screen stays dark and nothing happens for a minute,",
+  "hold Power until the unit is off: that is a safe power-off.",
+  "Write down the boot number and try the next boot.",
+  "",
+  "Afterwards, on a computer, copy off BOOT/logs, the BOOT/extlinux",
+  "folder and GAMES/PaperPlane/logs, and send them with your notes.",
+  "Never send GAMES/PaperPlane/wifi: it holds your Wi-Fi password."
+ ]
+}

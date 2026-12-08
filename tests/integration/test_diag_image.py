@@ -2100,6 +2100,16 @@ class RootExtras(unittest.TestCase):
                 builder.build(os.path.join(tmp, "dist"), os.path.join(tmp, "build"),
                               kit_dir=os.path.join(ROOT, "tests", "kits", "update-rk3326"))
 
+    def test_the_tester_kit(self):
+        """tester-rk3326: the test word only (Power as on the plain image), no text menu, reboot, soak or slot test."""
+        for device in ("a10mini-v4", "r36s"):
+            kit = testkit.load_kit(os.path.join(ROOT, "tests", "kits", "tester-rk3326"), device)
+            self.assertEqual(testkit.kit_test_words(kit, builder.TESTLOG_WORD, builder.kit_frontend_words(PINS)),
+                             (True, [], None))
+            self.assertEqual(common.root_extras({"name": "paperplane"}, kit, {}, "d"),
+                             {"text_menu": False, "reboot_test": False, "soak_test": False, "slot_test": False})
+            self.assertEqual(kit["spec"]["entries"], [{"name": "test", "args": ["pp_testlog=1"]}])
+
 
 class Reproducible(unittest.TestCase):
     def test_second_build_is_identical(self):
