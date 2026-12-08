@@ -179,9 +179,13 @@ class DefaultRecord(unittest.TestCase):
         self.assertEqual(record["format"], 2)
         self.assertEqual({p: record["default"][p]["evidence"] for p in ("kernel", "device_tree")},
                          dict.fromkeys(("kernel", "device_tree"), "Hardware verified"))
-        # The loader: t2's records, and t4 (t2 with ppslot) not yet booted.
-        self.assertTrue(record["default"]["loader"]["evidence"].startswith("Hardware verified for t2"))
-        self.assertIn("Proposed until its first boot", record["default"]["loader"]["evidence"])
+        # The loader: t2's records, then t4's (t2 with ppslot): its own boots on the V4, Proposed on the R36S.
+        evidence = record["default"]["loader"]["evidence"]
+        self.assertTrue(evidence.startswith("Hardware verified for t2"))
+        if device == "a10mini-v4":
+            self.assertIn("t4 itself: boots to the menu", evidence)
+        else:
+            self.assertIn("Proposed until its first boot", evidence)
         return record
 
     def test_r36s(self):
