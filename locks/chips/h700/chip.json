@@ -152,6 +152,14 @@
      "kernel/drivers/net/tun.ko": "d4d05e19fa245a5227fdb6fe2d1156bea9b61c022b9dc861a98db814a75c56e8"
     }
    }
+  },
+  "update": {
+   "binaries": {
+    "ppupdate": {
+     "sha256": "6382985e8effabbd0f0bbe2eb39c65cfe1c66e98512c311c34d5015c659d56c0",
+     "bytes": 198176
+    }
+   }
   }
  }
 }

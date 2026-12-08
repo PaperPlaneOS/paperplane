@@ -99,6 +99,8 @@ FAT_LABEL = "BOOT"
 GAMES_SKEL_DIR = "usr/share/paperplane/games"
 GAMES_LAYOUT_FILE = "etc/paperplane-games"
 GAMES_TOOL = "usr/sbin/ppgrow"
+# The folder of GAMES where ppupdate looks for update files: in every skeleton, empty.
+GAMES_UPDATE_DIR = "Update"
 # The start-up FAT repair (system/lib/paperplane/fatrepair.sh): boot.sh runs it on a GAMES the kernel would find dirty,
 # logger.sh on such a BOOT, before either is mounted. Pinned in the manifest's fat_repair.
 FAT_REPAIR_TOOL = "usr/sbin/fsck.fat"
@@ -1349,8 +1351,9 @@ def check_game_dirs(dirs) -> list:
 def stage_games_setup(stage: str, pins: dict, repo_root: str, readme: bytes, dirs: list,
                       layout: Layout = LAYOUT) -> dict:
     """What the first boot needs to make GAMES: ppgrow, the layout file, and the skeleton that
-    GAMES had in the image before (README.txt and the frontend's folders). And what every start needs
-    to repair a FAT left dirty: fsck.fat."""
+    GAMES had in the image before (README.txt and the frontend's folders) with the empty GAMES_UPDATE_DIR, unless the
+    frontend lists it (FAT compares names without case). And what every start needs to repair a FAT left dirty:
+    fsck.fat."""
     tools = {GAMES_TOOL: pins["games_setup"]["binaries"]["ppgrow"],
              FAT_REPAIR_TOOL: pins["fat_repair"]["binaries"]["fsck_fat"]}
     blobs = {}
@@ -1380,6 +1383,9 @@ def stage_games_setup(stage: str, pins: dict, repo_root: str, readme: bytes, dir
     with open(os.path.join(skel, "README.txt"), "wb") as fh:
         fh.write(readme)
     os.chmod(os.path.join(skel, "README.txt"), 0o644)
+    dirs = list(dirs)
+    if GAMES_UPDATE_DIR.lower() not in (name.lower() for name in dirs):
+        dirs.append(GAMES_UPDATE_DIR)
     for name in dirs:
         os.makedirs(os.path.join(skel, *name.split("/")))
     return {
@@ -1394,26 +1400,45 @@ def stage_games_setup(stage: str, pins: dict, repo_root: str, readme: bytes, dir
 # ------------------------------------------------------------ boot control ---
 
 BOOT_CONTROL_TOOL = "usr/sbin/ppbootctl"
+UPDATE_TOOL = "usr/sbin/ppupdate"
 
 
-def stage_boot_control(stage: str, pins: dict, repo_root: str) -> dict:
-    """ppbootctl on the root (BOOT_CONTROL_TOOL): the boot control record's tool, from the build cache as the chip's
-    boot_control.binaries.ppbootctl pins it, a static AArch64 program. boot.sh runs it after the menu's first frame on
-    a start whose command line has pp_bc= (a trial or a fallback)."""
-    pin = pins["boot_control"]["binaries"]["ppbootctl"]
-    data = read_pinned(repo_root, pin, "boot control")
+def stage_static_tool(stage: str, rel: str, pin: dict, repo_root: str, what: str) -> bytes:
+    """A pinned static AArch64 program from the build cache at rel on the root, mode 0755. Refused if anything is
+    there already. Returns its bytes."""
+    data = read_pinned(repo_root, pin, what)
     info = elf_deps.parse_elf(data)
     if info["machine"] != "AArch64" or info.get("interp") or info.get("needed"):
         raise BuildError(f"{pin_label(pin)}: must be a static AArch64 program")
-    target = os.path.join(stage, BOOT_CONTROL_TOOL)
+    target = os.path.join(stage, rel)
     if os.path.lexists(target):
-        raise BuildError(f"{BOOT_CONTROL_TOOL} is already on the root: only the builder writes it")
+        raise BuildError(f"{rel} is already on the root: only the builder writes it")
     os.makedirs(os.path.dirname(target), exist_ok=True)
     with open(target, "wb") as fh:
         fh.write(data)
     os.chmod(target, 0o755)
+    return data
+
+
+def stage_boot_control(stage: str, pins: dict, repo_root: str) -> dict:
+    """ppbootctl on the root (BOOT_CONTROL_TOOL): the boot control record's tool, as the chip's
+    boot_control.binaries.ppbootctl pins it. boot.sh runs it after the menu's first frame on a start whose command
+    line has pp_bc= (a trial or a fallback)."""
+    pin = pins["boot_control"]["binaries"]["ppbootctl"]
+    data = stage_static_tool(stage, BOOT_CONTROL_TOOL, pin, repo_root, "boot control")
     return {"tool": "/" + BOOT_CONTROL_TOOL, "sha256": pin["sha256"], "bytes": len(data),
             "used_by": "boot.sh after the menu's first frame, only on a start with pp_bc= (packages/ppbootctl)"}
+
+
+def stage_update_tool(stage: str, pins: dict, repo_root: str) -> dict:
+    """ppupdate on the root (UPDATE_TOOL): the update installer, as the chip's update.binaries.ppupdate pins it. The
+    menu runs its check and install; boot.sh its done step after a trial start was marked good."""
+    pin = pins["update"]["binaries"]["ppupdate"]
+    data = stage_static_tool(stage, UPDATE_TOOL, pin, repo_root, "update")
+    return {"tool": "/" + UPDATE_TOOL, "sha256": pin["sha256"], "bytes": len(data),
+            "games_folder": GAMES_UPDATE_DIR,
+            "used_by": "the menu's Update screen (check, install); boot.sh after a trial start was marked good "
+                       "(done) (packages/ppupdate)"}
 
 
 # ------------------------------------------------------------------ Wi-Fi ---

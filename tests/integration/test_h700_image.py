@@ -583,6 +583,13 @@ class BuiltImage(unittest.TestCase):
     def extlinux(self, name):
         return self.fat[name].decode("ascii")
 
+    def test_ppupdate_on_every_root(self):
+        pin = h700.load_pins()["update"]["binaries"]["ppupdate"]
+        self.assertEqual(hashlib.sha256(self.root_file("/usr/sbin/ppupdate")).hexdigest(), pin["sha256"])
+        self.assertEqual(self.fs.inode(self.tree["/usr/sbin/ppupdate"])["mode"] & 0o777, 0o755)
+        self.assertEqual(self.manifest["update"]["sha256"], pin["sha256"])
+        self.assertIn("/usr/share/paperplane/games/Update", self.tree)
+
     def test_ppbootctl_on_every_root(self):
         pin = h700.load_pins()["boot_control"]["binaries"]["ppbootctl"]
         self.assertEqual(hashlib.sha256(self.root_file("/usr/sbin/ppbootctl")).hexdigest(), pin["sha256"])
@@ -4696,7 +4703,8 @@ class SplitPins(unittest.TestCase):
             self.assertEqual(pins["kernel"]["pins"][rel], chip["kernel"]["pins"][rel], rel)
         self.assertEqual(pins["kernel"]["pins"]["h1/rgfake.dtb"], "a" * 64)
         self.assertEqual(pins["kernel"]["uname_r"], {"h1/Image": "7.2.0-pp1-h1"})
-        for key in ("busybox", "busybox_boot", "games_setup", "boot_control", "fat_repair", "system", "frontend_static"):
+        for key in ("busybox", "busybox_boot", "games_setup", "boot_control", "update", "fat_repair", "system",
+                    "frontend_static"):
             self.assertEqual(pins[key], chip[key], key)
         self.assertEqual(sorted(pins["games"]["modules"]), ["h1"])
         self.assertEqual(pins["entry_args"], chip["entry_args"])

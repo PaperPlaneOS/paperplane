@@ -47,6 +47,7 @@
     "netapps": {"type": "object"},
     "games_setup": {"type": "object"},
     "boot_control": {"type": "object"},
+    "update": {"type": "object"},
     "fat_repair": {"type": "object"},
     "tls": {"type": "object"},
     "ports": {"type": "object"},

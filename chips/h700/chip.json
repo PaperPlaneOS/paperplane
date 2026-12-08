@@ -314,6 +314,15 @@
    }
   }
  },
+ "update": {
+  "comment": "Copied from chips/rk3326/chip.json update: the static AArch64 ppupdate, used unchanged.",
+  "binaries": {
+   "ppupdate": {
+    "package": "ppupdate",
+    "output": "ppupdate"
+   }
+  }
+ },
  "fat_repair": {
   "comment": "Copied from chips/rk3326/chip.json fat_repair: the static AArch64 fsck.fat, used unchanged.",
   "binaries": {

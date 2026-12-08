@@ -298,6 +298,24 @@ class GamesSetup(ImageCase):
         self.assertEqual((pin["package"], pin["output"]), ("ppbootctl", "ppbootctl"))
         self.assertIn("packages/ppbootctl/ppbc.h", sys.modules["pkg"].key_doc("ppbootctl")["inputs"])
 
+    def test_ppupdate_is_the_pinned_static_program(self):
+        pin = PINS["update"]["binaries"]["ppupdate"]
+        path = "/" + common.UPDATE_TOOL
+        self.assertEqual(path, "/usr/sbin/ppupdate")
+        data = self.fs.read(self.tree[path])
+        self.assertEqual(hashlib.sha256(data).hexdigest(), pin["sha256"])
+        self.assertEqual(len(data), pin["bytes"])
+        self.assertEqual(self.fs.inode(self.tree[path])["mode"] & 0o777, 0o755)
+        self.assertEqual((self.manifest["update"]["tool"], self.manifest["update"]["sha256"]), (path, pin["sha256"]))
+        self.assertEqual((pin["package"], pin["output"]), ("ppupdate", "ppupdate"))
+        self.assertIn("packages/ppupdate/ppupdate.c", sys.modules["pkg"].key_doc("ppupdate")["inputs"])
+
+    def test_skeleton_has_the_empty_update_folder(self):
+        entries = self.games_entries()
+        self.assertEqual(entries.get("/Update"), {"dir": True})
+        self.assertFalse([p for p in entries if p.startswith("/Update/")])
+        self.assertIn("Update", self.manifest["games_setup"]["dirs"])
+
     def test_layout_file_is_the_image_layout(self):
         text = self.fs.read(self.tree["/" + common.GAMES_LAYOUT_FILE]).decode()
         self.assertEqual(text, common.games_layout_text(LAYOUT))
@@ -319,8 +337,8 @@ class GamesSetup(ImageCase):
         self.assertRegex(config, r"(?m)^CONFIG_MSDOS_PARTITION=y$")
         self.assertRegex(config, r"(?m)^CONFIG_DEVTMPFS=y$")
 
-    def test_only_the_readme_is_in_the_skeleton(self):
-        self.assertEqual(list(self.games_entries()), ["/README.txt"], "no ROMs, BIOS or saves in the image")
+    def test_only_the_readme_and_the_update_folder_are_in_the_skeleton(self):
+        self.assertEqual(sorted(self.games_entries()), ["/README.txt", "/Update"], "no ROMs, BIOS or saves in the image")
         readme = self.fs.read(self.tree["/" + common.GAMES_SKEL_DIR + "/README.txt"]).decode()
         self.assertEqual(readme, root_lib.GAMES_README)
 
@@ -328,7 +346,7 @@ class GamesSetup(ImageCase):
         p3 = self.manifest["layout"]["p3"]
         self.assertFalse(p3["in_image"])
         self.assertEqual(p3["start"], 4751360)
-        self.assertEqual(self.manifest["games_setup"]["dirs"], [])
+        self.assertEqual(self.manifest["games_setup"]["dirs"], ["Update"])
 
 
 class BootPartition(ImageCase):
@@ -999,7 +1017,8 @@ class NoFrontend(ImageCase):
                     for rel in one["files"]]
         programs = list(wifi["tools"]) + list(net["binaries"])
         self.assertEqual(sorted(found), sorted(["/bin/busybox", "/bin/busybox-boot", "/" + common.GAMES_TOOL,
-                                                "/" + common.BOOT_CONTROL_TOOL, "/" + common.FAT_REPAIR_TOOL]
+                                                "/" + common.BOOT_CONTROL_TOOL, "/" + common.UPDATE_TOOL,
+                                                "/" + common.FAT_REPAIR_TOOL]
                                                + modules + programs))
         for path in ["/bin/busybox", "/bin/busybox-boot", "/" + common.FAT_REPAIR_TOOL] + programs:
             info = elf_deps.parse_elf(self.fs.read(self.tree[path]))

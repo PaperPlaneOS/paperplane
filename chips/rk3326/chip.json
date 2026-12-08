@@ -400,6 +400,15 @@
       }
     }
   },
+  "update": {
+    "comment": "The update installer: ppupdate (packages/ppupdate), run by the menu's Update screen and by boot.sh after a trial start is marked good.",
+    "binaries": {
+      "ppupdate": {
+        "package": "ppupdate",
+        "output": "ppupdate"
+      }
+    }
+  },
   "fat_repair": {
     "comment": "The start-up FAT repair: fsck.fat from dosfstools 4.2, static musl, run by boot.sh and logger.sh only on a volume marked not properly unmounted.",
     "binaries": {
