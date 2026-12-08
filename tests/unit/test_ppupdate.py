@@ -7,20 +7,23 @@ Builds ppupdate from the same files as the device build (ppupdate.c, sha256.h, a
 packages/ppupdate/sources.txt names, taken from the pinned archives in the download cache), once with the host-test
 hook that ends the program at a chosen write (a power cut there) and once without it, and ppbootctl
 (packages/ppbootctl), with the host's C compiler. Then runs them in a folder that stands in for the device
-(PPUPDATE_ROOT): etc/paperplane-release, etc/paperplane-update-keys, proc/cmdline, proc/mounts, BOOT mounted at
-run/paperplane-boot (card.txt, extlinux, panel-swap, sdtune.bin), GAMES at mnt/games, and the card as the file
-dev/mmcblk0 (MBR with BOOT, SYSTEM-A, GAMES and SYSTEM-B entries in the order of image/common.py's LAYOUT, smaller).
+(PPUPDATE_ROOT): etc/paperplane-release, etc/paperplane-update-keys, proc/cmdline, proc/mounts, GAMES at mnt/games,
+and the card as the file dev/mmcblk0 (MBR with BOOT, SYSTEM-A, GAMES and SYSTEM-B entries in the order of
+image/common.py's LAYOUT, smaller; BOOT a FAT32 made by the image builder's own common.build_fat with mtools, holding
+card.txt, extlinux/ and sdtune.bin).
 Update files are made with tools/make_update.py's own functions (header, Ed25519, zstd), so the two implementations
 are checked against each other. Keys are made here; no other key is read.
 
 Checks: SHA-256 against FIPS 180-4's examples and hashlib; a good install (the slot written and read back, its label,
 the record a trial of the other slot with one try as ppbootctl decodes it, every other byte of the card and every
 file on BOOT and GAMES unchanged); every refusal (signature, key, unsigned, payload, device, chip, layout, loader,
-slot size, versions, record states, a mounted slot) writes nothing or leaves the record as it was; a cut at every
+slot size, versions, record states, a mounted slot) writes nothing or leaves the record as it was; card.txt read
+from BOOT's FAT32 without a mount, and every malformed BOOT (no file, a deleted entry, a long name only, a corrupt
+boot sector, a broken cluster chain, entry 1 not FAT) gives "device"; a cut at every
 write leaves the record naming the running system and the next install works; check's choice among several files;
 done removes only the installed version's file; the device build has no test hook.
 
-Skipped without a C compiler, or when the pinned archives are neither in the download cache nor downloadable.
+Skipped without a C compiler or mtools, or when the pinned archives are neither in the download cache nor downloadable.
 Host only, standard library only. Writes only its scratch folder (removed afterwards); no bytecode.
 """
 
@@ -38,8 +41,10 @@ import unittest
 sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, ROOT)
 import fetch  # noqa: E402
 import make_update  # noqa: E402
+from image import common  # noqa: E402  (build_fat: BOOT as the image builder makes it)
 
 PKG = os.path.join(ROOT, "packages", "ppupdate")
 BOOTCTL_SRC = os.path.join(ROOT, "packages", "ppbootctl")
@@ -56,6 +61,7 @@ CMDLINE = "console=ttyS0 root=/dev/mmcblk0p2 rootwait init=/init\n"
 DEVICE, CHIP = "rg-sp", "h700"
 RUNNING = "2026.12.1"
 HOOK_WORD = b"PPUPDATE_TEST_CUT"
+CARD = "LAYOUT=1\nLOADER=m3h\nLOADER_CAPS=ppslot\n"
 
 
 def compiler():
@@ -152,7 +158,15 @@ def update_file(seed: bytes, system: bytes, *, version="2026.12.2", sequence=Non
     return head + payload
 
 
+def find_tool_or_none(name):
+    try:
+        return common.find_tool(name)
+    except Exception:
+        return None
+
+
 @unittest.skipUnless(compiler(), "no C compiler")
+@unittest.skipUnless(all(find_tool_or_none(n) for n in ("mformat", "mcopy", "mmd")), "no mtools")
 class Installer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -191,7 +205,7 @@ class Installer(unittest.TestCase):
     def setUp(self):
         self.root = os.path.join(self.tmp, "root-" + self._testMethodName)
         r = self.root
-        for d in ("etc", "proc", "usr/sbin", "dev", "run/paperplane-boot/extlinux", "mnt/games/Update",
+        for d in ("etc", "proc", "usr/sbin", "dev", "mnt/games/Update",
                   "mnt/games/Roms/GBA", "mnt/games/Saves/GBA"):
             os.makedirs(os.path.join(r, d))
         self.release(RUNNING)
@@ -201,10 +215,6 @@ class Installer(unittest.TestCase):
                                   "/dev/mmcblk0p1 /run/paperplane-boot vfat rw,noatime 0 0\n"
                                   "/dev/mmcblk0p3 /mnt/games vfat rw,noatime 0 0\n")
         shutil.copy(self.bootctl, os.path.join(r, "usr/sbin/ppbootctl"))
-        self.card_txt("LAYOUT=1\nLOADER=m3h\nLOADER_CAPS=ppslot\n")
-        self.write("run/paperplane-boot/extlinux/extlinux.conf", "LABEL rescue\n")
-        self.write("run/paperplane-boot/extlinux/panel-swap", "")
-        self.write("run/paperplane-boot/sdtune.bin", bytes(range(64)))
         self.write("mnt/games/Roms/GBA/game.gba", os.urandom(4096))
         self.write("mnt/games/Saves/GBA/game.srm", os.urandom(512))
         self.write("mnt/games/Update/readme.txt", "notes\n")
@@ -221,11 +231,50 @@ class Installer(unittest.TestCase):
         self.write("etc/paperplane-release", f"VERSION={version}\nSEQUENCE={make_update.version_sequence(version)}\n"
                                              f"DEVICE={device}\nCHIP={chip}\nLAYOUT=1\nLOADER=ppslot\n")
 
-    def card_txt(self, text) -> None:
-        if text is None:
-            os.unlink(os.path.join(self.root, "run/paperplane-boot/card.txt"))
-        else:
-            self.write("run/paperplane-boot/card.txt", text)
+    def card_txt(self, text, fillers: int = 0) -> None:
+        """BOOT (MBR entry 1) rebuilt as the image builder makes it (common.build_fat, FAT32, one-sector clusters
+        here so chains are long), with card.txt holding text (None: no card.txt) after fillers other files."""
+        src = os.path.join(self.root, "boot-src")
+        shutil.rmtree(src, ignore_errors=True)
+        os.makedirs(src)
+        files = []
+        base = [("extlinux.conf", b"LABEL rescue\n"), ("panel-swap", b""), ("sdtune.bin", bytes(range(64)))]
+        for name, data in base + \
+                [(f"filler{i:02d}.txt", b"x" * 700) for i in range(fillers)] + \
+                ([("card.txt", text.encode())] if text is not None else []):
+            with open(os.path.join(src, name), "wb") as fh:
+                fh.write(data)
+            dest = f"extlinux/{name}" if name in ("extlinux.conf", "panel-swap") else name
+            files.append((os.path.join(src, name), dest))
+        fat = os.path.join(self.root, "boot.fat")
+        common.build_fat(fat, files, common.find_tool("mformat"), common.find_tool("mcopy"), sectors=P1_N, start=P1,
+                         cluster=1, dirs=("extlinux",))
+        with open(fat, "rb") as fh, open(self.disk, "r+b") as out:
+            out.seek(P1 * SECTOR)
+            out.write(fh.read())
+        os.unlink(fat)
+        shutil.rmtree(src)
+
+    def card_entry(self) -> int:
+        """The card's byte offset of card.txt's 8.3 entry (in the root directory's first cluster)."""
+        with open(self.disk, "rb") as fh:
+            fh.seek(P1 * SECTOR)
+            boot = fh.read(SECTOR)
+            reserved, fats, fat_sectors = struct.unpack_from("<H", boot, 14)[0], boot[16], \
+                struct.unpack_from("<I", boot, 36)[0]
+            root = (P1 + reserved + fats * fat_sectors + (struct.unpack_from("<I", boot, 44)[0] - 2) * boot[13]) \
+                * SECTOR
+            fh.seek(root)
+            data = fh.read(boot[13] * SECTOR)
+        for i in range(0, len(data), 32):
+            if data[i:i + 11] == b"CARD    TXT":
+                return root + i
+        raise AssertionError("no card.txt entry")
+
+    def poke(self, offset: int, data: bytes) -> None:
+        with open(self.disk, "r+b") as fh:
+            fh.seek(offset)
+            fh.write(data)
 
     def make_disk(self, p4_sectors=P4_N) -> None:
         rnd = random.Random(7)
@@ -243,11 +292,12 @@ class Installer(unittest.TestCase):
                 fh.seek(start * SECTOR)
                 fh.write(bytes([start & 0xFF]) * 1024 + os.urandom(1024) + bytes([n & 0xFF]) * (n * SECTOR - 2048))
             fh.truncate(DISK_SECTORS * SECTOR)
+        self.card_txt(CARD)
 
     def snapshot(self) -> dict:
-        """Every file under BOOT and GAMES (except Update/) with its bytes, and the card's bytes."""
+        """Every file on GAMES (except Update/) with its bytes, and the card's bytes (BOOT among them)."""
         out = {}
-        for top in ("run/paperplane-boot", "mnt/games"):
+        for top in ("mnt/games",):
             for dp, _, fn in os.walk(os.path.join(self.root, top)):
                 for n in fn:
                     p = os.path.join(dp, n)
@@ -345,7 +395,7 @@ class Installer(unittest.TestCase):
 
     def test_install_from_slot_b_writes_slot_a(self):
         self.write("proc/cmdline", CMDLINE.replace("p2", "p4"))
-        self.write("proc/mounts", "/dev/mmcblk0p4 / ext4 ro 0 0\n/dev/mmcblk0p1 /run/paperplane-boot vfat rw 0 0\n")
+        self.write("proc/mounts", "/dev/mmcblk0p4 / ext4 ro 0 0\n")
         subprocess.run([self.bootctl, "trial", "2", "4", "1", self.disk], check=True, capture_output=True)
         subprocess.run([self.bootctl, "good", "4", self.disk], check=True, capture_output=True)
         path = self.put("a.update", self.good)
@@ -450,9 +500,61 @@ class Installer(unittest.TestCase):
         path = os.path.join(self.root, "mnt/games/Update", f"paperplane-{DEVICE}-x.update")
         self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
 
-    def test_boot_not_mounted(self):
+    def test_boot_mounted_or_not(self):
+        # card.txt is read from the card's FAT32 either way: BOOT is never mounted
+        path = self.put("a.update", self.good)
+        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
         self.write("proc/mounts", "/dev/mmcblk0p2 / ext4 ro 0 0\n")
-        # the host build cannot mount; the device build mounts BOOT read-only for the read
+        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
+        self.assertEqual(self.install(path).stdout.splitlines()[-1], "ready")
+
+    def test_card_txt_across_clusters(self):
+        # a root directory over several clusters, card.txt last, its text over three clusters
+        self.card_txt("# " + "x" * 1200 + "\n" + CARD, fillers=40)
+        path = self.put("a.update", self.good)
+        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
+
+    def test_card_txt_deleted(self):
+        self.poke(self.card_entry(), b"\xe5")
+        self.assert_refused(self.good, "device")
+
+    def test_card_txt_long_name_only(self):
+        # the long name says card.txt, the 8.3 name does not: only the 8.3 name counts
+        self.poke(self.card_entry(), b"CARD~1  TXT")
+        self.assert_refused(self.good, "device")
+
+    def test_card_txt_lower_case_short_name(self):
+        entry = self.card_entry()
+        self.poke(entry, b"card    txt")
+        path = self.put("a.update", self.good)
+        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
+
+    def test_boot_sector_corrupt(self):
+        for name, offset, data in (("signature", 510, b"\0\0"), ("sector size", 11, b"\0\4"),
+                                   ("16-bit FAT size", 22, b"\1\0"), ("root cluster", 44, b"\xff\xff\xff\x0f"),
+                                   ("zero", 0, bytes(SECTOR))):
+            with self.subTest(name=name):
+                self.make_disk()
+                self.poke(P1 * SECTOR + offset, data)
+                self.assert_refused(self.good, "device")
+
+    def test_card_txt_chain_broken(self):
+        self.card_txt("# " + "x" * 1200 + "\n" + CARD)
+        entry = self.card_entry()
+        with open(self.disk, "rb") as fh:
+            fh.seek(entry)
+            e = fh.read(32)
+            fh.seek(P1 * SECTOR)
+            boot = fh.read(SECTOR)
+        first = struct.unpack_from("<H", e, 20)[0] << 16 | struct.unpack_from("<H", e, 26)[0]
+        fat = (P1 + struct.unpack_from("<H", boot, 14)[0]) * SECTOR
+        for name, value in (("loop", first), ("free", 0), ("past the end", 0x0FFFFFF0), ("bad", 0x0FFFFFF7)):
+            with self.subTest(name=name):
+                self.poke(fat + first * 4, struct.pack("<I", value))
+                self.assert_refused(self.good, "device")
+
+    def test_mbr_entry_1_not_fat(self):
+        self.poke(446 + 4, b"\x83")
         self.assert_refused(self.good, "device")
 
     def test_slot_too_small(self):

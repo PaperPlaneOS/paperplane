@@ -29,8 +29,9 @@
  * must be listed in /etc/paperplane-update-keys (one "HEX NAME" per line).
  *
  * Facts: the running system's /etc/paperplane-release (VERSION, SEQUENCE, DEVICE, CHIP), the
- * card's BOOT/card.txt (LAYOUT, LOADER_CAPS), the card and the running slot from root= on the
- * kernel command line, the partitions from the card's MBR, the record from ppbootctl show.
+ * card's BOOT/card.txt (LAYOUT, LOADER_CAPS; read from BOOT's FAT32 through the card's device,
+ * never mounted), the card and the running slot from root= on the kernel command line, the
+ * partitions from the card's MBR, the record from ppbootctl show.
  *
  * Install: everything is checked again (the check is never trusted), then the payload is read
  * once from the open file, hashed, decompressed and written to the other slot's offset on the
@@ -40,7 +41,7 @@
  * the running system, so a power cut at any point before it starts the running system again.
  *
  * PPUPDATE_ROOT (unset on the device) is a prefix for every path the program opens: tests point it at
- * a folder holding etc/, proc/, run/, usr/sbin/ppbootctl and dev/<card> (a disk image file).
+ * a folder holding etc/, proc/, usr/sbin/ppbootctl and dev/<card> (a disk image file).
  */
 #define _GNU_SOURCE
 #include <ctype.h>
@@ -57,9 +58,6 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#ifdef __linux__
-#include <sys/mount.h>
-#endif
 
 #include "monocypher-ed25519.h"
 #include "sha256.h"
@@ -81,7 +79,8 @@
 #define FIRST_PART_SECTOR 32768u	/* every partition of layout 1 starts after the loader range */
 #define WINDOW_LOG_MAX 27		/* zstd window limit: 128 MiB */
 #define TRIAL_TRIES "1"
-#define BOOT_PRIVATE_MNT "/run/ppupdate-boot"
+#define CARD_NAME "CARD    TXT"	/* BOOT/card.txt as an 8.3 directory entry */
+#define FAT_ROOT_MAX_CLUSTERS 4096u	/* a root directory longer than this is not BOOT's */
 
 /* ext4 superblock fields (at 1024 bytes into the slot) */
 #define SB_OFFSET 1024u
@@ -158,6 +157,16 @@ static void path_of(char *out, const char *abs)
 }
 
 /* ------------------------------------------------------------------------- small helpers --- */
+
+static uint32_t le16(const uint8_t *p)
+{
+	return (uint32_t)p[0] | (uint32_t)p[1] << 8;
+}
+
+static uint32_t le32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
 
 static int hex_decode(const char *s, size_t len, uint8_t *out)
 {
@@ -404,58 +413,169 @@ static int mount_point(const char *dev, char *out, size_t size)
 	return found;
 }
 
-static int read_card_txt(const char *dir, char *text, size_t size)
-{
-	char path[PATH_MAX_LEN];
+/*
+ * BOOT's FAT32 (MBR entry 1), read through the whole-disk device; never mounted, so the logger's
+ * read-write mount of BOOT is never refused and BOOT's mount state does not matter. Every field
+ * is checked; anything unexpected means no card facts.
+ */
+struct fat {
+	int fd;
+	uint64_t part;		/* the partition's byte offset */
+	uint64_t fat;		/* the first FAT's byte offset */
+	uint64_t data;		/* cluster 2's byte offset */
+	uint32_t cluster_bytes;
+	uint32_t last;		/* the highest valid cluster number */
+};
 
-	snprintf(path, sizeof path, "%s%s/card.txt", root_prefix, dir);
-	if (read_small(path, text, size) < 0) {
-		msg("%s: %s", path, strerror(errno));
-		return -1;
-	}
-	return 0;
+static int fat_read(const struct fat *v, uint64_t off, void *buf, size_t len)
+{
+	ssize_t n = pread(v->fd, buf, len, (off_t)off);
+
+	return n == (ssize_t)len ? 0 : -1;
 }
 
-/*
- * BOOT's card.txt: read where BOOT is mounted, or from a private read-only mount made for the read.
- * Missing or unreadable leaves card_ok 0: no file is for this device, nothing is written.
- */
+/* The cluster after c in its chain: 0 at the chain's end, -1 when the entry is not valid. */
+static int64_t fat_next(const struct fat *v, uint32_t c)
+{
+	uint8_t e[4];
+	uint32_t next;
+
+	if (fat_read(v, v->fat + (uint64_t)c * 4, e, sizeof e))
+		return -1;
+	next = le32(e) & 0x0FFFFFFFu;
+	if (next >= 0x0FFFFFF8u)
+		return 0;
+	if (next < 2 || next > v->last)
+		return -1;
+	return next;
+}
+
+static int fat_open(struct fat *v, int fd)
+{
+	uint8_t s[SECTOR];
+	uint32_t start, sectors, spc, reserved, fats, fat_sectors, total, data;
+
+	v->fd = fd;
+	if (fat_read(v, 0, s, sizeof s) || s[510] != 0x55 || s[511] != 0xAA)
+		return -1;
+	if (s[446 + 4] != 0x0B && s[446 + 4] != 0x0C)
+		return -1;
+	start = le32(s + 446 + 8);
+	sectors = le32(s + 446 + 12);
+	if (!start || !sectors)
+		return -1;
+	v->part = (uint64_t)start * SECTOR;
+	if (fat_read(v, v->part, s, sizeof s) || s[510] != 0x55 || s[511] != 0xAA)
+		return -1;
+	spc = s[13];
+	reserved = le16(s + 14);
+	fats = s[16];
+	total = le16(s + 19) ? le16(s + 19) : le32(s + 32);	/* mformat uses the 16-bit field when it fits */
+	fat_sectors = le32(s + 36);
+	/* FAT32's form: 512-byte sectors, no fixed root directory, no 16-bit FAT size */
+	if (le16(s + 11) != SECTOR || !spc || (spc & (spc - 1)) || !reserved || fats < 1 || fats > 2 ||
+	    le16(s + 17) || le16(s + 22) || !fat_sectors || !total || total > sectors)
+		return -1;
+	data = reserved + fats * fat_sectors;
+	if (data >= total || (total - data) / spc < 1)
+		return -1;
+	v->fat = v->part + (uint64_t)reserved * SECTOR;
+	v->data = v->part + (uint64_t)data * SECTOR;
+	v->cluster_bytes = spc * SECTOR;
+	v->last = (total - data) / spc + 1;
+	/* the FAT must hold an entry for every cluster */
+	if ((uint64_t)fat_sectors * SECTOR / 4 < (uint64_t)v->last + 1)
+		return -1;
+	return le32(s + 44) >= 2 && le32(s + 44) <= v->last ? (int)0 : -1;
+}
+
+/* card.txt's text (at most size - 1 bytes) from BOOT; 0, or -1 when BOOT or the file is not readable. */
+static int read_card_fat(const char *disk, char *text, size_t size)
+{
+	struct fat v;
+	uint8_t boot[SECTOR], *buf = NULL;
+	uint32_t c, file = 0, len = 0, got = 0, steps;
+	int found = 0, done = 0, r = -1;
+	int64_t next;
+	int fd = open(disk, O_RDONLY | O_CLOEXEC);
+
+	if (fd < 0)
+		return -1;
+	if (fat_open(&v, fd) || fat_read(&v, v.part, boot, sizeof boot))
+		goto out;
+	buf = malloc(v.cluster_bytes);
+	if (!buf)
+		goto out;
+	/* the root directory: its chain, entry by entry, up to the end marker */
+	for (c = le32(boot + 44), steps = 0; !done; steps++) {
+		uint32_t i;
+
+		if (steps >= FAT_ROOT_MAX_CLUSTERS || fat_read(&v, v.data + (uint64_t)(c - 2) * v.cluster_bytes, buf,
+							       v.cluster_bytes))
+			goto out;
+		for (i = 0; i < v.cluster_bytes && !done; i += 32) {
+			const uint8_t *e = buf + i;
+			uint32_t k;
+
+			if (!e[0]) {
+				done = 1;
+				break;
+			}
+			/* deleted, long-name part, volume label, folder */
+			if (e[0] == 0xE5 || (e[11] & 0x3F) == 0x0F || (e[11] & 0x18))
+				continue;
+			for (k = 0; k < 11 && toupper(e[k]) == (unsigned char)CARD_NAME[k]; k++)
+				;
+			if (k == 11) {
+				file = le16(e + 20) << 16 | le16(e + 26);
+				len = le32(e + 28);
+				found = done = 1;
+			}
+		}
+		if (done)
+			break;
+		next = fat_next(&v, c);
+		if (next <= 0)
+			break;	/* the directory ends with its chain */
+		c = (uint32_t)next;
+	}
+	if (!found || len >= size || (len && (file < 2 || file > v.last)))
+		goto out;
+	/* the file: its chain, as many clusters as its length needs */
+	for (c = file; got < len;) {
+		uint32_t take = len - got < v.cluster_bytes ? len - got : v.cluster_bytes;
+
+		if (fat_read(&v, v.data + (uint64_t)(c - 2) * v.cluster_bytes, text + got, take))
+			goto out;
+		got += take;
+		if (got < len) {
+			next = fat_next(&v, c);
+			if (next <= 0)
+				goto out;
+			c = (uint32_t)next;
+		}
+	}
+	text[len] = 0;
+	r = 0;
+out:
+	free(buf);
+	close(fd);
+	return r;
+}
+
+/* BOOT's card.txt: missing or unreadable leaves card_ok 0 (no file is for this device; nothing is written). */
 static void load_card(struct facts *f)
 {
-	char dev[DEV_MAX + 8], dir[PATH_MAX_LEN], text[SMALL_FILE_MAX];
-	int got = -1;
+	char disk[PATH_MAX_LEN], text[SMALL_FILE_MAX];
 
 	f->card_ok = 0;
 	if (!f->disk_ok)
 		return;
-	snprintf(dev, sizeof dev, "%sp1", f->disk);
-	if (!mount_point(dev, dir, sizeof dir)) {
-		got = read_card_txt(dir, text, sizeof text);
-	} else {
-#ifdef __linux__
-		char mnt[PATH_MAX_LEN], devpath[PATH_MAX_LEN];
-
-		path_of(mnt, BOOT_PRIVATE_MNT);
-		path_of(devpath, dev);
-		if (mkdir(mnt, 0700) && errno != EEXIST) {
-			msg("%s: %s", mnt, strerror(errno));
-			return;
-		}
-		if (mount(devpath, mnt, "vfat", MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_NOATIME, NULL)) {
-			msg("mount %s: %s", devpath, strerror(errno));
-			rmdir(mnt);
-			return;
-		}
-		got = read_card_txt(BOOT_PRIVATE_MNT, text, sizeof text);
-		if (umount2(mnt, 0))
-			umount2(mnt, MNT_DETACH);
-		rmdir(mnt);
-#else
-		msg("%s: %s", dev, "BOOT is not mounted");
-#endif
-	}
-	if (got < 0)
+	path_of(disk, f->disk);
+	if (read_card_fat(disk, text, sizeof text)) {
+		msg("%s: %s", disk, "BOOT/card.txt not readable");
 		return;
+	}
 	if (kv_get(text, "LAYOUT", f->layout, sizeof f->layout) ||
 	    kv_get(text, "LOADER_CAPS", f->caps, sizeof f->caps)) {
 		msg("%s: %s", "card.txt", "LAYOUT or LOADER_CAPS missing");
@@ -623,11 +743,6 @@ struct part {
 	uint8_t type;
 	uint32_t start, sectors;
 };
-
-static uint32_t le32(const uint8_t *p)
-{
-	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
 
 /* The target slot's MBR entry, checked: RES_OK, RES_DEVICE (too small for the system) or RES_FAILED. */
 static enum result target_part(const struct facts *f, unsigned int target, uint64_t system_bytes,
