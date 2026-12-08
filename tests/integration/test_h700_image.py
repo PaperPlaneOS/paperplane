@@ -525,8 +525,12 @@ class KitWithoutSequence(unittest.TestCase):
         self.assertEqual(words[-1], "pp_entry=test")
 
     def test_boot_has_the_readme_only(self):
-        self.assertEqual(set(self.fat), {"README.txt"})
+        self.assertEqual(set(self.fat), {"README.txt", "card.txt"})
         self.assertEqual(self.fat["README.txt"], b"A test image: every start is a test boot.\n")
+        # A kit's image: a development version, and the development key trusted (image/release.py).
+        self.assertEqual((self.manifest["release"]["version"], self.manifest["release"]["development"]),
+                         ("0000.00.1", True))
+        self.assertEqual(self.manifest["release"]["update_keys"]["trusted"], ["development"])
         self.assertIn("extlinux", {x.lower() for x in self.dirs}, "the panel swap file's folder")
         self.assertEqual(self.manifest["entries_file"]["options"],
                          {"first_entry_own_file": False, "pp_entry_word": True, "sequence": False})
@@ -655,7 +659,7 @@ class BuiltImage(unittest.TestCase):
         and the README."""
         d = self.dflt
         names = {f"extlinux/extlinux.conf.{n}" for n in self.names}
-        self.assertEqual(set(self.fat), {d.boot_kernel, "README.txt", "extlinux/extlinux.conf",
+        self.assertEqual(set(self.fat), {d.boot_kernel, "README.txt", "card.txt", "extlinux/extlinux.conf",
                                          "extlinux/extlinux.conf.default", "extlinux/sequence.txt",
                                          "extlinux/sequence.state"} | names | both(d.boot_tree))
         self.assertEqual(self.fat[d.boot_kernel], self.inputs.read(d.kernel["file"]))
@@ -1057,7 +1061,7 @@ class KitKernels(unittest.TestCase):
         names = {f"extlinux/extlinux.conf.{n}" for n, *_r in KERNEL_ENTRIES}
         self.assertEqual(set(self.fat) - both("rg-sp.dtb") - both("rg-sp-hdmi.dtb"),
                                         {"Image-trim", "Image-trim2", "Image-trimhdmi", "Image-trim.gz",
-                                         "Image-trim.lz4", "README.txt",
+                                         "Image-trim.lz4", "README.txt", "card.txt",
                                          "extlinux/extlinux.conf", "extlinux/sequence.txt",
                                          "extlinux/sequence.state"} | names)
         for name, rel in (("Image-trim", "trim/Image"), ("Image-trim2", "trim2/Image"),
@@ -1315,7 +1319,8 @@ class DefaultImage(unittest.TestCase):
         self.assertEqual((ldr["kind"], ldr["pinned_build"], ldr["pinned_in"]),
                          ("bare", self.dflt.variant, DefaultInputs.LOADER_SET))
         self.assertEqual(ldr["memory_maps_checked"], [self.dflt.variant])
-        self.assertEqual(self.manifest["warnings"], [])
+        # The one warning: no release key is listed yet (image/release.py), so the plain image trusts none.
+        self.assertEqual([w for w in self.manifest["warnings"] if not w.startswith("no update key is trusted")], [])
 
     def test_partition_table(self):
         mbr = self.image[:SECTOR]
@@ -1328,10 +1333,15 @@ class DefaultImage(unittest.TestCase):
 
     def test_one_entry_no_sequence_no_readme(self):
         d = self.dflt
-        # The kernel, the trees and extlinux.conf in the system's /boot; BOOT has only the empty extlinux/ folder,
-        # where Linux keeps the panel swap file.
+        # The kernel, the trees and extlinux.conf in the system's /boot; BOOT has only card.txt and the empty
+        # extlinux/ folder, where Linux keeps the panel swap file.
         self.assertEqual(set(self.system), {d.boot_kernel, "extlinux/extlinux.conf"} | both(d.boot_tree))
-        self.assertEqual((set(self.fat), {x.lower() for x in self.dirs}), (set(), {"extlinux"}))
+        self.assertEqual((set(self.fat), {x.lower() for x in self.dirs}), ({"card.txt"}, {"extlinux"}))
+        self.assertEqual(self.fat["card.txt"], f"LAYOUT=1\nLOADER={self.dflt.variant}\nLOADER_CAPS=ppslot\n".encode())
+        release = self.manifest["release"]
+        self.assertEqual((release["development"], release["device"], release["chip"], release["update_keys"]["trusted"]),
+                         (False, "rg-sp", "h700", []))
+        self.assertEqual(self.manifest["boot_files"]["card.txt"]["sha256"], hashlib.sha256(self.fat["card.txt"]).hexdigest())
         self.assertEqual(self.system[d.boot_kernel], self.inputs.read(d.kernel["file"]))
         self.assertEqual(self.system[typed(d.boot_tree)], self.inputs.read(d.tree))
         lines = self.system["extlinux/extlinux.conf"].decode().splitlines()
@@ -1344,7 +1354,7 @@ class DefaultImage(unittest.TestCase):
         self.assertEqual(self.manifest["system_boot"],
                          {f"/boot/{n}": {"sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b)}
                           for n, b in self.system.items()})
-        self.assertEqual(self.manifest["boot_files"], {})
+        self.assertEqual(set(self.manifest["boot_files"]), {"card.txt"})
         self.assertEqual(len(lines), 4)
         self.assertIsNone(self.manifest["boot_readme_sha256"])
         self.assertIsNone(self.manifest["sequence"])

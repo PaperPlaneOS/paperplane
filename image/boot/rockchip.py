@@ -37,6 +37,7 @@ from image.common import (  # noqa: E402
     SCREEN_WORD, check_display_size_record,
 )
 from image import pipeline  # noqa: E402  (the build's one sequence)
+from image import release as release_lib  # noqa: E402  (BOOT's card.txt)
 from image import testkit  # noqa: E402  (the test kits: test words, test files on BOOT)
 from image import wireless as wireless_lib  # noqa: E402  (WIRELESS_KEY, PAGE_SIZE_SYMBOLS)
 import rk_trustimage  # noqa: E402  (tools/rk_trustimage.py on the path common.py sets: the trust image, as data)
@@ -1094,6 +1095,8 @@ def load_boot(*, boot_extra_dir, device_dir, device_facts, frontend, kernel_dir,
 
     verify_prebuilt(REPO_ROOT, pins["prebuilt"])
     boot = load_boot_record(device_dir, pins, kit_variant)
+    # The loader's name on BOOT's card.txt (release.card_text): the U-Boot variant's build, such as t4.
+    loader_name = boot["variant"]["loader"]
     # The root's Wi-Fi: the device's USB chip, whenever its data has a wireless section; no Bluetooth on the RK3326.
     wireless_on = wireless_lib.WIRELESS_KEY in device_facts["data"]["data"]
     bluetooth_on = False
@@ -1118,7 +1121,7 @@ def load_boot(*, boot_extra_dir, device_dir, device_facts, frontend, kernel_dir,
     kernel_tree = kernel["tree_blob"]
     kernel_dtb_name = kernel_tree_name(pins)
     builder_names = {KERNEL_NAME, kernel_dtb_name, SDTUNE_NAME, SDTUNE_TEMP_NAME, UIMAGE_NAME, BOOT_README_NAME,
-                     EXTLINUX_DIR}
+                     EXTLINUX_DIR, release_lib.CARD_FILE}
     check_boot_text_names(boot_texts, builder_names, device_facts["source"])
     extra = None
     if boot_extra_dir:
@@ -1171,7 +1174,7 @@ def identify(*, boot, extra, kit_variant, name, sdtune, system_boot, testlog, **
     (the extlinux files carry the test word: a test image's root differs from the plain one's there); and the image's
     label: a test image has "-test" after the frontend's name, a --boot-extra kit its label after that, a kit's U-Boot
     variant "-uboot-<variant>" last. The U-Boot variant is not in the build id, so the images of two variants have the
-    same root and BOOT and differ in the U-Boot slot only."""
+    same root and differ in the U-Boot slot and BOOT's card.txt (which names the loader) only."""
     boot_identity = {"extlinux": True,
                      "system_boot": {rel: sha256_bytes(data) for rel, data in system_boot.items()}}
     if sdtune:
@@ -1231,13 +1234,14 @@ def check_root(**_):
     return {}
 
 
-def boot_files(*, boot_stage, boot_texts, extra, testlog, **_):
-    """BOOT's files written to boot_stage in the order they go on the FAT: the device data's text files, README.txt and
-    a kit's --boot-extra files; nothing of the kernel or extlinux (those are in the system's /boot). fat_files and
+def boot_files(*, boot_stage, boot_texts, extra, release, testlog, **_):
+    """BOOT's files written to boot_stage in the order they go on the FAT: the device data's text files, README.txt,
+    card.txt (release.card_text) and a kit's --boot-extra files; nothing of the kernel or extlinux (those are in the system's /boot). fat_files and
     fat_dirs for the FAT."""
     os.makedirs(boot_stage)
     files = [(text_name, text.encode("ascii")) for text_name, text in boot_texts.items()]
     files.append((BOOT_README_NAME, BOOT_README.encode()))
+    files.append((release_lib.CARD_FILE, release["card_text"].encode()))
     fat_files = []
     for target_name, data in files:
         target = os.path.join(boot_stage, *target_name.split("/"))
@@ -1266,7 +1270,7 @@ def boot_files(*, boot_stage, boot_texts, extra, testlog, **_):
 
 def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra, frontend, kernel,
                   kernel_args_report, kernel_dir, kernel_dtb_name, kernel_format, kernel_info, kernel_tree, loader,
-                  lz4_report, pins, screen_report, sd_powercut_report, sdtune, system_boot_report,
+                  lz4_report, on_boot, pins, screen_report, sd_powercut_report, sdtune, system_boot_report,
                   test_words_in_system, test_words_on_boot, testlog, testlog_chosen_by, u_boot_report, **_):
     """The boot module's part of the manifest (pipeline.build: after build_id, image, image_sha256 and image_bytes;
     the layout and the root's part, root.manifest_part, follow)."""
@@ -1300,6 +1304,7 @@ def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra
                     "(system/lib/paperplane/logger.sh, shutdown.sh). Built, not booted.",
         },
         "boot_readme_sha256": sha256_bytes(BOOT_README.encode()),
+        "boot_files": {name: {"sha256": sha256_bytes(data), "bytes": len(data)} for name, data in on_boot.items()},
         "bootargs": bootargs,
         "dtb": {"kernel": kernel_dtb_name, "kernel_sha256": sha256_bytes(kernel_tree), "bytes": len(kernel_tree)},
         "u_boot_sha256": u_boot_report["slot_sha256"],
@@ -1354,7 +1359,7 @@ def check_written(*, image_sha, **_):
 
 def build(out_dir: str, work_dir: str, frontend_dir: str = None, boot_extra_dir: str = None, sdtune: bool = True,
           testlog: str = None, kernel_dir: str = None, libs_dir: str = None, mesa_dir: str = None,
-          kit_dir: str = None) -> dict:
+          kit_dir: str = None, dev_version: int = None) -> dict:
     """frontend_dir: an external frontend; without one the image has the text menu only, and no libraries.
     boot_extra_dir: a folder with a boot-extra.json, test files for BOOT (testkit.load_boot_extra).
     sdtune: the extlinux files pass the SD tuning cache's word (BOOT's sdtune.bin, read by the boot command) to the
@@ -1363,7 +1368,8 @@ def build(out_dir: str, work_dir: str, frontend_dir: str = None, boot_extra_dir:
     root is the same either way.
     kernel_dir: the kernel folder (default the pins' kernel.default_dir); libs_dir, mesa_dir: the library set and
     Mesa's install tree when not at the pins' default_dir (a frontend image only). kit_dir: a test kit
-    (testkit.load_kit), in place of testlog and boot_extra_dir."""
+    (testkit.load_kit), in place of testlog and boot_extra_dir. dev_version: a test kit image's development version
+    0000.00.<dev_version> (release.load_version; default 1)."""
     # One sequence for every device (image/pipeline.py) with this module's steps (above) and its LAYOUT.
     return pipeline.build(sys.modules[__name__], locals())
 
@@ -1376,10 +1382,12 @@ def default_out(device: str) -> str:
     return "dist"
 
 
-def cli_build(out_dir: str, work_dir: str, frontend_dir: str = None, kit_dir: str = None) -> dict:
+def cli_build(out_dir: str, work_dir: str, frontend_dir: str = None, kit_dir: str = None,
+              dev_version: int = None) -> dict:
     """tools/build_image.py's build (the one CLI for every device): the device's image with a frontend or the text
-    menu's, and with a test kit its test image. Everything else from the device's data and pins."""
-    return build(out_dir, work_dir, frontend_dir, kit_dir=kit_dir)
+    menu's, and with a test kit its test image (dev_version: its development version's N). Everything else from the
+    device's data and pins."""
+    return build(out_dir, work_dir, frontend_dir, kit_dir=kit_dir, dev_version=dev_version)
 
 
 def summary_lines(manifest: dict) -> list:

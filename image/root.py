@@ -24,6 +24,7 @@ from image import common
 from image import games as games_lib
 from image import netapps as netapps_lib
 from image import ports as ports_lib
+from image import release as release_lib
 from image import wireless as wireless_lib
 
 BuildError = common.BuildError
@@ -345,16 +346,21 @@ def load_inputs(*, bluetooth_on, device_dir, device_facts, frontend, frontend_di
 
 
 def identify(*, boot_identity, bt_in, code, device_hashes, firmware, frontend, games_in, games_readme, image_label,
-             mod_trees, netapps, overlays, pins, ports, prefix, root_extras, wifi_tools, wireless, **_):
+             mod_trees, netapps, overlays, pins, ports, prefix, release, root_extras, wifi_tools, wireless, **_):
     """The build id (the identity: pins, device files, frontend, games readme, code, system/'s optional parts, the
-    games root, Ports, the module trees, Wi-Fi, Bluetooth and the boot module's own (boot_identity); with system/, the
-    device overlay and the frontend's overlay) and the image's names: <image_prefix>-<image_label>-<build id>."""
+    release facts, the games root, Ports, the module trees, Wi-Fi, Bluetooth and the boot module's own
+    (boot_identity); with system/, the device overlay and the frontend's overlay) and the image's names:
+    <image_prefix>-<image_label>-<build id>."""
     identity = {"pins": pins, "device_files": device_hashes, "frontend": frontend,
                 "games_readme": sha256_bytes(games_readme),
                 # The code that builds the image (pipeline.code_files).
                 "code": code,
                 # system/'s optional parts on this root (common.root_extras: the text menu, the reboot test).
                 "root_extras": root_extras,
+                # The version and the files it writes on the root (release.load): /etc/paperplane-release and the
+                # trusted update keys. BOOT's card.txt names the loader, which the boot module's identity has (or, for
+                # an RK3326 U-Boot variant, leaves out on purpose: the images of two variants share their root).
+                "release": {k: release[k] for k in ("release_text", "keys_text")},
                 "boot": boot_identity}
     if games_in:
         identity["games"] = {k: {r: i.get("link") or sha256_bytes(i["data"]) for r, i in games_in[k]["files"].items()}
@@ -402,10 +408,11 @@ def stage_base(*, device_overlay, frontend, frontend_dir, frontend_overlay, over
 
 
 def stage_root(*, applets, bb_boot, bt_in, device_facts, firmware, frontend, frontend_static, game_dirs, games_in,
-               games_readme, kernels, layout, mod_trees, netapps, pins, pins_file, ports, ports_shared, repo_root, stage,
-               warnings, wifi_parameters, wifi_pins, wifi_tools, wireless, **_):
+               games_readme, kernels, layout, mod_trees, netapps, pins, pins_file, ports, ports_shared, release,
+               repo_root, stage, warnings, wifi_parameters, wifi_pins, wifi_tools, wireless, **_):
     """The rest of the root, after the boot module's own files: the device facts, busybox-boot, the games root
-    (libraries, Mesa, module trees), Wi-Fi, Bluetooth, Ports, the GAMES skeleton and its layout, the name lookup files;
+    (libraries, Mesa, module trees), Wi-Fi, Bluetooth, Ports, the GAMES skeleton and its layout, the boot control and
+    update tools, the release and update keys files (release.stage), the name lookup files;
     then the checks: the libraries (every dynamic ELF loads) or none, name lookup and TLS, the frontend's static
     programs, the start-up path."""
     device_facts_report = common.stage_device_facts(stage, device_facts)
@@ -429,6 +436,7 @@ def stage_root(*, applets, bb_boot, bt_in, device_facts, firmware, frontend, fro
     ports_staged = ports_lib.stage_ports(stage, ports, applets, bool(wireless), ports_shared, gamepad) if ports else None
     games_report = common.stage_games_setup(stage, pins, repo_root, games_readme, game_dirs, layout)
     boot_control_report = common.stage_boot_control(stage, pins, repo_root)
+    release_report = release_lib.stage(stage, release, warnings)
     # glibc looks names up by its built-in modules (glibc 2.41), but reads /etc/nsswitch.conf and /etc/hosts: written
     # when a program on the root looks names up (common.stage_name_lookup).
     root = common.StageRoot(stage)
@@ -473,8 +481,8 @@ def manifest_part(*, applets, bb, bb_boot, boot_control_report, bt_report, code,
                   ext4_info, frontend, frontend_dir, frontend_files, frontend_overlay, frontend_static_report, games_in,
                   games_pins, games_report, games_staged, libraries_report, libs_dir, mesa_dir, mformat, mke2fs,
                   mod_trees, netapps_report, network_report, overlay_hashes, pins, pins_file, ports, ports_pins, ports_staged,
-                  ports_build_dir, ports_extra_dir, ports_libs_dir, replaced, room, startup_report, system, version,
-                  warnings, wireless_report, **_):
+                  ports_build_dir, ports_extra_dir, ports_libs_dir, release_report, replaced, room, startup_report,
+                  system, version, warnings, wireless_report, **_):
     """The root's part of the image manifest: the frontend, the games root, Ports, the GAMES skeleton, the root's files
     and checks, BusyBox, the start-up path, name lookup and TLS, ext4, the inputs and tools."""
     return {
@@ -509,6 +517,7 @@ def manifest_part(*, applets, bb, bb_boot, boot_control_report, bt_report, code,
         },
         "games_setup": games_report,
         "boot_control": boot_control_report,
+        "release": release_report,
         "root": {
             "system_sha256": {rel: common.sha256_file(os.path.join(system, rel))
                               for rel, _m in common.overlay_files(system)},
@@ -581,6 +590,10 @@ def summary_lines(manifest: dict) -> list:
         lines.append(f"Network:  {', '.join(sorted(na['binaries']))} "
                      f"({sum(b['bytes'] for b in na['binaries'].values())} bytes); tun for "
                      f"{', '.join(u for u, s in na['modules'].items() if s) or 'no kernel'}")
+    rel = manifest["release"]
+    lines.append(f"Version:  {rel['version']} (sequence {rel['sequence']}"
+                 f"{', development' if rel['development'] else ''}); update keys: "
+                 f"{', '.join(rel['update_keys']['trusted']) or 'none'}")
     bbb = manifest["busybox_boot"]
     lines.append(f"Start-up: /bin/busybox-boot {bbb['sha256'][:12]} ({bbb['variant']}, {bbb['bytes']} bytes)")
     rm = manifest["root"]["room"]

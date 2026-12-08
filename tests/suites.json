@@ -208,6 +208,17 @@
    "limit": 120
   },
   {
+   "name": "test_release",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_release.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_bootctl",
    "argv": [
     "python3",

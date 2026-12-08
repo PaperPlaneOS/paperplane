@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 sys.dont_write_bytecode = True
 from image import common  # noqa: E402  (the code both builders share)
 from image import pipeline  # noqa: E402  (the build's one sequence)
+from image import release as release_lib  # noqa: E402  (BOOT's card.txt)
 from image import testkit  # noqa: E402  (the test kits: entries, sequences, test words, the card's README)
 from image import bluetooth as bt_lib  # noqa: E402  (the default's Bluetooth: the pins' module sets)
 from image import games as games_lib  # noqa: E402  (the default's Bluetooth: the kernel's module build)
@@ -1465,6 +1466,8 @@ def load_boot(*, default_path, device_dir, device_facts, from_default, frontend,
     # Inputs, all checked before anything is written to the output folder.
     loader = read_bare_loader(loader_path, pins)
     check_default_loader(loader, dflt["default"]["loader"]["variant"], default_pin, loader_path)
+    # The loader's name on BOOT's card.txt (release.card_text).
+    loader_name = dflt["default"]["loader"]["variant"]
     loader_boot = check_loader_boot_command(loader_path, dflt["default"]["loader"]["variant"], default_pin)
     memory_rails = check_loader_memory(loader, device, pins)
     panel_read = check_panel_read(device, default_pin, dflt["default"]["loader"]["variant"])
@@ -1506,9 +1509,9 @@ def load_boot(*, default_path, device_dir, device_facts, from_default, frontend,
 
 
 def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_default, kernels, notices, options,
-                 overlay_hashes, panel_read, pins, system, trees, word, **_):
+                 overlay_hashes, panel_read, pins, release, system, trees, word, **_):
     """The entry files: each entry's kernel words checked and written into its extlinux text; the sequence files, the
-    fallback entry and the card's README; the system's /boot files (the plain image and a kit without a sequence:
+    fallback entry, the card's README and card.txt (release.card_text); the system's /boot files (the plain image and a kit without a sequence:
     in_root) or BOOT's (a kit with a sequence), with their hashes (in the build id), and the entries' frontend and
     overlay words (check_root looks for their readers on the root)."""
     in_root = not options["sequence"]
@@ -1593,6 +1596,9 @@ def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_defaul
     on_boot.update(sequence)
     if readme is not None:
         on_boot[BOOT_README_NAME] = readme.encode()
+    if any(name.lower() == release_lib.CARD_FILE for name in on_boot):
+        raise BuildError(f"BOOT already holds {release_lib.CARD_FILE}: only the builder writes it")
+    on_boot[release_lib.CARD_FILE] = release["card_text"].encode()
     boot_hashes = {name: sha256_bytes(data) for name, data in on_boot.items()}
     system_boot_hashes = {name: sha256_bytes(data) for name, data in system_boot.items()}
     return locals()
@@ -1713,7 +1719,8 @@ def loader_bytes(*, loader, **_):
 def build(out_dir: str, work_dir: str, kernel_dir: str, frontend_dir: str = None, device_overlay: str = None,
           from_default: bool = False, default_path: str = None, loader_dir: str = None,
           busybox_boot: str = None, libs_dir: str = None, mesa_dir: str = None, ports_libs_dir: str = None,
-          ports_build_dir: str = None, ports_extra_dir: str = None, kit_dir: str = None, with_games: bool = None) -> dict:
+          ports_build_dir: str = None, ports_extra_dir: str = None, kit_dir: str = None, with_games: bool = None,
+          dev_version: int = None) -> dict:
     """With from_default, the plain image of the device's default slot; with kit_dir, a test kit's image on the
     device's default loader and pair. The default loader comes from loader_dir (default: the loader pins'
     default_dir). default_path: the default file (default: the device's own).
@@ -1723,7 +1730,8 @@ def build(out_dir: str, work_dir: str, kernel_dir: str, frontend_dir: str = None
     on or off whatever libs_dir says (None: on with libs_dir), the libraries and Mesa at the pins' default_dir.
     ports_libs_dir, ports_build_dir, ports_extra_dir: the Ports trees (default: the manifest's ports.*.default_dir),
     used when the frontend asks for Ports. kit_dir: a test kit (image/testkit.py load_kit): a test image on the
-    device's default loader and pair, with the kit's entries, sequence and README."""
+    device's default loader and pair, with the kit's entries, sequence and README. dev_version: a test image's
+    development version 0000.00.<dev_version> (release.load_version; default 1)."""
     if with_games is None:
         with_games = libs_dir is not None
     # One sequence for every device (image/pipeline.py) with this module's steps (above) and its LAYOUT.
@@ -1738,13 +1746,15 @@ def default_out(device: str) -> str:
     return os.path.join("work", f"images-{device}")
 
 
-def cli_build(out_dir: str, work_dir: str, frontend_dir: str = None, kit_dir: str = None) -> dict:
+def cli_build(out_dir: str, work_dir: str, frontend_dir: str = None, kit_dir: str = None,
+              dev_version: int = None) -> dict:
     """tools/build_image.py's build (the one CLI for every device): the device's default (default.json: its loader,
     kernel and tree; Wi-Fi and Bluetooth as its tree and kernel have them), with games when a frontend is given (the
-    pins' library set and Mesa), and with a test kit its test image. Everything else from the device's data and pins."""
+    pins' library set and Mesa), and with a test kit its test image (dev_version: its development version's N).
+    Everything else from the device's data and pins."""
     kernel_dir = os.path.join(REPO_ROOT, load_pins()["kernel"]["default_dir"])
     return build(out_dir, work_dir, kernel_dir, frontend_dir, from_default=kit_dir is None,
-                 kit_dir=kit_dir, with_games=frontend_dir is not None)
+                 kit_dir=kit_dir, with_games=frontend_dir is not None, dev_version=dev_version)
 
 
 def summary_lines(manifest: dict) -> list:

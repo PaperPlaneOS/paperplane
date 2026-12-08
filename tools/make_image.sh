@@ -4,7 +4,8 @@
 # menu's build folders, never to a card or a device.
 #
 #   tools/make_image.sh                        asks what to build (the A10 Mini V4)
-#   tools/make_image.sh [--device NAME] KIND [--rebuild quick|full|none] [--frontend DIR] [--test KIT] [--out DIR] [--verify]
+#   tools/make_image.sh [--device NAME] KIND [--rebuild quick|full|none] [--frontend DIR] [--test KIT [--dev-version N]]
+#                       [--out DIR] [--verify]
 #
 # --device: a folder of devices/ (a10mini-v4, the default; r36s, rg-sp, rg34xx, rg40xxh, rg35xx-plus, rg35xx-sp,
 # rg40xxv, rgcubexx, rg35xx-h, rg35xx-pro, rg34xx-sp), first or among the options. A device whose default.json names a
@@ -19,6 +20,7 @@
 # everything from source; none pack what is already built.
 # --test KIT: a test kit (tests/kits/<name>): the test image, with the kit's test words, boot sequence, README and test
 # files. On the RK3326 the text menu's image is always a test image.
+# --dev-version N: a test image's version is 0000.00.N (1-999, default 1); a plain image takes manifest/release.json's.
 # --out: where the image, its .sha256 and its manifest go. Default work/images-NAME.
 # --verify: builds the image twice, the second into a scratch folder, and compares them byte for byte.
 #
@@ -66,6 +68,7 @@ OUT=
 DEVICE=
 FRONTEND=
 KIT=
+DEV_VERSION=
 
 if [ $# -ge 2 ] && [ "$1" = --device ]; then
 	DEVICE=$2
@@ -96,6 +99,7 @@ else
 		--device) DEVICE=$2 ;;
 		--frontend) FRONTEND=$2 ;;
 		--test) KIT=$2 ;;
+		--dev-version) DEV_VERSION=$2 ;;
 		*) usage ;;
 		esac
 		shift 2
@@ -117,6 +121,8 @@ elif [ -n "$FRONTEND" ]; then
 else
 	[ -n "$REBUILD" ] || REBUILD=quick
 fi
+case $DEV_VERSION in *[!0-9]*) usage ;; esac
+[ -z "$DEV_VERSION" ] || [ -n "$KIT" ] || stop "--dev-version goes with --test: a plain image takes manifest/release.json's version"
 if [ -n "$KIT" ]; then
 	[ -f "$KIT/kit.json" ] || stop "no kit.json in $KIT"
 	KIT=$(CDPATH='' cd -- "$KIT" && pwd)
@@ -174,6 +180,7 @@ build() {
 	set -- --out "$2" --work-dir "$1"
 	[ -z "$FRONTEND" ] || set -- "$@" --frontend "$FRONTEND"
 	[ -z "$KIT" ] || set -- "$@" --test "$KIT"
+	[ -z "$DEV_VERSION" ] || set -- "$@" --dev-version "$DEV_VERSION"
 	if ! python3 -I tools/build_image.py --device "$DEVICE" "$@" >"$log" 2>&1; then
 		cat "$log" >&2
 		stop "the image builder refused"

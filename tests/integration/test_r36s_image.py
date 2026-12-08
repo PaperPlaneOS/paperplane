@@ -392,7 +392,7 @@ class BuiltImage(unittest.TestCase):
 
     def test_boot_files(self):
         # BOOT: the README only; the kernel, its tree and extlinux in the system's /boot.
-        self.assertEqual(sorted(self.boot), ["/README.txt"])
+        self.assertEqual(sorted(self.boot), ["/README.txt", "/card.txt"])
         self.assertEqual(sorted(self.system), sorted([
             "/Image", "/rk3326-pp-r36s-g7.dtb", "/extlinux/extlinux.conf", "/extlinux/fallback.conf",
             "/Image-lz4.uimg"]))

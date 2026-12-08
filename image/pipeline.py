@@ -19,6 +19,7 @@ import struct
 import sys
 
 from image import common
+from image import release
 from image import root
 from image import testkit
 
@@ -34,15 +35,15 @@ BOOT_CONTROL_SECTORS = (8, 9)
 CODE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The repository's Python files that build every device's image, beside the device's boot module: the entry point,
 # this package's shared files (root.py, the root of every image; devicedata.py and schema.py: the device data and its
-# schema check; testkit.py, the test kits), and tools/elf_deps.py, tools/fetch.py and tools/pkg.py with
-# tools/sdk.py and tools/locks.py (imported by common.py: the download cache, the build cache and the locks). A boot
-# module imports only these, never another boot module, plus the files its own CODE_EXTRA names (the H700's
-# tools/make_panel_h700.py: it reads each panel table's size).
+# schema check; testkit.py, the test kits; release.py, the version, card.txt and the update keys), and
+# tools/elf_deps.py, tools/fetch.py and tools/pkg.py with tools/sdk.py and tools/locks.py (imported by common.py: the
+# download cache, the build cache and the locks). A boot module imports only these, never another boot module, plus
+# the files its own CODE_EXTRA names (the H700's tools/make_panel_h700.py: it reads each panel table's size).
 # tests/test_build_code.py fails if building a device's image imports a repository file that is not in code_paths.
 CODE = ("tools/build_image.py", "tools/elf_deps.py", "tools/fetch.py", "tools/locks.py", "tools/pkg.py",
         "tools/sdk.py", "image/__init__.py", "image/bluetooth.py", "image/boot/__init__.py", "image/common.py",
-        "image/devicedata.py", "image/games.py", "image/netapps.py", "image/pipeline.py", "image/ports.py", "image/root.py",
-        "image/schema.py", "image/testkit.py", "image/wireless.py")
+        "image/devicedata.py", "image/games.py", "image/netapps.py", "image/pipeline.py", "image/ports.py",
+        "image/release.py", "image/root.py", "image/schema.py", "image/testkit.py", "image/wireless.py")
 
 
 def code_paths(fam) -> dict:
@@ -91,6 +92,8 @@ def build(fam, args: dict) -> dict:
     run_step(s, root.load_frontend)
     s["warnings"] = []
     run_step(s, fam.load_boot)
+    # The version, the release and keys files and BOOT's card.txt (the boot module named its loader: loader_name).
+    run_step(s, release.load)
     run_step(s, root.load_inputs)
     frontend = s["frontend"]
     # The text menu and the reboot test only where the image or its test kit asks for them.

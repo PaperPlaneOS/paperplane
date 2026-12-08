@@ -68,10 +68,13 @@ class LoaderVariants(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_images_differ_only_in_the_u_boot_slot(self):
+        """And in BOOT's card.txt, which names the loader (LOADER=t4 or t5, the same length): the root and the build
+        id are the same."""
         t4, t5 = self.images["T4"], self.images["T5"]
         self.assertEqual(len(t4), len(t5))
         self.assertEqual(t4[:SLOT[0]], t5[:SLOT[0]])
-        self.assertEqual(t4[SLOT[1]:], t5[SLOT[1]:])
+        self.assertEqual(t4[SLOT[1]:].count(b"\nLOADER=t4\n"), 1)
+        self.assertEqual(t4[SLOT[1]:].replace(b"\nLOADER=t4\n", b"\nLOADER=t5\n"), t5[SLOT[1]:])
         self.assertNotEqual(t4[SLOT[0]:SLOT[1]], t5[SLOT[0]:SLOT[1]])
         self.assertEqual(len({m["build_id"] for m in self.manifests.values()}), 1)
 

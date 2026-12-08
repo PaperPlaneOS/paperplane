@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Build a PaperPlane SD card image for one device.
 
-Run with: python3 -I tools/build_image.py --device NAME [--frontend DIR] [--test KIT] [--out DIR] [--work-dir DIR]
+Run with: python3 -I tools/build_image.py --device NAME [--frontend DIR] [--test KIT [--dev-version N]] [--out DIR]
+          [--work-dir DIR]
 
 NAME is a folder of devices/. Its device.json names the chip, whose chip.json names the boot module (image/boot/), and
 the device's own pins (a file of manifest/; a device without them is refused). Every input comes from the device's
-data, pins and default.json, never from the command line. tools/make_image.sh runs it. Exit codes: 0 built, 2
+data, pins and default.json, never from the command line. A plain image takes manifest/release.json's version; a
+test image the development version 0000.00.N (--dev-version N, default 1; image/release.py). tools/make_image.sh runs
+it. Exit codes: 0 built, 2
 refused (and argument errors).
 """
 
@@ -76,7 +79,8 @@ def select(device: str):
     return module
 
 
-def run(device: str, out_dir: str = None, work_dir: str = None, frontend_dir: str = None, kit_dir: str = None) -> int:
+def run(device: str, out_dir: str = None, work_dir: str = None, frontend_dir: str = None, kit_dir: str = None,
+        dev_version: int = None) -> int:
     """Builds the device's image (the boot module's cli_build with the device's own pins, select) and prints the
     build's summary (pipeline.summary); the exit code. A device without its own pins is refused here."""
     try:
@@ -84,7 +88,7 @@ def run(device: str, out_dir: str = None, work_dir: str = None, frontend_dir: st
         root = os.path.dirname(DEVICES_DIR)
         out_dir = out_dir or os.path.join(root, module.default_out(device))
         work_dir = work_dir or os.path.join(root, module.DEFAULT_WORK)
-        manifest = module.cli_build(out_dir, work_dir, frontend_dir, kit_dir)
+        manifest = module.cli_build(out_dir, work_dir, frontend_dir, kit_dir, dev_version)
     except common.BuildError as exc:
         print(f"Build refused: {exc}", file=sys.stderr)
         return 2
@@ -98,6 +102,8 @@ def main(argv=None) -> int:
     parser.add_argument("--frontend", default=None, metavar="DIR",
                         help="a frontend folder; without one, the text menu")
     parser.add_argument("--test", default=None, metavar="KIT", help="a test kit folder (tests/kits/<name>)")
+    parser.add_argument("--dev-version", default=None, type=int, metavar="N",
+                        help="a test image's development version 0000.00.N (1-999; default 1)")
     parser.add_argument("--out", default=None, metavar="DIR", help="where the image, its .sha256 and manifest go")
     parser.add_argument("--work-dir", default=None, metavar="DIR", help="intermediate files")
     argv = sys.argv[1:] if argv is None else argv
@@ -112,7 +118,7 @@ def main(argv=None) -> int:
             print(f"Build refused: {exc}", file=sys.stderr)
             return 2
     args = parser.parse_args(argv)
-    return run(args.device, args.out, args.work_dir, args.frontend, args.test)
+    return run(args.device, args.out, args.work_dir, args.frontend, args.test, args.dev_version)
 
 
 if __name__ == "__main__":

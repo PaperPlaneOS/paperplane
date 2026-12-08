@@ -337,7 +337,7 @@ class BootPartition(ImageCase):
         paths = sorted(e["path"] for e in self.fat_entries)
         # The extlinux folder has an 8.3 name only, in capitals (mtools); FAT lookups ignore case.
         # The kernel, its tree and extlinux are in the system's /boot, not on BOOT.
-        expected = ["/.console", "/README.txt"]
+        expected = ["/.console", "/README.txt", "/card.txt"]
         self.assertEqual(paths, sorted(expected))
         self.assertEqual(sorted(self.sys_files), sorted(["/Image", f"/{builder.UIMAGE_NAME}",
                                                          f"/{self.manifest['dtb']['kernel']}",
@@ -385,6 +385,59 @@ class BootPartition(ImageCase):
         self.assertEqual(hashlib.sha256(self.sys_files["/Image"]).hexdigest(), KERNEL_SHA256)
         self.assertEqual(self.manifest["dtb"]["kernel"], "rk3326-pp-a10mini-v4-g7.dtb")
         self.assertEqual(hashlib.sha256(self.sys_files["/rk3326-pp-a10mini-v4-g7.dtb"]).hexdigest(), KERNEL_TREE_SHA256)
+
+class ReleaseFacts(ImageCase):
+    """The version, the release file, BOOT's card.txt and the trusted update keys (image/release.py) of the image in
+    dist/ (built without a kit: a plain version, no development key)."""
+
+    def root_text(self, path):
+        return self.fs.read(self.tree[path]).decode()
+
+    def test_release_file(self):
+        rel = sys.modules["image.release"]
+        version = rel.load_version(False)
+        self.assertEqual(self.root_text("/etc/paperplane-release"),
+                         f"VERSION={version['version']}\nSEQUENCE={version['sequence']}\nDEVICE=a10mini-v4\n"
+                         "CHIP=rk3326\nLAYOUT=1\nLOADER=ppslot\n")
+        self.assertEqual(self.fs.inode(self.tree["/etc/paperplane-release"])["mode"] & 0o777, 0o644)
+        m = self.manifest["release"]
+        self.assertEqual((m["version"], m["sequence"], m["development"], m["device"], m["chip"]),
+                         (version["version"], version["sequence"], False, "a10mini-v4", "rk3326"))
+
+    def test_no_development_key_on_a_plain_image(self):
+        self.assertEqual(self.root_text("/etc/paperplane-update-keys"), "")
+        self.assertEqual(self.manifest["release"]["update_keys"]["trusted"], [])
+        self.assertTrue(any("no update key is trusted" in w for w in self.manifest["warnings"]))
+
+    def test_card_txt_names_the_loader(self):
+        variant = PINS["u_boot"]["variants"][self.manifest["u_boot"]["variant"]]["loader"]
+        self.assertEqual(self.fat_files["/card.txt"], f"LAYOUT=1\nLOADER={variant}\nLOADER_CAPS=ppslot\n".encode())
+        self.assertEqual(self.manifest["boot_files"]["card.txt"]["sha256"],
+                         hashlib.sha256(self.fat_files["/card.txt"]).hexdigest())
+
+    def test_a_kit_image_takes_a_development_version_and_trusts_the_development_key(self):
+        if self.manifest.get("frontend"):
+            self.skipTest("the base image only")
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = os.path.join(tmp, "kit")
+            os.makedirs(kit)
+            with open(os.path.join(kit, "kit.json"), "w") as fh:
+                json.dump({"format": 1, "name": "k", "devices": ["a10mini-v4"], "text_menu": True,
+                           "entries": [{"name": "test", "args": ["pp_testlog=1"]}]}, fh)
+            twin = builder.build(os.path.join(tmp, "dist"), os.path.join(tmp, "build"), kit_dir=kit, dev_version=3)
+            with open(os.path.join(tmp, "dist", twin["image"]), "rb") as fh:
+                fh.seek(LAYOUT.p2_start * SECTOR)
+                fs = common.Ext4(fh.read(LAYOUT.p2_fs_sectors * SECTOR))
+            tree = fs.walk()
+            self.assertIn("VERSION=0000.00.3\nSEQUENCE=3\n", fs.read(tree["/etc/paperplane-release"]).decode())
+            keys = sys.modules["image.release"].load_keys()["keys"]
+            self.assertEqual(fs.read(tree["/etc/paperplane-update-keys"]).decode(),
+                             "".join(f"{k['public']} {k['name']}\n" for k in keys if k["role"] == "development"))
+            self.assertEqual((twin["release"]["version"], twin["release"]["development"]), ("0000.00.3", True))
+            self.assertNotEqual(twin["build_id"], self.manifest["build_id"])
+            with self.assertRaisesRegex(builder.BuildError, "--dev-version goes with a test image"):
+                builder.build(os.path.join(tmp, "dist2"), os.path.join(tmp, "build2"), dev_version=2)
+
 
 class Kernel(ImageCase):
     """Linux 7.2 on BOOT as data. None of this shows that it boots."""
