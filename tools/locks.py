@@ -49,6 +49,7 @@ SPEC = {
     "manifest/rg35xx-sp-image-inputs.json": [("kernel", "pins")],
     "manifest/rg40xxv-image-inputs.json": [("kernel", "pins")],
     "manifest/rgcubexx-image-inputs.json": [("kernel", "pins")],
+    "manifest/rg35xx-h-image-inputs.json": [("kernel", "pins")],
     "packages/busybox/pins.json": [("outputs", "*", "sha256"), ("outputs", "*", "bytes")],
     "packages/mesa/pins.json": [("install",)],
     "manifest/ports-build.json": [("install",)],
