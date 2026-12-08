@@ -280,13 +280,17 @@ sleep_until() {
 }
 
 # The boot control record: on a start ppslot gave pp_bc= (a trial or a fallback), ppbootctl writes its result once
-# the menu has drawn; once per boot, from the timer's steps below. Nothing on a normal start.
+# the menu has drawn; once per boot, from the timer's steps below. Nothing on a normal start. A trial marked good
+# then removes the update file that installed this system (ppupdate done).
 bootctl_step() {
     [ -e "$RUN_DIR/menu_first_draw" ] && [ ! -e "$RUN_DIR/bootctl" ] || return 0
     read_first_line "$PROC/cmdline"
     case " $LINE " in *" pp_bc="*) ;; *) return 0 ;; esac
     { "$PAPERPLANE_ROOT/usr/sbin/ppbootctl" boot "$PROC/cmdline" 2>&1; echo "exit $?"; } >"$RUN_DIR/bootctl.tmp"
     mv -f "$RUN_DIR/bootctl.tmp" "$RUN_DIR/bootctl"
+    read_first_line "$RUN_DIR/bootctl"
+    case $LINE in "result=ok action=good "*)
+        "$PAPERPLANE_ROOT/usr/sbin/ppupdate" done "$GAMES_MNT" >"$RUN_DIR/update_done" 2>&1 ;; esac
 }
 
 # Runs in the one subshell start_services forks. Builtins and its own sleeps only until half a

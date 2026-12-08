@@ -5,7 +5,9 @@ services timer runs), and slottest's checks, on the host.
 common.sh is sourced, with boot.sh's bootctl_step, by the host's sh under a scratch PAPERPLANE_ROOT holding the kernel command line, the menu's
 first-frame marker and ppbootctl built from packages/ppbootctl with the host's C compiler; the card is a disk image
 file named by root= on the command line. A normal start (no pp_bc=) neither reads nor writes the card; a trial start
-marks its slot good once the menu has drawn, a fallback start records the failure, each once per boot.
+marks its slot good once the menu has drawn, a fallback start records the failure, each once per boot. ppupdate is a
+stand-in that logs its arguments: only a trial marked good runs its done step (the update file that installed the
+system is removed), with GAMES's mount point.
 
 Run with: python3 -I tests/behaviour/test_bootctl.py
 
@@ -51,6 +53,11 @@ class BootControlStep(unittest.TestCase):
         for d in ("proc", "run/paperplane", "usr/sbin"):
             os.makedirs(os.path.join(self.root, d))
         shutil.copy(self.tool, os.path.join(self.root, "usr/sbin/ppbootctl"))
+        self.calls = os.path.join(self.root, "ppupdate.calls")
+        stand_in = os.path.join(self.root, "usr/sbin/ppupdate")
+        with open(stand_in, "w") as fh:
+            fh.write(f'#!/bin/sh\nprintf "%s\\n" "$*" >>"{self.calls}"\necho "removed 1"\n')
+        os.chmod(stand_in, 0o755)
         self.disk = os.path.join(self.root, "disk")
         with open(self.disk, "wb") as fh:
             fh.truncate(32 * BYTES)
@@ -86,31 +93,46 @@ class BootControlStep(unittest.TestCase):
         with open(status) as fh:
             return fh.read()
 
+    def ppupdate_calls(self) -> list:
+        if not os.path.exists(self.calls):
+            return []
+        with open(self.calls) as fh:
+            return fh.read().splitlines()
+
     def test_normal_start_touches_nothing(self):
         before = self.card(record(good=2, trial=4, tries=1) + record(good=2, seq=0))
         self.boot("2 ro rootwait", drawn=True)
         self.assertEqual(self.step(), "")
         self.assertEqual(self.card(), before)
+        self.assertEqual(self.ppupdate_calls(), [])
 
     def test_trial_waits_for_the_first_frame_then_marks_good_once(self):
         self.card(record(good=2, trial=4, tries=0, seq=2) + b"\0" * BYTES)
         self.boot("4 ro pp_bc=trial panic=5", drawn=False)
         self.assertEqual(self.step(), "")
+        self.assertEqual(self.ppupdate_calls(), [])
         self.boot("4 ro pp_bc=trial panic=5", drawn=True)
         status = self.step()
         self.assertIn("result=ok action=good", status)
         self.assertIn("exit 0", status)
         self.assertEqual(self.card()[BYTES:], record(good=4, last=1, seq=3))
-        # Once per boot: the record is not written again.
+        # The trial passed: the installed update file is removed, once, on GAMES.
+        self.assertEqual(self.ppupdate_calls(), [f"done {self.root}/mnt/games"])
+        with open(os.path.join(self.root, "run/paperplane/update_done")) as fh:
+            self.assertEqual(fh.read(), "removed 1\n")
+        # Once per boot: the record is not written again, nor ppupdate run.
         after = self.card()
         self.assertEqual(self.step(), status)
         self.assertEqual(self.card(), after)
+        self.assertEqual(len(self.ppupdate_calls()), 1)
 
     def test_fallback_records_the_failed_trial(self):
         self.card(b"\0" * BYTES + record(good=2, trial=4, tries=0, seq=5))
         self.boot("2 ro pp_bc=fallback", drawn=True)
         self.assertIn("result=ok action=failed", self.step())
         self.assertEqual(self.card()[:BYTES], record(good=2, last=2, seq=6))
+        self.assertEqual(self.ppupdate_calls(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.root, "run/paperplane/update_done")))
 
     def test_a_refusal_is_in_the_status(self):
         before = self.card(record(good=2) + b"\0" * BYTES)
@@ -119,6 +141,7 @@ class BootControlStep(unittest.TestCase):
         self.assertIn("result=refused", status)
         self.assertIn("exit 2", status)
         self.assertEqual(self.card(), before)
+        self.assertEqual(self.ppupdate_calls(), [])
 
 
 class SlotTestChecks(unittest.TestCase):

@@ -643,6 +643,7 @@ compose_txt() {
     [ -e "$RUN_DIR/reboot_test" ] && section 'reboot test' cat "$RUN_DIR/reboot_test"
     # The boot control record: what this boot wrote to it (a trial or fallback start), and the record as it is now.
     [ -e "$RUN_DIR/bootctl" ] && section 'boot control record written' cat "$RUN_DIR/bootctl"
+    [ -e "$RUN_DIR/update_done" ] && section 'update file removed' cat "$RUN_DIR/update_done"
     bootctl=$PAPERPLANE_ROOT/usr/sbin/ppbootctl
     [ -x "$bootctl" ] && section 'boot control record' "$bootctl" show
     # The soak test's own notes for this boot (soaktest, a test kit's image).
