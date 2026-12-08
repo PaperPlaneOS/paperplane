@@ -583,17 +583,15 @@ static int has_token(const char *list, const char *tok)
 	return 0;
 }
 
-/* A User-Agent as a word for the log: which kind of client, never the whole string. */
+/* A User-Agent as a word for the log: the client's family only (a browser's, or any system's WebDAV client), never
+ * the whole string, the operating system or the device model. */
 static const char *ua_kind(const char *v)
 {
-	if (strstr(v, "WebDAVFS") || strstr(v, "WebDAVLib")) return "finder";
-	if (strstr(v, "Microsoft-WebDAV")) return "windows";
+	if (strstr(v, "WebDAVFS") || strstr(v, "WebDAVLib") || strstr(v, "Microsoft-WebDAV")) return "webdav";
 	if (strstr(v, "Edg/") || strstr(v, "EdgiOS")) return "edge";
-	if (strstr(v, "CriOS")) return "chrome-ios";
-	if (strstr(v, "FxiOS")) return "firefox-ios";
-	if (strstr(v, "Firefox/")) return "firefox";
-	if (strstr(v, "Chrome/")) return "chrome";
-	if (strstr(v, "Safari/")) return strstr(v, "Mobile") ? "safari-mobile" : "safari";
+	if (strstr(v, "Firefox/") || strstr(v, "FxiOS")) return "firefox";
+	if (strstr(v, "Chrome/") || strstr(v, "CriOS")) return "chrome";
+	if (strstr(v, "Safari/")) return "safari";
 	if (strstr(v, "litmus")) return "litmus";
 	if (!strncmp(v, "curl/", 5)) return "curl";
 	return "other";

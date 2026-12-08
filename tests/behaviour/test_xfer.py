@@ -793,6 +793,37 @@ class Token(unittest.TestCase):
         st, h, _ = self.none.request("OPTIONS", f"/?k={TOKEN}")
         self.assertEqual((st, h.get("Location")), (200, None))
 
+    def test_the_log_names_the_client_family_only(self):
+        """ua= is the browser's family (or webdav for a system's WebDAV client): never the operating system or the
+        device model the User-Agent names. Stand-in User-Agents only."""
+        agents = (
+            ("Mozilla/5.0 (iPhone; CPU iPhone OS 99_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+             "Version/99.0 Mobile/15E148 Safari/604.1", "safari"),
+            ("Mozilla/5.0 (Macintosh; Intel Mac OS X 99_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/99.0 "
+             "Safari/605.1.15", "safari"),
+            ("Mozilla/5.0 (Linux; Android 99; FakePhone X9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/999.0.0.0 "
+             "Mobile Safari/537.36", "chrome"),
+            ("Mozilla/5.0 (iPhone; CPU iPhone OS 99_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+             "CriOS/999.0.0.0 Mobile/15E148 Safari/604.1", "chrome"),
+            ("Mozilla/5.0 (iPad; CPU OS 99_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/999.0 "
+             "Mobile/15E148 Safari/605.1.15", "firefox"),
+            ("Mozilla/5.0 (X11; Linux x86_64; rv:999.0) Gecko/20100101 Firefox/999.0", "firefox"),
+            ("Mozilla/5.0 (Windows NT 99.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/999.0.0.0 "
+             "Safari/537.36 Edg/999.0.0.0", "edge"),
+            ("WebDAVFS/99.0 (03808000) Darwin/99.0.0 (arm64)", "webdav"),
+            ("Microsoft-WebDAV-MiniRedir/99.0.99999", "webdav"),
+            ("FakeAgent/1.0 (FakeOS 3; FakePhone X9)", "other"),
+        )
+        for i, (agent, _) in enumerate(agents):
+            st, _, _ = self.none.request("GET", f"/?n={i}&k={TOKEN}", headers={"User-Agent": agent})
+            self.assertEqual(st, 303, agent)
+        log = self.box.file("xfer.log")
+        for i, (agent, word) in enumerate(agents):
+            self.assertRegex(log, rf" GET /\?n={i}&k=- 303 bytes=\d+ ms=\d+ auth=token ua={word}\n", agent)
+        for part in ("iPhone", "iPad", "Mac OS", "Macintosh", "Android", "FakePhone", "FakeOS", "X11", "Windows NT",
+                     "Darwin", "MiniRedir", "ios", "mobile", "finder", "ua=windows"):
+            self.assertNotIn(part, log, part)
+
     def test_never_in_the_status_the_page_or_the_log(self):
         self.none.request("GET", f"/?k={TOKEN}")
         c = Client(self.box, auth="basic")
