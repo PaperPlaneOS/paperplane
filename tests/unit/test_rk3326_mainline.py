@@ -341,6 +341,17 @@ class Kits(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(common.BuildError):
                 testkit.kit_u_boot_variant(self.kit(dict(base, u_boot_variant=bad)))
 
+    def test_a_kit_may_ask_for_the_slot_test(self):
+        base = {"format": 1, "name": "k", "devices": ["r36s"], "entries": [{"name": "t", "args": ["pp_testlog=1"]}]}
+        kit = self.kit(dict(base, slot_test=True))
+        self.assertEqual(testkit.kit_test_words(kit, "pp_testlog=1"), (True, None))
+        self.assertEqual(common.root_extras(None, kit, {}, "d")["slot_test"], True)
+        self.assertEqual(common.root_extras(None, self.kit(base), {}, "d")["slot_test"], False)
+        with self.assertRaisesRegex(common.BuildError, "slot_test must be true or false"):
+            self.kit(dict(base, slot_test="yes"))
+        with self.assertRaisesRegex(common.BuildError, "an H700 kit's keys"):
+            testkit.kit_test_words(self.kit(dict(base, sequence=False)), "pp_testlog=1")
+
     def test_the_soak_kits_differ_in_the_variant_only(self):
         kits = {v: json.loads(read(f"tests/kits/soak-{v.lower()}/kit.json")) for v in ("T4", "T5")}
         for v, soak in kits.items():

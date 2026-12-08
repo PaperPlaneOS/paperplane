@@ -286,6 +286,18 @@ class GamesSetup(ImageCase):
         self.assertEqual((pin["package"], pin["output"]), ("ppgrow", "ppgrow"))
         self.assertIn("packages/ppgrow/ppgrow.c", sys.modules["pkg"].key_doc("ppgrow")["inputs"])
 
+    def test_ppbootctl_is_the_pinned_static_program(self):
+        pin = PINS["boot_control"]["binaries"]["ppbootctl"]
+        path = "/" + common.BOOT_CONTROL_TOOL
+        self.assertEqual(path, "/usr/sbin/ppbootctl")
+        data = self.fs.read(self.tree[path])
+        self.assertEqual(hashlib.sha256(data).hexdigest(), pin["sha256"])
+        self.assertEqual(self.fs.inode(self.tree[path])["mode"] & 0o777, 0o755)
+        self.assertEqual((self.manifest["boot_control"]["tool"], self.manifest["boot_control"]["sha256"]),
+                         (path, pin["sha256"]))
+        self.assertEqual((pin["package"], pin["output"]), ("ppbootctl", "ppbootctl"))
+        self.assertIn("packages/ppbootctl/ppbc.h", sys.modules["pkg"].key_doc("ppbootctl")["inputs"])
+
     def test_layout_file_is_the_image_layout(self):
         text = self.fs.read(self.tree["/" + common.GAMES_LAYOUT_FILE]).decode()
         self.assertEqual(text, common.games_layout_text(LAYOUT))
@@ -934,7 +946,8 @@ class NoFrontend(ImageCase):
                     for rel in one["files"]]
         programs = list(wifi["tools"]) + list(net["binaries"])
         self.assertEqual(sorted(found), sorted(["/bin/busybox", "/bin/busybox-boot", "/" + common.GAMES_TOOL,
-                                                "/" + common.FAT_REPAIR_TOOL] + modules + programs))
+                                                "/" + common.BOOT_CONTROL_TOOL, "/" + common.FAT_REPAIR_TOOL]
+                                               + modules + programs))
         for path in ["/bin/busybox", "/bin/busybox-boot", "/" + common.FAT_REPAIR_TOOL] + programs:
             info = elf_deps.parse_elf(self.fs.read(self.tree[path]))
             self.assertIsNone(info.get("interp"), path)
@@ -1945,16 +1958,20 @@ class RootExtras(unittest.TestCase):
 
     def test_which_image_carries_what(self):
         frontend = {"name": "paperplane"}
-        none = {"text_menu": False, "reboot_test": False, "soak_test": False}
+        none = {"text_menu": False, "reboot_test": False, "soak_test": False, "slot_test": False}
         self.assertEqual(common.root_extras(None, None, self.FACTS, "d"), dict(none, text_menu=True))
         self.assertEqual(common.root_extras(frontend, None, self.FACTS, "d"), none)
         self.assertEqual(common.root_extras(frontend, self.kit(text_menu=True, reboot_test=True), self.FACTS, "d"),
                          dict(none, text_menu=True, reboot_test=True))
         self.assertEqual(common.root_extras(frontend, self.kit(soak_test=True, entries=self.TESTLOG), self.FACTS, "d"),
                          dict(none, soak_test=True))
+        self.assertEqual(common.root_extras(frontend, self.kit(slot_test=True), self.FACTS, "d"),
+                         dict(none, slot_test=True))
         self.assertEqual(common.root_skip(none), ("lib/paperplane/menu.sh", "lib/paperplane/inputd.sh",
-                                                  "lib/paperplane/reboottest", "lib/paperplane/soaktest"))
-        self.assertEqual(common.root_skip({"text_menu": True, "reboot_test": True, "soak_test": True}), ())
+                                                  "lib/paperplane/reboottest", "lib/paperplane/soaktest",
+                                                  "lib/paperplane/slottest"))
+        self.assertEqual(common.root_skip({"text_menu": True, "reboot_test": True, "soak_test": True,
+                                           "slot_test": True}), ())
         for rel in common.TEXT_MENU_FILES + common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES:
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "system", rel)), rel)
 

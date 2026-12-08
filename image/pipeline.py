@@ -117,6 +117,8 @@ def build(fam, args: dict) -> dict:
     common.stage_rootfs(stage, s["system"], s["busybox"], build_id, common.root_skip(s["root_extras"]))
     if s["root_extras"].get("soak_test"):
         s["root_extras"]["soak_hooks"] = common.add_soak_hooks(stage)
+    if s["root_extras"].get("slot_test"):
+        s["root_extras"]["slot_test_hooks"] = common.add_slot_test_hooks(stage)
     run_step(s, root.stage_base)
     run_step(s, fam.root_files)
     run_step(s, root.stage_root)

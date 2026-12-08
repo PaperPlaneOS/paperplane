@@ -156,6 +156,14 @@
     }
    }
   },
+  "boot_control": {
+   "binaries": {
+    "ppbootctl": {
+     "sha256": "2d4075bf189b873198a677e1a41c625806d0332a3927ea9419f2811387bd38d6",
+     "bytes": 67080
+    }
+   }
+  },
   "fat_repair": {
    "binaries": {
     "fsck_fat": {

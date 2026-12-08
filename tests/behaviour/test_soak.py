@@ -288,6 +288,32 @@ class Soak(unittest.TestCase):
         self.assertLess(text.index(line), text.index("    wifi_timer\n"))
         self.assertEqual(ds.subprocess.run(["sh", "-n"], input=text, text=True).returncode, 0)
 
+    def test_a_slot_test_image_starts_slottest_beside_the_soak_test(self):
+        """A kit's "slot_test": true: one call in boot.sh after the reboot test's early step (add_slot_test_hooks), with
+        slottest on the root (a stand-in here); with the soak test too, both calls."""
+        stage = self.enterContext(__import__("tempfile").TemporaryDirectory())
+        lib = os.path.join(stage, "lib", "paperplane")
+        os.makedirs(lib)
+        for script in ("boot.sh", "shutdown.sh"):
+            shutil.copy(os.path.join(SYSTEM, "lib", "paperplane", script), lib)
+        with self.assertRaisesRegex(common.BuildError, "the slot test needs /lib/paperplane/slottest"):
+            common.add_slot_test_hooks(stage)
+        with open(os.path.join(lib, "slottest"), "w") as fh:
+            fh.write("#!/bin/sh\nexit 0\n")
+        self.assertEqual(common.add_slot_test_hooks(stage), ["/lib/paperplane/boot.sh"])
+        self.assertEqual(common.add_soak_hooks(stage), ["/lib/paperplane/boot.sh", "/lib/paperplane/shutdown.sh"])
+        with open(os.path.join(lib, "boot.sh")) as fh:
+            text = fh.read()
+        line = '    "$LIB/slottest" boot &\n'
+        self.assertEqual(text.count(line), 1)
+        self.assertEqual(text.count('    "$LIB/soaktest" boot &\n'), 1)
+        self.assertLess(text.index("    reboot_test_early\n"), text.index(line))
+        self.assertLess(text.index(line), text.index("    wifi_timer\n"))
+        self.assertEqual(ds.subprocess.run(["sh", "-n"], input=text, text=True).returncode, 0)
+        with open(os.path.join(SYSTEM, "lib", "paperplane", "boot.sh")) as fh:
+            self.assertNotIn("slottest", fh.read(), "a plain image carries no slot test call")
+        self.assertIn("lib/paperplane/slottest", common.root_skip({"text_menu": False, "reboot_test": False}))
+
     def test_an_anchor_that_is_not_there_once_is_refused(self):
         stage = self.enterContext(__import__("tempfile").TemporaryDirectory())
         os.makedirs(os.path.join(stage, "lib", "paperplane"))

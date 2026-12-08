@@ -1143,10 +1143,14 @@ def copy_overlay(stage: str, overlay: str, skip=()) -> None:
 TEXT_MENU_FILES = ("lib/paperplane/menu.sh", "lib/paperplane/inputd.sh")
 REBOOT_TEST_FILES = ("lib/paperplane/reboottest",)
 SOAK_TEST_FILES = ("lib/paperplane/soaktest",)
+# The slot test (slottest: the boot control record's trial starts and fallbacks, run by boot.sh) in a test kit that
+# asks for it ("slot_test": true), on either chip.
+SLOT_TEST_FILES = ("lib/paperplane/slottest",)
 
 
 def root_extras(frontend, kit, facts: dict, where: str) -> dict:
-    """{"text_menu", "reboot_test", "soak_test"}: which of system/'s optional parts this image carries. The text
+    """{"text_menu", "reboot_test", "soak_test", "slot_test"}: which of system/'s optional parts this image carries.
+    The slot test: a kit's "slot_test": true. The text
     menu: an image without a frontend (the diagnostic image), or a test kit's "text_menu": true; the reboot test: a
     kit's "reboot_test": true, on a device with the capability reboot_test, with the text menu; the soak test: a kit's
     "soak_test": true, on a device with the capability reboot_test (unattended restarts), with a frontend, a test boot
@@ -1169,7 +1173,8 @@ def root_extras(frontend, kit, facts: dict, where: str) -> dict:
     if facts.get("PP_CAP_TEXT_MENU") == "1" and not text_menu:
         raise BuildError(f"{where}: capabilities.text_menu (F+Start opens the text menu), but this image has no text "
                          "menu: only the diagnostic image and a test kit with text_menu carry it")
-    return {"text_menu": text_menu, "reboot_test": reboot_test, "soak_test": soak_test}
+    return {"text_menu": text_menu, "reboot_test": reboot_test, "soak_test": soak_test,
+            "slot_test": spec.get("slot_test") is True}
 
 
 # The soak test's two calls, which only an image with the soak test carries (add_soak_hooks): boot.sh's services timer
@@ -1187,17 +1192,39 @@ SOAK_TEST_HOOKS = (
 )
 
 
+# The slot test's call, which only an image with the slot test carries (add_slot_test_hooks): boot.sh's services timer
+# starts it after the reboot test's early step (beside the soak test's, when both are there).
+SLOT_TEST_HOOKS = (
+    ("lib/paperplane/boot.sh", "after", "    reboot_test_early\n", "    \"$LIB/slottest\" boot &\n"),
+)
+
+
 def add_soak_hooks(stage: str) -> list:
     """Inserts SOAK_TEST_HOOKS into the staged root's scripts (an image whose root_extras has the soak test). Returns
     the scripts changed, for the manifest."""
+    return add_hooks(stage, SOAK_TEST_HOOKS, "the soak test")
+
+
+def add_slot_test_hooks(stage: str) -> list:
+    """Inserts SLOT_TEST_HOOKS into the staged root's scripts (an image whose root_extras has the slot test), whose
+    slottest must be on the root. Returns the scripts changed, for the manifest."""
+    for rel in SLOT_TEST_FILES:
+        if not os.path.isfile(os.path.join(stage, *rel.split("/"))):
+            raise BuildError(f"the slot test needs /{rel} on the root (system/)")
+    return add_hooks(stage, SLOT_TEST_HOOKS, "the slot test")
+
+
+def add_hooks(stage: str, hooks: tuple, what: str) -> list:
+    """Inserts hooks ((script, "after" or "before", anchor line, lines)) into the staged root's scripts: each anchor
+    must start exactly one line. Returns the scripts changed."""
     changed = []
-    for rel, where, anchor, lines in SOAK_TEST_HOOKS:
+    for rel, where, anchor, lines in hooks:
         path = os.path.join(stage, *rel.split("/"))
         with open(path) as fh:
             text = fh.read()
         starts = [i for i in range(len(text)) if text.startswith(anchor, i) and (i == 0 or text[i - 1] == "\n")]
         if len(starts) != 1:
-            raise BuildError(f"/{rel}: the soak test's anchor {anchor.strip()!r} starts {len(starts)} lines, not one")
+            raise BuildError(f"/{rel}: {what}'s anchor {anchor.strip()!r} starts {len(starts)} lines, not one")
         at = starts[0] if where == "before" else text.index("\n", starts[0]) + 1
         with open(path, "w") as fh:
             fh.write(text[:at] + lines + text[at:])
@@ -1208,7 +1235,8 @@ def add_soak_hooks(stage: str) -> list:
 def root_skip(extras: dict) -> tuple:
     """system/'s files this image leaves out (root_extras)."""
     return ((() if extras["text_menu"] else TEXT_MENU_FILES) + (() if extras["reboot_test"] else REBOOT_TEST_FILES)
-            + (() if extras.get("soak_test") else SOAK_TEST_FILES))
+            + (() if extras.get("soak_test") else SOAK_TEST_FILES)
+            + (() if extras.get("slot_test") else SLOT_TEST_FILES))
 
 
 def stage_rootfs(stage: str, overlay: str, busybox: bytes, build_id: str, skip=()) -> None:
@@ -1361,6 +1389,31 @@ def stage_games_setup(stage: str, pins: dict, repo_root: str, readme: bytes, dir
         "layout_file": "/" + GAMES_LAYOUT_FILE, "layout_sha256": sha256_bytes(layout.encode()),
         "skeleton": "/" + GAMES_SKEL_DIR, "readme_sha256": sha256_bytes(readme), "dirs": list(dirs),
     }
+
+
+# ------------------------------------------------------------ boot control ---
+
+BOOT_CONTROL_TOOL = "usr/sbin/ppbootctl"
+
+
+def stage_boot_control(stage: str, pins: dict, repo_root: str) -> dict:
+    """ppbootctl on the root (BOOT_CONTROL_TOOL): the boot control record's tool, from the build cache as the chip's
+    boot_control.binaries.ppbootctl pins it, a static AArch64 program. boot.sh runs it after the menu's first frame on
+    a start whose command line has pp_bc= (a trial or a fallback)."""
+    pin = pins["boot_control"]["binaries"]["ppbootctl"]
+    data = read_pinned(repo_root, pin, "boot control")
+    info = elf_deps.parse_elf(data)
+    if info["machine"] != "AArch64" or info.get("interp") or info.get("needed"):
+        raise BuildError(f"{pin_label(pin)}: must be a static AArch64 program")
+    target = os.path.join(stage, BOOT_CONTROL_TOOL)
+    if os.path.lexists(target):
+        raise BuildError(f"{BOOT_CONTROL_TOOL} is already on the root: only the builder writes it")
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "wb") as fh:
+        fh.write(data)
+    os.chmod(target, 0o755)
+    return {"tool": "/" + BOOT_CONTROL_TOOL, "sha256": pin["sha256"], "bytes": len(data),
+            "used_by": "boot.sh after the menu's first frame, only on a start with pp_bc= (packages/ppbootctl)"}
 
 
 # ------------------------------------------------------------------ Wi-Fi ---

@@ -391,6 +391,15 @@
       }
     }
   },
+  "boot_control": {
+    "comment": "The boot control record's tool: ppbootctl (packages/ppbootctl), which marks a trial start good or failed after the menu's first frame.",
+    "binaries": {
+      "ppbootctl": {
+        "package": "ppbootctl",
+        "output": "ppbootctl"
+      }
+    }
+  },
   "fat_repair": {
     "comment": "The start-up FAT repair: fsck.fat from dosfstools 4.2, static musl, run by boot.sh and logger.sh only on a volume marked not properly unmounted.",
     "binaries": {

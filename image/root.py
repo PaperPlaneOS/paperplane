@@ -428,6 +428,7 @@ def stage_root(*, applets, bb_boot, bt_in, device_facts, firmware, frontend, fro
     gamepad = ports_lib.gamepad_line(device_facts["data"]["data"]["input"], device_facts["source"]) if ports else None
     ports_staged = ports_lib.stage_ports(stage, ports, applets, bool(wireless), ports_shared, gamepad) if ports else None
     games_report = common.stage_games_setup(stage, pins, repo_root, games_readme, game_dirs, layout)
+    boot_control_report = common.stage_boot_control(stage, pins, repo_root)
     # glibc looks names up by its built-in modules (glibc 2.41), but reads /etc/nsswitch.conf and /etc/hosts: written
     # when a program on the root looks names up (common.stage_name_lookup).
     root = common.StageRoot(stage)
@@ -468,7 +469,7 @@ def make_ext4(*, config_file, layout, mke2fs, p2_path, stage, **_):
     return locals()
 
 
-def manifest_part(*, applets, bb, bb_boot, bt_report, code, device_facts_report, device_hashes, elf, elf_report,
+def manifest_part(*, applets, bb, bb_boot, boot_control_report, bt_report, code, device_facts_report, device_hashes, elf, elf_report,
                   ext4_info, frontend, frontend_dir, frontend_files, frontend_overlay, frontend_static_report, games_in,
                   games_pins, games_report, games_staged, libraries_report, libs_dir, mesa_dir, mformat, mke2fs,
                   mod_trees, netapps_report, network_report, overlay_hashes, pins, pins_file, ports, ports_pins, ports_staged,
@@ -507,6 +508,7 @@ def manifest_part(*, applets, bb, bb_boot, bt_report, code, device_facts_report,
             "staged": ports_staged,
         },
         "games_setup": games_report,
+        "boot_control": boot_control_report,
         "root": {
             "system_sha256": {rel: common.sha256_file(os.path.join(system, rel))
                               for rel, _m in common.overlay_files(system)},

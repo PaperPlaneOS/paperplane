@@ -305,6 +305,15 @@
    }
   }
  },
+ "boot_control": {
+  "comment": "Copied from chips/rk3326/chip.json boot_control: the static AArch64 ppbootctl, used unchanged.",
+  "binaries": {
+   "ppbootctl": {
+    "package": "ppbootctl",
+    "output": "ppbootctl"
+   }
+  }
+ },
  "fat_repair": {
   "comment": "Copied from chips/rk3326/chip.json fat_repair: the static AArch64 fsck.fat, used unchanged.",
   "binaries": {
