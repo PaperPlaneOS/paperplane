@@ -98,6 +98,9 @@ def panel_sequence(blob: bytes) -> bytes:
     return blob[offset:offset + length]
 
 
+# The extlinux files' command line: the root partition and the start's words from the loader (ppslot).
+SYSTEM_BOOTARGS = builder.BOOTARGS.replace("root=/dev/mmcblk0p2", "root=/dev/mmcblk0p${pp_slot} ${pp_bc}")
+
 class Pins(unittest.TestCase):
     def setUp(self):
         self.pins, self.v4 = read_json(PINS_FILE), read_json(V4_PINS_FILE)
@@ -206,11 +209,11 @@ class PerDevice(unittest.TestCase):
                 root_lib.image_prefix(dict(r36s, image_prefix=bad))
 
     def test_rotation_180_is_the_v4s_bootargs_and_0_turns_nothing(self):
-        self.assertEqual(builder.compose_bootargs("demo", [], False), f"{builder.BOOTARGS} frontend=demo")
+        self.assertEqual(builder.compose_bootargs("demo", [], False), f"{SYSTEM_BOOTARGS} frontend=demo")
         self.assertEqual(builder.compose_bootargs("demo", [], True, 180),
-                         f"{builder.BOOTARGS} frontend=demo {builder.TESTLOG_WORD}")
+                         f"{SYSTEM_BOOTARGS} frontend=demo {builder.TESTLOG_WORD}")
         upright = builder.compose_bootargs("demo", ["pp_stick_samples=10"], True, 0).split()
-        self.assertEqual(upright, builder.BOOTARGS.replace("fbcon=rotate:2", "fbcon=rotate:0").split()
+        self.assertEqual(upright, SYSTEM_BOOTARGS.replace("fbcon=rotate:2", "fbcon=rotate:0").split()
                          + ["frontend=demo", "pp_rotate=0", "pp_stick_samples=10", builder.TESTLOG_WORD])
         self.assertNotIn("fbcon=rotate:2", upright)
 
@@ -237,7 +240,7 @@ class PerDevice(unittest.TestCase):
         self.assertEqual(upright[upright.index("frontend=demo"):],
                          ["frontend=demo", "pp_rotate=0", "pp_screen=640x480", "pp_stick_samples=10",
                           builder.TESTLOG_WORD])
-        self.assertEqual(builder.compose_bootargs("demo", [], False, 180, None), f"{builder.BOOTARGS} frontend=demo")
+        self.assertEqual(builder.compose_bootargs("demo", [], False, 180, None), f"{SYSTEM_BOOTARGS} frontend=demo")
         v4 = builder.load_boot_record(os.path.join(ROOT, "devices", "a10mini-v4"), merged(V4_PINS_FILE))
         self.assertEqual(v4["screen"], (720, 540))  # required of every device: no size is assumed
         self.assertEqual(builder.load_boot_record(DEVICE, merged(PINS_FILE))["screen"], (640, 480))
@@ -373,6 +376,9 @@ class BuiltImage(unittest.TestCase):
                     for e in reader.walk() if not e["dir"]}
         cls.fs = common.Ext4(image[lay.p2_start * SECTOR:(lay.p2_start + lay.p2_fs_sectors) * SECTOR])
         cls.tree = cls.fs.walk()
+        # The system's /boot: {"/<path below /boot>": bytes}, as BOOT's files were named.
+        cls.system = {p[len("/boot"):]: cls.fs.read(i) for p, i in cls.tree.items()
+                      if p.startswith("/boot/") and not p.endswith("/extlinux")}
 
     def root_file(self, path):
         return self.fs.read(self.tree[path])
@@ -381,16 +387,18 @@ class BuiltImage(unittest.TestCase):
         self.assertRegex(self.manifest["image"], r"^r36s-base-test-p1-[0-9a-f]{8}\.img$")
 
     def test_boot_files(self):
-        self.assertEqual(sorted(self.boot), sorted([
-            "/Image", "/rk3326-pp-r36s-g7.dtb", "/README.txt", "/EXTLINUX/extlinux.conf", "/EXTLINUX/fallback.conf",
+        # BOOT: the README only; the kernel, its tree and extlinux in the system's /boot.
+        self.assertEqual(sorted(self.boot), ["/README.txt"])
+        self.assertEqual(sorted(self.system), sorted([
+            "/Image", "/rk3326-pp-r36s-g7.dtb", "/extlinux/extlinux.conf", "/extlinux/fallback.conf",
             "/Image-lz4.uimg"]))
-        self.assertEqual(sha256(self.boot["/rk3326-pp-r36s-g7.dtb"]),
+        self.assertEqual(sha256(self.system["/rk3326-pp-r36s-g7.dtb"]),
                          "840e1a9d8da78ca72e77aaee3b45b7697ced7b107c5436738f6783000e680b35")
 
     def test_extlinux_files(self):
-        for name, lz in (("/EXTLINUX/extlinux.conf", "1"), ("/EXTLINUX/fallback.conf", "fallback")):
-            text = self.boot[name].decode()
-            self.assertIn("  FDT /rk3326-pp-r36s-g7.dtb\n", text)
+        for name, lz in (("/extlinux/extlinux.conf", "1"), ("/extlinux/fallback.conf", "fallback")):
+            text = self.system[name].decode()
+            self.assertIn("  FDT /boot/rk3326-pp-r36s-g7.dtb\n", text)
             words = [l for l in text.splitlines() if l.startswith("  APPEND ")][0].split()[1:]
             self.assertIn("fbcon=rotate:0", words)
             self.assertNotIn("fbcon=rotate:2", words)

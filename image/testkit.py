@@ -164,10 +164,11 @@ def _is_bool(value) -> bool:
 
 KIT_FILE = "kit.json"
 KIT_KEYS = {"format", "name", "comment", "devices", "entries", "text_menu", "reboot_test", "soak_test", "readme",
-            "kernels", "device_trees", "wireless", "bluetooth", "u_boot_variant"}
-# What only an H700 kit gives (its boot sequence of extlinux entries); a kit for the RK3326 is one entry of test words
-# and, beside kit.json, the test files for BOOT (BOOT_EXTRA_SPEC).
-KIT_H700_KEYS = {"readme", "kernels", "device_trees", "wireless", "bluetooth"}
+            "kernels", "device_trees", "wireless", "bluetooth", "u_boot_variant", "sequence"}
+# What only an H700 kit gives (its boot sequence of extlinux entries, or with "sequence": false one entry in the
+# system's /boot as the plain image has it); a kit for the RK3326 is one entry of test words and, beside kit.json, the
+# test files for BOOT (BOOT_EXTRA_SPEC).
+KIT_H700_KEYS = {"readme", "kernels", "device_trees", "wireless", "bluetooth", "sequence"}
 
 
 def load_kit(kit_dir: str, device: str) -> dict:
@@ -203,6 +204,8 @@ def load_kit(kit_dir: str, device: str) -> dict:
     for key in ("text_menu", "reboot_test", "soak_test"):
         if key in spec and not isinstance(spec[key], bool):
             raise BuildError(f"{where}: {key} must be true or false")
+    if "sequence" in spec and spec["sequence"] is not False:
+        raise BuildError(f"{where}: sequence is false or absent (a kit's entries with boots are its sequence)")
     return {"dir": os.path.abspath(kit_dir), "where": where, "spec": spec, "sha256": sha256_bytes(raw),
             "name": spec["name"]}
 
@@ -272,6 +275,12 @@ def kit_entries(kit: dict, device: dict, fam, slot: dict) -> dict:
     for key in ("comment", "wireless", "bluetooth"):
         if key in spec:
             out[key] = spec[key]
+    if spec.get("sequence") is False:
+        # One entry, booted on every start from the system's /boot as the plain image's (fam.kernel_words): its own
+        # file is extlinux.conf; pp_entry= still names it in the boot record.
+        if len(entries) != 1:
+            raise BuildError(f"{where}: a kit without a sequence has one entry")
+        out.update(sequence=False, first_entry_own_file=False)
     entries = load_entries_spec(out, kit["sha256"], where, device, fam)
     entries["kit"] = {key: key in spec for key in ("wireless", "bluetooth")}
     return entries

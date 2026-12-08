@@ -1232,6 +1232,49 @@ def stage_rootfs(stage: str, overlay: str, busybox: bytes, build_id: str, skip=(
     os.chmod(os.path.join(stage, "etc", "paperplane-build-id"), 0o644)
 
 
+# The system's boot files: the kernel, its trees and the extlinux files in the root's /boot, which the loader reads
+# from the system partition the card's boot control record names (packages/ppbootctl). The kernel's command line
+# takes the partition and the start's words from the loader: SYSTEM_ROOT_WORDS in place of ROOT_WORD.
+SYSTEM_BOOT_DIR = "boot"
+ROOT_WORD = "root=/dev/mmcblk0p2"
+SYSTEM_ROOT_WORDS = ("root=/dev/mmcblk0p${pp_slot}", "${pp_bc}")
+
+
+def system_root_words(words: list) -> list:
+    """words with ROOT_WORD (exactly once) replaced by SYSTEM_ROOT_WORDS: the root partition (2 or 4) and the start's
+    boot control words (empty on a normal start, pp_bc=trial or pp_bc=fallback), both set by the loader."""
+    if words.count(ROOT_WORD) != 1 or any(w in SYSTEM_ROOT_WORDS for w in words):
+        raise BuildError(f"the command line must have {ROOT_WORD} once, and none of {' '.join(SYSTEM_ROOT_WORDS)}")
+    at = words.index(ROOT_WORD)
+    return words[:at] + list(SYSTEM_ROOT_WORDS) + words[at + 1:]
+
+
+def stage_system_boot(stage: str, files: dict) -> dict:
+    """The system's boot files on the staged root: files {path below /boot: bytes, or ("file", source path)}, written
+    under SYSTEM_BOOT_DIR in the given order (0644, folders 0755). Only the builder writes /boot. Returns
+    {"/boot/<path>": {"sha256", "bytes"}}."""
+    top = os.path.join(stage, SYSTEM_BOOT_DIR)
+    if os.path.lexists(top):
+        raise BuildError(f"/{SYSTEM_BOOT_DIR} is already on the root: only the builder writes it")
+    report = {}
+    for rel, data in files.items():
+        parts = rel.split("/")
+        if rel.startswith("/") or any(p in ("", ".", "..") for p in parts):
+            raise BuildError(f"/{SYSTEM_BOOT_DIR}/{rel}: not a plain path")
+        target = os.path.join(top, *parts)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if isinstance(data, tuple):
+            shutil.copyfile(data[1], target)
+            with open(target, "rb") as fh:
+                data = fh.read()
+        else:
+            with open(target, "wb") as fh:
+                fh.write(data)
+        os.chmod(target, 0o644)
+        report[f"/{SYSTEM_BOOT_DIR}/{rel}"] = {"sha256": sha256_bytes(data), "bytes": len(data)}
+    return report
+
+
 def finish_stage(stage: str) -> None:
     """Fixed modes on directories and fixed timestamps on everything. Runs last."""
     for base, dirs, files in os.walk(stage, topdown=False):

@@ -93,6 +93,9 @@ def find_manifest(name=None):
     raise unittest.SkipTest(f"no {name or common.BASE_NAME} image in dist/: run tools/build_image.py --device a10mini-v4")
 
 
+# The extlinux files' command line: the root partition and the start's words from the loader (ppslot).
+SYSTEM_BOOTARGS = builder.BOOTARGS.replace("root=/dev/mmcblk0p2", "root=/dev/mmcblk0p${pp_slot} ${pp_bc}")
+
 class ImageCase(unittest.TestCase):
     @classmethod
     def load_image(cls, manifest):
@@ -117,6 +120,12 @@ class ImageCase(unittest.TestCase):
                 cls.fat_files[entry["path"]] = b"".join(
                     reader.read_file(entry["first_cluster"], entry["size"]))
         cls.fs = common.Ext4(cls.p2)
+        # The system's /boot (the kernels, the tree, extlinux), keyed as BOOT's files were: "/Image",
+        # "/EXTLINUX/extlinux.conf".
+        cls.sys_files = {}
+        for path, ino in cls.fs.walk().items():
+            if path.startswith("/boot/") and stat.S_ISREG(cls.fs.inode(ino)["mode"]):
+                cls.sys_files[path[len("/boot"):].replace("/extlinux/", "/EXTLINUX/")] = cls.fs.read(ino)
         cls.tree = cls.fs.walk()
 
     @classmethod
@@ -315,9 +324,14 @@ class BootPartition(ImageCase):
     def test_exact_contents_and_no_macos_junk(self):
         paths = sorted(e["path"] for e in self.fat_entries)
         # The extlinux folder has an 8.3 name only, in capitals (mtools); FAT lookups ignore case.
-        expected = ["/Image", f"/{builder.UIMAGE_NAME}", f"/{self.manifest['dtb']['kernel']}", "/EXTLINUX",
-                    "/EXTLINUX/extlinux.conf", "/EXTLINUX/fallback.conf", "/.console", "/README.txt"]
+        # The kernel, its tree and extlinux are in the system's /boot, not on BOOT.
+        expected = ["/.console", "/README.txt"]
         self.assertEqual(paths, sorted(expected))
+        self.assertEqual(sorted(self.sys_files), sorted(["/Image", f"/{builder.UIMAGE_NAME}",
+                                                         f"/{self.manifest['dtb']['kernel']}",
+                                                         "/EXTLINUX/extlinux.conf", "/EXTLINUX/fallback.conf"]))
+        self.assertEqual(sorted(self.manifest["system_boot"]),
+                         sorted("/boot" + p.replace("/EXTLINUX/", "/extlinux/") for p in self.sys_files))
         # One kernel and one tree: no boot.ini, no U-Boot tree and no logo.
         for gone in ("/boot.ini", "/boot.ini.nosdtune", "/rk3326-a10mini-v4-60hz-30m.dtb", "/logo.bmp",
                      "/logo.bmp.off", "/Image.orig"):
@@ -351,21 +365,21 @@ class BootPartition(ImageCase):
         self.assertEqual(self.fat_files["/.console"], scratch_data.data("a10mini-v4")["boot_files"][".console"].encode(),
                          ".console")
         with open(os.path.join(KERNEL_DIR, *PINS["kernel"]["image"].split("/")), "rb") as fh:
-            self.assertEqual(self.fat_files["/Image"], fh.read(), "Image")
+            self.assertEqual(self.sys_files["/Image"], fh.read(), "Image")
         with open(os.path.join(KERNEL_DIR, *PINS["kernel"]["tree"].split("/")), "rb") as fh:
-            self.assertEqual(self.fat_files[f"/{self.manifest['dtb']['kernel']}"], fh.read(), "the 7.2 tree")
+            self.assertEqual(self.sys_files[f"/{self.manifest['dtb']['kernel']}"], fh.read(), "the 7.2 tree")
 
     def test_the_kernel_and_its_tree_are_the_g7_pair(self):
-        self.assertEqual(hashlib.sha256(self.fat_files["/Image"]).hexdigest(), KERNEL_SHA256)
+        self.assertEqual(hashlib.sha256(self.sys_files["/Image"]).hexdigest(), KERNEL_SHA256)
         self.assertEqual(self.manifest["dtb"]["kernel"], "rk3326-pp-a10mini-v4-g7.dtb")
-        self.assertEqual(hashlib.sha256(self.fat_files["/rk3326-pp-a10mini-v4-g7.dtb"]).hexdigest(), KERNEL_TREE_SHA256)
+        self.assertEqual(hashlib.sha256(self.sys_files["/rk3326-pp-a10mini-v4-g7.dtb"]).hexdigest(), KERNEL_TREE_SHA256)
 
 class Kernel(ImageCase):
     """Linux 7.2 on BOOT as data. None of this shows that it boots."""
 
     def setUp(self):
-        self.kernel = self.fat_files["/Image"]
-        self.tree_blob = self.fat_files[f"/{self.manifest['dtb']['kernel']}"]
+        self.kernel = self.sys_files["/Image"]
+        self.tree_blob = self.sys_files[f"/{self.manifest['dtb']['kernel']}"]
 
     def test_image_is_the_pinned_build(self):
         kp = PINS["kernel"]
@@ -416,8 +430,8 @@ class Kernel(ImageCase):
 
 class Extlinux(ImageCase):
     def setUp(self):
-        self.main = self.fat_files["/EXTLINUX/extlinux.conf"].decode("ascii")
-        self.fallback = self.fat_files["/EXTLINUX/fallback.conf"].decode("ascii")
+        self.main = self.sys_files["/EXTLINUX/extlinux.conf"].decode("ascii")
+        self.fallback = self.sys_files["/EXTLINUX/fallback.conf"].decode("ascii")
 
     def append(self, text):
         return re.search(r"^  APPEND (.*)$", text, re.M).group(1).split()
@@ -425,7 +439,7 @@ class Extlinux(ImageCase):
     def test_bootargs_exact(self):
         found = self.append(self.main)
         self.assertEqual(found, [
-            "root=/dev/mmcblk0p2", "rootfstype=ext4", "rootwait", "ro", "init=/init", "net.ifnames=0",
+            "root=/dev/mmcblk0p${pp_slot}", "${pp_bc}", "rootfstype=ext4", "rootwait", "ro", "init=/init", "net.ifnames=0",
             "fbcon=rotate:2", "console=tty0", "quiet", "loglevel=3", "print-fatal-signals=1", "consoleblank=0",
             "vt.global_cursor_default=0", "fbcon=logo-pos:center,logo-count:1", "log_buf_len=256K",
             "frontend=diag", "pp_screen=720x540"] + (["pp_testlog=1"] if self.is_test_image() else []) +
@@ -441,10 +455,16 @@ class Extlinux(ImageCase):
     def test_the_lz4_kernel_then_the_raw_image_with_the_7_2_tree(self):
         tree = self.manifest["dtb"]["kernel"]
         self.assertEqual(self.main.splitlines()[:3],
-                         ["LABEL paperplane", f"  LINUX /{builder.UIMAGE_NAME}", f"  FDT /{tree}"])
-        self.assertEqual(self.fallback.splitlines()[:3], ["LABEL paperplane", "  LINUX /Image", f"  FDT /{tree}"])
-        on_boot = {p.lstrip("/").replace("EXTLINUX/", "extlinux/"): data for p, data in self.fat_files.items()}
-        self.assertEqual(builder.check_extlinux_files(on_boot)["extlinux/extlinux.conf"]["fdt"], tree)
+                         ["LABEL paperplane", f"  LINUX /boot/{builder.UIMAGE_NAME}", f"  FDT /boot/{tree}"])
+        self.assertEqual(self.fallback.splitlines()[:3],
+                         ["LABEL paperplane", "  LINUX /boot/Image", f"  FDT /boot/{tree}"])
+        system = {p.lstrip("/").replace("EXTLINUX/", "extlinux/"): data for p, data in self.sys_files.items()}
+        self.assertEqual(builder.check_extlinux_files(system)["extlinux/extlinux.conf"]["fdt"], tree)
+        # The root and the start's words from the loader, never a fixed partition.
+        for text in (self.main, self.fallback):
+            append = text.splitlines()[3].split()[1:]
+            self.assertEqual(append[:2], ["root=/dev/mmcblk0p${pp_slot}", "${pp_bc}"])
+            self.assertNotIn("root=/dev/mmcblk0p2", append)
 
     def test_sd_tuning_cache_word(self):
         # pp_sdtune= comes from U-Boot's boot command only when sdtune.bin loads; the files carry the variable.
@@ -453,21 +473,22 @@ class Extlinux(ImageCase):
             return
         for text in (self.main, self.fallback):
             self.assertEqual(text.count("${pp_sdtune}"), 1)
-            self.assertEqual(text.count("$"), 1)
+            self.assertEqual(text.count("$"), 3, "pp_sdtune and the loader's two words")
 
     def test_is_the_builders_text(self):
         sdtune = bool(self.manifest.get("sd_tuning_cache"))
         tree = self.manifest["dtb"]["kernel"]
         self.assertEqual(builder.extlinux_conf(self.manifest["bootargs"], builder.UIMAGE_NAME, tree, "1", sdtune),
-                         self.fat_files["/EXTLINUX/extlinux.conf"])
+                         self.sys_files["/EXTLINUX/extlinux.conf"])
         self.assertEqual(builder.extlinux_conf(self.manifest["bootargs"], "Image", tree, "fallback", sdtune),
-                         self.fat_files["/EXTLINUX/fallback.conf"])
+                         self.sys_files["/EXTLINUX/fallback.conf"])
         self.assertEqual(self.manifest["extlinux"]["files"]["extlinux/extlinux.conf"]["text"], self.main)
 
     def test_the_slot_boots_these_files(self):
         command = self.manifest["u_boot"]["boot_command"]["command"]
-        self.assertIn("sysboot mmc 0:1 any ${scriptaddr} /extlinux/extlinux.conf;", command)
-        self.assertIn("sysboot mmc 0:1 any ${scriptaddr} /extlinux/fallback.conf", command)
+        self.assertIn("ppslot select mmc 0; sysboot mmc 0:${pp_slot} any ${scriptaddr} /boot/extlinux/extlinux.conf;",
+                      command)
+        self.assertIn("sysboot mmc 0:${pp_slot} any ${scriptaddr} /boot/extlinux/fallback.conf;", command)
         slot = self.image[UBOOT_SLOT[0]:UBOOT_SLOT[1]]
         self.assertEqual(builder.boot_command(slot), command)
 
@@ -478,8 +499,8 @@ class BootLz4(ImageCase):
 
     def setUp(self):
         self.assertEqual(self.manifest.get("kernel_format"), "lz4")
-        self.uimg = self.fat_files[f"/{builder.UIMAGE_NAME}"]
-        self.kernel = self.fat_files["/Image"]
+        self.uimg = self.sys_files[f"/{builder.UIMAGE_NAME}"]
+        self.kernel = self.sys_files["/Image"]
 
     def test_uimage_is_the_kernel_on_boot(self):
         head = builder.parse_uimage(self.uimg)
@@ -1007,11 +1028,7 @@ class FrontendRehearsal(unittest.TestCase):
             image = fh.read(LAYOUT.p3_start * SECTOR)
         cls.fs = common.Ext4(image[LAYOUT.p2_start * SECTOR:(LAYOUT.p2_start + LAYOUT.p2_fs_sectors) * SECTOR])
         cls.tree = cls.fs.walk()
-        p1 = image[LAYOUT.p1_start * SECTOR:(LAYOUT.p1_start + LAYOUT.p1_sectors) * SECTOR]
-        img = inspector.Image(os.path.join(out, cls.manifest["image"]))
-        reader = inspector.FatReader(img, LAYOUT.p1_start * SECTOR, inspector.parse_bpb(p1[:SECTOR]), [])
-        cls.extlinux = next(b"".join(reader.read_file(e["first_cluster"], e["size"])) for e in reader.walk()
-                            if e["path"] == "/EXTLINUX/extlinux.conf")
+        cls.extlinux = cls.fs.read(cls.tree["/boot/extlinux/extlinux.conf"])
         cls.games_pins = g
         cls.release = PINS["kernel"]["uname_r"][PINS["kernel"]["image"]]
         cls.modules = f"/lib/modules/{cls.release}"
@@ -1811,14 +1828,15 @@ class BootExtra(unittest.TestCase):
             got = {e["path"].lstrip("/").lower(): b"".join(reader.read_file(e["first_cluster"], e["size"]))
                    for e in reader.walk() if not e["dir"]}
             self.assertEqual(got["test.conf"], test_conf)
-            self.assertEqual(hashlib.sha256(got["extlinux/extlinux.conf"]).hexdigest(),
+            self.assertFalse([n for n in got if n.startswith("extlinux/")], "extlinux is in the system's /boot")
+            self.assertEqual(manifest["system_boot"]["/boot/extlinux/extlinux.conf"]["sha256"],
                              manifest["extlinux"]["files"]["extlinux/extlinux.conf"]["sha256"])
             self.assertEqual(got["logs/slot.bin"], b"\0" * 4096)
 
 
 class TestBoots(unittest.TestCase):
     """A test image has pp_testlog=1 in its extlinux files, after the other words of the command line; a plain image
-    has none there, and the builder refuses one. The root is the same either way."""
+    has none there, and the builder refuses one. The two differ only in those files (in the root's /boot)."""
 
     def test_defaults_per_kind_and_the_option(self):
         self.assertEqual(testkit.choose_testlog(None, None, False)[0], True, "the text menu image")
@@ -1831,7 +1849,7 @@ class TestBoots(unittest.TestCase):
 
     def test_the_word_comes_last_and_only_in_a_test_image(self):
         plain = builder.compose_bootargs("demo", ["log_buf_len=1M"], False)
-        self.assertEqual(plain, f"{builder.BOOTARGS} frontend=demo log_buf_len=1M")
+        self.assertEqual(plain, f"{SYSTEM_BOOTARGS} frontend=demo log_buf_len=1M")
         self.assertEqual(builder.compose_bootargs("demo", ["log_buf_len=1M"], True), plain + " pp_testlog=1")
         self.assertEqual(builder.TESTLOG_WORD, "pp_testlog=1")
 
@@ -1872,14 +1890,15 @@ class TestBoots(unittest.TestCase):
             BootExtra().make(extra, {"notes.txt": b"x\n"})
             manifest = builder.build(os.path.join(tmp, "dist"), os.path.join(tmp, "build"), boot_extra_dir=extra,
                                      testlog="off")
-            self.assertEqual(manifest["testlog"]["test_words_on_boot"],
+            self.assertEqual(manifest["testlog"]["test_words_in_system"],
                              {"extlinux/extlinux.conf": [], "extlinux/fallback.conf": []})
+            self.assertEqual(manifest["testlog"]["test_words_on_boot"], {})
             self.assertNotIn("pp_testlog", manifest["bootargs"])
 
 
 class PlainTwin(ImageCase):
-    """The plain build of the image in dist/: the same root byte for byte, and BOOT differs only in the two extlinux
-    files, which have the same command line."""
+    """The plain build of the image in dist/: BOOT the same, and the root differs only in the two extlinux files in its
+    /boot, which have the same command line but the test word, and in the build id they give."""
 
     def test_plain_and_test_images_differ_only_in_the_boot_entry(self):
         if self.manifest.get("frontend"):
@@ -1888,23 +1907,28 @@ class PlainTwin(ImageCase):
         with tempfile.TemporaryDirectory() as tmp:
             twin = builder.build(os.path.join(tmp, "dist"), os.path.join(tmp, "build"),
                                  testlog="off" if test else "on")
-            self.assertEqual(twin["build_id"], self.manifest["build_id"], "the word is not in the build id")
+            self.assertNotEqual(twin["build_id"], self.manifest["build_id"], "the extlinux files are in the build id")
             self.assertEqual(twin["testlog"]["test_image"], not test)
-            self.assertEqual(twin["image"].replace("-test-", "-"), self.manifest["image"].replace("-test-", "-"))
+            self.assertEqual(twin["image"].replace("-test-", "-").replace(twin["build_id"], "ID"),
+                             self.manifest["image"].replace("-test-", "-").replace(self.manifest["build_id"], "ID"))
             with open(os.path.join(tmp, "dist", twin["image"]), "rb") as fh:
                 image = fh.read(LAYOUT.p3_start * SECTOR)
             p1_at, p2_at = LAYOUT.p1_start * SECTOR, LAYOUT.p2_start * SECTOR
-            self.assertEqual(image[:p1_at], self.image[:p1_at], "MBR and loader")
-            self.assertEqual(image[p2_at:], self.image[p2_at:], "the root, byte for byte")
+            self.assertEqual(image[64 * SECTOR:p1_at], self.image[64 * SECTOR:p1_at], "the loader")
             bpb = inspector.parse_bpb(image[p1_at:p1_at + SECTOR])
             reader = inspector.FatReader(inspector.Image(os.path.join(tmp, "dist", twin["image"])), p1_at, bpb, [])
             files = {e["path"]: b"".join(reader.read_file(e["first_cluster"], e["size"]))
                      for e in reader.walk() if not e["dir"]}
-        self.assertEqual(set(files), set(self.fat_files))
-        differ = sorted(name for name in files if files[name] != self.fat_files[name])
-        self.assertEqual(differ, ["/EXTLINUX/extlinux.conf", "/EXTLINUX/fallback.conf"])
-        for name in differ:
-            plain, with_word = (files[name], self.fat_files[name]) if test else (self.fat_files[name], files[name])
+            fs = common.Ext4(image[p2_at:])
+            root = {p: fs.read(i) for p, i in fs.walk().items() if stat.S_ISREG(fs.inode(i)["mode"])}
+        self.assertEqual(files, self.fat_files, "BOOT")
+        mine = {p: self.fs.read(i) for p, i in self.fs.walk().items() if stat.S_ISREG(self.fs.inode(i)["mode"])}
+        self.assertEqual(set(root), set(mine))
+        differ = sorted(name for name in root if root[name] != mine[name])
+        self.assertEqual(differ, ["/boot/extlinux/extlinux.conf", "/boot/extlinux/fallback.conf",
+                                  "/etc/paperplane-build-id"])
+        for name in differ[:2]:
+            plain, with_word = (root[name], mine[name]) if test else (mine[name], root[name])
             self.assertEqual(with_word.replace(b" pp_testlog=1 ", b" "), plain, name)
 
 

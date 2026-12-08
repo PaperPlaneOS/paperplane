@@ -83,10 +83,13 @@ FRONTEND_NAME = "h700test"
 # A real panel table (the RG SP's, 720x480) for a scratch device: the builder reads its timing.
 with open(os.path.join(ROOT, "devices", "rg-sp", "firmware", "panels", "anbernic,rg34xx-sp-v2-panel.panel"), "rb") as _fh:
     RG_SP_TABLE = _fh.read()
+# The words of an entry on BOOT (a kit with a sequence); in the system's /boot the root word is the loader's
+# (SYSTEM_WORDS).
 BASE_WORDS = ["root=/dev/mmcblk0p2", "rootfstype=ext4", "rootwait", "ro", "init=/init",
               "fbcon=logo-pos:center,logo-count:1", "console=tty0", "quiet", "loglevel=3",
               "print-fatal-signals=1", "consoleblank=0", "vt.global_cursor_default=0",
               "video=HDMI-A-1:d"]  # the TV's word in the boot section
+SYSTEM_WORDS = ["root=/dev/mmcblk0p${pp_slot}", "${pp_bc}"] + BASE_WORDS[1:]
 # The panel's size, from the RG SP's display.width_px and height_px: after frontend= on every entry.
 SCREEN_WORD = "pp_screen=720x480"
 # The stand-in kernels' entries (stand_in_kernels): every kernel format, with and without the HDMI driver.
@@ -202,6 +205,13 @@ def fdt_blob(source: tuple) -> bytes:
     total = off_strings + len(strings)
     header = u32(0xD00DFEED, total, off_struct, off_strings, off_rsvmap, 17, 16, 0, len(strings), len(structure))
     return header + rsvmap + bytes(structure) + bytes(strings)
+
+
+def loader_config(command: str = None, **options) -> bytes:
+    """A stand-in loader build's .config: CONFIG_BOOTCOMMAND (default: the one the layout needs) and the options
+    check_loader_boot_command wants, each changed or left out (None) by options."""
+    values = dict(h700.LOADER_CONFIG_NEEDS, CONFIG_BOOTCOMMAND=f'"{command or h700.LOADER_BOOT_COMMAND}"', **options)
+    return "".join(f"{k}={v}\n" for k, v in values.items() if v is not None).encode()
 
 
 def fake_bare_loader(size: int = 100001, spl_length: int = 8192, checksum_ok: bool = True,
@@ -420,7 +430,122 @@ def read_image(path: str) -> dict:
     dirs = {e["path"].lstrip("/") for e in reader.walk() if e["dir"]}
     p2 = bytearray(image[h700.LAYOUT.p2_start * SECTOR:(h700.LAYOUT.p2_start + h700.LAYOUT.p2_fs_sectors) * SECTOR])
     fs = v4.Ext4(p2)
-    return {"image": image, "fat": fat, "dirs": dirs, "p1": p1, "fs": fs, "tree": fs.walk()}
+    tree = fs.walk()
+    # The system's /boot (the plain image and a kit without a sequence): {path below /boot: bytes}.
+    system = {path[len("/boot/"):]: fs.read(ino) for path, ino in tree.items()
+              if path.startswith("/boot/") and stat.S_ISREG(fs.inode(ino)["mode"])}
+    return {"image": image, "fat": fat, "dirs": dirs, "p1": p1, "fs": fs, "tree": tree, "system": system}
+
+
+# ------------------------------------------------------------- the loader's boot command ---
+
+class LoaderBootCommand(unittest.TestCase):
+    """check_loader_boot_command: the default loader's .config (beside its file, pinned) has the boot command this
+    layout needs and the options it uses."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.loader = os.path.join(self.tmp.name, "m3h", "u-boot-sunxi-with-spl.bin")
+        os.makedirs(os.path.dirname(self.loader))
+
+    def check(self, config: bytes, pin_config: bytes = None):
+        with open(os.path.join(os.path.dirname(self.loader), ".config"), "wb") as fh:
+            fh.write(config)
+        pin = {"config_sha256": hashlib.sha256(config if pin_config is None else pin_config).hexdigest()}
+        return h700.check_loader_boot_command(self.loader, "m3h", pin)
+
+    def test_the_layouts_command(self):
+        report = self.check(loader_config())
+        self.assertEqual(report["boot_command"], h700.LOADER_BOOT_COMMAND)
+        self.assertTrue(report["boot_command"].startswith("ppslot select mmc 0; sysboot mmc 0:${pp_slot} any "))
+        self.assertIn("ppslot other && sysboot mmc 0:${pp_slot}", report["boot_command"])
+
+    def test_the_pinned_m3h_has_it(self):
+        path = os.path.join(ROOT, "work", "loader-build", "h700", "m3h", "u-boot-sunxi-with-spl.bin")
+        built = h700.load_built_loader_pins(h700.load_pins())
+        if not os.path.isfile(path) or "m3h" not in built:
+            self.skipTest("no m3h build in work/loader-build/h700 (tools/build_loader_h700.sh)")
+        self.assertEqual(h700.check_loader_boot_command(path, "m3h", built["m3h"])["boot_command"],
+                         h700.LOADER_BOOT_COMMAND)
+
+    def test_refusals(self):
+        old = "sysboot mmc 0:1 any ${scriptaddr} /extlinux/extlinux.conf; run distro_bootcmd"
+        for config, pin_config, why in (
+                (loader_config(old), None, "is not the one this layout needs"),
+                (loader_config(h700.LOADER_BOOT_COMMAND.replace("ppslot other && ", "")), None, "not the one"),
+                (loader_config(CONFIG_CMD_PPSLOT=None), None, r"lacks CONFIG_CMD_PPSLOT=y"),
+                (loader_config(CONFIG_FS_EXT4="n"), None, r"lacks CONFIG_FS_EXT4=y"),
+                (loader_config(), b"other", "is not the pinned build's .config")):
+            with self.subTest(why):
+                with self.assertRaisesRegex(h700.BuildError, why):
+                    self.check(config, pin_config)
+        with self.assertRaisesRegex(h700.BuildError, "its pins name no .config"):
+            h700.check_loader_boot_command(self.loader, "m3h", {})
+        os.unlink(os.path.join(os.path.dirname(self.loader), ".config"))
+        with self.assertRaisesRegex(h700.BuildError, r"\.config is missing"):
+            h700.check_loader_boot_command(self.loader, "m3h", {"config_sha256": "0" * 64})
+
+
+# ------------------------------------------------------------- a kit without a sequence ---
+
+class KitWithoutSequence(unittest.TestCase):
+    """A kit with "sequence": false: one entry, booted from the system's /boot as the plain image is, with the entry's
+    test words (and pp_entry=) in APPEND; BOOT has the README and the empty extlinux/ folder only."""
+
+    @classmethod
+    def setUpClass(cls):
+        need_tools()
+        cls.tmpdir = tempfile.TemporaryDirectory()
+        cls.inputs = Inputs(cls.tmpdir.name)
+        cls.dflt = cls.inputs.default()
+        kit = os.path.join(cls.tmpdir.name, "kit-flat")
+        os.makedirs(kit)
+        with open(os.path.join(kit, testkit.KIT_FILE), "w") as fh:
+            json.dump({"format": 1, "name": "flat", "devices": ["rg-sp"], "sequence": False,
+                       "entries": [{"name": "test", "args": ["pp_testlog=1"]}],
+                       "readme": ["A test image: every start is a test boot."]}, fh)
+        out = os.path.join(cls.tmpdir.name, "out-flat")
+        cls.manifest = quiet_build(cls.inputs, out, os.path.join(cls.tmpdir.name, "work-flat"), kit=kit)
+        for key, value in read_image(os.path.join(out, cls.manifest["image"])).items():
+            setattr(cls, key, value)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmpdir.cleanup()
+
+    def test_the_system_boot_has_the_entry(self):
+        d = self.dflt
+        self.assertEqual(set(self.system), {d.boot_kernel, "extlinux/extlinux.conf"} | both(d.boot_tree))
+        lines = self.system["extlinux/extlinux.conf"].decode().splitlines()
+        self.assertEqual(lines[:3], ["LABEL test", f"  LINUX /boot/{d.boot_kernel}", f"  FDT /boot/{fdt(d.boot_tree)}"])
+        words = lines[3].split()[1:]
+        self.assertEqual(words[:len(SYSTEM_WORDS)], SYSTEM_WORDS)
+        self.assertIn("pp_testlog=1", words)
+        self.assertEqual(words[-1], "pp_entry=test")
+
+    def test_boot_has_the_readme_only(self):
+        self.assertEqual(set(self.fat), {"README.txt"})
+        self.assertEqual(self.fat["README.txt"], b"A test image: every start is a test boot.\n")
+        self.assertIn("extlinux", {x.lower() for x in self.dirs}, "the panel swap file's folder")
+        self.assertEqual(self.manifest["entries_file"]["options"],
+                         {"first_entry_own_file": False, "pp_entry_word": True, "sequence": False})
+        self.assertIsNone(self.manifest["sequence"])
+        self.assertIsNone(self.manifest["fallback"])
+
+    def test_refusals(self):
+        for change, why in ((dict(sequence=True), "sequence is false or absent"),
+                            (dict(entries=[{"name": "a", "args": []}, {"name": "b", "args": []}]),
+                             "a kit without a sequence has one entry"),
+                            (dict(entries=[{"name": "a", "args": [], "boots": 2}]), "boots without a sequence")):
+            with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
+                spec = {"format": 1, "name": "flat", "devices": ["rg-sp"], "sequence": False,
+                        "entries": [{"name": "test", "args": []}], "readme": ["x"]}
+                spec.update(change)
+                with open(os.path.join(tmp, testkit.KIT_FILE), "w") as fh:
+                    json.dump(spec, fh)
+                with self.assertRaisesRegex(h700.BuildError, why):
+                    kit_entries(tmp)
 
 
 # ------------------------------------------------------------- the image ---
@@ -453,6 +578,22 @@ class BuiltImage(unittest.TestCase):
 
     def extlinux(self, name):
         return self.fat[name].decode("ascii")
+
+    def test_a_sequence_keeps_every_boot_file_on_boot(self):
+        """A kit with a boot sequence: the kernel, trees and entry files on BOOT as before (sequence.sh rewrites BOOT's
+        extlinux.conf; the loader reaches it because the system has no /boot/extlinux/extlinux.conf), root=/dev/
+        mmcblk0p2 literal, and no /boot on the root."""
+        self.assertFalse([p for p in self.tree if p == "/boot" or p.startswith("/boot/")])
+        self.assertEqual(self.system, {})
+        self.assertIn("extlinux/extlinux.conf", self.fat)
+        for name, data in self.fat.items():
+            if name.startswith("extlinux/extlinux.conf"):
+                text = data.decode()
+                self.assertIn(" root=/dev/mmcblk0p2 ", text, name)
+                self.assertNotIn("${pp_slot}", text, name)
+                self.assertNotIn("LINUX /boot/", text, name)
+        self.assertIsNone(self.manifest["system_boot"]["files"])
+        self.assertIn("a boot sequence", self.manifest["system_boot"]["why"])
 
     def test_name_and_size(self):
         self.assertRegex(self.manifest["image"], r"^rgsp-h700test-ht-[0-9a-f]{8}\.img$")
@@ -1047,6 +1188,10 @@ class DefaultInputs:
             fh.write(fake_bare_loader(size=120003))
         with open(self.loader, "rb") as fh:
             self.loader_bytes = fh.read()
+        # The build's .config beside it: the boot command and options the layout needs (check_loader_boot_command).
+        self.loader_config = loader_config()
+        with open(os.path.join(os.path.dirname(self.loader), ".config"), "wb") as fh:
+            fh.write(self.loader_config)
         self.count = 0
 
     @staticmethod
@@ -1081,6 +1226,7 @@ class DefaultInputs:
     def loader_pins(self, **change) -> dict:
         pin = {"sha256": hashlib.sha256(self.loader_bytes).hexdigest(), "size": len(self.loader_bytes),
                "set": self.LOADER_SET, "memory_type": h700.MEMORY_DETECT,
+               "config_sha256": hashlib.sha256(self.loader_config).hexdigest(),
                **{f"vdd_dram_mv_{kind}": uv // 1000 for kind, uv in RAILS.items()}}
         pins = {self.variant: pin}
         pins.update(change)
@@ -1176,14 +1322,23 @@ class DefaultImage(unittest.TestCase):
 
     def test_one_entry_no_sequence_no_readme(self):
         d = self.dflt
-        self.assertEqual(set(self.fat), {d.boot_kernel, "extlinux/extlinux.conf"} | both(d.boot_tree))
-        self.assertEqual(self.fat[d.boot_kernel], self.inputs.read(d.kernel["file"]))
-        self.assertEqual(self.fat[typed(d.boot_tree)], self.inputs.read(d.tree))
-        lines = self.fat["extlinux/extlinux.conf"].decode().splitlines()
-        self.assertEqual(lines[:3], [f"LABEL {d.entry}", f"  LINUX /{d.boot_kernel}", f"  FDT /{fdt(d.boot_tree)}"])
-        # No pp_ word on the plain image's command line but the panel's size (no pp_entry=, no test word).
-        self.assertEqual(lines[3].split()[1:], BASE_WORDS + [f"frontend={FRONTEND_NAME}", SCREEN_WORD])
-        self.assertNotIn("pp_", lines[3].replace(SCREEN_WORD, ""))
+        # The kernel, the trees and extlinux.conf in the system's /boot; BOOT has only the empty extlinux/ folder,
+        # where Linux keeps the panel swap file.
+        self.assertEqual(set(self.system), {d.boot_kernel, "extlinux/extlinux.conf"} | both(d.boot_tree))
+        self.assertEqual((set(self.fat), {x.lower() for x in self.dirs}), (set(), {"extlinux"}))
+        self.assertEqual(self.system[d.boot_kernel], self.inputs.read(d.kernel["file"]))
+        self.assertEqual(self.system[typed(d.boot_tree)], self.inputs.read(d.tree))
+        lines = self.system["extlinux/extlinux.conf"].decode().splitlines()
+        self.assertEqual(lines[:3], [f"LABEL {d.entry}", f"  LINUX /boot/{d.boot_kernel}",
+                                     f"  FDT /boot/{fdt(d.boot_tree)}"])
+        # No pp_ word on the plain image's command line but the panel's size and the loader's (no pp_entry=, no test
+        # word): the root partition and the start's words come from the boot control record.
+        self.assertEqual(lines[3].split()[1:], SYSTEM_WORDS + [f"frontend={FRONTEND_NAME}", SCREEN_WORD])
+        self.assertNotIn("pp_", lines[3].replace(SCREEN_WORD, "").replace("${pp_slot}", "").replace("${pp_bc}", ""))
+        self.assertEqual(self.manifest["system_boot"],
+                         {f"/boot/{n}": {"sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b)}
+                          for n, b in self.system.items()})
+        self.assertEqual(self.manifest["boot_files"], {})
         self.assertEqual(len(lines), 4)
         self.assertIsNone(self.manifest["boot_readme_sha256"])
         self.assertIsNone(self.manifest["sequence"])
@@ -1228,7 +1383,7 @@ class DefaultImage(unittest.TestCase):
             os.makedirs(boot)
             conf = os.path.join(boot, "extlinux.conf")
             with open(conf, "wb") as fh:
-                fh.write(self.fat["extlinux/extlinux.conf"])
+                fh.write(self.system["extlinux/extlinux.conf"])
             for rel in ("/lib/paperplane/common.sh", "/lib/paperplane/sequence.sh", "/etc/paperplane-device"):
                 os.makedirs(os.path.dirname(tmp + rel), exist_ok=True)
                 with open(tmp + rel, "wb") as fh:
@@ -1243,7 +1398,7 @@ class DefaultImage(unittest.TestCase):
                                  args)
             self.assertEqual(os.listdir(boot), ["extlinux.conf"])
             with open(conf, "rb") as fh:
-                self.assertEqual(fh.read(), self.fat["extlinux/extlinux.conf"])
+                self.assertEqual(fh.read(), self.system["extlinux/extlinux.conf"])
 
     def test_the_default_image_carries_busybox_boot(self):
         self.assertEqual(self.fs.read(self.tree["/bin/busybox-boot"]), fake_busybox_boot())
@@ -1579,9 +1734,9 @@ class DefaultRefusals(unittest.TestCase):
             type(self).n += 1
             out = os.path.join(self.tmpdir.name, f"plain-pm-async-{self.n}")
             manifest = self.dflt.build(out, os.path.join(self.tmpdir.name, "work-r"))
-            text = read_image(os.path.join(out, manifest["image"]))["fat"]["extlinux/extlinux.conf"].decode()
+            text = read_image(os.path.join(out, manifest["image"]))["system"]["extlinux/extlinux.conf"].decode()
             self.assertIn(" pm_async=off ", text, "the kernel's own word is not a test word")
-            self.assertNotIn("pp_", text.replace(SCREEN_WORD, ""))
+            self.assertNotIn("pp_", text.replace(SCREEN_WORD, "").replace("${pp_slot}", "").replace("${pp_bc}", ""))
         err = io.StringIO()
         out = os.path.join(self.tmpdir.name, "never-cli-word")
         real_loader = h700.default_loader
@@ -1919,7 +2074,8 @@ class Refusals(unittest.TestCase):
             self.assertIsInstance(item["size"], int, variant)
         self.assertEqual(built["m3h"], {"sha256": "7e55c552834e87e9d9014ad3e8dda51491571eb8b2cd6e184dab075593f93303",
                                         "size": 558080, "set": "outputs", "memory_type": "detect",
-                                        "panel_read": "pe6", "vdd_dram_mv_lpddr3": 1200, "vdd_dram_mv_lpddr4": 1100})
+                                        "panel_read": "pe6", "vdd_dram_mv_lpddr3": 1200, "vdd_dram_mv_lpddr4": 1100,
+                                    "config_sha256": "4d9ca343e780be4710dd4e24f955c044883e4f817088f46daf17178e62d17ff8"})
 
     def pins_file(self, record):
         path = os.path.join(self.tmpdir.name, f"pins-{len(os.listdir(self.tmpdir.name))}.json")

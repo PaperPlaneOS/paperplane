@@ -99,9 +99,10 @@ save_sdtune() {
     return 1
 }
 
-# The panel swap file beside extlinux.conf, which U-Boot reads on a model with two panels (pp_panel= on the command
-# line): it follows the swap U-Boot used (common.sh panel_swap_due), created (empty: U-Boot only looks for it) or
-# removed, once per boot, only when it differs. A failed write is tried again with the next record.
+# The panel swap file on BOOT (extlinux/panel-swap), which U-Boot reads from BOOT on a model with two panels (pp_panel=
+# on the command line), whichever partition its extlinux.conf came from: it follows the swap U-Boot used (common.sh
+# panel_swap_due), created (empty: U-Boot only looks for it) or removed, once per boot, only when it differs. A failed
+# write is tried again with the next record.
 PANEL_SWAP_NAME=extlinux/panel-swap
 save_panel_swap() {
     local line

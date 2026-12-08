@@ -96,7 +96,7 @@ EXTLINUX_LABEL = "paperplane"
 # The system partition's extlinux files (in its /boot), which the boot command reads from the partition the card's boot
 # control record names (ppslot select sets pp_slot, 2 or 4; packages/ppbootctl/ppbc.h): BOOT_SYSBOOTS in this order,
 # the two of the chosen slot, the two of the good slot after a trial start that returned (ppslot other), then BOOT's.
-SYSTEM_BOOT_DIR = "boot"
+SYSTEM_BOOT_DIR = common.SYSTEM_BOOT_DIR
 SYSTEM_EXTLINUX_NAME = f"{SYSTEM_BOOT_DIR}/{EXTLINUX_NAME}"
 SYSTEM_EXTLINUX_FALLBACK_NAME = f"{SYSTEM_BOOT_DIR}/{EXTLINUX_FALLBACK_NAME}"
 BOOT_CONTROL_SELECT = "ppslot select mmc 0"
@@ -697,43 +697,54 @@ def check_memory(slot: bytes, command: str, sizes: dict, u_boot_dtb: bytes) -> d
 
 
 def extlinux_conf(bootargs: str, kernel: str, dtb: str, lz: str, sdtune: bool) -> bytes:
-    """One extlinux file for the boot command: one label, the kernel file, the kernel tree, APPEND = bootargs, the SD
-    tuning cache's word (sdtune) and pp_lz=<lz>. Only EXTLINUX_SDTUNE may be expanded by U-Boot: bootargs has no "$",
-    quote or backslash."""
-    if re.search(r"[$\"'\\\n\r\t]", bootargs):
-        raise BuildError("bootargs has a character U-Boot's extlinux APPEND would expand or split")
+    """One extlinux file for the boot command, in the system's /boot: one label, the kernel file and the kernel tree
+    (paths in the system partition, /boot/<file>), APPEND = bootargs, the SD tuning cache's word (sdtune) and
+    pp_lz=<lz>. Only the loader's words may be expanded by U-Boot (EXTLINUX_SDTUNE and common.SYSTEM_ROOT_WORDS): the
+    rest of bootargs has no "$", quote or backslash."""
+    own = " ".join(w for w in bootargs.split(" ") if w not in common.SYSTEM_ROOT_WORDS)
+    if re.search(r"[$\"'\\\n\r\t]", own) or any(bootargs.split().count(w) != 1 for w in common.SYSTEM_ROOT_WORDS):
+        raise BuildError("bootargs has a character U-Boot's extlinux APPEND would expand or split, or not the "
+                         "loader's root words once each")
     append = " ".join([bootargs] + ([EXTLINUX_SDTUNE] if sdtune else []) + [f"pp_lz={lz}"])
     if len(append) > EXTLINUX_APPEND_MAX:
         raise BuildError(f"extlinux APPEND is {len(append)} characters, over {EXTLINUX_APPEND_MAX}")
     for name in (kernel, dtb):
         if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
             raise BuildError(f"{name}: not a plain file name for extlinux")
-    text = f"LABEL {EXTLINUX_LABEL}\n  LINUX /{kernel}\n  FDT /{dtb}\n  APPEND {append}\n"
+    text = f"LABEL {EXTLINUX_LABEL}\n  LINUX /{SYSTEM_BOOT_DIR}/{kernel}\n  FDT /{SYSTEM_BOOT_DIR}/{dtb}\n  APPEND {append}\n"
     return text.encode("ascii")
 
 
-def check_extlinux_files(on_boot: dict) -> dict:
-    """The extlinux files on BOOT, as sysboot reads them: one LABEL each; extlinux.conf's LINUX is the uImage and
-    fallback.conf's the raw arm64 Image, both with the same FDT, every file on BOOT; no other file in extlinux/.
-    Returns {file: {"linux", "fdt"}}."""
+def check_extlinux_files(system: dict) -> dict:
+    """The extlinux files in the system's /boot (system: {path below /boot: bytes}), as sysboot reads them: one LABEL
+    each; extlinux.conf's LINUX is the uImage and fallback.conf's the raw arm64 Image, both with the same FDT, every
+    file /boot/<file> in the system; no other file in extlinux/. Returns {file: {"linux", "fdt"}}."""
     found = {}
-    names = sorted(n for n in on_boot if n.lower().startswith(EXTLINUX_DIR + "/"))
+    names = sorted(n for n in system if n.lower().startswith(EXTLINUX_DIR + "/"))
     if names != sorted([EXTLINUX_NAME, EXTLINUX_FALLBACK_NAME]):
-        raise BuildError(f"BOOT's {EXTLINUX_DIR}/ holds {names}, not {EXTLINUX_NAME} and {EXTLINUX_FALLBACK_NAME}")
+        raise BuildError(f"/{SYSTEM_BOOT_DIR}/{EXTLINUX_DIR}/ holds {names}, not {EXTLINUX_NAME} and "
+                         f"{EXTLINUX_FALLBACK_NAME}")
+    prefix = f"/{SYSTEM_BOOT_DIR}/"
     for name, kernel in ((EXTLINUX_NAME, UIMAGE_NAME), (EXTLINUX_FALLBACK_NAME, KERNEL_NAME)):
-        lines = on_boot[name].decode("ascii").splitlines()
+        lines = system[name].decode("ascii").splitlines()
         keys = [line.split(None, 1)[0] for line in lines if line.strip()]
         if keys != ["LABEL", "LINUX", "FDT", "APPEND"]:
             raise BuildError(f"{name}: lines {keys}, not LABEL, LINUX, FDT, APPEND")
-        linux = lines[1].split(None, 1)[1].lstrip("/")
-        fdt = lines[2].split(None, 1)[1].lstrip("/")
+        paths = [lines[1].split(None, 1)[1], lines[2].split(None, 1)[1]]
+        if not all(p.startswith(prefix) for p in paths):
+            raise BuildError(f"{name}: LINUX and FDT must be files in {prefix} of the system partition: {paths}")
+        linux, fdt = (p[len(prefix):] for p in paths)
         if linux != kernel:
-            raise BuildError(f"{name}: LINUX /{linux}, not /{kernel}")
+            raise BuildError(f"{name}: LINUX {prefix}{linux}, not {prefix}{kernel}")
         for target in (linux, fdt):
-            if target not in on_boot:
-                raise BuildError(f"{name} names /{target}, which is not on BOOT")
+            if target not in system:
+                raise BuildError(f"{name} names {prefix}{target}, which is not in the system's /{SYSTEM_BOOT_DIR}")
+        append = lines[3].split(None, 1)[1].split()
+        if any(append.count(w) != 1 for w in common.SYSTEM_ROOT_WORDS) or any(
+                w.startswith("root=") and w not in common.SYSTEM_ROOT_WORDS for w in append):
+            raise BuildError(f"{name}: APPEND must take the root from the loader ({' '.join(common.SYSTEM_ROOT_WORDS)})")
         found[name] = {"linux": linux, "fdt": fdt}
-    if on_boot[KERNEL_NAME][56:60] != ARM64_IMAGE_MAGIC:
+    if system[KERNEL_NAME][56:60] != ARM64_IMAGE_MAGIC:
         raise BuildError(f"{EXTLINUX_FALLBACK_NAME}: {KERNEL_NAME} is not a raw arm64 Image")
     if found[EXTLINUX_NAME]["fdt"] != found[EXTLINUX_FALLBACK_NAME]["fdt"]:
         raise BuildError("the extlinux files name two kernel trees")
@@ -954,7 +965,8 @@ def check_boot_text_names(texts: dict, reserved: set, where: str) -> None:
 
 def compose_bootargs(word: str, kernel_args: list, testlog: bool, rotation: int = DEFAULT_ROTATION,
                      screen=None) -> str:
-    """The bootargs line: BOOTARGS, frontend=<word>, the device record's kernel_args, and
+    """The bootargs line: BOOTARGS with the root word as the loader gives it (common.system_root_words: the system
+    partition and the start's boot control words), frontend=<word>, the device record's kernel_args, and
     TESTLOG_WORD last in a test image. rotation (display.rotation_degrees) 0: fbcon=rotate:0 in place of
     BOOTARGS's rotate:2, and ROTATE_WORD after frontend=. screen (display.width_px and height_px), (width, height):
     SCREEN_WORD after those; None, no word."""
@@ -963,19 +975,20 @@ def compose_bootargs(word: str, kernel_args: list, testlog: bool, rotation: int 
         if BOOTARGS.split().count(FBCON_ROTATE[DEFAULT_ROTATION]) != 1:
             raise BuildError(f"BOOTARGS must have {FBCON_ROTATE[DEFAULT_ROTATION]} once")
         base = " ".join(FBCON_ROTATE[rotation] if w == FBCON_ROTATE[DEFAULT_ROTATION] else w for w in BOOTARGS.split())
-    return " ".join([base, f"frontend={word}", *([ROTATE_WORD] if rotation == 0 else []),
+    words = common.system_root_words(base.split())
+    return " ".join([*words, f"frontend={word}", *([ROTATE_WORD] if rotation == 0 else []),
                      *([SCREEN_WORD.format(*screen)] if screen else []), *kernel_args,
                      *([TESTLOG_WORD] if testlog else [])])
 
 
-def check_lz4_on_boot(on_boot: dict, kernel_info: dict, support: dict, regions: list,
+def check_lz4_on_boot(system: dict, kernel_info: dict, support: dict, regions: list,
                       decoder: str, work_dir: str) -> dict:
-    """Every uImage on BOOT: only the builder's own name, and it must be the kernel on BOOT
-    (check_lz4_uimage, with BOOT's Image)."""
-    names = [n for n in on_boot if n.lower().endswith(".uimg")]
-    if names != [UIMAGE_NAME] or KERNEL_NAME not in on_boot:
-        raise BuildError(f"BOOT has uImages {names}; only {UIMAGE_NAME}, beside {KERNEL_NAME}")
-    return check_lz4_uimage(on_boot[UIMAGE_NAME], on_boot[KERNEL_NAME], kernel_info, support, regions,
+    """Every uImage in the system's /boot (system: {path below /boot: bytes}): only the builder's own name, and it
+    must be the kernel beside it (check_lz4_uimage, with that Image)."""
+    names = [n for n in system if n.lower().endswith(".uimg")]
+    if names != [UIMAGE_NAME] or KERNEL_NAME not in system:
+        raise BuildError(f"/{SYSTEM_BOOT_DIR} has uImages {names}; only {UIMAGE_NAME}, beside {KERNEL_NAME}")
+    return check_lz4_uimage(system[UIMAGE_NAME], system[KERNEL_NAME], kernel_info, support, regions,
                             decoder, work_dir)
 
 
@@ -1127,7 +1140,8 @@ def load_boot(*, boot_extra_dir, device_dir, device_facts, frontend, kernel_dir,
 def kernel_words(*, boot, boot_command_report, device_facts, kernel_blob, kernel_dtb_name, kernel_info, kernel_tree,
                  sdtune, slot, testlog, u_boot_dtb, uimage, word, **_):
     """The kernel's command line (bootargs) checked and written into the extlinux files (extlinux_conf): the uImage,
-    and the raw Image as the fallback; the boot command's whole memory layout with those files (check_memory)."""
+    and the raw Image as the fallback; the system's /boot (system_boot: the kernels, the tree, the extlinux files);
+    the boot command's whole memory layout with those files (check_memory)."""
     kernel_args_report = check_kernel_args(boot["kernel_args"], kernel_blob)
     screen_report = check_display_size_dtb(boot["screen"], kernel_tree, kernel_dtb_name)
     bootargs = compose_bootargs(word, boot["kernel_args"], testlog, boot["rotation"], boot["screen"])
@@ -1135,6 +1149,9 @@ def kernel_words(*, boot, boot_command_report, device_facts, kernel_blob, kernel
         EXTLINUX_NAME: extlinux_conf(bootargs, UIMAGE_NAME, kernel_dtb_name, "1", sdtune),
         EXTLINUX_FALLBACK_NAME: extlinux_conf(bootargs, KERNEL_NAME, kernel_dtb_name, "fallback", sdtune),
     }
+    # The system's /boot, in the order the files go on the root: the raw Image, the uImage, the tree, the extlinux
+    # files (paths below /boot).
+    system_boot = {KERNEL_NAME: kernel_blob, UIMAGE_NAME: uimage, kernel_dtb_name: kernel_tree, **extlinux_files}
     kernel_bytes = {"uimage": len(uimage), "image": len(kernel_blob)}
     sizes = {"scriptaddr": max(len(d) for d in extlinux_files.values()), "fdt_addr_r": len(kernel_tree),
              "kernel_addr_r": [kernel_bytes[s["kernel"]] for s in boot_command_report["sysboots"]]}
@@ -1149,12 +1166,14 @@ def kernel_words(*, boot, boot_command_report, device_facts, kernel_blob, kernel
     return locals()
 
 
-def identify(*, boot, extra, kit_variant, name, sdtune, testlog, **_):
-    """The boot module's part of the build id (root.identify): SD tuning and the boot extras; and the image's label: a
-    test image has "-test" after the frontend's name (the build id leaves the test word out: the root is the same), a
-    --boot-extra kit its label after that, a kit's U-Boot variant "-uboot-<variant>" last. The U-Boot variant is not
-    in the build id, so the images of two variants have the same root and BOOT and differ in the U-Boot slot only."""
-    boot_identity = {"extlinux": True}
+def identify(*, boot, extra, kit_variant, name, sdtune, system_boot, testlog, **_):
+    """The boot module's part of the build id (root.identify): SD tuning, the boot extras and the system's /boot files
+    (the extlinux files carry the test word: a test image's root differs from the plain one's there); and the image's
+    label: a test image has "-test" after the frontend's name, a --boot-extra kit its label after that, a kit's U-Boot
+    variant "-uboot-<variant>" last. The U-Boot variant is not in the build id, so the images of two variants have the
+    same root and BOOT and differ in the U-Boot slot only."""
+    boot_identity = {"extlinux": True,
+                     "system_boot": {rel: sha256_bytes(data) for rel, data in system_boot.items()}}
     if sdtune:
         boot_identity["sd_tuning_cache"] = True
     if extra:
@@ -1165,9 +1184,30 @@ def identify(*, boot, extra, kit_variant, name, sdtune, testlog, **_):
     return {"boot_identity": boot_identity, "image_label": image_label}
 
 
-def root_files(*, boot, sd_powercut, sd_powercut_report, stage, **_):
-    """The boot module's own file on the root (root.stage_base, then this, then root.stage_root): the SD power cut's
-    settings (SD_POWERCUT_CONF), from the boot section's reboot_sd_powercut, for every reboot."""
+def root_files(*, boot, dtb_size, extlinux_files, kernel_info, kernel_tree, lz4_support, lz4_tool, sd_powercut,
+               sd_powercut_report, stage, system_boot, testlog, work_dir, **_):
+    """The boot module's own files on the root (root.stage_base, then this, then root.stage_root): the system's /boot
+    (the kernels, the tree and the extlinux files, which the loader reads from the system partition), checked (the
+    extlinux files, test words, the LZ4 kernel with U-Boot's decoder); and the SD power cut's settings
+    (SD_POWERCUT_CONF), from the boot section's reboot_sd_powercut, for every reboot."""
+    extlinux_checked = check_extlinux_files(system_boot)
+    test_words_in_system = testkit.check_test_words(system_boot, testlog, TEST_WORD_NAMES)
+    for target_name, data in extlinux_files.items():
+        if testkit.find_test_words(data.decode("ascii"), TEST_WORD_NAMES) != ([TESTLOG_WORD] if testlog else []):
+            raise BuildError(f"{target_name} must have {TESTLOG_WORD} exactly when it is a test image")
+    run = int(kernel_info["booti_run_address"], 16)
+    regions = dtb_reserved_regions(kernel_tree) + [
+        (DTB_LOADADDR, DTB_LOADADDR + dtb_size, "the DTB"),
+        (SDTUNE_ADDR, SDTUNE_ADDR + SDTUNE_BYTES, "the SD tuning record"),
+        (run, run + int(kernel_info["image_size"], 16), "the kernel with its BSS")]
+    decoder = build_lz4_host_decoder(work_dir, find_tool("cc"), REPO_ROOT)
+    lz4_report = check_lz4_on_boot(system_boot, kernel_info, lz4_support, regions, decoder, work_dir)
+    lz4_report["lz4_tool"] = tool_version([lz4_tool, "--version"])
+    lz4_report["lz4_args"] = list(LZ4_ARGS)
+    system_boot_report = common.stage_system_boot(stage, system_boot)
+    extlinux_report = {name_: dict(extlinux_checked[name_], sha256=sha256_bytes(data), text=data.decode("ascii"),
+                                   path=f"/{SYSTEM_BOOT_DIR}/{name_}")
+                       for name_, data in extlinux_files.items()}
     if sd_powercut:
         conf = sd_powercut_conf(sd_powercut, boot["sd_powercut_origin"])
         target = os.path.join(stage, SD_POWERCUT_CONF)
@@ -1182,7 +1222,8 @@ def root_files(*, boot, sd_powercut, sd_powercut_report, stage, **_):
             "regulator": sd_powercut["regulator"], "evidence": boot["sd_powercut_origin"],
             "status": "Host-checked against the 7.2 tree and Image; this image's every-reboot use of it is host-checked "
                       "only until the image is booted."})
-    return {"sd_powercut_report": sd_powercut_report}
+    return {"sd_powercut_report": sd_powercut_report, "extlinux_report": extlinux_report, "lz4_report": lz4_report,
+            "system_boot_report": system_boot_report, "test_words_in_system": test_words_in_system}
 
 
 def check_root(**_):
@@ -1190,25 +1231,18 @@ def check_root(**_):
     return {}
 
 
-def boot_files(*, boot_stage, boot_texts, dtb_size, extlinux_files, extra, kernel_dtb_name, kernel_info, kernel_path,
-               kernel_tree, lz4_support, lz4_tool, testlog, uimage, work_dir, **_):
-    """BOOT's files written to boot_stage in the order they go on the FAT, checked (the extlinux files, test words,
-    the LZ4 kernel with U-Boot's decoder); fat_files and fat_dirs for the FAT."""
+def boot_files(*, boot_stage, boot_texts, extra, testlog, **_):
+    """BOOT's files written to boot_stage in the order they go on the FAT: the device data's text files, README.txt and
+    a kit's --boot-extra files; nothing of the kernel or extlinux (those are in the system's /boot). fat_files and
+    fat_dirs for the FAT."""
     os.makedirs(boot_stage)
-    files = [(KERNEL_NAME, None, kernel_path), (UIMAGE_NAME, uimage, None), (kernel_dtb_name, kernel_tree, None)]
-    for text_name, text in boot_texts.items():
-        files.append((text_name, text.encode("ascii"), None))
-    files.append((BOOT_README_NAME, BOOT_README.encode(), None))
-    os.makedirs(os.path.join(boot_stage, EXTLINUX_DIR))
-    files += [(n, data, None) for n, data in extlinux_files.items()]
+    files = [(text_name, text.encode("ascii")) for text_name, text in boot_texts.items()]
+    files.append((BOOT_README_NAME, BOOT_README.encode()))
     fat_files = []
-    for target_name, data, source in files:
+    for target_name, data in files:
         target = os.path.join(boot_stage, *target_name.split("/"))
-        if source:
-            shutil.copyfile(source, target)
-        else:
-            with open(target, "wb") as fh:
-                fh.write(data)
+        with open(target, "wb") as fh:
+            fh.write(data)
         fat_files.append((target, target_name))
     for full, extra_name, _sha in (extra["files"] if extra else ()):
         target = os.path.join(boot_stage, *extra_name.split("/"))
@@ -1219,30 +1253,21 @@ def boot_files(*, boot_stage, boot_texts, dtb_size, extlinux_files, extra, kerne
     for source, target_name in fat_files:
         with open(source, "rb") as fh:
             on_boot[target_name] = fh.read()
-    extlinux_checked = check_extlinux_files(on_boot)
+    kernel_files = sorted(n for n in on_boot if n.lower().split("/")[0] in (EXTLINUX_DIR, KERNEL_NAME.lower(),
+                                                                            UIMAGE_NAME.lower())
+                          or n.lower().endswith(".dtb"))
+    if kernel_files:
+        raise BuildError(f"BOOT holds {kernel_files}: the kernel, its tree and extlinux are in the system's "
+                         f"/{SYSTEM_BOOT_DIR}")
     test_words_on_boot = testkit.check_test_words(on_boot, testlog, TEST_WORD_NAMES)
-    for target_name, data in extlinux_files.items():
-        if testkit.find_test_words(data.decode("ascii"), TEST_WORD_NAMES) != ([TESTLOG_WORD] if testlog else []):
-            raise BuildError(f"{target_name} must have {TESTLOG_WORD} exactly when it is a test image")
-    run = int(kernel_info["booti_run_address"], 16)
-    regions = dtb_reserved_regions(kernel_tree) + [
-        (DTB_LOADADDR, DTB_LOADADDR + dtb_size, "the DTB"),
-        (SDTUNE_ADDR, SDTUNE_ADDR + SDTUNE_BYTES, "the SD tuning record"),
-        (run, run + int(kernel_info["image_size"], 16), "the kernel with its BSS")]
-    decoder = build_lz4_host_decoder(work_dir, find_tool("cc"), REPO_ROOT)
-    lz4_report = check_lz4_on_boot(on_boot, kernel_info, lz4_support, regions, decoder, work_dir)
-    lz4_report["lz4_tool"] = tool_version([lz4_tool, "--version"])
-    lz4_report["lz4_args"] = list(LZ4_ARGS)
-    fat_dirs = (tuple(extra["dirs"]) if extra else ()) + (EXTLINUX_DIR,)
-    extlinux_report = {name_: dict(extlinux_checked[name_], sha256=sha256_bytes(data), text=data.decode("ascii"))
-                       for name_, data in extlinux_files.items()}
+    fat_dirs = tuple(extra["dirs"]) if extra else ()
     return locals()
 
 
 def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra, frontend, kernel,
                   kernel_args_report, kernel_dir, kernel_dtb_name, kernel_format, kernel_info, kernel_tree, loader,
-                  lz4_report, pins, screen_report, sd_powercut_report, sdtune, test_words_on_boot, testlog,
-                  testlog_chosen_by, u_boot_report, **_):
+                  lz4_report, pins, screen_report, sd_powercut_report, sdtune, system_boot_report,
+                  test_words_in_system, test_words_on_boot, testlog, testlog_chosen_by, u_boot_report, **_):
     """The boot module's part of the manifest (pipeline.build: after build_id, image, image_sha256 and image_bytes;
     the layout and the root's part, root.manifest_part, follow)."""
     kp = pins["kernel"]
@@ -1269,6 +1294,7 @@ def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra
             "chosen_by": testlog_chosen_by,
             "word": TESTLOG_WORD if testlog else None,
             "test_words_on_boot": test_words_on_boot,
+            "test_words_in_system": test_words_in_system,
             "what": "A test boot (the last pp_testlog= word is exactly pp_testlog=1) writes the boot record "
                     "to BOOT/logs; a plain boot writes no record, csv or counter there "
                     "(system/lib/paperplane/logger.sh, shutdown.sh). Built, not booted.",
@@ -1281,8 +1307,11 @@ def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra
                        boot_command=boot_command_report),
         "extlinux": {
             "files": extlinux_report,
-            "read_by": "U-Boot's built-in boot command (chips/rk3326/loader-mainline/paperplane.env)",
+            "read_by": "U-Boot's built-in boot command (chips/rk3326/loader-mainline/paperplane.env), from /boot in "
+                       "the system partition the boot control record names (APPEND: root=/dev/mmcblk0p${pp_slot} "
+                       "${pp_bc})",
         },
+        "system_boot": system_boot_report,
         "boot_record": {
             "file": f"{boot['source']} {BOOT_RECORD_KEY}",
             "sha256": boot["sha256"],
@@ -1301,7 +1330,8 @@ def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra
                           "record changed",
             "read_by": "U-Boot's boot command (pp_sdtune), passed by the extlinux files' APPEND "
                        f"({EXTLINUX_SDTUNE})",
-            "off": f"delete {EXTLINUX_SDTUNE} from the extlinux files on BOOT (full scan on every boot)",
+            "off": f"an image built without it (build(sdtune=False)): the extlinux files have no {EXTLINUX_SDTUNE}, "
+                   "a full scan on every boot",
         },
         "boot_extra": extra and {
             "label": extra["label"],

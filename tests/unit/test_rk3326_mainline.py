@@ -274,16 +274,17 @@ class Environment(unittest.TestCase):
 
 
 class Extlinux(unittest.TestCase):
-    ARGS = "root=/dev/mmcblk0p2 rootfstype=ext4 ro init=/init frontend=paperplane pp_testlog=1"
+    # The root and the start's words come from the loader (ppslot): the system partition and pp_bc.
+    ARGS = "root=/dev/mmcblk0p${pp_slot} ${pp_bc} rootfstype=ext4 ro init=/init frontend=paperplane pp_testlog=1"
 
     def test_main_and_fallback_files(self):
         main = rockchip.extlinux_conf(self.ARGS, rockchip.UIMAGE_NAME, "rk3326-pp-r36s-g7.dtb", "1", True).decode()
-        self.assertEqual(main, "LABEL paperplane\n  LINUX /Image-lz4.uimg\n  FDT /rk3326-pp-r36s-g7.dtb\n"
+        self.assertEqual(main, "LABEL paperplane\n  LINUX /boot/Image-lz4.uimg\n  FDT /boot/rk3326-pp-r36s-g7.dtb\n"
                                f"  APPEND {self.ARGS} ${{pp_sdtune}} pp_lz=1\n")
         fallback = rockchip.extlinux_conf(self.ARGS, rockchip.KERNEL_NAME, "x.dtb", "fallback", False).decode()
-        self.assertIn("LINUX /Image\n", fallback)
+        self.assertIn("LINUX /boot/Image\n", fallback)
         self.assertTrue(fallback.endswith(f"APPEND {self.ARGS} pp_lz=fallback\n"))
-        self.assertNotIn("$", fallback)
+        self.assertEqual(fallback.count("$"), 2, "the loader's two words only")
 
     def boot(self):
         image = bytearray(64)
@@ -300,8 +301,14 @@ class Extlinux(unittest.TestCase):
                          {rockchip.EXTLINUX_NAME: {"linux": rockchip.UIMAGE_NAME, "fdt": "rk3326-pp-r36s-g7.dtb"},
                           rockchip.EXTLINUX_FALLBACK_NAME: {"linux": "Image", "fdt": "rk3326-pp-r36s-g7.dtb"}})
         swapped = dict(on_boot, **{rockchip.EXTLINUX_NAME: on_boot[rockchip.EXTLINUX_FALLBACK_NAME]})
-        cases = (("not /Image-lz4.uimg", swapped),
-                 ("not on BOOT", {k: v for k, v in on_boot.items() if not k.endswith(".dtb")}),
+        # extlinux_conf never writes it: a file with the root partition fixed (the RK3326's before ppslot).
+        literal = on_boot[rockchip.EXTLINUX_NAME].replace(b"root=/dev/mmcblk0p${pp_slot} ${pp_bc}",
+                                                          b"root=/dev/mmcblk0p2")
+        cases = (("not /boot/Image-lz4.uimg", swapped),
+                 ("not in the system", {k: v for k, v in on_boot.items() if not k.endswith(".dtb")}),
+                 ("must take the root from the loader", dict(on_boot, **{rockchip.EXTLINUX_NAME: literal})),
+                 ("must be files in /boot/", dict(on_boot, **{rockchip.EXTLINUX_NAME: on_boot[
+                     rockchip.EXTLINUX_NAME].replace(b"/boot/", b"/")})),
                  ("holds", dict(on_boot, **{"extlinux/other.conf": b""})),
                  ("not a raw arm64 Image", dict(on_boot, Image=bytes(64))),
                  ("lines", dict(on_boot, **{rockchip.EXTLINUX_NAME: b"LABEL x\n  LINUX /Image-lz4.uimg\n"})))
@@ -310,7 +317,8 @@ class Extlinux(unittest.TestCase):
                 rockchip.check_extlinux_files(files)
 
     def test_refusals(self):
-        for args in (self.ARGS + " a=$x", self.ARGS + ' "q"', self.ARGS + "\tx", "x" * 1000):
+        for args in (self.ARGS + " a=$x", self.ARGS + ' "q"', self.ARGS + "\tx", "x" * 1000,
+                     self.ARGS.replace(" ${pp_bc}", ""), self.ARGS + " ${pp_bc}"):
             with self.subTest(args=args[:20]), self.assertRaises(common.BuildError):
                 rockchip.extlinux_conf(args, "Image", "x.dtb", "1", True)
         with self.assertRaises(common.BuildError):

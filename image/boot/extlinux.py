@@ -4,9 +4,10 @@ image, Linux 7.2 started by U-Boot's extlinux.conf. Run through tools/build_imag
 
 These are the chip's own steps of image/pipeline.py; the root is image/root.py's. devices/<name>/default.json names
 the device's default loader, kernel and tree, and an optional candidate that --default never builds. A --default
-image has one entry, extlinux/extlinux.conf, and no pp_ word on its command line; a test kit's entries each end with
-pp_entry=<entry>, so a boot record names the entry that ran. A test image differs from the plain one only in BOOT's
-entries and README. Where a kernel goes in memory depends on the loader (the boot section's u_boot_memory.by_loader),
+image has one entry, /boot/extlinux/extlinux.conf in the system partition with the kernel and trees beside it, and no
+pp_ word on its command line but the loader's; a test kit's entries each end with pp_entry=<entry>, so a boot record
+names the entry that ran. A kit with a boot sequence keeps its entries, kernels and trees on BOOT; one without
+("sequence": false) has them in the system's /boot as the plain image does. Where a kernel goes in memory depends on the loader (the boot section's u_boot_memory.by_loader),
 and each kernel is checked against the default loader's map. Every loader, kernel, tree and boot word is checked
 (the check_* functions) before anything is written.
 """
@@ -109,6 +110,24 @@ RELOCATED_DTB_ROOM = 1 << 20
 
 EXTLINUX_DIR = "extlinux"
 EXTLINUX_NAME = "extlinux/extlinux.conf"
+# The plain image and a kit without a boot sequence: the kernels, the trees and the entry files in the system's /boot
+# (common.SYSTEM_BOOT_DIR), which the loader reads from the system partition the card's boot control record names,
+# with the root and the start's words from the loader (common.SYSTEM_ROOT_WORDS); BOOT keeps only an empty extlinux/
+# folder for the panel swap file (Linux writes it, U-Boot reads it from BOOT) and a kit's README. A kit with a boot
+# sequence keeps them all on BOOT, with root=/dev/mmcblk0p2: sequence.sh rewrites BOOT's extlinux.conf between boots,
+# and the loader reaches it when the system has no /boot/extlinux/extlinux.conf and no trial is due.
+SYSTEM_BOOT_DIR = common.SYSTEM_BOOT_DIR
+# The loader's boot command (CONFIG_BOOTCOMMAND in its pinned .config) that this layout needs: the system partition the
+# boot control record names (ppslot, patch 2015), the good slot's after a trial start that returned, BOOT's
+# extlinux.conf, then the distro boot.
+LOADER_BOOT_COMMAND = (
+    "ppslot select mmc 0; "
+    "sysboot mmc 0:${pp_slot} any ${scriptaddr} /boot/extlinux/extlinux.conf; "
+    "ppslot other && sysboot mmc 0:${pp_slot} any ${scriptaddr} /boot/extlinux/extlinux.conf; "
+    "sysboot mmc 0:1 any ${scriptaddr} /extlinux/extlinux.conf; "
+    "run distro_bootcmd")
+LOADER_CONFIG_NEEDS = {"CONFIG_CMD_PPSLOT": "y", "CONFIG_FS_EXT4": "y", "CONFIG_FS_FAT": "y", "CONFIG_CMD_SYSBOOT": "y"}
+LOADER_CONFIG_NAME = ".config"
 # sequence.sh copies an entry file over extlinux.conf only if it is at most one sector: U-Boot
 # then reads it from its first cluster alone, without the FAT (fs/fat/fat.c get_contents at
 # v2026.01, lines 332-447: no get_fatent while the file fits one cluster). Builder notes,
@@ -667,6 +686,36 @@ def check_default_loader(loader: dict, variant: str, pin: dict, path: str) -> No
     loader["warnings"] = [w for w in loader["warnings"] if "is not a loader build pinned" not in w]
 
 
+def check_loader_boot_command(path: str, variant: str, pin: dict) -> dict:
+    """The default loader's boot command is the one this layout needs (LOADER_BOOT_COMMAND), with the options it uses
+    (LOADER_CONFIG_NEEDS): read from the build's .config beside the loader file, which must be the pinned one."""
+    config_path = os.path.join(os.path.dirname(path), LOADER_CONFIG_NAME)
+    if not pin.get("config_sha256"):
+        raise BuildError(f"default: loader {variant}: its pins name no {LOADER_CONFIG_NAME}, so its boot command is "
+                         "not known")
+    try:
+        with open(config_path, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        raise BuildError(f"default: loader {variant}: {config_path} is missing (tools/build_loader_h700.sh)")
+    if sha256_bytes(raw) != pin["config_sha256"]:
+        raise BuildError(f"default: loader {variant}: {config_path} is not the pinned build's {LOADER_CONFIG_NAME}")
+    values = {}
+    for line in raw.decode("utf-8", "replace").splitlines():
+        if line.startswith("CONFIG_") and "=" in line:
+            key, value = line.split("=", 1)
+            values[key] = value
+    command = values.get("CONFIG_BOOTCOMMAND", "")
+    if command != f'"{LOADER_BOOT_COMMAND}"':
+        raise BuildError(f"default: loader {variant}: its boot command {command} is not the one this layout needs "
+                         f"({LOADER_BOOT_COMMAND!r})")
+    missing = [f"{k}={v}" for k, v in LOADER_CONFIG_NEEDS.items() if values.get(k) != v]
+    if missing:
+        raise BuildError(f"default: loader {variant}: its .config lacks {', '.join(missing)}")
+    return {"boot_command": LOADER_BOOT_COMMAND, "config_sha256": pin["config_sha256"],
+            "options": dict(LOADER_CONFIG_NEEDS)}
+
+
 def check_default_pins(record: dict, kernels: dict, trees: dict, pins: dict) -> dict:
     """The default kernel file, its raw Image and the device tree each match their pin in the
     manifest, and the kernel's banner names the uname_r recorded there. Returns what was checked."""
@@ -761,9 +810,12 @@ def load_built_loader_pins(pins: dict) -> dict:
             if variant in found and found[variant]["sha256"] != item["sha256"]:
                 raise BuildError(f"{path}: loader variant {variant} is pinned twice, with different hashes "
                                  f"({found[variant]['set']} and {pin_set})")
+            config = files.get(LOADER_CONFIG_NAME)
             found.setdefault(variant, dict({"sha256": item["sha256"], "size": item.get("size"), "set": pin_set},
                                            **{k: files[k] for k in ("memory_type", "panel_read") + tuple(
-                                               f"vdd_dram_mv_{t}" for t in MEMORY_TYPES) if k in files}))
+                                               f"vdd_dram_mv_{t}" for t in MEMORY_TYPES) if k in files},
+                                           **({"config_sha256": config["sha256"]} if isinstance(config, dict)
+                                              and isinstance(config.get("sha256"), str) else {})))
     return found
 
 
@@ -1179,8 +1231,10 @@ def load_tree(name: str, item: dict, kdir: str, device: dict) -> dict:
 def extlinux_text(template: str, label: str, kernel: str, append: str, dtb: str) -> bytes:
     if len(append) > APPEND_MAX:
         raise BuildError(f"extlinux APPEND is {len(append)} characters, over U-Boot's {APPEND_MAX}")
-    # The one word U-Boot expands on purpose: the panel read's outcome (PANEL_WORD), the builder's own.
-    if re.search(r"[$\"'\\\n\r\t]", " ".join(w for w in append.split(" ") if w != PANEL_WORD)):
+    # The words U-Boot expands on purpose: the panel read's outcome (PANEL_WORD) and the loader's root words
+    # (common.SYSTEM_ROOT_WORDS), the builder's own.
+    expanded = (PANEL_WORD,) + common.SYSTEM_ROOT_WORDS
+    if re.search(r"[$\"'\\\n\r\t]", " ".join(w for w in append.split(" ") if w not in expanded)):
         raise BuildError("extlinux APPEND has a character U-Boot would expand or split")
     text = template
     for key, value in (("@LABEL@", label), ("@KERNEL@", kernel), ("@DTB@", dtb), ("@APPEND@", append)):
@@ -1411,6 +1465,7 @@ def load_boot(*, default_path, device_dir, device_facts, from_default, frontend,
     # Inputs, all checked before anything is written to the output folder.
     loader = read_bare_loader(loader_path, pins)
     check_default_loader(loader, dflt["default"]["loader"]["variant"], default_pin, loader_path)
+    loader_boot = check_loader_boot_command(loader_path, dflt["default"]["loader"]["variant"], default_pin)
     memory_rails = check_loader_memory(loader, device, pins)
     panel_read = check_panel_read(device, default_pin, dflt["default"]["loader"]["variant"])
     warnings += loader["warnings"]
@@ -1453,8 +1508,11 @@ def load_boot(*, default_path, device_dir, device_facts, from_default, frontend,
 def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_default, kernels, notices, options,
                  overlay_hashes, panel_read, pins, system, trees, word, **_):
     """The entry files: each entry's kernel words checked and written into its extlinux text; the sequence files, the
-    fallback entry and the card's README; BOOT's files with their hashes (in the build id), and the entries' frontend
-    and overlay words (check_root looks for their readers on the root)."""
+    fallback entry and the card's README; the system's /boot files (the plain image and a kit without a sequence:
+    in_root) or BOOT's (a kit with a sequence), with their hashes (in the build id), and the entries' frontend and
+    overlay words (check_root looks for their readers on the root)."""
+    in_root = not options["sequence"]
+    boot_path = f"{SYSTEM_BOOT_DIR}/" if in_root else ""
     # sequence.sh is system/'s; a device overlay may still carry one.
     if options["sequence"] and testkit.SEQUENCE_SCRIPT not in overlay_hashes \
             and not os.path.isfile(os.path.join(system, testkit.SEQUENCE_SCRIPT)):
@@ -1482,10 +1540,11 @@ def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_defaul
                                     f"{entries['where']}: {entry['name']}", user,
                                     tuple(device.get("overlay_args", {})))
         testkit.check_overlay_word_kernel(entry, kernel, device, f"{entries['where']}: {entry['name']}")
-        append = " ".join(words + tail)
+        # In the system's /boot, the root and the start's words come from the loader (common.system_root_words).
+        append = " ".join((common.system_root_words(words) if in_root else words) + tail)
         name = entry_file(entries, index, entry["name"])
-        extlinux[name] = extlinux_text(template, entry["name"], entry["kernel"], append,
-                                       tree["fdt_read"] if reads_panel else tree["fdt"])
+        extlinux[name] = extlinux_text(template, entry["name"], boot_path + entry["kernel"], append,
+                                       boot_path + (tree["fdt_read"] if reads_panel else tree["fdt"]))
         entry_report.append({"name": entry["name"], "file": name, "kernel": entry["kernel"],
                              "kernel_format": kernel["report"]["format"], "dtb": entry["dtb"],
                              "panel": {"read": reads_panel, "unclear": tree.get("panel_level") if reads_panel else None},
@@ -1498,10 +1557,11 @@ def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_defaul
         first = extlinux[entry_file(entries, 0, entries["entries"][0]["name"])]
         extlinux = {EXTLINUX_NAME: first, **extlinux}
     sequence = testkit.sequence_files(entries) if options["sequence"] else {}
-    # The fallback: the default pair outside the sequence, on every test image that holds
-    # it; not on the default image (its extlinux.conf is the default).
+    # The fallback: the default pair outside the sequence, on every test image with a sequence that holds it; not on the
+    # default image (its extlinux.conf is the default) nor on a kit without a sequence (its files are the system's,
+    # which no one copies by hand).
     fallback, fallback_report = None, None
-    if not from_default:
+    if not from_default and not in_root:
         fallback, fallback_report = fallback_extlinux(dflt, kernels, trees, pins, template, device, word)
         if fallback is None:
             fallback_report = {"file": None, "why": fallback_report}
@@ -1519,32 +1579,38 @@ def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_defaul
     frontend_words = sorted({a for e in entries["entries"] for a in e["args"] if a in device["frontend_args"]
                              or testkit.range_word(a, device.get("frontend_ranges", {}))})
     overlay_words = sorted({a for e in entries["entries"] for a in e["args"] if a in device.get("overlay_args", {})})
-    # BOOT's files, in the order they go on the FAT: kernels, trees, extlinux/, README.txt.
-    on_boot = {name: k["blob"] for name, k in kernels.items()}
+    # The kernels, the trees and the entry files, in the order they go on the FAT or the root: in the system's /boot
+    # (in_root) or on BOOT with the fallback and the sequence files; then BOOT's README.txt.
+    kernel_files = {name: k["blob"] for name, k in kernels.items()}
     for t in trees.values():
         # The tree once per memory type, never under its own name (MEMORY_DETECT).
-        on_boot.update({file: x["blob"] for file, x in t["by_type"].items()})
-    on_boot.update(extlinux)
+        kernel_files.update({file: x["blob"] for file, x in t["by_type"].items()})
+    kernel_files.update(extlinux)
+    system_boot = kernel_files if in_root else {}
+    on_boot = {} if in_root else dict(kernel_files)
     if fallback is not None:
         on_boot[FALLBACK_NAME] = fallback
     on_boot.update(sequence)
     if readme is not None:
         on_boot[BOOT_README_NAME] = readme.encode()
     boot_hashes = {name: sha256_bytes(data) for name, data in on_boot.items()}
+    system_boot_hashes = {name: sha256_bytes(data) for name, data in system_boot.items()}
     return locals()
 
 
-def identify(*, boot_hashes, entries, loader, name, **_):
-    """The boot module's part of the build id (root.identify): the entries, BOOT's files and the loader range; the
-    image's label is the frontend's name (or the text menu's)."""
+def identify(*, boot_hashes, entries, loader, name, system_boot_hashes, **_):
+    """The boot module's part of the build id (root.identify): the entries, BOOT's files, the system's /boot files and
+    the loader range; the image's label is the frontend's name (or the text menu's)."""
     return {"boot_identity": {"entries": entries["spec"], "entries_sha256": entries["sha256"], "boot_files": boot_hashes,
-                              "loader": loader["range_sha256"]},
+                              "system_boot": system_boot_hashes, "loader": loader["range_sha256"]},
             "image_label": name}
 
 
-def root_files(*, loader, stage, **_):
-    """The boot module's own file on the root (root.stage_base, then this, then root.stage_root): the loader's record
-    (LOADER_CONF), which the logger checks the card's loader range against."""
+def root_files(*, in_root, loader, stage, system_boot, **_):
+    """The boot module's own files on the root (root.stage_base, then this, then root.stage_root): the system's /boot
+    (in_root: the kernels, the trees and the entry files, which the loader reads from the system partition), and the
+    loader's record (LOADER_CONF), which the logger checks the card's loader range against."""
+    system_boot_report = common.stage_system_boot(stage, system_boot) if in_root else None
     conf = loader_conf(loader)
     target = os.path.join(stage, LOADER_CONF)
     if os.path.lexists(target):
@@ -1552,7 +1618,7 @@ def root_files(*, loader, stage, **_):
     with open(target, "w") as fh:
         fh.write(conf)
     os.chmod(target, 0o644)
-    return {"conf": conf}
+    return {"conf": conf, "system_boot_report": system_boot_report}
 
 
 def check_root(*, frontend, frontend_words, overlay_words, stage, **_):
@@ -1581,8 +1647,9 @@ def check_written(*, image_sha, **_):
 
 
 def manifest_part(*, boot_hashes, conf, default_report, device, dflt, entries, entry_report, fallback_report,
-                  from_default, frontend_words_report, kernels, loader, loader_path, maps, memory_rails, notices,
-                  on_boot, options, overlay_words_report, pin_report, readme, sequence, trees, wireless_on, **_):
+                  from_default, frontend_words_report, in_root, kernels, loader, loader_boot, loader_path, maps,
+                  memory_rails, notices, on_boot, options, overlay_words_report, pin_report, readme, sequence,
+                  system_boot_report, trees, wireless_on, **_):
     """The boot module's part of the manifest (pipeline.build: after build_id, image, image_sha256 and image_bytes;
     the layout and the root's part, root.manifest_part, follow)."""
     return {
@@ -1616,6 +1683,7 @@ def manifest_part(*, boot_hashes, conf, default_report, device, dflt, entries, e
                              "sha256": loader["logger_sha256"], "conf_sha256": sha256_bytes(conf.encode())},
             "source": {k: loader["record"].get(k) for k in ("source_image", "source_image_sha256", "made_by")},
             "memory_maps_checked": [m["name"] for m in maps],
+            "boot_command": loader_boot,
         }, file_sha256=loader["file_sha256"], file_bytes=loader["length"], pinned_build=loader["variant"],
             pinned_in=loader.get("pinned_in"), pins_file=loader["pins_file"], egon=loader["egon"],
             after_the_file=f"zeros up to sector {LOADER_END_SECTOR - 1}"),
@@ -1628,6 +1696,10 @@ def manifest_part(*, boot_hashes, conf, default_report, device, dflt, entries, e
         "sequence": {name: data.decode() for name, data in sequence.items()} or None,
         "boot_readme_sha256": None if readme is None else sha256_bytes(readme.encode()),
         "boot_files": {name: {"sha256": boot_hashes[name], "bytes": len(data)} for name, data in on_boot.items()},
+        "system_boot": system_boot_report if in_root else {
+            "files": None, "why": "a boot sequence: the kernels, trees and entry files are on BOOT (sequence.sh rewrites "
+                                  "BOOT's extlinux.conf between boots; the loader reaches it because the system has no "
+                                  "/boot/extlinux/extlinux.conf), with root=/dev/mmcblk0p2"},
         "frontend_words": frontend_words_report,
         "overlay_words": overlay_words_report,
     }
