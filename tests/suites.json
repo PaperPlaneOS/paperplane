@@ -175,6 +175,17 @@
    "limit": 120
   },
   {
+   "name": "test_ppbootctl",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_ppbootctl.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_run_suites",
    "argv": [
     "python3",

@@ -1,0 +1,14 @@
+{
+  "comment": "ppbootctl, PaperPlane's boot control record tool; ppbc.h is also the record code of U-Boot's ppslot command, copied into the loader builds.",
+  "format": 1,
+  "name": "ppbootctl",
+  "version": "1",
+  "licence": "GPL-2.0-only",
+  "build": {
+    "sdk": "musl",
+    "script": "packages/ppbootctl/build.sh",
+    "inputs": ["packages/ppbootctl/ppbootctl.c", "packages/ppbootctl/ppbc.h"],
+    "outputs": ["ppbootctl"],
+    "toolchain": "Alpine 3.20 gcc 13.2.1_git20240309-r1, musl-dev 1.2.5-r4, binutils 2.42-r1 (sdk/musl)"
+  }
+}
