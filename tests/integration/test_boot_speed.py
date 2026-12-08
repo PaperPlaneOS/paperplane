@@ -27,7 +27,7 @@ DEVICE = os.path.join(ROOT, "devices", "a10mini-v4")
 # A hash no variant has, for the refusals (the vendor U-Boot's slot).
 UBOOT_OTHER_SHA256 = "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f916303609245680ff6cd"
 # Variant T4, every RK3326 device's U-Boot.
-UBOOT_T4_SHA256 = "87804ff53368e6b0f50a47c0c38cd4c22213ac20c18104d84b53400e8916c2b8"
+UBOOT_T4_SHA256 = "d28fff098fd6e8361060d1e3b3c952eec08bb1b8a141e29c93383025b2f38bf2"
 # The Linux 7.2 kernel (g7, the default) and its uImage, made with lz4 v1.10.0 by the builder's own make_lz4_uimage:
 # the images' Image-lz4.uimg.
 TESTED_UIMAGE_SHA256 = "da57feb114a5f271cf1257386094c20ab34b2e9b38f0b0317419e6eb25332319"
@@ -350,8 +350,8 @@ class UBootSlot(unittest.TestCase):
     def test_slot_report_names_the_logger_value(self):
         boot = builder.load_boot_record(DEVICE, PINS)
         report = builder.check_uboot_slot(self.loader("T4"), boot)
-        # The value the boot records carry with T4: u_boot_slot=crc32:6ec4ec37.
-        self.assertEqual(report["slot_header_crc32"], "6ec4ec37")
+        # The value the boot records carry with T4: u_boot_slot=crc32:1f323b66.
+        self.assertEqual(report["slot_header_crc32"], "1f323b66")
 
 
 class FakeKernel:

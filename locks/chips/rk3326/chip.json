@@ -16,19 +16,19 @@
   "u_boot": {
    "variants": {
     "T4": {
-     "sha256": "87804ff53368e6b0f50a47c0c38cd4c22213ac20c18104d84b53400e8916c2b8",
-     "loader_range_sha256": "2a1d281303d44010e9422a6b9349fcaa2497bbef78930c2dcda214888acc76ec",
+     "sha256": "d28fff098fd6e8361060d1e3b3c952eec08bb1b8a141e29c93383025b2f38bf2",
+     "loader_range_sha256": "3f535100c89e07e204ed75827444f54c23858893a553af866918cfdee484a6ca",
      "config_sha256": "7222034248cb01208ee9a56080e0d0ef94d7dd6fb3d9073b6aae565a3266ef3c"
     },
     "T5": {
-     "sha256": "03b8ffe1e21f4b7b1bf133534131278dd5ac33c82a4c8f390a1de14958ebdf9f",
-     "loader_range_sha256": "25a48f40886568cdbb4aefebe4b698ae7e7cadb49776eb30f29e3fc5f3b19818",
+     "sha256": "5c677dbeb1fea978bea30f70a02ae5751ceb3b3294ce5c3e304c8b2dee78b4f1",
+     "loader_range_sha256": "0b88e8c7717c6795118db3d77b26123fcb12ebae8954b0070412feefadbd68a2",
      "config_sha256": "44ffda3f1b1a1293fe3a8d5162cfba78aeb72f0bd2511d14e0b5f46971b381a2"
     }
    }
   },
   "loader": {
-   "range_sha256": "2a1d281303d44010e9422a6b9349fcaa2497bbef78930c2dcda214888acc76ec"
+   "range_sha256": "3f535100c89e07e204ed75827444f54c23858893a553af866918cfdee484a6ca"
   },
   "games": {
    "modules": {
@@ -159,7 +159,7 @@
   "boot_control": {
    "binaries": {
     "ppbootctl": {
-     "sha256": "2d4075bf189b873198a677e1a41c625806d0332a3927ea9419f2811387bd38d6",
+     "sha256": "7330f0e3c3bcc5fe8f647c057a992c1964dfe0c4589ee04302ce15392512456c",
      "bytes": 67080
     }
    }

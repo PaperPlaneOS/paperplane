@@ -3,16 +3,17 @@
  * ppslot: the system partition a start boots, from PaperPlane's boot control record (ppbc.h).
  *
  *   ppslot select <interface> <dev>
- *	Reads the record (sector PPBC_SECTOR of the whole device) and sets
+ *	Reads the record (both copies, from sector PPBC_SECTOR of the whole
+ *	device) and sets
  *	  pp_slot  the partition to boot: 2 or 4
  *	  pp_good  the good slot
  *	  pp_bc    the kernel's words for this start: empty on a normal start,
  *		   "pp_bc=trial panic=5" on a trial start, "pp_bc=fallback" when
  *		   a trial used its tries and the good slot starts again.
- *	On a trial start the counted-down record is written and read back
- *	before the variables are set; if that fails, the good slot starts as
- *	a fallback. A device or record that cannot be read gives slot 2 with no
- *	trial. Never fails.
+ *	On a trial start the counted-down record is written to the copy that
+ *	does not hold the current one, and read back, before the variables
+ *	are set; if that fails, the good slot starts as a fallback. A device
+ *	or record that cannot be read gives slot 2 with no trial. Never fails.
  *
  *   ppslot other
  *	After the chosen slot's boot returned. On a trial start: the good slot,
@@ -48,23 +49,24 @@ static void ppslot_set(unsigned int slot, unsigned int good, int kind)
 
 static int do_ppslot_select(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
 {
-	ALLOC_CACHE_ALIGN_BUFFER(u8, sec, PPBC_SECTOR_BYTES);
+	ALLOC_CACHE_ALIGN_BUFFER(u8, two, PPBC_COPIES_BYTES);
 	ALLOC_CACHE_ALIGN_BUFFER(u8, out, PPBC_SECTOR_BYTES);
 	struct blk_desc *desc = NULL;
 	const u8 *in = NULL;
-	unsigned int slot, good;
+	unsigned int slot, good, at = 0;
 	int kind;
 
 	if (argc != 3)
 		return CMD_RET_USAGE;
 	if (blk_get_device_by_str(argv[1], argv[2], &desc) >= 0 &&
-	    desc->blksz == PPBC_SECTOR_BYTES && blk_dread(desc, PPBC_SECTOR, 1, sec) == 1)
-		in = sec;
-	kind = ppbc_select(in, out, &slot, &good);
+	    desc->blksz == PPBC_SECTOR_BYTES &&
+	    blk_dread(desc, PPBC_SECTOR, PPBC_COPIES, two) == PPBC_COPIES)
+		in = two;
+	kind = ppbc_select(in, out, &at, &slot, &good);
 	if (kind == PPBC_TRIAL &&
-	    (blk_dwrite(desc, PPBC_SECTOR, 1, out) != 1 ||
-	     blk_dread(desc, PPBC_SECTOR, 1, sec) != 1 ||
-	     memcmp(sec, out, PPBC_SECTOR_BYTES))) {
+	    (blk_dwrite(desc, PPBC_SECTOR + at, 1, out) != 1 ||
+	     blk_dread(desc, PPBC_SECTOR + at, 1, two) != 1 ||
+	     memcmp(two, out, PPBC_SECTOR_BYTES))) {
 		slot = good;
 		kind = PPBC_FALLBACK;
 	}

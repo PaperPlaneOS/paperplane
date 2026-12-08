@@ -6,12 +6,12 @@
   "outputs": {
    "t4": {
     "uboot.img": {
-     "sha256": "87804ff53368e6b0f50a47c0c38cd4c22213ac20c18104d84b53400e8916c2b8",
+     "sha256": "d28fff098fd6e8361060d1e3b3c952eec08bb1b8a141e29c93383025b2f38bf2",
      "size": 4194304
     },
     "u-boot-dtb.bin": {
-     "sha256": "821be5731cd3e929209e5425341c1b8872db59461f2c68fe7ef0901233012cd8",
-     "size": 366512
+     "sha256": "9136e4282db38fc65744d2053e33c0c481fe722d4d6a970dd9abe354c290537f",
+     "size": 366864
     },
     ".config": {
      "sha256": "7222034248cb01208ee9a56080e0d0ef94d7dd6fb3d9073b6aae565a3266ef3c",
@@ -24,12 +24,12 @@
    },
    "t5": {
     "uboot.img": {
-     "sha256": "03b8ffe1e21f4b7b1bf133534131278dd5ac33c82a4c8f390a1de14958ebdf9f",
+     "sha256": "5c677dbeb1fea978bea30f70a02ae5751ceb3b3294ce5c3e304c8b2dee78b4f1",
      "size": 4194304
     },
     "u-boot-dtb.bin": {
-     "sha256": "e615112d0e3dbc0ba9d404937b554c17120ed7eeae5fb90de6f9505c3868ba73",
-     "size": 366520
+     "sha256": "689fddfd7df235afa03d6b64e6e57e9e3bfcaf9a7681562ebea97b4bfbb1821f",
+     "size": 366872
     },
     ".config": {
      "sha256": "44ffda3f1b1a1293fe3a8d5162cfba78aeb72f0bd2511d14e0b5f46971b381a2",

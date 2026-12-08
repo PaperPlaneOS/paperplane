@@ -95,7 +95,7 @@
       "kernel_addr_c": "0x03e80000",
       "u_boot": {
         "variant": "T4",
-        "slot_sha256": "87804ff53368e6b0f50a47c0c38cd4c22213ac20c18104d84b53400e8916c2b8",
+        "slot_sha256": "d28fff098fd6e8361060d1e3b3c952eec08bb1b8a141e29c93383025b2f38bf2",
         "malloc_clear": false
       },
       "soak": {

@@ -6,7 +6,7 @@
   "outputs": {
    "m3h": {
     "u-boot-sunxi-with-spl.bin": {
-     "sha256": "7e55c552834e87e9d9014ad3e8dda51491571eb8b2cd6e184dab075593f93303",
+     "sha256": "2f93c271176c99a1e41397df84d50e09893cbd9a046f9983da8e86065f6fa789",
      "size": 558080
     },
     ".config": {
@@ -34,8 +34,8 @@
      "size": 35784
     },
     "u-boot": {
-     "sha256": "f525a8d4d92a452ff06e6e638d3ce3d83e3a0872047b1c1d591bf7c5bbd36638",
-     "size": 3829808
+     "sha256": "1acea9bf4f3ad0150b77fc6319af303ad2c38cf9dd92ed07c0ba3df461fad5e1",
+     "size": 3834288
     },
     "u-boot-spl": {
      "sha256": "58c68c3e696a84f3ed9b02af17ffb5c135781db8e3846d224bf1cfac823f1072",

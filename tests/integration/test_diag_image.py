@@ -42,7 +42,7 @@ import scratch_data  # noqa: E402  (the device data)
 # features must be within them.
 EXT4_SUPP = {"COMPAT": 0x1008, "INCOMPAT": 0x3e7d6, "RO_COMPAT": 0x1a77f}
 # Variant T4 (mainline U-Boot v2026.01, tools/build_loader_rk3326.sh t4): every RK3326 device's U-Boot.
-UBOOT_T4_SHA256 = "87804ff53368e6b0f50a47c0c38cd4c22213ac20c18104d84b53400e8916c2b8"
+UBOOT_T4_SHA256 = "d28fff098fd6e8361060d1e3b3c952eec08bb1b8a141e29c93383025b2f38bf2"
 UBOOT_SLOT = (16384 * 512, 24576 * 512)  # 8 MiB to 12 MiB
 # Sectors 64-32767 with the U-Boot slot zeroed: ArkOS4Clone 20261008's range with its trust image repacked without
 # OP-TEE (prebuilt/bootloader/trust.img), so nothing else in it changed.
@@ -204,7 +204,7 @@ class Layout(ImageCase):
                          (2097152, 1048576, "SYSTEM-A"))
         self.assertEqual((lay["p4"]["in_image"], lay["p4"]["start"], lay["p4"]["sectors"], lay["p4"]["type"]),
                          (False, 2654208, 2097152, "0x83"))
-        self.assertEqual((lay["image_sectors"], lay["boot_control_sector"]), (1605632, 8))
+        self.assertEqual((lay["image_sectors"], lay["boot_control_sectors"]), (1605632, [8, 9]))
 
     def test_root_file_system_is_512_mib_labelled_system_a(self):
         sb = self.p2[1024:2048]
@@ -216,7 +216,7 @@ class Layout(ImageCase):
     def test_mbr_is_fresh_and_sectors_before_the_loader_are_empty(self):
         self.assertEqual(self.image[:440], common.MBR_MARKER.ljust(440, b"\0"), "the marker, no boot code")
         self.assertEqual(self.image[SECTOR:64 * SECTOR], bytes(63 * SECTOR))
-        self.assertEqual(self.image[8 * SECTOR:9 * SECTOR], bytes(SECTOR), "the boot control record: zero")
+        self.assertEqual(self.image[8 * SECTOR:10 * SECTOR], bytes(2 * SECTOR), "the boot control record's copies: zero")
 
     def test_loader_bytes_are_the_pinned_range(self):
         # ArkOS4Clone 20261008's sectors 64-32767 with the BL31-only trust image, the device's U-Boot variant in its
@@ -225,7 +225,7 @@ class Layout(ImageCase):
         self.assertEqual(hashlib.sha256(self.image[64 * SECTOR:32768 * SECTOR]).hexdigest(),
                          variant["loader_range_sha256"])
         self.assertEqual(PINS["loader"]["range_sha256"],
-                         "2a1d281303d44010e9422a6b9349fcaa2497bbef78930c2dcda214888acc76ec")
+                         "3f535100c89e07e204ed75827444f54c23858893a553af866918cfdee484a6ca")
         self.assertEqual(PINS["u_boot"]["variants"]["T4"]["loader_range_sha256"], PINS["loader"]["range_sha256"])
 
     def test_u_boot_slot_holds_the_recorded_variant(self):
@@ -609,13 +609,13 @@ class Ext4Root(ImageCase):
             self.assertEqual(self.fs.inode(ino)["acl"], 0, path)
 
     def test_scripts_match_system_byte_for_byte_and_modes(self):
-        # The diagnostic image: system/ with the text menu, without the reboot and soak tests (a test kit's).
-        for rel in common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES:
+        # The diagnostic image: system/ with the text menu, without the reboot, soak and slot tests (a test kit's).
+        for rel in common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES + common.SLOT_TEST_FILES:
             self.assertNotIn("/" + rel, self.tree)
         for rel in common.TEXT_MENU_FILES:
             self.assertIn("/" + rel, self.tree)
         for rel, _mode in common.overlay_files(SYSTEM):
-            if rel in common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES:
+            if rel in common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES + common.SLOT_TEST_FILES:
                 continue
             path = "/" + rel
             with open(os.path.join(SYSTEM, rel), "rb") as fh:
@@ -1972,7 +1972,8 @@ class RootExtras(unittest.TestCase):
                                                   "lib/paperplane/slottest"))
         self.assertEqual(common.root_skip({"text_menu": True, "reboot_test": True, "soak_test": True,
                                            "slot_test": True}), ())
-        for rel in common.TEXT_MENU_FILES + common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES:
+        for rel in (common.TEXT_MENU_FILES + common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES
+                    + common.SLOT_TEST_FILES):
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "system", rel)), rel)
 
     def test_refusals(self):

@@ -7,7 +7,7 @@ U-Boot proper from the loaders' pinned source (packages/u-boot-sunxi/package.jso
 patch (chips/h700/loader/patches/2015, the same as the RK3326's 1111) and the commands the boot commands use, built
 in a throwaway container (the glibc SDK's loader image, --network none). The disk: an MBR with BOOT (p1, FAT32),
 SYSTEM-A (p2, ext4) and SYSTEM-B (entry 4, ext4) in PaperPlane's order (p4 between p2 and p3), each system with its
-/boot/extlinux files, and the boot control record in sector 8 set per case. Each case runs the H700's
+/boot/extlinux files, and the boot control record's two copies (sectors 8 and 9) set per case. Each case runs the H700's
 CONFIG_BOOTCOMMAND and the RK3326's pp_boot (paperplane.env) with "mmc 0" as "host 0",
 then reads the record back. The sandbox cannot start an arm64 kernel, so every label returns after its files are
 read: each case shows which files every step read, the words APPEND got, and what was written.
@@ -42,9 +42,13 @@ DISK_SECTORS = P4[0] + P4[1] + MIB
 APPEND = "root=/dev/mmcblk0p${pp_slot} ${pp_bc} pp_sys=%s"
 
 
-def record(good=2, trial=0, tries=0, last=0) -> bytes:
-    head = struct.pack("<IBBBBB", 0x43425050, 1, good, trial, tries, last) + b"\0\0\0"
+def record(good=2, trial=0, tries=0, last=0, seq=1) -> bytes:
+    """One copy's sector (packages/ppbootctl/ppbc.h)."""
+    head = struct.pack("<IBBBBB", 0x43425050, 1, good, trial, tries, last) + b"\0\0\0" + struct.pack("<I", seq)
     return (head + struct.pack("<I", zlib.crc32(head))).ljust(SECTOR, b"\0")
+
+
+ZERO = b"\0" * SECTOR
 
 
 def new_files(patch: str) -> dict:
@@ -132,17 +136,20 @@ def build_disk(tmp: str) -> str:
 # Each case: the record before; then, for both boot commands, the slot each step boots (by the files read), the
 # pp_bc words, and the record after (None: unchanged).
 CASES = {
-    "fresh": (b"\0" * SECTOR, {"slots": ["a"], "bc": "", "after": None}),
-    "erased": (b"\xff" * SECTOR, {"slots": ["a"], "bc": "", "after": None}),
-    "bad_crc": (record(good=4)[:12] + b"\0\0\0\0" + b"\0" * 496, {"slots": ["a"], "bc": "", "after": None}),
-    "good_b": (record(good=4, last=1), {"slots": ["b"], "bc": "", "after": None}),
-    "trial_b": (record(good=2, trial=4, tries=1),
+    "fresh": (ZERO + ZERO, {"slots": ["a"], "bc": "", "after": None}),
+    "erased": (b"\xff" * 2 * SECTOR, {"slots": ["a"], "bc": "", "after": None}),
+    "bad_crc": (record(good=4)[:16] + b"\0\0\0\0" + b"\0" * 492 + ZERO, {"slots": ["a"], "bc": "", "after": None}),
+    "good_b": (record(good=4, last=1) + ZERO, {"slots": ["b"], "bc": "", "after": None}),
+    "good_b_second_copy": (record(good=2, seq=4) + record(good=4, last=1, seq=5),
+                           {"slots": ["b"], "bc": "", "after": None}),
+    "trial_b": (record(good=2, trial=4, tries=1) + ZERO,
                 {"slots": ["b", "a"], "bc": "pp_bc=fallback", "trial_bc": "pp_bc=trial panic=5",
-                 "after": record(good=2, trial=4, tries=0)}),
-    "trial_a_from_b": (record(good=4, trial=2, tries=1, last=1),
+                 "after": record(good=2, trial=4, tries=1) + record(good=2, trial=4, tries=0, seq=2)}),
+    "trial_a_from_b": (record(good=4, seq=6) + record(good=4, trial=2, tries=1, last=1, seq=7),
                        {"slots": ["a", "b"], "bc": "pp_bc=fallback", "trial_bc": "pp_bc=trial panic=5",
-                        "after": record(good=4, trial=2, tries=0, last=1)}),
-    "tries_used": (record(good=2, trial=4, tries=0), {"slots": ["a"], "bc": "pp_bc=fallback", "after": None}),
+                        "after": record(good=4, trial=2, tries=0, last=1, seq=8) +
+                        record(good=4, trial=2, tries=1, last=1, seq=7)}),
+    "tries_used": (ZERO + record(good=2, trial=4, tries=0), {"slots": ["a"], "bc": "pp_bc=fallback", "after": None}),
 }
 
 INNER = r"""
@@ -165,7 +172,7 @@ for c in $CASES; do
     ./u-boot -d u-boot.dtb -c "host bind 0 /build/disk.img; load hostfs - 0x1000000 /work/env-$b.txt; \
       env import -t 0x1000000 \${filesize}; echo SIM_START; run pp_cmd; echo SIM_VARS pp_slot=\${pp_slot} \
       pp_bc=\${pp_bc}; echo SIM_END" > "/work/console-$c-$b.txt" 2>&1 || true
-    dd if=/build/disk.img of="/work/after-$c-$b.bin" bs=512 skip=8 count=1 status=none
+    dd if=/build/disk.img of="/work/after-$c-$b.bin" bs=512 skip=8 count=2 status=none
   done
 done
 """

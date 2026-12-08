@@ -5,8 +5,9 @@ Run with: python3 -I tests/unit/test_ppbootctl.py
 
 Builds ppbootctl and a small harness around ppbc.h's ppbc_select (U-Boot's choice at a start) with the host's C
 compiler, then runs them against a disk image file: the record's format and CRC-32 (checked against zlib's), every
-invalid form, every state change of a trial, what the tool refuses, the kernel command line's words, and sectors torn
-at every byte boundary by a power cut during a write. Skipped without a C compiler.
+invalid form, the choice between the two copies (sequence numbers, wrapping), every state change of a trial, what the
+tool refuses, the kernel command line's words, and every write torn by a power cut at every byte, or lost whole.
+Skipped without a C compiler.
 
 Host only, standard library only. Writes only its scratch folder (removed afterwards); no bytecode.
 """
@@ -25,11 +26,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SRC = os.path.join(ROOT, "packages", "ppbootctl")
 SECTOR = 8
 BYTES = 512
+RECORD = 20
 MAGIC = 0x43425050
 NORMAL, TRIAL, FALLBACK = 0, 1, 2
+ZERO = b"\0" * BYTES
 
-# ppbc_select on a sector file ("-" for a failed read): prints "kind slot good", writes the sector to write (if any)
-# to OUT.
+# ppbc_select on a file holding both copies ("-" for a failed read): prints "kind slot good at", writes the sector to
+# write (if any) to OUT.
 HARNESS = r"""
 #include <stdint.h>
 #include <stdio.h>
@@ -37,8 +40,8 @@ HARNESS = r"""
 #include "ppbc.h"
 int main(int argc, char **argv)
 {
-	uint8_t sec[PPBC_SECTOR_BYTES], out[PPBC_SECTOR_BYTES];
-	unsigned int slot = 0, good = 0;
+	uint8_t two[PPBC_COPIES_BYTES], out[PPBC_SECTOR_BYTES];
+	unsigned int slot = 0, good = 0, at = 9;
 	int kind;
 	FILE *f;
 
@@ -47,29 +50,34 @@ int main(int argc, char **argv)
 	memset(out, 0, sizeof out);
 	if (strcmp(argv[1], "-")) {
 		f = fopen(argv[1], "rb");
-		if (!f || fread(sec, 1, sizeof sec, f) != sizeof sec)
+		if (!f || fread(two, 1, sizeof two, f) != sizeof two)
 			return 1;
 		fclose(f);
-		kind = ppbc_select(sec, out, &slot, &good);
+		kind = ppbc_select(two, out, &at, &slot, &good);
 	} else {
-		kind = ppbc_select(NULL, out, &slot, &good);
+		kind = ppbc_select(NULL, out, &at, &slot, &good);
 	}
 	f = fopen(argv[2], "wb");
 	if (!f || fwrite(out, 1, sizeof out, f) != sizeof out)
 		return 1;
 	fclose(f);
-	printf("%d %u %u\n", kind, slot, good);
+	printf("%d %u %u %u\n", kind, slot, good, at);
 	return 0;
 }
 """
 
 
-def record(good=2, trial=0, tries=0, last=0, magic=MAGIC, version=1, reserved=b"\0\0\0", crc=None) -> bytes:
-    """A sector as ppbc.h writes it, made here from the format alone (CRC-32 from zlib)."""
-    head = struct.pack("<IBBBBB", magic, version, good, trial, tries, last) + reserved
+def record(good=2, trial=0, tries=0, last=0, seq=1, magic=MAGIC, version=1, reserved=b"\0\0\0", crc=None) -> bytes:
+    """One copy's sector as ppbc.h writes it, made here from the format alone (CRC-32 from zlib)."""
+    head = struct.pack("<IBBBBB", magic, version, good, trial, tries, last) + reserved + struct.pack("<I", seq)
     if crc is None:
         crc = zlib.crc32(head)
     return (head + struct.pack("<I", crc)).ljust(BYTES, b"\0")
+
+
+def state(sector: bytes) -> tuple:
+    """(good, trial, tries, last) of a valid copy, for comparing states whatever their sequence numbers."""
+    return tuple(sector[5:9])
 
 
 def compiler():
@@ -105,27 +113,27 @@ class BootControl(unittest.TestCase):
             fh.truncate(64 * BYTES)
             fh.seek(0)
             fh.write(b"\x55" * BYTES)      # stands in for the MBR: never touched
-            fh.seek(9 * BYTES)
-            fh.write(b"\xaa" * BYTES * 7)  # and for what follows sector 8
+            fh.seek(10 * BYTES)
+            fh.write(b"\xaa" * BYTES * 6)  # and for what follows the two copies
 
     # ---- helpers
 
-    def put(self, sector: bytes) -> None:
+    def put(self, copy8: bytes, copy9: bytes = ZERO) -> None:
         with open(self.disk, "r+b") as fh:
             fh.seek(SECTOR * BYTES)
-            fh.write(sector)
+            fh.write(copy8 + copy9)
 
     def get(self) -> bytes:
         with open(self.disk, "rb") as fh:
             fh.seek(SECTOR * BYTES)
-            return fh.read(BYTES)
+            return fh.read(2 * BYTES)
 
     def neighbours_untouched(self):
         with open(self.disk, "rb") as fh:
             data = fh.read()
         self.assertEqual(data[:BYTES], b"\x55" * BYTES)
         self.assertEqual(data[BYTES:SECTOR * BYTES], b"\0" * (SECTOR - 1) * BYTES)
-        self.assertEqual(data[9 * BYTES:16 * BYTES], b"\xaa" * BYTES * 7)
+        self.assertEqual(data[10 * BYTES:16 * BYTES], b"\xaa" * BYTES * 6)
 
     def run_tool(self, *args, code=0) -> str:
         p = subprocess.run([self.tool] + list(args), capture_output=True, text=True)
@@ -136,25 +144,29 @@ class BootControl(unittest.TestCase):
         line = self.run_tool("show", self.disk)
         return dict(word.split("=", 1) for word in line.split())
 
-    def select(self, sector) -> tuple:
+    def select(self, two) -> tuple:
+        """(kind, slot, good, at, sector to write) from both copies (None: the read failed)."""
         path = os.path.join(self.tmp, "sel-in")
         out = os.path.join(self.tmp, "sel-out")
-        if sector is None:
+        if two is None:
             path = "-"
         else:
+            self.assertEqual(len(two), 2 * BYTES)
             with open(path, "wb") as fh:
-                fh.write(sector)
+                fh.write(two)
         p = subprocess.run([self.harness, path, out], capture_output=True, text=True, check=True)
-        kind, slot, good = (int(x) for x in p.stdout.split())
+        kind, slot, good, at = (int(x) for x in p.stdout.split())
         with open(out, "rb") as fh:
             written = fh.read()
-        return kind, slot, good, written
+        return kind, slot, good, at, written
 
     def start(self) -> tuple:
-        """One start as U-Boot makes it: select from the card's sector, the trial's write on the card."""
-        kind, slot, good, written = self.select(self.get())
+        """One start as U-Boot makes it: select from the card's copies, the trial's write on the card."""
+        kind, slot, _good, at, written = self.select(self.get())
         if kind == TRIAL:
-            self.put(written)
+            with open(self.disk, "r+b") as fh:
+                fh.seek((SECTOR + at) * BYTES)
+                fh.write(written)
         return kind, slot
 
     def cmdline(self, text: str) -> str:
@@ -163,27 +175,32 @@ class BootControl(unittest.TestCase):
             fh.write(text + "\n")
         return path
 
+    def current(self) -> dict:
+        s = self.show()
+        return {k: s[k] for k in ("good", "trial", "tries", "last")}
+
     # ---- the format
 
-    def test_crc_is_zlibs(self):
-        # The tool writes what the format says, byte for byte (zlib's CRC-32 of bytes 0-11).
+    def test_crc_is_zlibs_and_the_first_write_goes_to_sector_8(self):
         self.run_tool("trial", "2", "4", "1", self.disk)
-        self.assertEqual(self.get(), record(good=2, trial=4, tries=1))
+        self.assertEqual(self.get(), record(good=2, trial=4, tries=1, seq=1) + ZERO)
         self.neighbours_untouched()
 
-    def test_valid_records_read_as_written(self):
+    def test_valid_records_read_as_written_from_either_copy(self):
         for rec in ({"good": 2}, {"good": 4}, {"good": 2, "trial": 4, "tries": 3},
-                    {"good": 4, "trial": 2, "tries": 0, "last": 2}, {"good": 4, "last": 1}):
-            self.put(record(**rec))
+                    {"good": 4, "trial": 2, "tries": 0, "last": 2}, {"good": 4, "last": 1, "seq": 0xFFFFFFFF}):
             want = {"valid": "1", "good": str(rec["good"]), "trial": str(rec.get("trial", 0)),
-                    "tries": str(rec.get("tries", 0)), "last": ("none", "passed", "failed")[rec.get("last", 0)]}
-            self.assertEqual(self.show(), want, rec)
+                    "tries": str(rec.get("tries", 0)), "last": ("none", "passed", "failed")[rec.get("last", 0)],
+                    "seq": str(rec.get("seq", 1))}
+            for copy8, copy9, where in ((record(**rec), ZERO, "8"), (ZERO, record(**rec), "9")):
+                self.put(copy8, copy9)
+                self.assertEqual(self.show(), dict(want, copy=where), rec)
 
     def test_invalid_forms_read_as_slot_a(self):
         bad = {
-            "zero": b"\0" * BYTES,
+            "zero": ZERO,
             "erased": b"\xff" * BYTES,
-            "crc": record(good=4, crc=zlib.crc32(record(good=4)[:12]) ^ 1),
+            "crc": record(good=4, crc=zlib.crc32(record(good=4)[:16]) ^ 1),
             "magic": record(good=4, magic=MAGIC ^ 0x100),
             "version": record(good=4, version=2),
             "good 0": record(good=0),
@@ -196,54 +213,79 @@ class BootControl(unittest.TestCase):
             "reserved": record(good=4, reserved=b"\0\1\0"),
         }
         for name, sector in bad.items():
-            self.put(sector)
-            self.assertEqual(self.show(), {"valid": "0", "good": "2", "trial": "0", "tries": "0", "last": "none"},
-                             name)
-            kind, slot, good, written = self.select(sector)
+            for other in bad.values():
+                self.put(sector, other)
+                self.assertEqual(self.show(), {"valid": "0", "copy": "none", "good": "2", "trial": "0",
+                                               "tries": "0", "last": "none", "seq": "0"}, name)
+            kind, slot, good, _at, written = self.select(sector + sector)
             self.assertEqual((kind, slot, good), (NORMAL, 2, 2), name)
-            self.assertEqual(written, b"\0" * BYTES, name)
+            self.assertEqual(written, ZERO, name)
 
     def test_every_bit_of_the_record_is_covered(self):
         good = record(good=4, trial=2, tries=1, last=1)
-        for byte in range(16):
+        for byte in range(RECORD):
             for bit in range(8):
                 sector = bytearray(good)
                 sector[byte] ^= 1 << bit
-                self.assertEqual(self.select(bytes(sector))[:3], (NORMAL, 2, 2), (byte, bit))
+                self.assertEqual(self.select(bytes(sector) + ZERO)[:3], (NORMAL, 2, 2), (byte, bit))
+                # With the other copy valid, that one is the record.
+                self.assertEqual(self.select(bytes(sector) + record(good=4, seq=0))[:3], (NORMAL, 4, 4), (byte, bit))
 
     def test_bytes_after_the_record_are_not_read(self):
         sector = bytearray(record(good=4))
-        sector[16:] = b"\x5a" * (BYTES - 16)
-        self.assertEqual(self.select(bytes(sector))[:3], (NORMAL, 4, 4))
+        sector[RECORD:] = b"\x5a" * (BYTES - RECORD)
+        self.assertEqual(self.select(bytes(sector) + ZERO)[:3], (NORMAL, 4, 4))
 
     def test_failed_read_is_slot_a(self):
         self.assertEqual(self.select(None)[:3], (NORMAL, 2, 2))
+
+    def test_the_newer_copy_is_the_record(self):
+        a, b = dict(good=2), dict(good=4)
+        cases = [
+            (record(seq=5, **a), record(seq=6, **b), 4),
+            (record(seq=6, **a), record(seq=5, **b), 2),
+            (record(seq=7, **a), record(seq=7, **b), 2),                   # equal: the first copy
+            (record(seq=0xFFFFFFFF, **a), record(seq=0, **b), 4),          # wrapped
+            (record(seq=0, **a), record(seq=0xFFFFFFFF, **b), 2),
+            (record(seq=0x7FFFFFFF, **a), record(seq=0, **b), 2),          # 2^31 - 1 apart: the higher
+            (record(seq=0, **a), record(seq=0x7FFFFFFF, **b), 4),
+            (record(seq=0x80000000, **a), record(seq=0, **b), 2),          # 2^31 apart: neither newer, the first
+            (record(seq=3, **a), record(seq=9, crc=0, **b), 2),            # the newer one invalid
+        ]
+        for copy8, copy9, slot in cases:
+            self.assertEqual(self.select(copy8 + copy9)[:3], (NORMAL, slot, slot), (copy8[:20].hex(), copy9[:20].hex()))
 
     # ---- U-Boot's choice at a start
 
     def test_select(self):
         cases = [
-            (record(good=2), (NORMAL, 2, 2), None),
-            (record(good=4, last=1), (NORMAL, 4, 4), None),
-            (record(good=2, trial=4, tries=1), (TRIAL, 4, 2), record(good=2, trial=4, tries=0)),
-            (record(good=4, trial=2, tries=3, last=2), (TRIAL, 2, 4), record(good=4, trial=2, tries=2, last=2)),
-            (record(good=2, trial=4, tries=0), (FALLBACK, 2, 2), None),
+            (record(good=2) + ZERO, (NORMAL, 2, 2), None),
+            (ZERO + record(good=4, last=1), (NORMAL, 4, 4), None),
+            (record(good=2, trial=4, tries=1, seq=3) + ZERO, (TRIAL, 4, 2), (1, record(good=2, trial=4, seq=4))),
+            (record(good=2, seq=2) + record(good=4, trial=2, tries=3, last=2, seq=3), (TRIAL, 2, 4),
+             (0, record(good=4, trial=2, tries=2, last=2, seq=4))),
+            (record(good=2, trial=4, tries=0) + ZERO, (FALLBACK, 2, 2), None),
         ]
-        for sector, want, write in cases:
-            kind, slot, good, written = self.select(sector)
+        for two, want, write in cases:
+            kind, slot, good, at, written = self.select(two)
             self.assertEqual((kind, slot, good), want)
-            self.assertEqual(written, write if write else b"\0" * BYTES)
+            if write:
+                self.assertEqual((at, written), write)
+            else:
+                self.assertEqual(written, ZERO)
 
     # ---- every state change, as the card goes through them
 
     def test_fresh_card_then_a_trial_that_passes(self):
         self.assertEqual(self.start(), (NORMAL, 2))
-        self.assertEqual(self.get(), b"\0" * BYTES)  # a normal start writes nothing
+        self.assertEqual(self.get(), ZERO + ZERO)  # a normal start writes nothing
         self.run_tool("trial", "2", "4", "1", self.disk)
+        self.assertEqual(self.show()["copy"], "8")
         self.assertEqual(self.start(), (TRIAL, 4))
-        self.assertEqual(self.show()["tries"], "0")
+        self.assertEqual((self.show()["copy"], self.show()["tries"], self.show()["seq"]), ("9", "0", "2"))
         self.run_tool("boot", self.cmdline(f"console=tty0 root={self.disk}p4 rootwait ro pp_bc=trial panic=5"))
-        self.assertEqual(self.show(), {"valid": "1", "good": "4", "trial": "0", "tries": "0", "last": "passed"})
+        self.assertEqual(self.show(), {"valid": "1", "copy": "8", "good": "4", "trial": "0", "tries": "0",
+                                       "last": "passed", "seq": "3"})
         for _ in range(3):
             self.assertEqual(self.start(), (NORMAL, 4))
         # The next update goes the other way.
@@ -251,6 +293,7 @@ class BootControl(unittest.TestCase):
         self.assertEqual(self.start(), (TRIAL, 2))
         self.run_tool("good", "2", self.disk)
         self.assertEqual(self.start(), (NORMAL, 2))
+        self.assertEqual(self.show()["seq"], "6")
         self.neighbours_untouched()
 
     def test_trial_that_never_reaches_the_menu_falls_back(self):
@@ -260,7 +303,7 @@ class BootControl(unittest.TestCase):
         for _ in range(2):
             self.assertEqual(self.start(), (FALLBACK, 2))
         self.run_tool("boot", self.cmdline(f"root={self.disk}p2 pp_bc=fallback"))
-        self.assertEqual(self.show(), {"valid": "1", "good": "2", "trial": "0", "tries": "0", "last": "failed"})
+        self.assertEqual(self.current(), {"good": "2", "trial": "0", "tries": "0", "last": "failed"})
         self.assertEqual(self.start(), (NORMAL, 2))
         # The failure stays recorded until the next trial.
         self.run_tool("trial", "2", "4", "1", self.disk)
@@ -290,7 +333,7 @@ class BootControl(unittest.TestCase):
         self.run_tool("boot", self.cmdline(f"root={self.disk}p3 pp_bc=trial"), code=2)
         self.assertEqual(self.get(), before)
 
-    def test_refusals_leave_the_sector(self):
+    def test_refusals_leave_the_copies(self):
         self.put(record(good=4, last=1))
         before = self.get()
         for args in (("good", "4"), ("good", "2"), ("failed", "4"), ("trial", "2", "4", "1"),
@@ -301,54 +344,89 @@ class BootControl(unittest.TestCase):
             self.run_tool(*args, self.disk, code=1)
         self.assertEqual(self.get(), before)
         # A fresh card: slot 2 is good, so only a trial of 4 from 2.
-        self.put(b"\0" * BYTES)
+        self.put(ZERO)
         self.run_tool("trial", "4", "2", "1", self.disk, code=2)
         self.run_tool("trial", "2", "4", "1", self.disk)
 
     def test_reset(self):
-        self.put(record(good=4, last=1))
+        self.put(record(good=4, last=1), record(good=2, seq=2))
         self.run_tool("reset", self.disk)
-        self.assertEqual(self.get(), b"\0" * BYTES)
+        self.assertEqual(self.get(), ZERO + ZERO)
         self.neighbours_untouched()
 
     def test_io_error(self):
         self.run_tool("show", os.path.join(self.tmp, "missing"), code=3)
         short = os.path.join(self.tmp, "short")
         with open(short, "wb") as fh:
-            fh.write(b"\0" * 1024)
+            fh.write(b"\0" * 9 * BYTES)  # ends inside the second copy
         self.run_tool("show", short, code=3)
 
     # ---- power cuts during a write
 
-    def test_torn_writes(self):
-        """A write torn at any byte leaves the old record, the new one, or an invalid one (slot 2, no trial). Every
-        write but the ones below can tear into an invalid record that starts slot 2 when slot 4 was meant: the
-        single-sector design's limit."""
-        changes = [
-            (record(good=2), record(good=2, trial=4, tries=1)),                    # install, from slot 2
-            (record(good=2, trial=4, tries=1), record(good=2, trial=4, tries=0)),  # U-Boot's count, trial of 4
-            (record(good=2, trial=4, tries=0), record(good=4, last=1)),            # marked good
-            (record(good=2, trial=4, tries=0), record(good=2, last=2)),            # failure recorded
-            (record(good=4, last=1), record(good=4, trial=2, tries=1, last=1)),    # install, from slot 4
-            (record(good=4, trial=2, tries=1, last=1), record(good=4, trial=2, tries=0, last=1)),
-            (record(good=4, trial=2, tries=0, last=1), record(good=2, last=1)),
-            (record(good=4, trial=2, tries=0, last=1), record(good=4, last=2)),
-        ]
-        for old, new in changes:
-            # Only the record's 16 bytes differ, so a tear past byte 16 is the new record.
-            self.assertEqual(old[16:], new[16:])
-            outcomes = set()
-            for cut in range(17):
-                torn = new[:cut] + old[cut:]
-                kind, slot, good, _ = self.select(torn)
-                if torn not in (old, new):
-                    self.assertEqual((kind, slot, good), (NORMAL, 2, 2))
-                outcomes.add((kind, slot))
-            starts = {self.select(old)[:2], self.select(new)[:2], (NORMAL, 2)}
-            self.assertLessEqual(outcomes, starts, (old[:16].hex(), new[:16].hex()))
-            # Writes made while slot 2 is good never start slot 4 by a tear.
-            if self.select(old)[2] == 2 and self.select(new)[2] == 2:
-                self.assertNotIn((NORMAL, 4), outcomes)
+    def changes(self) -> list:
+        """Every write a card makes in a long life, as (both copies before, copy written, sector written): two updates
+        that pass, one that fails and is recorded, another that passes, each with U-Boot's count."""
+        out = []
+
+        def tool(*args):
+            before = self.get()
+            self.run_tool(*args, self.disk)
+            after = self.get()
+            at = 0 if before[:BYTES] != after[:BYTES] else 1
+            self.assertEqual(before[(1 - at) * BYTES:(2 - at) * BYTES], after[(1 - at) * BYTES:(2 - at) * BYTES])
+            out.append((before, at, after[at * BYTES:(at + 1) * BYTES]))
+
+        def count():
+            before = self.get()
+            kind, _slot, _good, at, written = self.select(before)
+            self.assertEqual(kind, TRIAL)
+            self.start()
+            out.append((before, at, written))
+
+        tool("trial", "2", "4", "1")
+        count()
+        tool("good", "4")
+        tool("trial", "4", "2", "1")
+        count()
+        tool("failed", "4")
+        tool("trial", "4", "2", "2")
+        count()
+        count()
+        tool("good", "2")
+        tool("trial", "2", "4", "1")
+        count()
+        tool("failed", "2")
+        return out
+
+    def test_every_torn_write_starts_as_before_or_after(self):
+        """A write torn at any byte, or not made at all, or leaving the sector erased or garbage, leaves a card whose
+        record is the one before the write or the one after: the start is the one either of them gives."""
+        changes = self.changes()
+        self.assertEqual(len(changes), 13)
+        for before, at, new in changes:
+            after = bytearray(before)
+            after[at * BYTES:(at + 1) * BYTES] = new
+            want_before, want_after = self.select(before)[:3], self.select(bytes(after))[:3]
+            old = before[at * BYTES:(at + 1) * BYTES]
+            self.assertEqual(old[RECORD:], new[RECORD:])
+            tears = [new[:cut] + old[cut:] for cut in range(RECORD + 1)]
+            tears += [b"\xff" * BYTES, ZERO, bytes((i * 37 + 11) & 0xFF for i in range(BYTES))]
+            for torn in tears:
+                two = bytearray(before)
+                two[at * BYTES:(at + 1) * BYTES] = torn
+                got = self.select(bytes(two))[:3]
+                self.assertIn(got, (want_before, want_after), (before[:20].hex(), before[512:532].hex(), at))
+                # And the record Linux reads is one of the two, field for field.
+                self.put(bytes(two[:BYTES]), bytes(two[BYTES:]))
+                rec = self.current()
+                self.put(before[:BYTES], before[BYTES:])
+                rec_before = self.current()
+                self.put(bytes(after[:BYTES]), bytes(after[BYTES:]))
+                rec_after = self.current()
+                self.assertIn(rec, (rec_before, rec_after))
+                if torn != new:
+                    self.assertEqual(rec, rec_before)
+                    self.assertEqual(got, want_before)
 
 
 if __name__ == "__main__":

@@ -119,7 +119,7 @@
   "boot_control": {
    "binaries": {
     "ppbootctl": {
-     "sha256": "2d4075bf189b873198a677e1a41c625806d0332a3927ea9419f2811387bd38d6",
+     "sha256": "7330f0e3c3bcc5fe8f647c057a992c1964dfe0c4589ee04302ce15392512456c",
      "bytes": 67080
     }
    }

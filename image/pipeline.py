@@ -25,9 +25,9 @@ from image import testkit
 BuildError = common.BuildError
 # The partition a card makes on its first boot (system/lib/paperplane/gamessetup.sh).
 P3_LABEL = "GAMES"
-# The boot control record (packages/ppbootctl/ppbc.h): sector 8, below every loader, zero in the image ("slot 2, no
-# trial").
-BOOT_CONTROL_SECTOR = 8
+# The boot control record (packages/ppbootctl/ppbc.h): two copies, sectors 8 and 9, below every loader, zero in the
+# image ("slot 2, no trial").
+BOOT_CONTROL_SECTORS = (8, 9)
 
 # The repository: two folders above image/ (this file's place, not a boot module's REPO_ROOT, which tests
 # point at a copy of the inputs).
@@ -72,9 +72,9 @@ def build(fam, args: dict) -> dict:
     s = dict(args)
     layout = s["layout"] = fam.LAYOUT
     layout.check(fam.LOADER_END_SECTOR)
-    if fam.LOADER_FIRST_SECTOR <= BOOT_CONTROL_SECTOR:
+    if fam.LOADER_FIRST_SECTOR <= BOOT_CONTROL_SECTORS[-1]:
         raise BuildError(f"the loader starts at sector {fam.LOADER_FIRST_SECTOR}, over the boot control record "
-                         f"(sector {BOOT_CONTROL_SECTOR})")
+                         f"(sectors {BOOT_CONTROL_SECTORS})")
 
     # Inputs, all checked before anything is written to the output folder.
     s["repo_root"], s["pins_file"] = fam.REPO_ROOT, fam.MANIFEST
@@ -210,7 +210,7 @@ def layout_report(fam, layout) -> dict:
         "p3": {"in_image": False, "start": layout.p3_start, "fs": "FAT32", "label": P3_LABEL,
                "made_by": "the first boot: system/lib/paperplane/gamessetup.sh with ppgrow, to the end of the card"},
         "image_sectors": layout.image_sectors,
-        "boot_control_sector": BOOT_CONTROL_SECTOR,
+        "boot_control_sectors": list(BOOT_CONTROL_SECTORS),
     }
 
 

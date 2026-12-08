@@ -2078,7 +2078,7 @@ class Refusals(unittest.TestCase):
         for variant, item in built.items():
             self.assertRegex(item["sha256"], r"^[0-9a-f]{64}$", variant)
             self.assertIsInstance(item["size"], int, variant)
-        self.assertEqual(built["m3h"], {"sha256": "7e55c552834e87e9d9014ad3e8dda51491571eb8b2cd6e184dab075593f93303",
+        self.assertEqual(built["m3h"], {"sha256": "2f93c271176c99a1e41397df84d50e09893cbd9a046f9983da8e86065f6fa789",
                                         "size": 558080, "set": "outputs", "memory_type": "detect",
                                         "panel_read": "pe6", "vdd_dram_mv_lpddr3": 1200, "vdd_dram_mv_lpddr4": 1100,
                                     "config_sha256": "4d9ca343e780be4710dd4e24f955c044883e4f817088f46daf17178e62d17ff8"})

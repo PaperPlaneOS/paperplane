@@ -1575,9 +1575,9 @@ printf 'bssid={ap}\\nip={ip}/24\\nrouter={router}\\ndns={dns} {router}\\nconnect
             fh.truncate(24576 * 512)
 
     def test_record_names_the_u_boot_in_the_slot(self):
-        # The loader header's payload CRC: T4 6ec4ec37 (its pinned uboot.img), and a changed field read as written.
+        # The loader header's payload CRC: T4 1f323b66 (its pinned uboot.img), and a changed field read as written.
         for shell in SHELLS:
-            for field, crc in ((None, "6ec4ec37"), (0x0BADCAFE, "0badcafe")):
+            for field, crc in ((None, "1f323b66"), (0x0BADCAFE, "0badcafe")):
                 fx = self.fixture(shell)
                 self.uboot_disk(fx, field)
                 self.assertEqual(self.once(fx).returncode, 0)
@@ -2172,7 +2172,7 @@ class TestBootGate(unittest.TestCase):
             text = fh.read()
         # A test boot's header also has the loader's boot stages (none in the V4's device tree), the card's entry and
         # its sequence (none on this device).
-        self.assertRegex(text, r"\nu_boot_slot=crc32:6ec4ec37\nu_boot_slot_read=[^\n]*\n"
+        self.assertRegex(text, r"\nu_boot_slot=crc32:1f323b66\nu_boot_slot_read=[^\n]*\n"
                                r"bootstage=absent \(no /proc/device-tree/bootstage: a loader without stamps\)\n"
                                r"bootstage_read=[^\n]*\npp_entry=none\ntestlog=on\nrecord_why=testlog\n"
                                r"sequence=none on this device\nfat_dirty=")
@@ -2315,7 +2315,7 @@ class FailureRecord(unittest.TestCase):
             why = "failure (frontend-not-found,menu-exit,fatal)"
             wait_until(lambda: f"\nrecord_why={why}\n" in self.record(), "the fatal record")
             text = self.record()
-            self.assertRegex(text, r"\nu_boot_slot=crc32:6ec4ec37\nu_boot_slot_read=[^\n]*\ntestlog=off\n"
+            self.assertRegex(text, r"\nu_boot_slot=crc32:1f323b66\nu_boot_slot_read=[^\n]*\ntestlog=off\n"
                                    + re.escape(f"record_why={why}\n") + "fat_dirty=")
             self.assertIn("\nfatal=Menu failed 5 times in a row, last rc=7. Not restarting.\n", text)
             # The .csv follows the .txt in the same write.
@@ -5380,7 +5380,7 @@ sh /x/t.sh
             "uboot.img": uboot_slot()})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RC 0", result.stdout)
-        self.assertIn("SLOT u_boot_slot=crc32:6ec4ec37\n", result.stdout)
+        self.assertIn("SLOT u_boot_slot=crc32:1f323b66\n", result.stdout)
 
     def test_sdtune_save_under_busybox(self):
         # Its own file per run: two runs at once must not remove each other's.

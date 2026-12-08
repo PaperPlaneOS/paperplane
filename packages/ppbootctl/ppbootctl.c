@@ -3,7 +3,8 @@
  *
  * Commands (DEV: the card's whole-disk device, default /dev/mmcblk0; SLOT: 2 or 4):
  *
- *   ppbootctl show [DEV]                   valid=0|1 good= trial= tries= last=none|passed|failed
+ *   ppbootctl show [DEV]                   valid=0|1 copy=8|9|none good= trial= tries=
+ *                                          last=none|passed|failed seq= (the current record)
  *   ppbootctl boot [CMDLINE]               after the menu's first frame: on a trial start (pp_bc=trial)
  *                                          marks the running slot good, on a fallback start
  *                                          (pp_bc=fallback) records the failed trial; the slot and the
@@ -12,9 +13,10 @@
  *   ppbootctl good SLOT [DEV]              the trial of SLOT passed: SLOT becomes the good slot
  *   ppbootctl failed SLOT [DEV]            the trial failed; SLOT is the good slot, running
  *   ppbootctl trial RUNNING NEXT TRIES [DEV]   start NEXT on trial with TRIES tries (1-3)
- *   ppbootctl reset [DEV]                  zeroes the sector: the card starts as freshly flashed
+ *   ppbootctl reset [DEV]                  zeroes both copies: the card starts as freshly flashed
  *
- * A write is one 512-byte write of the sector, fsync, then a read back that must match. Exit codes:
+ * A change is one 512-byte write of the copy that does not hold the current record (ppbc.h), fsync,
+ * then a read back that must match. Exit codes:
  * 0 done (boot: also when the command line asks for nothing), 1 usage, 2 refused (the record does
  * not allow it), 3 I/O error. Results are one line of key=value on stdout; messages on stderr.
  */
@@ -40,16 +42,17 @@ static int die(int code, const char *what)
 	return code;
 }
 
-static int read_sector(const char *dev, uint8_t *sec)
+/* Both copies of the record (PPBC_COPIES_BYTES from sector PPBC_SECTOR). */
+static int read_copies(const char *dev, uint8_t *two)
 {
 	int fd = open(dev, O_RDONLY | O_CLOEXEC);
 	ssize_t n;
 
 	if (fd < 0)
 		return -1;
-	n = pread(fd, sec, PPBC_SECTOR_BYTES, (off_t)PPBC_SECTOR * PPBC_SECTOR_BYTES);
+	n = pread(fd, two, PPBC_COPIES_BYTES, (off_t)PPBC_SECTOR * PPBC_SECTOR_BYTES);
 	close(fd);
-	if (n != (ssize_t)PPBC_SECTOR_BYTES) {
+	if (n != (ssize_t)PPBC_COPIES_BYTES) {
 		if (n >= 0)
 			errno = EIO;
 		return -1;
@@ -57,16 +60,19 @@ static int read_sector(const char *dev, uint8_t *sec)
 	return 0;
 }
 
-static int write_sector(const char *dev, const uint8_t *sec)
+/* count sectors from buf to sector PPBC_SECTOR + at, fsync, then read back and compared. */
+static int write_sectors(const char *dev, const uint8_t *buf, unsigned int at, unsigned int count)
 {
-	uint8_t back[PPBC_SECTOR_BYTES];
-	off_t at = (off_t)PPBC_SECTOR * PPBC_SECTOR_BYTES;
+	uint8_t back[PPBC_COPIES_BYTES];
+	size_t len = (size_t)count * PPBC_SECTOR_BYTES;
+	off_t off = (off_t)(PPBC_SECTOR + at) * PPBC_SECTOR_BYTES;
 	int fd = open(dev, O_RDWR | O_CLOEXEC);
 
 	if (fd < 0)
 		return -1;
-	if (pwrite(fd, sec, PPBC_SECTOR_BYTES, at) != (ssize_t)PPBC_SECTOR_BYTES || fsync(fd) < 0 ||
-	    pread(fd, back, sizeof back, at) != (ssize_t)sizeof back) {
+	errno = 0;
+	if (pwrite(fd, buf, len, off) != (ssize_t)len || fsync(fd) < 0 ||
+	    pread(fd, back, len, off) != (ssize_t)len) {
 		if (!errno)
 			errno = EIO;
 		close(fd);
@@ -74,7 +80,7 @@ static int write_sector(const char *dev, const uint8_t *sec)
 	}
 	if (close(fd) < 0)
 		return -1;
-	if (memcmp(back, sec, sizeof back)) {
+	if (memcmp(back, buf, len)) {
 		errno = EIO;
 		return -1;
 	}
@@ -86,13 +92,18 @@ static const char *last_name(unsigned int last)
 	return last == PPBC_LAST_PASSED ? "passed" : last == PPBC_LAST_FAILED ? "failed" : "none";
 }
 
-static void print_record(const uint8_t *sec)
+/* The current record: copy= the sector it is in (none: neither copy valid, the default). */
+static void print_record(const uint8_t *two)
 {
 	struct ppbc_record r;
-	int valid = !ppbc_decode(sec, &r);
+	int cur = ppbc_read(two, &r);
 
-	printf("valid=%d good=%u trial=%u tries=%u last=%s\n", valid, r.good, r.trial, r.tries,
-	       last_name(r.last));
+	if (cur < 0)
+		printf("valid=0 copy=none ");
+	else
+		printf("valid=1 copy=%u ", PPBC_SECTOR + (unsigned int)cur);
+	printf("good=%u trial=%u tries=%u last=%s seq=%lu\n", r.good, r.trial, r.tries,
+	       last_name(r.last), (unsigned long)r.seq);
 }
 
 static int parse_slot(const char *s, unsigned int *slot)
@@ -111,46 +122,51 @@ static int parse_tries(const char *s, unsigned int *tries)
 	return 0;
 }
 
-/* Reads the sector, lets change() make the new one, writes it. change returns -1 to refuse. */
+/* Reads both copies, lets change() make the new sector and its copy, writes that one sector.
+ * change returns -1 to refuse. */
 static int update(const char *dev, const char *what,
-		  int (*change)(const uint8_t *sec, unsigned int a, unsigned int b, unsigned int c,
-				uint8_t *out),
+		  int (*change)(const uint8_t *two, unsigned int a, unsigned int b, unsigned int c,
+				uint8_t *out, unsigned int *at),
 		  unsigned int a, unsigned int b, unsigned int c)
 {
-	uint8_t sec[PPBC_SECTOR_BYTES], out[PPBC_SECTOR_BYTES];
+	uint8_t two[PPBC_COPIES_BYTES], out[PPBC_SECTOR_BYTES];
+	unsigned int at;
 
-	if (read_sector(dev, sec) < 0)
+	if (read_copies(dev, two) < 0)
 		return die(3, dev);
-	if (change(sec, a, b, c, out) < 0) {
+	if (change(two, a, b, c, out, &at) < 0) {
 		printf("result=refused action=%s ", what);
-		print_record(sec);
+		print_record(two);
 		return 2;
 	}
-	if (write_sector(dev, out) < 0)
+	if (write_sectors(dev, out, at, 1) < 0)
 		return die(3, "write");
+	memcpy(two + at * PPBC_SECTOR_BYTES, out, PPBC_SECTOR_BYTES);
 	printf("result=ok action=%s ", what);
-	print_record(out);
+	print_record(two);
 	return 0;
 }
 
-static int do_good(const uint8_t *sec, unsigned int slot, unsigned int b, unsigned int c, uint8_t *out)
+static int do_good(const uint8_t *two, unsigned int slot, unsigned int b, unsigned int c, uint8_t *out,
+		   unsigned int *at)
 {
 	(void)b;
 	(void)c;
-	return ppbc_mark_good(sec, slot, out);
+	return ppbc_mark_good(two, slot, out, at);
 }
 
-static int do_failed(const uint8_t *sec, unsigned int slot, unsigned int b, unsigned int c, uint8_t *out)
+static int do_failed(const uint8_t *two, unsigned int slot, unsigned int b, unsigned int c, uint8_t *out,
+		     unsigned int *at)
 {
 	(void)b;
 	(void)c;
-	return ppbc_mark_failed(sec, slot, out);
+	return ppbc_mark_failed(two, slot, out, at);
 }
 
-static int do_trial(const uint8_t *sec, unsigned int running, unsigned int next, unsigned int tries,
-		    uint8_t *out)
+static int do_trial(const uint8_t *two, unsigned int running, unsigned int next, unsigned int tries,
+		    uint8_t *out, unsigned int *at)
 {
-	return ppbc_set_trial(sec, running, next, tries, out);
+	return ppbc_set_trial(two, running, next, tries, out, at);
 }
 
 /*
@@ -229,7 +245,7 @@ static int usage(void)
 
 int main(int argc, char **argv)
 {
-	uint8_t sec[PPBC_SECTOR_BYTES];
+	uint8_t two[PPBC_COPIES_BYTES];
 	unsigned int a, b, c;
 	const char *cmd = argc > 1 ? argv[1] : "";
 
@@ -237,9 +253,9 @@ int main(int argc, char **argv)
 	if (!strcmp(cmd, "show") && argc <= 3) {
 		const char *dev = argc == 3 ? argv[2] : DEFAULT_DEV;
 
-		if (read_sector(dev, sec) < 0)
+		if (read_copies(dev, two) < 0)
 			return die(3, dev);
-		print_record(sec);
+		print_record(two);
 		return 0;
 	}
 	if (!strcmp(cmd, "boot") && argc <= 3)
@@ -258,11 +274,11 @@ int main(int argc, char **argv)
 	if (!strcmp(cmd, "reset") && argc <= 3) {
 		const char *dev = argc == 3 ? argv[2] : DEFAULT_DEV;
 
-		memset(sec, 0, sizeof sec);
-		if (write_sector(dev, sec) < 0)
+		memset(two, 0, sizeof two);
+		if (write_sectors(dev, two, 0, PPBC_COPIES) < 0)
 			return die(3, "write");
 		printf("result=ok action=reset ");
-		print_record(sec);
+		print_record(two);
 		return 0;
 	}
 	return usage();
