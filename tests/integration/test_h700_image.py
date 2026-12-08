@@ -3238,11 +3238,16 @@ MODS = {"kernel/drivers/gpu/drm/drm_shmem_helper.ko": [], "kernel/drivers/gpu/dr
                                                         "kernel/drivers/gpu/drm/scheduler/gpu-sched.ko"]}
 
 
+# The parameters a stand-in declares (parmtype=NAME:TYPE), for those the device data passes at load.
+FAKE_PARMTYPES = {"rtw88_core": ["disable_lps_deep:bool"]}
+
+
 def fake_module(name: str, magic: str = GAMES_MAGIC) -> bytes:
     eh = bytearray(64)
     eh[:16] = b"\x7fELF\x02\x01\x01" + bytes(9)
     struct.pack_into("<HHI", eh, 16, 1, 183, 1)
-    return bytes(eh) + b"\0name=" + name.encode() + b"\0vermagic=" + magic.encode() + b"\0"
+    parms = b"".join(b"\0parmtype=" + p.encode() for p in FAKE_PARMTYPES.get(name, []))
+    return bytes(eh) + b"\0name=" + name.encode() + b"\0vermagic=" + magic.encode() + parms + b"\0"
 
 
 def modules_tgz(path: str, uname: str = GAMES_UNAME, mods=None, dep_extra: str = "", magic: str = GAMES_MAGIC) -> dict:
@@ -3921,6 +3926,11 @@ class WirelessImage(unittest.TestCase):
                      "PPWIFI_SDIO_DRIVER=rtw88_8821cs", "PPWIFI_SDIO_HOST=4021000.mmc", "PPWIFI_IFACE=wlan0",
                      "PPWIFI_DRIVER=nl80211", "PPWIFI_SLEEP_HOOK=0"):
             self.assertIn("\n" + line + "\n", text)
+        # Deep power save off at rtw88_core's load; the other modules load with nothing.
+        params = dict(re.findall(r'(?m)^PPWIFI_PARAMS_([a-z0-9_]+)="(.*)"$', text))
+        self.assertEqual(params, dict({os.path.basename(r)[:-3]: "" for r in WIFI_ORDER},
+                                      rtw88_core="disable_lps_deep=y"))
+        self.assertEqual(self.manifest["root"]["wireless"]["module_parameters"]["rtw88_core"], ["disable_lps_deep=y"])
         names = [os.path.basename(r)[:-3] for r in WIFI_ORDER]
         for uname in self.wifi.unames.values():
             got = run_device_conf(conf, uname)

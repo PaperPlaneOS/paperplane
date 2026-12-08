@@ -13,6 +13,7 @@ build's modules.tgz).
 import copy
 import hashlib
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -90,7 +91,9 @@ fake_pick() {
 
 STUBS = {
     "insmod": r'''
+# The module's name as the kernel gives it: the file's name with '-' as '_' (udc-core.ko is udc_core).
 name=${1##*/}; name=${name%.ko}; shift
+case $name in *-*) name=$(echo "$name" | tr - _) ;; esac
 echo "insmod $name${*:+ $*}" >>"$TLOG"
 while read -r m rest; do [ "$m" = "$name" ] && { echo "DOUBLE insmod $name" >>"$TLOG"; exit 1; }; done <"$PAPERPLANE_ROOT/proc/modules"
 eval "d=\${FAKE_INSMOD_SLEEP_$name:-0}"; sleep "$d"
@@ -116,11 +119,16 @@ if [ -n "$g" ]; then
 fi
 eval "f=\${FAKE_INSMOD_FAIL_$name:-}"; [ -n "$f" ] && exit 1
 echo "$name 1000 0 - Live 0x0" >>"$PAPERPLANE_ROOT/proc/modules"
+# Each name=value word as the loaded module shows it in /sys/module/<module>/parameters/<name>.
+for w in "$@"; do
+    mkdir -p "$PAPERPLANE_ROOT/sys/module/$name/parameters"
+    echo "${w#*=}" >"$PAPERPLANE_ROOT/sys/module/$name/parameters/${w%%=*}"
+done
 case $name in
     dwc2) mkdir -p "$PAPERPLANE_ROOT/sys/bus/usb/devices/1-1"
           echo 0bda >"$PAPERPLANE_ROOT/sys/bus/usb/devices/1-1/idVendor"
           echo f179 >"$PAPERPLANE_ROOT/sys/bus/usb/devices/1-1/idProduct" ;;
-    rtl8xxxu) [ -n "${FAKE_NO_IFACE:-}" ] || mkdir -p "$PAPERPLANE_ROOT/sys/class/net/wlan0" ;;
+    rtl8xxxu|rtw88_8821cs) [ -n "${FAKE_NO_IFACE:-}" ] || mkdir -p "$PAPERPLANE_ROOT/sys/class/net/wlan0" ;;
 esac
 exit 0
 ''',
@@ -134,8 +142,9 @@ while read -r m rest; do [ "$m" = "$name" ] && found=1; done <"$PAPERPLANE_ROOT/
 [ "$found" = 1 ] || { echo "NOTLOADED rmmod $name" >>"$TLOG"; exit 1; }
 grep -v "^$name " "$PAPERPLANE_ROOT/proc/modules" >"$PAPERPLANE_ROOT/proc/modules.t"
 mv "$PAPERPLANE_ROOT/proc/modules.t" "$PAPERPLANE_ROOT/proc/modules"
+rm -rf "$PAPERPLANE_ROOT/sys/module/$name"
 case $name in
-    rtl8xxxu) rm -rf "$PAPERPLANE_ROOT/sys/class/net/wlan0" ;;
+    rtl8xxxu|rtw88_8821cs) rm -rf "$PAPERPLANE_ROOT/sys/class/net/wlan0" ;;
     dwc2) rm -rf "$PAPERPLANE_ROOT/sys/bus/usb/devices/1-1" ;;
 esac
 # FAKE_RMMOD_RELOAD_<module>=<other>: this rmmod loads <other> again, once (someone else's modprobe during an off).
@@ -1793,8 +1802,55 @@ mkdir() {
                                  "insmod rtl8xxxu debug=1"])
         self.assertRegex(self.log(), r"insmod rtl8xxxu rc=0 ms=\d+ params=debug=1\n")
         self.assertRegex(self.log(), r"insmod usbcore rc=0 ms=\d+\n")
+        self.assertNotIn(" params ", self.log(), "the read-back line is for test boots only")
         self.ppwifi("off")
         self.wait_settled("off")
+
+    def readback(self):
+        """The log's read-back lines (param_readback), without their times."""
+        return [l.split(" ", 1)[1] for l in self.log().splitlines() if l.split(" ", 2)[1:2] == ["params"]]
+
+    def test_a_test_boot_reads_the_parameters_back(self):
+        # pp_testlog=1: one line per module loaded with parameters, with the value the module shows in sysfs.
+        self.put(os.path.join(self.root, "proc", "cmdline"), "root=/dev/mmcblk0p2 frontend=paperplane pp_testlog=1\n")
+        self.ppwifi("on")
+        self.wait_settled("on")
+        self.assertEqual(self.readback(), ["params rtl8xxxu debug=1"])
+        self.ppwifi("off")
+        self.wait_settled("off")
+
+    def chip_on(self, device):
+        """ppwifi's on on a test boot with the device.conf the device's builder writes (its wireless section, one
+        kernel). Returns the record and the insmod command lines."""
+        record = scratch_data.data(device)["wireless"]
+        release = "7.2.0-pp-test"
+        trees = {release: {"sets": {"wifi": {"order": [m["path"] for m in record["modules"]]}}}}
+        self.put(os.path.join(self.root, "etc/ppwifi/device.conf"), wireless_lib.device_conf(record, trees, True))
+        os.makedirs(os.path.join(self.root, "proc", "sys", "kernel"), exist_ok=True)
+        self.put(os.path.join(self.root, "proc", "sys", "kernel", "osrelease"), release + "\n")
+        self.put(os.path.join(self.root, "proc", "cmdline"), "root=/dev/mmcblk0p2 pp_testlog=1\n")
+        self.ppwifi("on")
+        self.wait_settled("on")
+        loads = [l for l in self.cmds().splitlines() if l.startswith("insmod ")]
+        self.ppwifi("off")
+        self.wait_settled("off")
+        return record, loads
+
+    def test_the_h700_loads_rtw88_core_without_deep_power_save(self):
+        """The RG SP's device.conf (the H700's chip-wide wireless section): rtw88_core is loaded with
+        disable_lps_deep=y, every other module with nothing, and a test boot reads the value back."""
+        record, loads = self.chip_on("rg-sp")
+        self.assertEqual(loads, [f"insmod {m['name']}" + (" disable_lps_deep=y" if m["name"] == "rtw88_core" else "")
+                                 for m in record["modules"]])
+        self.assertIn("insmod rtw88_core disable_lps_deep=y", loads)
+        self.assertEqual(self.readback(), ["params rtw88_core disable_lps_deep=y"])
+
+    def test_the_rk3326_loads_its_modules_with_no_parameter(self):
+        """The A10 Mini V4's device.conf (RTL8188F, rtl8xxxu): every module is loaded with no parameter, so a test
+        boot has no read-back line."""
+        record, loads = self.chip_on("a10mini-v4")
+        self.assertEqual(loads, [f"insmod {m['name']}" for m in record["modules"]])
+        self.assertEqual(self.readback(), [])
 
     def test_run_bounded_returns_soon_after_a_quick_step(self):
         # By the waits it makes, not the host's clock (500 ms once for five steps under load): each step looks
@@ -2688,6 +2744,39 @@ HINT=; chan_hint; echo "hint=${HINT:-none}"
         d = os.path.join(self.root, "mnt/games/PaperPlane/wifi")
         self.assertEqual(open(os.path.join(d, "addrs")).read(), "7361766564 192.0.2.20\n")
         self.assertEqual(open(os.path.join(d, "channels")).read(), "7361766564 2437\n")
+
+class WifiParametersByChip(unittest.TestCase):
+    """Every device's Wi-Fi load parameters as its builder writes them into device.conf: on each H700 device (RTL8821CS,
+    rtw88) rtw88_core gets disable_lps_deep=y and no other module gets anything; on each RK3326 device (RTL8188F,
+    rtl8xxxu) no module gets a parameter."""
+
+    def conf_params(self, record):
+        text = wireless_lib.device_conf(record, {}, False)
+        return {m: v for m, v in re.findall(r'(?m)^PPWIFI_PARAMS_([a-z0-9_]+)="(.*)"$', text)}
+
+    def test_every_device(self):
+        chips = {}
+        for device in sorted(os.listdir(os.path.join(ROOT, "devices"))):
+            if not os.path.exists(os.path.join(ROOT, "devices", device, "device.json")):
+                continue
+            data = scratch_data.data(device)
+            with open(os.path.join(ROOT, "devices", device, "device.json")) as fh:
+                chip = json.load(fh)["chip"]
+            chips.setdefault(chip, []).append(device)
+            with self.subTest(device=device):
+                record = data["wireless"]
+                params = self.conf_params(record)
+                self.assertEqual(sorted(params), sorted(m["name"] for m in record["modules"]))
+                if chip == "h700":
+                    self.assertEqual(record["modules"][-1]["name"], "rtw88_8821cs")
+                    self.assertEqual(params, dict({m["name"]: "" for m in record["modules"]},
+                                                  rtw88_core="disable_lps_deep=y"))
+                else:
+                    self.assertEqual(chip, "rk3326")
+                    self.assertEqual(record["modules"][-1]["name"], "rtl8xxxu")
+                    self.assertEqual(set(params.values()), {""})
+        self.assertEqual(sorted(chips), ["h700", "rk3326"])
+
 
 class WirelessStaging(unittest.TestCase):
     """The builder and the RK3326 devices' Linux 7.2 wireless section (the chip's defaults, chips/rk3326/chip.json,

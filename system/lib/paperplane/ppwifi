@@ -294,6 +294,22 @@ loaded_modules() {
     LOADED=${LOADED# }
 }
 
+# param_readback MODULE WORD...: one log line with the value the loaded module reports for each name=value word it
+# was loaded with (/sys/module/MODULE/parameters/NAME; ? when unreadable), so a test boot's record shows that the
+# parameter took effect. Test boots only (the caller checks testlog_on).
+param_readback() {
+    local m w v out
+    m=$1
+    shift
+    out=
+    for w in "$@"; do
+        v=
+        IFS= read -r v <"$SYS/module/$m/parameters/${w%%=*}" 2>/dev/null || :
+        out="$out ${w%%=*}=${v:-?}"
+    done
+    wlog "params $m$out"
+}
+
 is_loaded() {
     local name rest
     while read -r name rest; do
@@ -914,6 +930,7 @@ do_on() {
         rc=$?
         now_ms
         wlog "insmod $m rc=$rc ms=$(( NOW_MS - t ))${params:+ params=$params}${LEFT:+ left=$LEFT}"
+        [ "$rc" -eq 0 ] && [ -n "$params" ] && testlog_on && param_readback "$m" $params
         if [ "$rc" -ne 0 ] && ! is_loaded "$m"; then
             [ "$TIMED_OUT" = 1 ] && step="insmod $m timed out" || step="insmod $m failed rc=$rc"
             break

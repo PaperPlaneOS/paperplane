@@ -271,7 +271,11 @@
      "path": "kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821cs.ko"
     }
    ],
-   "module_parameters": {},
+   "module_parameters": {
+    "rtw88_core": {
+     "disable_lps_deep": "y"
+    }
+   },
    "firmware_files": [
     "rtw88/rtw8821c_fw.bin"
    ]
@@ -464,6 +468,7 @@
  },
  "wireless": {
   "bus": "sdio",
+  "module_parameters_evidence": "rtw88_core disable_lps_deep=y: the RTL8821CS keeps its normal power save but never enters deep LPS, which is reported to fault on this chip; ROCKNIX and Batocera set the same option.",
   "bus_evidence": "Every device of this chip has its Wi-Fi chip on this bus (mmc2, rtw88_8821cs); image/wireless.py load_record refuses a wireless section on another.",
   "comment": "Wi-Fi: what image/wireless.py stages for an entries file with \"wireless\": true: each kernel build's Wi-Fi modules, and the static tools and CA bundle copied from chips/rk3326/chip.json; ppwifi loads the modules when asked.",
   "tools": {
