@@ -194,7 +194,22 @@ net_status() {
 net_log() { WIFI_ABSENT='not used this boot'; wifi_file "$RUN_DIR/$1" 16384; }
 sync_warnings() {
     cat "$PAPERPLANE_ROOT/run/ppsync/syncthing.log.0" "$PAPERPLANE_ROOT/run/ppsync/syncthing.log" 2>/dev/null |
-        grep -E ' (WRN|ERR) ' | tail -n 40
+        grep -E ' (WRN|ERR) ' | tail -n 40 | mask_sync
+}
+# mask_sync: Syncthing's lines without what names the person's devices, folders and files; the time, the level, the
+# message, the error text and the other attributes stay. A device ID (eight groups of seven base32 characters) and a
+# short one (seven, after "device", "device=" or "device.id=", quoted or not) become <device>; the value of a folder,
+# folder.id or any key ending in label, path, name, dir or file (Syncthing quotes a value that holds a space, a quote
+# or a parenthesis) becomes set, an empty one stays; a quoted folder after "folder" (an older message's form, with
+# its "(id)") <folder>; an absolute path left (in an error's text) <path>, up to a quote or a colon, which no name on
+# a FAT or exFAT card holds. Addresses are left to mask_net, which runs over the whole record.
+mask_sync() {
+    "$BUSYBOX" sed -E \
+        -e 's/[A-Z2-7]{7}(-[A-Z2-7]{7}){7}/<device>/g' \
+        -e 's/([Dd]evice(\.id)?[= ]"?)[A-Z2-7]{7}([^A-Za-z0-9]|$)/\1<device>\3/g' \
+        -e 's/([a-z.]*(label|path|name|dir|file)|folder(\.id)?)=("([^"\\]|\\.)*"|[^ )"][^ )]*)/\1=set/g' \
+        -e 's/([Ff]older )"([^"\\]|\\.)*"( \([^ )]*\))?/\1<folder>/g' \
+        -e 's#(^|[ "=(])/[^":]*#\1<path>#g'
 }
 
 csv_clean_file() {

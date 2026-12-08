@@ -1061,11 +1061,57 @@ MASK_SECRETS = ("Fake Cafe", "Bob", "46616b65", "0a:1b:2c", "02:00:00", "10-22-3
                 "203.0.113", "fe80", "2001", "5453505078", "1d00ffee", "fa6e5e71")
 
 
-def mask_net_function():
-    """boot-record.sh's mask_net, as shell text to source."""
+# boot-record.sh mask_sync: Syncthing's warnings and errors as Syncthing writes them (time, level, message, then the
+# attributes in parentheses), and what the record holds after it. Addresses stay here: mask_net masks them after it.
+# Each rule has a line only it masks; the level, the message, the error text and other attributes stay. Stand-in
+# values only.
+SYNC_CASES = (
+    ('2026-12-08 10:00:01 WRN Failed to connect (device=FAKEDV2 address=tcp://192.0.2.5:22000 '
+     'error="dial tcp 192.0.2.5:22000: i/o timeout" log.pkg=connections)',
+     '2026-12-08 10:00:01 WRN Failed to connect (device=<device> address=tcp://192.0.2.5:22000 '
+     'error="dial tcp 192.0.2.5:22000: i/o timeout" log.pkg=connections)'),
+    ("2026-12-08 10:00:02 WRN Device FAKEIDA-FAKEIDB-FAKEIDC-FAKEIDD-FAKEIDE-FAKEIDF-FAKEIDG-FAKEID2 sent an unknown "
+     "folder (log.pkg=model)",
+     "2026-12-08 10:00:02 WRN Device <device> sent an unknown folder (log.pkg=model)"),
+    ('2026-12-08 10:00:03 ERR Failed initial scan (folder.label="Fake Saves (Mine)" folder.id=abcd2-wxyz7 '
+     'folder.type=sendreceive error="lstat /mnt/games/Saves/Fake Game (USA).srm: input/output error" log.pkg=model)',
+     '2026-12-08 10:00:03 ERR Failed initial scan (folder.label=set folder.id=set folder.type=sendreceive '
+     'error="lstat <path>: input/output error" log.pkg=model)'),
+    ('2026-12-08 10:00:04 WRN Failed to sync (folder.label=FakeGames folder=fake1-fake2 file.name=Roms/GBA/Fake.gba '
+     'path=/mnt/games/Roms dir="Fake \\"Dir\\"" error="permission denied" log.pkg=model)',
+     '2026-12-08 10:00:04 WRN Failed to sync (folder.label=set folder=set file.name=set path=set dir=set '
+     'error="permission denied" log.pkg=model)'),
+    ('2026-12-08 10:00:05 WRN Connection closed (device.id=FAKEDV3 device.name="Fake Phone" remote=192.0.2.7:22000 '
+     'error="EOF" log.pkg=model)',
+     '2026-12-08 10:00:05 WRN Connection closed (device.id=<device> device.name=set remote=192.0.2.7:22000 '
+     'error="EOF" log.pkg=model)'),
+    ('2026-12-08 10:00:06 WRN Unexpected folder "Fake Saves" (abcd2-wxyz7) sent from device "FAKEDV4"; ensure that '
+     'the folder exists (log.pkg=model)',
+     '2026-12-08 10:00:06 WRN Unexpected folder <folder> sent from device "<device>"; ensure that the folder exists '
+     '(log.pkg=model)'),
+    ('2026-12-08 10:00:07 ERR Puller: final (error="rename /mnt/games/Saves/.syncthing.Fake.srm.tmp '
+     '/mnt/games/Saves/Fake.srm: permission denied" log.pkg=model)',
+     '2026-12-08 10:00:07 ERR Puller: final (error="rename <path>: permission denied" log.pkg=model)'),
+    # Not names: they stay (an empty value, a protocol, an upper-case word not after "device", a ratio, i/o).
+    ("2026-12-08 10:00:08 WRN Listen (BEP/tcp): Accepting connection: context canceled (path= log.pkg=connections)",
+     "2026-12-08 10:00:08 WRN Listen (BEP/tcp): Accepting connection: context canceled (path= log.pkg=connections)"),
+    ('2026-12-08 10:00:09 ERR Failed to start (folder.type=sendreceive error="WARNING ABCDEFG i/o 1/40" log.pkg=main)',
+     '2026-12-08 10:00:09 ERR Failed to start (folder.type=sendreceive error="WARNING ABCDEFG i/o 1/40" log.pkg=main)'),
+)
+SYNC_SECRETS = ("FAKEDV", "FAKEID", "Fake Saves", "Mine", "abcd2", "fake1", "/mnt/games", "Fake Game", "Fake.gba",
+                "FakeGames", "Fake Phone", "Fake \\", "syncthing.Fake")
+
+
+def shell_function(name):
+    """A function of boot-record.sh, as shell text to source."""
     with open(os.path.join(SYSTEM, "lib", "paperplane", "boot-record.sh")) as fh:
         text = fh.read()
-    return text[text.index("mask_net() {"):text.index("\n}\n", text.index("mask_net() {")) + 3]
+    return text[text.index(f"{name}() {{"):text.index("\n}\n", text.index(f"{name}() {{")) + 3]
+
+
+def mask_net_function():
+    """boot-record.sh's mask_net, as shell text to source."""
+    return shell_function("mask_net")
 
 
 class Logger(unittest.TestCase):
@@ -1259,6 +1305,23 @@ class Logger(unittest.TestCase):
         self.assertIn("== syncthing log (uptime ms, event), last 16 KiB ==\n5000 start pid=99", text)
         self.assertIn("== tailscale log (uptime ms, event), last 16 KiB ==\n(absent: not used this boot)\n", text)
         self.assertIn("== network services probe (uptime ms), last 16 KiB ==\n6000 probe", text)
+        self.assertIn("== syncthing warnings and errors, last 40 ==\n\n", text, "no Syncthing log this boot")
+        # Syncthing's warnings and errors, the last 40 of its log and the one before: masked (mask_sync, then
+        # mask_net's addresses); its other lines are not copied.
+        os.makedirs(os.path.join(fx.root, "run/ppsync"), exist_ok=True)
+        fx.write("run/ppsync/syncthing.log.0", "".join(i + "\n" for i, _ in SYNC_CASES[:4]))
+        fx.write("run/ppsync/syncthing.log", "2026-12-08 10:00:10 INF Ready to synchronize (folder.label=FakeGames "
+                 "folder.id=fake1-fake2 log.pkg=model)\n" + "".join(i + "\n" for i, _ in SYNC_CASES[4:]))
+        self.assertEqual(self.once(fx, "third").returncode, 0)
+        with open(os.path.join(self.logs, "boot-00001.txt")) as fh:
+            text = fh.read()
+        title = "== syncthing warnings and errors, last 40 ==\n"
+        part = text[text.index(title) + len(title):]
+        part = part[:part.index("\n== ")]
+        self.assertEqual(part.splitlines(), [o.replace("192.0.2.5", "<ip>").replace("192.0.2.7", "<ip>")
+                                             for _, o in SYNC_CASES])
+        for secret in SYNC_SECRETS + ("192.0.2",):
+            self.assertNotIn(secret, text, secret)
 
     # Known fake network details: none may reach a record, in any spelling.
     NET_NAME = "Fake Cafe 5G"
@@ -1281,6 +1344,18 @@ class Logger(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(out.stdout.splitlines(), [o for _, o in MASK_CASES])
         for secret in MASK_SECRETS:
+            self.assertNotIn(secret, out.stdout, secret)
+
+    def test_mask_sync_masks_each_form_and_leaves_the_rest(self):
+        """mask_sync line by line (SYNC_CASES), with the host's sed here (RealBusyBox: the pinned BusyBox's)."""
+        fx = self.fixture()
+        fx.write("mask.sh", shell_function("mask_sync"))
+        fx.write("in.txt", "".join(i + "\n" for i, _ in SYNC_CASES))
+        out = subprocess.run([DASH, "-c", f'. {fx.root}/mask.sh; BUSYBOX=/usr/bin/env; mask_sync <{fx.root}/in.txt'],
+                             capture_output=True, text=True, timeout=TIMEOUT)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.splitlines(), [o for _, o in SYNC_CASES])
+        for secret in SYNC_SECRETS:
             self.assertNotIn(secret, out.stdout, secret)
 
     def test_record_has_ppbt_s_own_bluetooth_lines_on_a_test_boot(self):
@@ -5518,6 +5593,21 @@ exit 0
                                        {"mask.sh": fn, "in.txt": inp})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), [o for _, o in MASK_CASES])
+
+    def test_mask_sync_under_busybox_sed(self):
+        """mask_sync with the pinned BusyBox's sed (the device's): SYNC_CASES as with the host's (Logger)."""
+        fn = os.path.join(tempfile.mkdtemp(prefix="a10mask-"), "mask.sh")
+        self.addCleanup(shutil.rmtree, os.path.dirname(fn), True)
+        with open(fn, "w") as fh:
+            fh.write(shell_function("mask_sync"))
+        inp = fn[:-len("mask.sh")] + "in.txt"
+        with open(inp, "w") as fh:
+            fh.write("".join(i + "\n" for i, _ in SYNC_CASES))
+        result = self.run_in_container(
+            "cp /in/busybox /x/busybox; . /in/mask.sh; BUSYBOX=/x/busybox; mask_sync </in/in.txt\n",
+            {"mask.sh": fn, "in.txt": inp})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [o for _, o in SYNC_CASES])
 
     def test_console_step_under_busybox_ash(self):
         result = self.run_in_container(self.CONSOLE_SCENARIO, {
