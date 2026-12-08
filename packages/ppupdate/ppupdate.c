@@ -1198,6 +1198,19 @@ static int finish(enum result r)
 	return r == RES_FAILED ? 3 : 2;
 }
 
+/* Writes every change waiting on the file system that holds fd (Linux syncfs; elsewhere, as on a host test, every
+ * file system). */
+static int sync_fs_of(int fd)
+{
+#ifdef __linux__
+	return syncfs(fd);
+#else
+	(void)fd;
+	sync();
+	return 0;
+#endif
+}
+
 static int cmd_install(const char *file)
 {
 	struct facts f;
@@ -1214,6 +1227,13 @@ static int cmd_install(const char *file)
 	if (fd < 0) {
 		msg("%s: %s", file, strerror(errno));
 		return finish(RES_NONE);
+	}
+	/* Everything still waiting for write-back on GAMES reaches the card before the long write starts, so that a
+	 * power cut during the install leaves the update file and the rest of GAMES as they are now. */
+	if (sync_fs_of(fd)) {
+		msg("%s: %s", file, strerror(errno));
+		r = RES_FAILED;
+		goto out;
 	}
 	r = read_header(fd, file, &m);
 	if (r != RES_OK)
@@ -2012,8 +2032,14 @@ static int cmd_download(const char *arg)
 	    snprintf(pname, sizeof pname, ".partial-%s", x.name) >= (int)sizeof pname ||
 	    snprintf(partial, sizeof partial, "%s/%s", dir, pname) >= (int)sizeof partial)
 		return download_end(RES_FAILED, NULL);
-	if (mkdir(dir, 0755) && errno != EEXIST) {
-		msg("%s: %s", dir, strerror(errno));
+	if (mkdir(dir, 0755)) {
+		if (errno != EEXIST) {
+			msg("%s: %s", dir, strerror(errno));
+			return download_end(RES_FAILED, NULL);
+		}
+	} else if (fsync_path(games, O_RDONLY | O_DIRECTORY)) {
+		/* a new folder's entry and its first block go with GAMES's own top folder on vfat */
+		msg("%s: %s", games, strerror(errno));
 		return download_end(RES_FAILED, NULL);
 	}
 	/* already downloaded: nothing to fetch */
@@ -2086,7 +2112,14 @@ static int cmd_download(const char *arg)
 		unlink(partial);
 		return download_end(RES_INVALID, NULL);
 	}
-	if (fsync_path(partial, O_RDONLY) || rename(partial, final) || fsync_path(dir, O_RDONLY | O_DIRECTORY)) {
+	/*
+	 * The partial's data and size first; then the rename. On vfat the new directory entry starts with no
+	 * cluster and size 0, and only a write of the file's own inode fills them in: a sync of the folder alone
+	 * leaves a 0-byte entry and an orphaned chain on the card until the inode's delayed write-back. So the
+	 * file again under its new name, then the folder (the old entry's removal).
+	 */
+	if (fsync_path(partial, O_RDONLY) || rename(partial, final) || fsync_path(final, O_RDONLY) ||
+	    fsync_path(dir, O_RDONLY | O_DIRECTORY)) {
 		msg("%s: %s", final, strerror(errno));
 		return download_end(RES_FAILED, NULL);
 	}

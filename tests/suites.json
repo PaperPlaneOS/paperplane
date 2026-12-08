@@ -370,6 +370,18 @@
    "limit": 120
   },
   {
+   "name": "test_update_fat",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_update_fat.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "lock": "loop",
+   "limit": 300
+  },
+  {
    "name": "test_games_setup",
    "argv": [
     "python3",
