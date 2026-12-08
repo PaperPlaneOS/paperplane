@@ -395,8 +395,10 @@ class Behaviour(unittest.TestCase):
         sm = self.box.wait_summary("uploading", "1")
         s.close()
         self.assertEqual(sm.get("uploading"), "1", "the upload is under way when the client goes")
+        # This request's own line: a request is logged when it ends, so until then the log may hold only an earlier
+        # test's aborted line.
         for _ in range(600):  # hang guard: 60 s
-            if "aborted=client_gone" in self.box.file("xfer.log").split(path)[-1]:
+            if any(f" PUT {path} " in l and "aborted=client_gone" in l for l in self.box.file("xfer.log").splitlines()):
                 return
             time.sleep(0.1)
 
