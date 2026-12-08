@@ -10133,6 +10133,116 @@
       "taken_bytes": 987880
     },
     {
+      "name": "curl",
+      "version": "8.14.1-2+deb13u7",
+      "architecture": "arm64",
+      "suite": "trixie-security",
+      "why": "/usr/bin/curl: ppupdate's downloader for the online update check and download (packages/ppupdate), run with the root's CA bundle; the same source version as libcurl4t64 above, which it links.",
+      "take": [
+        "usr/bin/curl"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation"
+        },
+        {
+          "glob": "usr/share/man/*",
+          "reason": "manual pages"
+        },
+        {
+          "glob": "usr/bin/wcurl",
+          "reason": "a shell wrapper around curl for downloading by name: ppupdate runs curl itself"
+        },
+        {
+          "glob": "usr/share/fish/*",
+          "reason": "shell completions"
+        },
+        {
+          "glob": "usr/share/zsh/*",
+          "reason": "shell completions"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian-security/20261101T000000Z/pool/updates/main/c/curl/curl_8.14.1-2+deb13u7_arm64.deb",
+      "sha256": "74ebbb84889bc8f06cdf62e1b4bd34a1d08a6a17a0451e53ec1a04e31af52648",
+      "size": 262796,
+      "source": "curl",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": [
+          "trixie 8.14.1-2+deb13u5",
+          "bullseye 7.74.0-1.3+deb11u13",
+          "buster 7.64.0-4+deb10u2"
+        ]
+      },
+      "files": [
+        {
+          "path": "usr/bin/curl",
+          "size": 330080,
+          "sha256": "af99ca2cdf562355d9cd79c47e506bd0db49426d80c4a8b8fbf4a28e1aa79967",
+          "mode": "0o755"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/bin/wcurl",
+          "reason": "a shell wrapper around curl for downloading by name: ppupdate runs curl itself",
+          "size": 11241
+        },
+        {
+          "path": "usr/share/doc/curl/NEWS.Debian.gz",
+          "reason": "documentation",
+          "size": 1005
+        },
+        {
+          "path": "usr/share/doc/curl/README.Debian",
+          "reason": "documentation",
+          "size": 573
+        },
+        {
+          "path": "usr/share/doc/curl/changelog.Debian.gz",
+          "reason": "documentation",
+          "size": 13686
+        },
+        {
+          "path": "usr/share/doc/curl/changelog.gz",
+          "reason": "documentation",
+          "size": 306
+        },
+        {
+          "path": "usr/share/doc/curl/copyright",
+          "reason": "documentation",
+          "size": 22132
+        },
+        {
+          "path": "usr/share/fish/vendor_completions.d/curl.fish",
+          "reason": "shell completions",
+          "size": 28075
+        },
+        {
+          "path": "usr/share/man/man1/curl.1.gz",
+          "reason": "manual pages",
+          "size": 72618
+        },
+        {
+          "path": "usr/share/man/man1/wcurl.1.gz",
+          "reason": "manual pages",
+          "size": 1790
+        },
+        {
+          "path": "usr/share/zsh/vendor-completions/_curl",
+          "reason": "shell completions",
+          "size": 16308
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/curl/copyright",
+        "size": 22132,
+        "sha256": "e1b7678c8443b4f8ac69350e1eefd6132339b010cc3b870675fec0c0c29779a5"
+      },
+      "taken_bytes": 330080
+    },
+    {
       "name": "libgssapi-krb5-2",
       "version": "1.21.3-5+deb13u1",
       "architecture": "arm64",
@@ -16639,10 +16749,10 @@
   },
   "tree": {
     "path": "work/h700-ports-libs/root",
-    "files": 660,
+    "files": 661,
     "links": 122,
-    "bytes": 107458536,
-    "listing_sha256": "865e407fca5f6c2da308d6ae0ba11470e441c1bd15a487a4335e00e0de2a32b3"
+    "bytes": 107788616,
+    "listing_sha256": "4a40ccb9e2b0afce10a00e59983f314959694a3d60e4e547e0ec187cc4706a13"
   },
   "second_run": {
     "path": "work/h700-ports-libs/rebuild",

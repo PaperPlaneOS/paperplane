@@ -22,7 +22,7 @@ _inside = common.inside
 # ----------------------------------------------------------------- Ports ---
 # PortMaster's needs: when the frontend asks for Ports (frontend.json "ports": true) and games are on, the root gets
 # the Ports userland. PortMaster itself and every port live on GAMES (Roms/PORTS), never in the image.
-#   - Debian's bash, Python 3.13, pgrep, pkill and taskset with their libraries (--ports-libs DIR);
+#   - Debian's bash, Python 3.13, pgrep, pkill, taskset and curl with their libraries (--ports-libs DIR);
 #   - SDL2, SDL2_image, SDL2_ttf and SDL2_mixer built against PaperPlane's Mesa, and Python's .pyc files
 #     (--ports-build DIR);
 #   - libraries ports need that no Debian package has in that form (--ports-extra DIR, the manifest's ports.extra);
@@ -35,8 +35,9 @@ _inside = common.inside
 PORTS_PYTHON = "usr/bin/python3.13"
 # pgrep and pkill (Debian's procps; pkill is its link to pgrep): PortMaster's GUI runs pgrep -f and pkill -f at
 # start, and its funcs.txt pkill -f; the root's BusyBox has neither. taskset (Debian's util-linux): PortMaster's
-# tasksetter, which some ports source, looks for it first.
-PORTS_PROGRAMS = ("usr/bin/bash", PORTS_PYTHON, "usr/bin/pgrep", "usr/bin/pkill", "usr/bin/taskset")
+# tasksetter, which some ports source, looks for it first. curl (Debian's, with the set's libcurl and OpenSSL):
+# ppupdate's downloader for the online update check, run only when the user asks for it.
+PORTS_PROGRAMS = ("usr/bin/bash", PORTS_PYTHON, "usr/bin/pgrep", "usr/bin/pkill", "usr/bin/taskset", "usr/bin/curl")
 PORTS_PYTHON_DIR = "usr/lib/python3.13/"
 PORTS_PYTHON_DYNLOAD = PORTS_PYTHON_DIR + "lib-dynload/"
 # What the games root's load check (games.check_games_root, its ports) takes from the Ports userland: the programs and
