@@ -22,6 +22,7 @@ from image import release  # noqa: E402
 
 BuildError = release.BuildError
 DEV = "443c701cdd7fb29a00db90b5805eb96c1fa66e482ee627d19be088acd7226fb5"
+RELEASE_1 = "41e60850238c84d39066763b2c7b074ab8926bf44de20e8fdfb1d90b6ba8fea7"
 REL = "1" * 64
 URL = "https://github.com/PaperPlaneOS/paperplane/releases/latest/download"
 LAN = "http://192.0.2.50:8080"  # RFC 5737 documentation address
@@ -190,12 +191,12 @@ class UpdateUrl(Scratch):
 
 
 class Keys(Scratch):
-    def test_the_repository_lists_the_development_key_as_development(self):
+    def test_the_repository_lists_release_1_and_the_development_key(self):
         found = release.load_keys()
         self.assertEqual([(k["name"], k["role"], k["public"]) for k in found["keys"]],
-                         [("development", "development", DEV)])
-        self.assertEqual(release.keys_text(found["keys"], False), "")
-        self.assertEqual(release.keys_text(found["keys"], True), f"{DEV} development\n")
+                         [("release-1", "release", RELEASE_1), ("development", "development", DEV)])
+        self.assertEqual(release.keys_text(found["keys"], False), f"{RELEASE_1} release-1\n")
+        self.assertEqual(release.keys_text(found["keys"], True), f"{RELEASE_1} release-1\n{DEV} development\n")
 
     def test_plain_trusts_release_keys_only(self):
         keys = self.keys(("dev", "development", DEV), ("rel", "release", REL))["keys"]

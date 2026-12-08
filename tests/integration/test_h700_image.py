@@ -527,10 +527,11 @@ class KitWithoutSequence(unittest.TestCase):
     def test_boot_has_the_readme_only(self):
         self.assertEqual(set(self.fat), {"README.txt", "card.txt"})
         self.assertEqual(self.fat["README.txt"], b"A test image: every start is a test boot.\n")
-        # A kit's image: a development version, and the development key trusted (image/release.py).
+        # A kit's image: a development version, and the release keys then the development key trusted
+        # (image/release.py).
         self.assertEqual((self.manifest["release"]["version"], self.manifest["release"]["development"]),
                          ("0000.00.1", True))
-        self.assertEqual(self.manifest["release"]["update_keys"]["trusted"], ["development"])
+        self.assertEqual(self.manifest["release"]["update_keys"]["trusted"], ["release-1", "development"])
         self.assertIn("extlinux", {x.lower() for x in self.dirs}, "the panel swap file's folder")
         self.assertEqual(self.manifest["entries_file"]["options"],
                          {"first_entry_own_file": False, "pp_entry_word": True, "sequence": False})
@@ -1326,8 +1327,7 @@ class DefaultImage(unittest.TestCase):
         self.assertEqual((ldr["kind"], ldr["pinned_build"], ldr["pinned_in"]),
                          ("bare", self.dflt.variant, DefaultInputs.LOADER_SET))
         self.assertEqual(ldr["memory_maps_checked"], [self.dflt.variant])
-        # The one warning: no release key is listed yet (image/release.py), so the plain image trusts none.
-        self.assertEqual([w for w in self.manifest["warnings"] if not w.startswith("no update key is trusted")], [])
+        self.assertEqual(self.manifest["warnings"], [])
 
     def test_partition_table(self):
         mbr = self.image[:SECTOR]
@@ -1346,8 +1346,9 @@ class DefaultImage(unittest.TestCase):
         self.assertEqual((set(self.fat), {x.lower() for x in self.dirs}), ({"card.txt"}, {"extlinux"}))
         self.assertEqual(self.fat["card.txt"], f"LAYOUT=1\nLOADER={self.dflt.variant}\nLOADER_CAPS=ppslot\n".encode())
         release = self.manifest["release"]
+        # The release key only (manifest/update-keys.json), never the development key.
         self.assertEqual((release["development"], release["device"], release["chip"], release["update_keys"]["trusted"]),
-                         (False, "rg-sp", "h700", []))
+                         (False, "rg-sp", "h700", ["release-1"]))
         # The project's https update URL (manifest/release.json), never a test URL.
         self.assertEqual(release["update_url"], sys.modules["image.release"].load_update_url(False)["url"])
         self.assertTrue(release["update_url"].startswith("https://"))

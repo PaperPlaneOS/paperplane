@@ -425,10 +425,14 @@ class ReleaseFacts(ImageCase):
         self.assertEqual((m["version"], m["sequence"], m["development"], m["device"], m["chip"]),
                          (version["version"], version["sequence"], False, "a10mini-v4", "rk3326"))
 
-    def test_no_development_key_on_a_plain_image(self):
-        self.assertEqual(self.root_text("/etc/paperplane-update-keys"), "")
-        self.assertEqual(self.manifest["release"]["update_keys"]["trusted"], [])
-        self.assertTrue(any("no update key is trusted" in w for w in self.manifest["warnings"]))
+    def test_the_release_keys_and_no_development_key_on_a_plain_image(self):
+        keys = sys.modules["image.release"].load_keys()["keys"]
+        release = [k for k in keys if k["role"] == "release"]
+        self.assertTrue(release, "manifest/update-keys.json lists a release key")
+        self.assertEqual(self.root_text("/etc/paperplane-update-keys"),
+                         "".join(f"{k['public']} {k['name']}\n" for k in release))
+        self.assertEqual(self.manifest["release"]["update_keys"]["trusted"], [k["name"] for k in release])
+        self.assertFalse([w for w in self.manifest["warnings"] if "no update key is trusted" in w])
 
     def test_card_txt_names_the_loader(self):
         variant = PINS["u_boot"]["variants"][self.manifest["u_boot"]["variant"]]["loader"]
@@ -436,7 +440,7 @@ class ReleaseFacts(ImageCase):
         self.assertEqual(self.manifest["boot_files"]["card.txt"]["sha256"],
                          hashlib.sha256(self.fat_files["/card.txt"]).hexdigest())
 
-    def test_a_kit_image_takes_a_development_version_and_trusts_the_development_key(self):
+    def test_a_kit_image_takes_a_development_version_and_trusts_the_release_and_development_keys(self):
         if self.manifest.get("frontend"):
             self.skipTest("the base image only")
         with tempfile.TemporaryDirectory() as tmp:
@@ -453,7 +457,8 @@ class ReleaseFacts(ImageCase):
             self.assertIn("VERSION=0000.00.3\nSEQUENCE=3\n", fs.read(tree["/etc/paperplane-release"]).decode())
             keys = sys.modules["image.release"].load_keys()["keys"]
             self.assertEqual(fs.read(tree["/etc/paperplane-update-keys"]).decode(),
-                             "".join(f"{k['public']} {k['name']}\n" for k in keys if k["role"] == "development"))
+                             "".join(f"{k['public']} {k['name']}\n" for role in ("release", "development")
+                                     for k in keys if k["role"] == role))
             self.assertEqual((twin["release"]["version"], twin["release"]["development"]), ("0000.00.3", True))
             self.assertNotEqual(twin["build_id"], self.manifest["build_id"])
             with self.assertRaisesRegex(builder.BuildError, "--dev-version goes with a test image"):
