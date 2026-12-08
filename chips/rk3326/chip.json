@@ -400,6 +400,13 @@
       }
     }
   },
+  "frontend_args": [
+    {
+      "arg": "pp_ignore_power=1",
+      "why": "Power-cut tests: the menu ignores the Power key, so holding it lets the power chip cut the power, as a sudden power loss does.",
+      "evidence": "The menu's Power handling (paperplane-menu) and system/lib/paperplane/menu.sh."
+    }
+  ],
   "update": {
     "comment": "The update installer: ppupdate (packages/ppupdate), run by the menu's Update screen and by boot.sh after a trial start is marked good.",
     "binaries": {

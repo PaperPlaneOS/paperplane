@@ -334,6 +334,11 @@
  },
  "frontend_args": [
   {
+   "arg": "pp_ignore_power=1",
+   "why": "Power-cut tests: the menu ignores the Power key, so holding it lets the power chip cut the power, as a sudden power loss does.",
+   "evidence": "The menu's Power handling (paperplane-menu) and system/lib/paperplane/menu.sh."
+  },
+  {
    "arg": "pp_hwtest=1",
    "why": "The menu's test mode: one log line per raw key and switch event, a tone after the first frame and each volume change, and brightness writes logged with their raw value.",
    "evidence": "The menu's h700 platform (src/chip/h700/kernel_h700_mainline.c, pp_hwtest_parse and pp_hwtest_init) and Linux 7.2 init/main.c unknown_bootoption."

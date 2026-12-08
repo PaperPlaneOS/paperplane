@@ -1710,6 +1710,19 @@ class DefaultRefusals(unittest.TestCase):
             lambda s: s["default"]["kernel"].update(name="nokernel9", format="lz4", file="nokernel9/Image.lz4",
                                                     unpacks_to="nokernel9/Image")))
 
+    def test_the_update_kit(self):
+        """update-rg-sp: one entry booted from the system's /boot with the test word and the menu's Power word, no slot
+        test, a plain ASCII README."""
+        device = h700.load_device_record(h700.load_pins())
+        kit = testkit.load_kit(os.path.join(ROOT, "tests", "kits", "update-rg-sp"), "rg-sp")
+        dflt = h700.load_default(os.path.join(ROOT, "devices", "rg-sp", "default.json"), device)
+        entries = testkit.kit_entries(kit, device, h700, dflt["default"])
+        self.assertEqual([e["args"] for e in entries["entries"]], [["pp_testlog=1", "pp_ignore_power=1"]])
+        self.assertIn("pp_ignore_power=1", device["frontend_args"])
+        self.assertFalse(entries["options"]["sequence"])
+        self.assertNotIn("slot_test", kit["spec"])
+        self.assertTrue(testkit.readme_text(entries).startswith("PaperPlane update test image for the RG SP\n"))
+
     def test_test_words_come_from_the_manifest(self):
         """The test words are the manifest's (and the boot section's) pp_ words; pm_async=off, initcall_debug,
         log_buf_len=4M, frontend= and pp_entry= are not. They are PaperPlane's one list for every device
@@ -1717,9 +1730,9 @@ class DefaultRefusals(unittest.TestCase):
         refused until the list has it, and then it is a test word at once."""
         device = h700.load_device_record(h700.load_pins())
         names = testkit.test_word_names(device)
-        self.assertEqual(names, {"pp_hwtest", "pp_sleeploop", "pp_sleeploop_gap", "pp_testlog"})
+        self.assertEqual(names, {"pp_hwtest", "pp_sleeploop", "pp_sleeploop_gap", "pp_testlog", "pp_ignore_power"})
         self.assertEqual(testkit.own_test_word_names(device), {"pp_hwtest", "pp_sleeploop", "pp_sleeploop_gap",
-                                                               "pp_testlog"})
+                                                               "pp_testlog", "pp_ignore_power"})
         self.assertLessEqual(testkit.own_test_word_names(device), names)
         for word in ("pm_async", "initcall_debug", "log_buf_len", "frontend", "pp_entry", "root"):
             self.assertNotIn(word, names)
@@ -2453,8 +2466,8 @@ class FrontendWords(unittest.TestCase):
 
     def test_the_manifest_word(self):
         device = h700.load_device_record(h700.load_pins())
-        # The manifest's one frontend word.
-        self.assertEqual(device["frontend_args"], ["pp_hwtest=1"])
+        # The manifest's plain frontend words (pp_sleeploop and its gap take a value range).
+        self.assertEqual(device["frontend_args"], ["pp_ignore_power=1", "pp_hwtest=1"])
         self.assertNotIn("pp_hwtest=1", device["entry_args"])
         report = h700.check_kernel_words(device["kernel_args"] + ["pp_hwtest=1"], {"trim": fake_kernel("trim")}, "t",
                                          ("pp_hwtest=1",))

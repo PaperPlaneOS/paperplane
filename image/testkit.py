@@ -211,10 +211,11 @@ def load_kit(kit_dir: str, device: str) -> dict:
             "name": spec["name"]}
 
 
-def kit_test_words(kit: dict, testlog_word: str) -> tuple:
-    """An RK3326 kit: one entry, whose args are the test words of its extlinux files (only testlog_word: each boot writes
-    its record), no boots and none of the H700's keys; the test files for BOOT are the kit folder's BOOT_EXTRA_SPEC,
-    if it has one. Returns (test image?, the boot extra folder or None)."""
+def kit_test_words(kit: dict, testlog_word: str, frontend_words=()) -> tuple:
+    """An RK3326 kit: one entry, whose args are the test words of its extlinux files (testlog_word: each boot writes
+    its record; and with it any of frontend_words, the chip's frontend_args, which the frontend reads), each once, no
+    boots and none of the H700's keys; the test files for BOOT are the kit folder's BOOT_EXTRA_SPEC, if it has one.
+    Returns (test image?, the frontend words in the kit's order, the boot extra folder or None)."""
     spec, where = kit["spec"], kit["where"]
     h700 = sorted(KIT_H700_KEYS & set(spec))
     if h700:
@@ -225,10 +226,14 @@ def kit_test_words(kit: dict, testlog_word: str) -> tuple:
     if not isinstance(entry, dict) or set(entry) - {"name", "args", "comment"}:
         raise BuildError(f"{where}: the entry has name, args and comment only")
     args = entry.get("args", [])
-    if not isinstance(args, list) or any(a != testlog_word for a in args) or len(set(args)) != len(args):
-        raise BuildError(f"{where}: args {args!r}: only {testlog_word}, once")
+    allowed = [testlog_word, *frontend_words]
+    if not isinstance(args, list) or any(a not in allowed for a in args) or len(set(args)) != len(args):
+        raise BuildError(f"{where}: args {args!r}: only {', '.join(allowed)}, each once")
+    words = [a for a in args if a != testlog_word]
+    if words and testlog_word not in args:
+        raise BuildError(f"{where}: {', '.join(words)} only with {testlog_word}: a test word goes on a test image")
     extra = kit["dir"] if os.path.isfile(os.path.join(kit["dir"], BOOT_EXTRA_SPEC)) else None
-    return bool(args), extra
+    return testlog_word in args, words, extra
 
 
 # An RK3326 kit's U-Boot variant: a key of the chip's u_boot.variants (chips/rk3326/chip.json), checked there.

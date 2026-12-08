@@ -1937,6 +1937,11 @@ class TestBoots(unittest.TestCase):
         self.assertEqual(plain, f"{SYSTEM_BOOTARGS} frontend=demo log_buf_len=1M")
         self.assertEqual(builder.compose_bootargs("demo", ["log_buf_len=1M"], True), plain + " pp_testlog=1")
         self.assertEqual(builder.TESTLOG_WORD, "pp_testlog=1")
+        # A kit's frontend words go before it, and only on a test image.
+        self.assertEqual(builder.compose_bootargs("demo", ["log_buf_len=1M"], True, test_words=["pp_ignore_power=1"]),
+                         plain + " pp_ignore_power=1 pp_testlog=1")
+        self.assertEqual(builder.compose_bootargs("demo", ["log_buf_len=1M"], False, test_words=["pp_ignore_power=1"]),
+                         plain)
 
     def test_test_words_are_found_wherever_they_are(self):
         text = ("LABEL x\n  APPEND root=/dev/mmcblk0p2 pp_sdpw=1 pp_testlog=1\n"
@@ -2070,6 +2075,22 @@ class RootExtras(unittest.TestCase):
             spec = json.load(fh)
         self.assertIs(spec["text_menu"], True)
         self.assertIs(spec["reboot_test"], True)
+
+    def test_the_update_kit(self):
+        """update-rk3326: the test word and the menu's Power word, no text menu, no slot test; the word needs a
+        frontend that reads it, so the text menu's image is refused."""
+        for device in ("a10mini-v4", "r36s"):
+            kit = testkit.load_kit(os.path.join(ROOT, "tests", "kits", "update-rk3326"), device)
+            self.assertEqual(testkit.kit_test_words(kit, builder.TESTLOG_WORD, builder.kit_frontend_words(PINS)),
+                             (True, ["pp_ignore_power=1"], None))
+            self.assertEqual(common.root_extras({"name": "paperplane"}, kit, {}, "d"),
+                             {"text_menu": False, "reboot_test": False, "soak_test": False, "slot_test": False})
+        self.assertIn("pp_ignore_power", common.load_test_words()["words"])
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(builder.BuildError, "pp_ignore_power=1: a frontend word, and this image has no "
+                                                            "frontend"):
+                builder.build(os.path.join(tmp, "dist"), os.path.join(tmp, "build"),
+                              kit_dir=os.path.join(ROOT, "tests", "kits", "update-rk3326"))
 
 
 class Reproducible(unittest.TestCase):

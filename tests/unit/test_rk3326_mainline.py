@@ -344,13 +344,29 @@ class Kits(unittest.TestCase):
     def test_a_kit_may_ask_for_the_slot_test(self):
         base = {"format": 1, "name": "k", "devices": ["r36s"], "entries": [{"name": "t", "args": ["pp_testlog=1"]}]}
         kit = self.kit(dict(base, slot_test=True))
-        self.assertEqual(testkit.kit_test_words(kit, "pp_testlog=1"), (True, None))
+        self.assertEqual(testkit.kit_test_words(kit, "pp_testlog=1"), (True, [], None))
         self.assertEqual(common.root_extras(None, kit, {}, "d")["slot_test"], True)
         self.assertEqual(common.root_extras(None, self.kit(base), {}, "d")["slot_test"], False)
         with self.assertRaisesRegex(common.BuildError, "slot_test must be true or false"):
             self.kit(dict(base, slot_test="yes"))
         with self.assertRaisesRegex(common.BuildError, "an H700 kit's keys"):
             testkit.kit_test_words(self.kit(dict(base, sequence=False)), "pp_testlog=1")
+
+    def test_a_kit_may_add_frontend_words_with_the_test_word(self):
+        base = {"format": 1, "name": "k", "devices": ["r36s"]}
+        words = ("pp_ignore_power=1",)
+        entry = lambda *args: dict(base, entries=[{"name": "t", "args": list(args)}])
+        self.assertEqual(testkit.kit_test_words(self.kit(entry("pp_ignore_power=1", "pp_testlog=1")), "pp_testlog=1",
+                                                words), (True, ["pp_ignore_power=1"], None))
+        self.assertEqual(testkit.kit_test_words(self.kit(entry()), "pp_testlog=1", words), (False, [], None))
+        for args, why in ((("pp_ignore_power=1",), "only with pp_testlog=1"),
+                          (("pp_testlog=1", "pp_hwtest=1"), "only pp_testlog=1, pp_ignore_power=1"),
+                          (("pp_testlog=1", "pp_testlog=1"), "each once")):
+            with self.subTest(args=args), self.assertRaisesRegex(common.BuildError, why):
+                testkit.kit_test_words(self.kit(entry(*args)), "pp_testlog=1", words)
+        # Without the chip's list, only the test word.
+        with self.assertRaisesRegex(common.BuildError, "only pp_testlog=1, each once"):
+            testkit.kit_test_words(self.kit(entry("pp_testlog=1", "pp_ignore_power=1")), "pp_testlog=1")
 
     def test_the_soak_kits_differ_in_the_variant_only(self):
         kits = {v: json.loads(read(f"tests/kits/soak-{v.lower()}/kit.json")) for v in ("T4", "T5")}

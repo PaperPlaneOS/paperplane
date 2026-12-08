@@ -1,0 +1,19 @@
+{
+ "format": 1,
+ "name": "update-rg-sp",
+ "comment": "The RG SP update test image: the default pair from SYSTEM-A's /boot, a development version that trusts the development update key, pp_testlog=1 and pp_ignore_power=1, so holding Power during an install lets the power chip cut the power.",
+ "devices": ["rg-sp"],
+ "sequence": false,
+ "entries": [
+  {"name": "test", "args": ["pp_testlog=1", "pp_ignore_power=1"]}
+ ],
+ "readme": [
+  "PaperPlane update test image for the RG SP",
+  "",
+  "Every start writes its record to BOOT/logs. The menu ignores",
+  "the Power button: holding it until the screen goes dark cuts",
+  "the power. Power off from the menu.",
+  "",
+  "The first boot sets up the card and takes longer."
+ ]
+}

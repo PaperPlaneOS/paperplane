@@ -965,10 +965,10 @@ def check_boot_text_names(texts: dict, reserved: set, where: str) -> None:
 
 
 def compose_bootargs(word: str, kernel_args: list, testlog: bool, rotation: int = DEFAULT_ROTATION,
-                     screen=None) -> str:
+                     screen=None, test_words=()) -> str:
     """The bootargs line: BOOTARGS with the root word as the loader gives it (common.system_root_words: the system
     partition and the start's boot control words), frontend=<word>, the device record's kernel_args, and
-    TESTLOG_WORD last in a test image. rotation (display.rotation_degrees) 0: fbcon=rotate:0 in place of
+    a test kit's frontend words (test_words) and TESTLOG_WORD last in a test image. rotation (display.rotation_degrees) 0: fbcon=rotate:0 in place of
     BOOTARGS's rotate:2, and ROTATE_WORD after frontend=. screen (display.width_px and height_px), (width, height):
     SCREEN_WORD after those; None, no word."""
     base = BOOTARGS
@@ -979,7 +979,7 @@ def compose_bootargs(word: str, kernel_args: list, testlog: bool, rotation: int 
     words = common.system_root_words(base.split())
     return " ".join([*words, f"frontend={word}", *([ROTATE_WORD] if rotation == 0 else []),
                      *([SCREEN_WORD.format(*screen)] if screen else []), *kernel_args,
-                     *([TESTLOG_WORD] if testlog else [])])
+                     *(list(test_words) + [TESTLOG_WORD] if testlog else [])])
 
 
 def check_lz4_on_boot(system: dict, kernel_info: dict, support: dict, regions: list,
@@ -1074,6 +1074,13 @@ def load_kernel(pins: dict, kernel_dir: str) -> dict:
             "release": release, "banner": banner, "kernels": kernels}
 
 
+def kit_frontend_words(pins: dict) -> list:
+    """The words a test kit may add for the frontend (the chip's frontend_args, each with why and evidence; none when
+    the chip lists none). check_root finds their reader in the frontend."""
+    field = pins.get("frontend_args")
+    return testkit.check_arg_entries(field, f"{pins[common.CHIP_KEY]}: frontend_args") if field is not None else []
+
+
 def load_boot(*, boot_extra_dir, device_dir, device_facts, frontend, kernel_dir, kit, pins, sdtune, testlog, warnings,
               **_):
     """BOOT's and the loader range's inputs, all checked before anything is written: the test word (or the test
@@ -1084,10 +1091,12 @@ def load_boot(*, boot_extra_dir, device_dir, device_facts, frontend, kernel_dir,
     if frontend and frontend.get("logo") == "on":
         warnings.append("frontend.json asks for the U-Boot logo: the RK3326 U-Boot shows none; ignored")
     kit_variant = testkit.kit_u_boot_variant(kit)
+    frontend_words = []
     if kit is not None:
         if testlog is not None or boot_extra_dir is not None:
             raise BuildError("a test kit says the test words and the test files: no --testlog or --boot-extra with it")
-        kit_testlog, boot_extra_dir = testkit.kit_test_words(kit, TESTLOG_WORD)
+        kit_testlog, frontend_words, boot_extra_dir = testkit.kit_test_words(kit, TESTLOG_WORD,
+                                                                             kit_frontend_words(pins))
         testlog = "on" if kit_testlog else "off"
     testlog, testlog_chosen_by = testkit.choose_testlog(testlog, frontend, bool(boot_extra_dir))
     if kit:
@@ -1140,14 +1149,14 @@ def load_boot(*, boot_extra_dir, device_dir, device_facts, frontend, kernel_dir,
     return locals()
 
 
-def kernel_words(*, boot, boot_command_report, device_facts, kernel_blob, kernel_dtb_name, kernel_info, kernel_tree,
-                 sdtune, slot, testlog, u_boot_dtb, uimage, word, **_):
+def kernel_words(*, boot, boot_command_report, device_facts, frontend_words, kernel_blob, kernel_dtb_name, kernel_info,
+                 kernel_tree, sdtune, slot, testlog, u_boot_dtb, uimage, word, **_):
     """The kernel's command line (bootargs) checked and written into the extlinux files (extlinux_conf): the uImage,
     and the raw Image as the fallback; the system's /boot (system_boot: the kernels, the tree, the extlinux files);
     the boot command's whole memory layout with those files (check_memory)."""
     kernel_args_report = check_kernel_args(boot["kernel_args"], kernel_blob)
     screen_report = check_display_size_dtb(boot["screen"], kernel_tree, kernel_dtb_name)
-    bootargs = compose_bootargs(word, boot["kernel_args"], testlog, boot["rotation"], boot["screen"])
+    bootargs = compose_bootargs(word, boot["kernel_args"], testlog, boot["rotation"], boot["screen"], frontend_words)
     extlinux_files = {
         EXTLINUX_NAME: extlinux_conf(bootargs, UIMAGE_NAME, kernel_dtb_name, "1", sdtune),
         EXTLINUX_FALLBACK_NAME: extlinux_conf(bootargs, KERNEL_NAME, kernel_dtb_name, "fallback", sdtune),
@@ -1187,8 +1196,8 @@ def identify(*, boot, extra, kit_variant, name, sdtune, system_boot, testlog, **
     return {"boot_identity": boot_identity, "image_label": image_label}
 
 
-def root_files(*, boot, dtb_size, extlinux_files, kernel_info, kernel_tree, lz4_support, lz4_tool, sd_powercut,
-               sd_powercut_report, stage, system_boot, testlog, work_dir, **_):
+def root_files(*, boot, dtb_size, extlinux_files, frontend_words, kernel_info, kernel_tree, lz4_support, lz4_tool,
+               sd_powercut, sd_powercut_report, stage, system_boot, testlog, work_dir, **_):
     """The boot module's own files on the root (root.stage_base, then this, then root.stage_root): the system's /boot
     (the kernels, the tree and the extlinux files, which the loader reads from the system partition), checked (the
     extlinux files, test words, the LZ4 kernel with U-Boot's decoder); and the SD power cut's settings
@@ -1196,8 +1205,10 @@ def root_files(*, boot, dtb_size, extlinux_files, kernel_info, kernel_tree, lz4_
     extlinux_checked = check_extlinux_files(system_boot)
     test_words_in_system = testkit.check_test_words(system_boot, testlog, TEST_WORD_NAMES)
     for target_name, data in extlinux_files.items():
-        if testkit.find_test_words(data.decode("ascii"), TEST_WORD_NAMES) != ([TESTLOG_WORD] if testlog else []):
-            raise BuildError(f"{target_name} must have {TESTLOG_WORD} exactly when it is a test image")
+        if testkit.find_test_words(data.decode("ascii"), TEST_WORD_NAMES) != (
+                list(frontend_words) + [TESTLOG_WORD] if testlog else []):
+            raise BuildError(f"{target_name} must have {TESTLOG_WORD} (after the kit's frontend words) exactly when "
+                             "it is a test image")
     run = int(kernel_info["booti_run_address"], 16)
     regions = dtb_reserved_regions(kernel_tree) + [
         (DTB_LOADADDR, DTB_LOADADDR + dtb_size, "the DTB"),
@@ -1229,9 +1240,9 @@ def root_files(*, boot, dtb_size, extlinux_files, kernel_info, kernel_tree, lz4_
             "system_boot_report": system_boot_report, "test_words_in_system": test_words_in_system}
 
 
-def check_root(**_):
-    """Nothing of BOOT to check against the staged root."""
-    return {}
+def check_root(*, frontend, frontend_words, stage, **_):
+    """A test kit's frontend words against their readers in the staged frontend (testkit.check_frontend_words)."""
+    return {"frontend_words_report": testkit.check_frontend_words(stage, frontend, frontend_words)}
 
 
 def boot_files(*, boot_stage, boot_texts, extra, release, testlog, **_):
@@ -1268,9 +1279,9 @@ def boot_files(*, boot_stage, boot_texts, extra, release, testlog, **_):
     return locals()
 
 
-def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra, frontend, kernel,
-                  kernel_args_report, kernel_dir, kernel_dtb_name, kernel_format, kernel_info, kernel_tree, loader,
-                  lz4_report, on_boot, pins, screen_report, sd_powercut_report, sdtune, system_boot_report,
+def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra, frontend, frontend_words_report,
+                  kernel, kernel_args_report, kernel_dir, kernel_dtb_name, kernel_format, kernel_info, kernel_tree,
+                  loader, lz4_report, on_boot, pins, screen_report, sd_powercut_report, sdtune, system_boot_report,
                   test_words_in_system, test_words_on_boot, testlog, testlog_chosen_by, u_boot_report, **_):
     """The boot module's part of the manifest (pipeline.build: after build_id, image, image_sha256 and image_bytes;
     the layout and the root's part, root.manifest_part, follow)."""
@@ -1297,6 +1308,7 @@ def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra
             "test_image": testlog,
             "chosen_by": testlog_chosen_by,
             "word": TESTLOG_WORD if testlog else None,
+            "frontend_words": frontend_words_report,
             "test_words_on_boot": test_words_on_boot,
             "test_words_in_system": test_words_in_system,
             "what": "A test boot (the last pp_testlog= word is exactly pp_testlog=1) writes the boot record "

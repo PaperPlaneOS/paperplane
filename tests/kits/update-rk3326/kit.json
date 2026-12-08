@@ -1,0 +1,9 @@
+{
+ "format": 1,
+ "name": "update-rk3326",
+ "comment": "The RK3326 update test image: the plain frontend image with a development version that trusts the development update key, pp_testlog=1 and pp_ignore_power=1, so holding Power during an install lets the power chip cut the power.",
+ "devices": ["a10mini-v4", "r36s"],
+ "entries": [
+  {"name": "test", "args": ["pp_testlog=1", "pp_ignore_power=1"]}
+ ]
+}
