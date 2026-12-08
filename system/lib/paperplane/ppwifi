@@ -598,6 +598,8 @@ autoscan=exponential:3:300" || return 1
             case $line in ctrl_interface=*) ;; *) printf '%s\n' "$line" ;; esac
         done <"$CONF"
     } >"$tmp" && mv -f "$tmp" "$CONF" || return 1
+    # The saved networks written through: on vfat a renamed file's entry stays empty until its own write.
+    cap 30; run_bounded "$CAP" sync "$CONF" "$GAMES_DIR"
     wlog "conf fixed ctrl_interface=$CTRL"
 }
 

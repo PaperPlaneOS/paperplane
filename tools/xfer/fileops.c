@@ -429,6 +429,26 @@ static char *journal_read(const char *root, size_t *n)
 	return buf;
 }
 
+/* Flushes a folder's entries, where the filesystem allows it. */
+static void sync_dir(const char *dir)
+{
+	int fd = open(dir, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return;
+	fsync(fd);
+	close(fd);
+}
+
+/* rename(), then the renamed file or folder written through, where the filesystem allows it. On vfat the new
+ * directory entry has no cluster and size 0 until the renamed inode is written back (up to about 30 s later), and a
+ * sync of the folder does not write it: a power cut meanwhile leaves an empty entry, with the contents' chain lost.
+ * The callers sync the folders after it. */
+static int rename_synced(const char *from, const char *to)
+{
+	if (rename(from, to) < 0) return -1;
+	sync_dir(to);
+	return 0;
+}
+
 /* The journal becomes text (n bytes): written to a temporary file, flushed, renamed over it.
  * Nothing left: removed. */
 static int journal_store(const char *root, const char *text, size_t n)
@@ -446,7 +466,7 @@ static int journal_store(const char *root, const char *text, size_t n)
 	int ok = write(fd, text, n) == (ssize_t)n && fsync(fd) == 0;
 	int e = errno;
 	close(fd);
-	if (!ok || rename(t, p) < 0) {
+	if (!ok || rename_synced(t, p) < 0) {
 		if (ok) e = errno;
 		unlink(t);
 		errno = e;
@@ -683,14 +703,6 @@ static unsigned count_tree(struct pbuf *b, int depth, const struct pp_fo_ctx *c)
 	return n;
 }
 
-/* Flushes a folder's entries, where the filesystem allows it. */
-static void sync_dir(const char *dir)
-{
-	int fd = open(dir, O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return;
-	fsync(fd);
-	close(fd);
-}
 
 /* ---- the operations ---- */
 
@@ -825,7 +837,7 @@ int pp_fo_rename(const struct pp_fo_ctx *c, const char *rel, const char *name)
 		 * the change is of case only: in two steps too. */
 		struct stat st;
 		if (!(lstat(to.p, &st) == 0 && st.st_ino == self.st_ino && st.st_dev == self.st_dev)) {
-			if (rename(b.p, to.p) < 0) return fail("rename", b.p);
+			if (rename_synced(b.p, to.p) < 0) return fail("rename", b.p);
 			sync_dir(d.p);
 			pp_log_event("files_rename", "path=%s to=%s", rel, name);
 			return FO_OK;
@@ -838,10 +850,10 @@ int pp_fo_rename(const struct pp_fo_ctx *c, const char *rel, const char *name)
 	if (pb_push(&tmp, t) < 0) return FO_TOO_DEEP;
 	snprintf(line, sizeof line, "rename\t%s%s%s\t%s\n", dir, *dir ? "/" : "", t, name);
 	if (journal_add(c->root, line) < 0) return fail("journal", JOURNAL);
-	if (rename(b.p, tmp.p) < 0) { r = fail("rename", b.p); journal_drop(c->root, line); return r; }
-	if (rename(tmp.p, to.p) < 0) {
+	if (rename_synced(b.p, tmp.p) < 0) { r = fail("rename", b.p); journal_drop(c->root, line); return r; }
+	if (rename_synced(tmp.p, to.p) < 0) {
 		r = fail("rename", tmp.p);
-		if (rename(tmp.p, b.p) == 0) journal_drop(c->root, line); /* else the cleanup finishes it */
+		if (rename_synced(tmp.p, b.p) == 0) journal_drop(c->root, line); /* else the cleanup finishes it */
 		return r;
 	}
 	sync_dir(d.p);
@@ -869,7 +881,7 @@ int pp_fo_move(const struct pp_fo_ctx *c, const char *rel, const char *dir)
 	if (k) return FO_EXISTS;
 	long old = pb_push(&d, name);
 	if (old < 0) return FO_TOO_DEEP;
-	if (rename(b.p, d.p) < 0) return fail("rename", b.p);
+	if (rename_synced(b.p, d.p) < 0) return fail("rename", b.p);
 	pb_pop(&d, old);
 	sync_dir(d.p);
 	pp_log_event("files_move", "path=%s to=%s", rel, dir);
@@ -1011,7 +1023,7 @@ static int copy_one(const struct pp_fo_ctx *c, const char *rel, const char *dir,
 	if (r == FO_OK) {
 		struct pbuf fin = d;
 		if (pb_push(&fin, name) < 0) r = FO_TOO_DEEP;
-		else if (rename(tmp.p, fin.p) < 0) r = fail("rename", tmp.p);
+		else if (rename_synced(tmp.p, fin.p) < 0) r = fail("rename", tmp.p);
 	}
 	if (r != FO_OK) {
 		int rm = rm_tree(&tmp, 0, NULL, dev);
@@ -1095,7 +1107,7 @@ static int cleanup_line(const char *root, char *line)
 		struct pbuf d;
 		pp_fo_parent(rel, dir, sizeof dir);
 		if (walk_dir(root, dir, &d) == FO_OK && clash(d.p, name, NULL, NULL) == 0 && pb_push(&d, name) >= 0 &&
-		    rename(b.p, d.p) == 0) {
+		    rename_synced(b.p, d.p) == 0) {
 			done = 1;
 			pp_log_event("files_cleanup", "renamed=%s to=%s", rel, name);
 		} else {
@@ -1550,7 +1562,7 @@ int pp_fo_put_commit(struct pp_fo_put *p, const struct pp_fo_ctx *c, long long m
 		} else if (lstat(f.p, &st) == 0 && !S_ISREG(st.st_mode)) {
 			r = FO_EXISTS;
 		}
-		if (r == FO_OK && rename(t.p, f.p) < 0) r = fail("rename", t.p);
+		if (r == FO_OK && rename_synced(t.p, f.p) < 0) r = fail("rename", t.p);
 	}
 	if (r != FO_OK) {
 		pp_fo_put_abort(p, c);
@@ -1610,7 +1622,7 @@ int pp_fo_move_to(const struct pp_fo_ctx *c, const char *rel, const char *dir, c
 	}
 	long o = pb_push(&d, target);
 	if (o < 0) return FO_TOO_DEEP;
-	if (rename(b.p, d.p) < 0) return fail("rename", b.p);
+	if (rename_synced(b.p, d.p) < 0) return fail("rename", b.p);
 	pb_pop(&d, o);
 	sync_dir(d.p);
 	if (!same_dir) sync_dir(fb.p);

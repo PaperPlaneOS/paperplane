@@ -281,7 +281,10 @@ case $cmd in
             *) printf 'usage: pptime auto on|off\n' >&2; exit 2 ;;
         esac
         is_mounted /mnt/games || exit 1
-        mkdir -p "$TIME_DIR" 2>/dev/null && put "$AUTO_FILE" "$v" || exit 1
+        # Written through, the file first: on vfat a renamed file's entry stays empty until the file's own write. The
+        # folder above holds a new folder's entry and first block.
+        mkdir -p "$TIME_DIR" 2>/dev/null && put "$AUTO_FILE" "$v" && sync "$AUTO_FILE" "$TIME_DIR" "${TIME_DIR%/*}" \
+            || exit 1
         tlog "auto ${1}"
         if [ "$v" = 1 ] && [ -x "$SNTP" ] && have_lease; then
             mkdir -p "$R" 2>/dev/null
