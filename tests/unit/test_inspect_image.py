@@ -711,9 +711,9 @@ class OddInput(ToolCase):
         self.assertIsNone(report["image"]["sha256"])
 
 
-class ProjectImage(unittest.TestCase):
-    """The inspector on this project's own image layout, read through the real tool: BOOT and the
-    root only, since the first boot makes GAMES."""
+class ProjectImage(ToolCase):
+    """The inspector on this project's own image layout, read through the real tool: BOOT and SYSTEM-A's file system
+    only; SYSTEM-B is an MBR entry with no bytes in the image, and the first boot makes GAMES."""
 
     def find(self):
         import glob
@@ -727,11 +727,23 @@ class ProjectImage(unittest.TestCase):
         notes = []
         parts = ii.parse_mbr(img, notes)["partitions"]
         self.assertEqual([(p["start_lba"], p["sectors"]) for p in parts],
-                         [(32768, 524288), (557056, 1048576)])
-        kinds = [ii.probe_filesystem(img, p["start_lba"] * SECTOR) for p in parts]
+                         [(32768, 524288), (557056, 2097152), (2654208, 2097152)])
+        kinds = [ii.probe_filesystem(img, p["start_lba"] * SECTOR) for p in parts[:2]]
         self.assertEqual(kinds[0]["type"], "fat32")
         self.assertEqual(kinds[0]["volume_label"], "BOOT")
-        self.assertEqual(kinds[1]["type"], "ext4")
+        self.assertEqual((kinds[1]["type"], kinds[1]["label"]), ("ext4", "SYSTEM-A"))
+
+    def test_report_says_what_is_in_the_image(self):
+        path = self.find()
+        result = self.run_tool(path, "--no-hash", "--max-scan-mb", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(os.path.join(self.out_dir, os.path.basename(path) + ".inspect.json"), encoding="utf-8") as fh:
+            parts = json.load(fh)["partitions"]
+        # SYSTEM-A: a 1 GiB partition whose 512 MiB file system ends with the image; SYSTEM-B: an entry only.
+        self.assertTrue(parts[1]["extends_past_image_end"])
+        self.assertTrue(parts[1]["filesystem_in_image"])
+        self.assertIs(parts[2]["in_image"], False)
+        self.assertIsNone(parts[2]["filesystem"])
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

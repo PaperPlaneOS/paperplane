@@ -371,7 +371,7 @@ class BuiltImage(unittest.TestCase):
                                      inspector.parse_bpb(p1[:SECTOR]), [])
         cls.boot = {e["path"]: b"".join(reader.read_file(e["first_cluster"], e["size"]))
                     for e in reader.walk() if not e["dir"]}
-        cls.fs = common.Ext4(image[lay.p2_start * SECTOR:(lay.p2_start + lay.p2_sectors) * SECTOR])
+        cls.fs = common.Ext4(image[lay.p2_start * SECTOR:(lay.p2_start + lay.p2_fs_sectors) * SECTOR])
         cls.tree = cls.fs.walk()
 
     def root_file(self, path):

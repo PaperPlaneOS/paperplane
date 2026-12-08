@@ -76,6 +76,40 @@ class Marker(unittest.TestCase):
                     self.assertNotEqual(mbr[0x52:0x57], b"FAT32")
 
 
+class Entries(unittest.TestCase):
+    """The partition table: BOOT (1), SYSTEM-A (2) and SYSTEM-B (4) in the image; entry 3 (GAMES) is empty until the
+    first boot adds it."""
+
+    def entries(self, mbr):
+        return [struct.unpack_from("<B3sB3sII", mbr, 446 + 16 * n) for n in range(4)]
+
+    def test_entries_1_2_and_4(self):
+        for name, fam in FAMILIES.items():
+            with self.subTest(name):
+                e = self.entries(common.build_mbr(0x12345678, fam.LAYOUT))
+                self.assertEqual([(x[0], x[2], x[4], x[5]) for x in e],
+                                 [(0, 0x0B, 32768, 524288), (0, 0x83, 557056, 2097152), (0, 0, 0, 0),
+                                  (0, 0x83, 2654208, 2097152)])
+                self.assertEqual(e[3][1], common.chs(2654208))
+                self.assertEqual(e[3][3], common.chs(2654208 + 2097152 - 1))
+
+    def test_the_layout(self):
+        lay = common.LAYOUT
+        self.assertEqual((lay.p2_fs_sectors, lay.image_sectors, lay.image_sectors * 512), (1048576, 1605632, 822083584))
+        self.assertEqual(lay.p3_start, 4751360)
+        self.assertEqual(lay.p3_start % 8192, 0, "a 4 MiB boundary")
+        self.assertEqual(lay.p3_start - (lay.p4_start + lay.p4_sectors), 0, "SYSTEM-B ends on a 4 MiB boundary")
+        lay.check(32768)
+        for change, why in (({"p2_fs_sectors": 2097153}, "does not fit p2"),
+                            ({"p4_start": 2654207}, "must follow SYSTEM-A"),
+                            ({"p4_sectors": 1048576}, "must follow SYSTEM-A"),
+                            ({"p3_start": 4743168}, "not a 4 MiB boundary after SYSTEM-B"),
+                            ({"p3_start": 4751361}, "not a 4 MiB boundary")):
+            with self.subTest(change):
+                with self.assertRaisesRegex(common.BuildError, why):
+                    common.dataclasses.replace(lay, **change).check(32768)
+
+
 @unittest.skipUnless(BSDTAR, "bsdtar not found")
 class NotAnArchive(unittest.TestCase):
     def setUp(self):
@@ -90,6 +124,10 @@ class NotAnArchive(unittest.TestCase):
         # The old sector 0 (no marker) of the image Raspberry Pi Imager refused reads as a tar archive.
         mbr = bytearray(common.build_mbr(0xEF434EAB, common.LAYOUT))
         mbr[:len(common.MBR_MARKER)] = bytes(len(common.MBR_MARKER))
+        # That image's table: entry 2 of 1048576 sectors (CHS end included), no entry 4.
+        mbr[446 + 16 + 5:446 + 16 + 8] = common.chs(557056 + 1048576 - 1)
+        mbr[446 + 16 + 12:446 + 16 + 16] = struct.pack("<I", 1048576)
+        mbr[446 + 48:446 + 64] = bytes(16)
         path = os.path.join(self.tmp, "old.bin")
         with open(path, "wb") as fh:
             fh.write(mbr)

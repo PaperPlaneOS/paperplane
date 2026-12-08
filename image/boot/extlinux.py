@@ -84,9 +84,9 @@ TEMPLATE_PATH = "chips/h700/extlinux.conf.template"
 TEMPLATE_NAME = os.path.basename(TEMPLATE_PATH)
 
 # The partition layout (common.LAYOUT, data passed by pipeline.build): gamessetup.sh, ppgrow and
-# /etc/paperplane-games work unchanged only if p1 starts where the loader range ends and GAMES at a 4 MiB boundary after
-# the root (common.Layout.check, at every build). The H700 root is 512 MiB, as on every device. ppgrow takes the
-# layout as arguments (/etc/paperplane-games), so it needs no change.
+# /etc/paperplane-games work only if p1 starts where the loader range ends and GAMES at a 4 MiB boundary after
+# SYSTEM-B (common.Layout.check, at every build). The H700 layout is every device's. ppgrow takes the layout as
+# arguments (/etc/paperplane-games).
 LAYOUT = common.LAYOUT
 LOADER_FIRST_SECTOR = 16    # manifest loader.first_sector; the boot ROM's first place
 LOADER_END_SECTOR = 32768   # exclusive: p1 starts here

@@ -25,6 +25,9 @@ from image import testkit
 BuildError = common.BuildError
 # The partition a card makes on its first boot (system/lib/paperplane/gamessetup.sh).
 P3_LABEL = "GAMES"
+# The boot control record (packages/ppbootctl/ppbc.h): sector 8, below every loader, zero in the image ("slot 2, no
+# trial").
+BOOT_CONTROL_SECTOR = 8
 
 # The repository: two folders above image/ (this file's place, not a boot module's REPO_ROOT, which tests
 # point at a copy of the inputs).
@@ -69,6 +72,9 @@ def build(fam, args: dict) -> dict:
     s = dict(args)
     layout = s["layout"] = fam.LAYOUT
     layout.check(fam.LOADER_END_SECTOR)
+    if fam.LOADER_FIRST_SECTOR <= BOOT_CONTROL_SECTOR:
+        raise BuildError(f"the loader starts at sector {fam.LOADER_FIRST_SECTOR}, over the boot control record "
+                         f"(sector {BOOT_CONTROL_SECTOR})")
 
     # Inputs, all checked before anything is written to the output folder.
     s["repo_root"], s["pins_file"] = fam.REPO_ROOT, fam.MANIFEST
@@ -145,7 +151,7 @@ def build(fam, args: dict) -> dict:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise BuildError("output is not a regular file")
         with os.fdopen(fd, "wb") as img:
-            img.truncate((layout.p2_start + layout.p2_sectors) * common.SECTOR)
+            img.truncate(layout.image_sectors * common.SECTOR)
             img.seek(0)
             img.write(mbr)
             img.seek(fam.LOADER_FIRST_SECTOR * common.SECTOR)
@@ -194,9 +200,15 @@ def layout_report(fam, layout) -> dict:
         "p1": {"type": hex(layout.p1_type), "start": layout.p1_start, "sectors": layout.p1_sectors, "fs": "FAT32",
                "label": common.FAT_LABEL, "sectors_per_cluster": common.FAT_SECTORS_PER_CLUSTER},
         "p2": {"type": hex(layout.p2_type), "start": layout.p2_start, "sectors": layout.p2_sectors, "fs": "ext4",
+               "fs_sectors": layout.p2_fs_sectors, "label": common.ROOT_LABEL,
                "features": common.EXT4_FEATURES, "block_size": common.EXT4_BLOCK_SIZE, "inodes": common.ROOT_INODES},
+        "p4": {"in_image": False, "type": hex(layout.p4_type), "start": layout.p4_start, "sectors": layout.p4_sectors,
+               "name": "SYSTEM-B", "made_by": "the image's MBR entry 4 only: no bytes in the image; never booted "
+                                              "until an install writes it and the boot control record names it"},
         "p3": {"in_image": False, "start": layout.p3_start, "fs": "FAT32", "label": P3_LABEL,
                "made_by": "the first boot: system/lib/paperplane/gamessetup.sh with ppgrow, to the end of the card"},
+        "image_sectors": layout.image_sectors,
+        "boot_control_sector": BOOT_CONTROL_SECTOR,
     }
 
 

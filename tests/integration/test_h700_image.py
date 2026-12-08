@@ -418,7 +418,7 @@ def read_image(path: str) -> dict:
     fat = {lower_folder(e["path"].lstrip("/")): b"".join(reader.read_file(e["first_cluster"], e["size"]))
            for e in reader.walk() if not e["dir"]}
     dirs = {e["path"].lstrip("/") for e in reader.walk() if e["dir"]}
-    p2 = bytearray(image[h700.LAYOUT.p2_start * SECTOR:(h700.LAYOUT.p2_start + h700.LAYOUT.p2_sectors) * SECTOR])
+    p2 = bytearray(image[h700.LAYOUT.p2_start * SECTOR:(h700.LAYOUT.p2_start + h700.LAYOUT.p2_fs_sectors) * SECTOR])
     fs = v4.Ext4(p2)
     return {"image": image, "fat": fat, "dirs": dirs, "p1": p1, "fs": fs, "tree": fs.walk()}
 
@@ -456,7 +456,7 @@ class BuiltImage(unittest.TestCase):
 
     def test_name_and_size(self):
         self.assertRegex(self.manifest["image"], r"^rgsp-h700test-ht-[0-9a-f]{8}\.img$")
-        self.assertEqual(len(self.image), (h700.LAYOUT.p2_start + h700.LAYOUT.p2_sectors) * SECTOR)
+        self.assertEqual(len(self.image), (h700.LAYOUT.p2_start + h700.LAYOUT.p2_fs_sectors) * SECTOR)
         with open(self.path + ".sha256") as fh:
             self.assertEqual(fh.read().split()[0], hashlib.sha256(self.image).hexdigest())
         manifest_path = self.path[:-len(".img")] + ".manifest.json"
@@ -471,20 +471,25 @@ class BuiltImage(unittest.TestCase):
         self.assertEqual((entries[0][0], entries[0][4]), (0, 0x0B), "p1 FAT32, not marked active")
         self.assertEqual(struct.unpack("<II", entries[0][8:16]), (32768, 524288))
         self.assertEqual((entries[1][0], entries[1][4]), (0, 0x83))
-        self.assertEqual(struct.unpack("<II", entries[1][8:16]), (557056, 1048576))   # 512 MiB
-        self.assertEqual(entries[2] + entries[3], bytes(32), "no GAMES in the image: the first boot makes it")
+        self.assertEqual(struct.unpack("<II", entries[1][8:16]), (557056, 2097152))   # SYSTEM-A, 1 GiB
+        self.assertEqual(entries[2], bytes(16), "no GAMES in the image: the first boot makes it")
+        self.assertEqual((entries[3][0], entries[3][4]), (0, 0x83))
+        self.assertEqual(struct.unpack("<II", entries[3][8:16]), (2654208, 2097152))  # SYSTEM-B, not in the image
+        self.assertEqual(self.image[8 * SECTOR:9 * SECTOR], bytes(SECTOR), "the boot control record: zero")
         self.assertEqual(mbr[440:444], bytes.fromhex(self.manifest["build_id"][3:])[:4])
 
     def test_partition_layout_is_every_devices(self):
-        """common.LAYOUT (the root 512 MiB, GAMES' start after it), passed as data, checked."""
+        """common.LAYOUT (SYSTEM-A and SYSTEM-B 1 GiB, the root's file system 512 MiB, GAMES' start after SYSTEM-B),
+        passed as data, checked."""
         self.assertIs(h700.LAYOUT, v4.LAYOUT)
         self.assertEqual(h700.LAYOUT.fields(), {"P1_START": 32768, "P1_SECTORS": 524288, "P2_START": 557056,
-                                                "P2_SECTORS": 1048576, "P3_START": 1605632, "P1_TYPE": 0x0B,
-                                                "P2_TYPE": 0x83})
+                                                "P2_SECTORS": 2097152, "P2_FS_SECTORS": 1048576,
+                                                "P4_START": 2654208, "P4_SECTORS": 2097152, "P3_START": 4751360,
+                                                "P1_TYPE": 0x0B, "P2_TYPE": 0x83, "P4_TYPE": 0x83})
         self.assertEqual(h700.LOADER_END_SECTOR, h700.LAYOUT.p1_start)
         h700.LAYOUT.check(h700.LOADER_END_SECTOR)
-        with self.assertRaisesRegex(v4.BuildError, "P3_START 1605633 is not a 4 MiB boundary"):
-            v4.Layout(32768, 524288, 557056, 1048576, 1605633).check(32768)
+        with self.assertRaisesRegex(v4.BuildError, "P3_START 4751361 is not a 4 MiB boundary"):
+            v4.Layout(32768, 524288, 557056, 2097152, 1048576, 2654208, 2097152, 4751361).check(32768)
 
     def test_loader_at_byte_8192(self):
         """The default loader (a kit card has no other), at sector 16, zeros after it up to p1."""
@@ -719,8 +724,8 @@ class BuiltImage(unittest.TestCase):
         self.assertIn("/usr/sbin/ppgrow", self.tree)
         layout = self.root_file("/etc/paperplane-games").decode()
         self.assertIn("P1_START=32768\n", layout)
-        self.assertIn("P2_SECTORS=1048576\n", layout)
-        self.assertIn("P3_START=1605632\n", layout)
+        self.assertIn("P2_SECTORS=2097152\nP4_START=2654208\nP4_SECTORS=2097152\n", layout)
+        self.assertIn("P3_START=4751360\n", layout)
         self.assertIn("/usr/share/paperplane/games/Roms/GBA", self.tree)
         self.assertEqual(self.root_file("/usr/share/paperplane/games/README.txt").decode(),
                          root_lib.games_readme_text(True, "RG SP"))
@@ -1165,7 +1170,8 @@ class DefaultImage(unittest.TestCase):
         self.assertEqual(mbr[:440], common.MBR_MARKER.ljust(440, b"\0"))
         self.assertEqual(mbr[510:512], b"\x55\xaa")
         entries = [struct.unpack_from("<B3xB3xII", mbr, 446 + 16 * i) for i in range(4)]
-        self.assertEqual(entries, [(0, 0x0B, 32768, 524288), (0, 0x83, 557056, 1048576), (0, 0, 0, 0), (0, 0, 0, 0)])
+        self.assertEqual(entries, [(0, 0x0B, 32768, 524288), (0, 0x83, 557056, 2097152), (0, 0, 0, 0),
+                                   (0, 0x83, 2654208, 2097152)])
         self.assertEqual(mbr[440:444], bytes.fromhex(self.manifest["build_id"][3:]))
 
     def test_one_entry_no_sequence_no_readme(self):

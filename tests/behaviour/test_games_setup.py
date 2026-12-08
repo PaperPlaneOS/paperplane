@@ -38,7 +38,10 @@ CUTS = ("cut_games_check", "cut_ppgrow_create-zeroed", "cut_ppgrow_create-mbr", 
         "cut_games_finish")
 REFUSALS = {
     "refuse_p2_changed": "p1_p2_not_as_built",
-    "refuse_p4_present": "p4_present",
+    "refuse_p4_missing": "p4_not_as_built",
+    "refuse_p4_other": "p4_not_as_built",
+    "refuse_p4_moved": "p4_not_as_built",
+    "refuse_p3_in_p4": "bad_p3_start",
     "refuse_too_small": "card_too_small",
     "refuse_user_p3_even": None,  # even size: the check never runs the setup
     "refuse_user_p3_odd": "is not this setup's (p3=other)",
@@ -141,9 +144,9 @@ class GamesSetup(unittest.TestCase):
         final = self.final(case)
         parts = table(read(self.path(case, look, "table")))
         self.assertEqual(parts[1], (32768, 524288, "b"), case)
-        self.assertEqual(parts[2], (557056, 1048576, "83"), case)
-        self.assertEqual(parts[3], (1605632, final, "c"), case)
-        self.assertNotIn(4, parts)
+        self.assertEqual(parts[2], (557056, 2097152, "83"), case)
+        self.assertEqual(parts[3], (4751360, final, "c"), case)
+        self.assertEqual(parts[4], (2654208, 2097152, "83"), "SYSTEM-B kept")
         self.assertEqual(final % 2, 0)
         self.assertEqual(read(self.path(case, look, "fsck_rc")).strip(), "0",
                          read(self.path(case, look, "fsck"), ""))
@@ -151,9 +154,9 @@ class GamesSetup(unittest.TestCase):
         self.assertEqual(read(self.path(case, look, "statfs")).split()[0], "32768")
         fsck = read(self.path(case, look, "fsck"))
         self.assertIn(f"{final} sectors total", fsck)
-        self.assertIn("1605632 hidden sectors", fsck)
+        self.assertIn("4751360 hidden sectors", fsck)
         m = re.search(r"Data area starts at byte (\d+)", fsck)
-        self.assertEqual((1605632 * 512 + int(m.group(1))) % (4 * 1024 * 1024), 0, "data area on 4 MiB")
+        self.assertEqual((4751360 * 512 + int(m.group(1))) % (4 * 1024 * 1024), 0, "data area on 4 MiB")
 
     def assert_skeleton(self, case, look):
         self.assertEqual(read(self.path(case, look, "listing")), self.skel_listing, case)
@@ -170,7 +173,7 @@ class GamesSetup(unittest.TestCase):
                 self.assert_done_card(case, "after1")
                 self.assert_skeleton(case, "after1")
                 disk = int(read(self.path(case, "after1", "disk_sectors")))
-                self.assertEqual(self.final(case), disk // 2048 * 2048 - 1605632 - 2048)
+                self.assertEqual(self.final(case), disk // 2048 * 2048 - 4751360 - 2048)
                 self.assertIn("sectors_per_cluster=64", log)
                 self.assertIn("pp_games: done in", read(self.path(case, "boot1", "kmsg")))
 
@@ -194,14 +197,15 @@ class GamesSetup(unittest.TestCase):
                 self.assertEqual(read(self.path(case, "boot1", "rc")).strip(), "0", "boot.sh goes on")
                 parts = table(read(self.path(case, "after1", "table")))
                 self.assertEqual(parts[1], (32768, 524288, "b"))
-                self.assertEqual(parts[2], (557056, 1048576, "83"))
+                self.assertEqual(parts[2], (557056, 2097152, "83"))
+                self.assertEqual(parts[4], (2654208, 2097152, "83"))
                 final = self.final(case)
                 if case in ("cut_games_check", "cut_ppgrow_create-zeroed"):
                     self.assertNotIn(3, parts)
                 elif case in ("cut_ppgrow_finish-mbr", "cut_games_finish"):
-                    self.assertEqual(parts[3], (1605632, final, "c"))
+                    self.assertEqual(parts[3], (4751360, final, "c"))
                 else:
-                    self.assertEqual(parts[3], (1605632, final + 2047, "da"), "unfinished marker")
+                    self.assertEqual(parts[3], (4751360, final + 2047, "da"), "unfinished marker")
                 if case in ("cut_ppgrow_finish-mbr", "cut_games_finish"):
                     self.assertTrue(os.path.exists(self.path(case, "boot2", "nolog")))
                 else:

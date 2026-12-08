@@ -39,37 +39,60 @@ SECTOR = 512
 
 @dataclasses.dataclass(frozen=True)
 class Layout:
-    """The card's partition layout, in 512-byte sectors: BOOT (p1, FAT32), the root (p2, ext4), and where the first boot
-    puts GAMES (p3, gamessetup.sh). Data, passed by each family (its LAYOUT) into pipeline.build and the writers here
-    (build_mbr, build_ext4, games_layout_text, stage_games_setup); nothing changes it at run time."""
+    """The card's partition layout, in 512-byte sectors: BOOT (p1, FAT32), SYSTEM-A (p2, the root's ext4 at its start,
+    p2_fs_sectors long), SYSTEM-B (MBR entry 4, p4: an entry only, no bytes in the image; an install writes it and
+    the boot control record names it), and where the first boot puts GAMES (p3, gamessetup.sh). The image file ends
+    where SYSTEM-A's file system ends. Data, passed by each family (its LAYOUT) into pipeline.build and the writers
+    here (build_mbr, build_ext4, games_layout_text, stage_games_setup); nothing changes it at run time."""
     p1_start: int
     p1_sectors: int
     p2_start: int
     p2_sectors: int
+    p2_fs_sectors: int
+    p4_start: int
+    p4_sectors: int
     p3_start: int
     p1_type: int = 0x0B  # same as ArkOS4Clone
     p2_type: int = 0x83
+    p4_type: int = 0x83
 
     def check(self, loader_end: int) -> None:
-        """p1 starts where the loader range ends, the partitions follow each other, and GAMES starts at a 4 MiB
-        boundary after the root (gamessetup.sh and ppgrow take the layout from /etc/paperplane-games)."""
+        """p1 starts where the loader range ends, the partitions follow each other (p1, p2, p4, p3), SYSTEM-A's file
+        system fits its partition, SYSTEM-B is SYSTEM-A's size, and GAMES starts at a 4 MiB boundary after SYSTEM-B
+        (gamessetup.sh and ppgrow take the layout from /etc/paperplane-games)."""
         if self.p1_start != loader_end:
             raise BuildError(f"p1 starts at {self.p1_start}, not where the loader range ends ({loader_end})")
         if self.p2_start < self.p1_start + self.p1_sectors:
             raise BuildError("p2 starts inside p1")
-        if self.p3_start % (4 << 20 >> 9) or self.p3_start < self.p2_start + self.p2_sectors:
-            raise BuildError(f"P3_START {self.p3_start} is not a 4 MiB boundary after the root")
+        if not 0 < self.p2_fs_sectors <= self.p2_sectors:
+            raise BuildError(f"SYSTEM-A's file system ({self.p2_fs_sectors} sectors) does not fit p2 "
+                             f"({self.p2_sectors})")
+        if self.p4_start < self.p2_start + self.p2_sectors or self.p4_sectors != self.p2_sectors:
+            raise BuildError("SYSTEM-B (entry 4) must follow SYSTEM-A, with its size")
+        if self.p3_start % (4 << 20 >> 9) or self.p3_start < self.p4_start + self.p4_sectors:
+            raise BuildError(f"P3_START {self.p3_start} is not a 4 MiB boundary after SYSTEM-B")
+
+    @property
+    def image_sectors(self) -> int:
+        """The image file's length: up to the end of SYSTEM-A's file system."""
+        return self.p2_start + self.p2_fs_sectors
 
     def fields(self) -> dict:
         """The layout under the names /etc/paperplane-games and the manifests use (P1_START, ...)."""
         return {"P1_START": self.p1_start, "P1_SECTORS": self.p1_sectors, "P2_START": self.p2_start,
-                "P2_SECTORS": self.p2_sectors, "P3_START": self.p3_start, "P1_TYPE": self.p1_type,
-                "P2_TYPE": self.p2_type}
+                "P2_SECTORS": self.p2_sectors, "P2_FS_SECTORS": self.p2_fs_sectors, "P4_START": self.p4_start,
+                "P4_SECTORS": self.p4_sectors, "P3_START": self.p3_start, "P1_TYPE": self.p1_type,
+                "P2_TYPE": self.p2_type, "P4_TYPE": self.p4_type}
 
 
-# PaperPlane's layout on every device. The root: 512 MiB, for the Ports userland; GAMES at the first 4 MiB boundary
-# after it, to the end of the card (gamessetup.sh, with ppgrow from the build cache, packages/ppgrow).
-LAYOUT = Layout(p1_start=32768, p1_sectors=524288, p2_start=557056, p2_sectors=1048576, p3_start=1605632)
+# PaperPlane's layout on every device. SYSTEM-A and SYSTEM-B: 1 GiB each, the two system partitions an update
+# alternates between; SYSTEM-A's root file system is 512 MiB at its start (the image stays that size: a later release
+# can ship a larger one, up to the partition, by an update). GAMES at the first 4 MiB boundary after SYSTEM-B, to the
+# end of the card (gamessetup.sh, with ppgrow from the build cache, packages/ppgrow).
+LAYOUT = Layout(p1_start=32768, p1_sectors=524288, p2_start=557056, p2_sectors=2097152, p2_fs_sectors=1048576,
+                p4_start=2654208, p4_sectors=2097152, p3_start=4751360)
+# The root file system's label: the system partition it is built for.
+ROOT_LABEL = "SYSTEM-A"
 FAT_SECTORS_PER_CLUSTER = 4  # 8 would leave under 65525 clusters, too few for FAT32
 FAT_LABEL = "BOOT"
 # What the first boot copies to GAMES, and the layout it checks the card against.
@@ -521,8 +544,11 @@ def build_mbr(signature: int, layout: Layout = LAYOUT) -> bytes:
     mbr = bytearray(SECTOR)
     mbr[:len(MBR_MARKER)] = MBR_MARKER
     mbr[440:444] = struct.pack("<I", signature)
-    for index, (ptype, start, count) in enumerate(
-            ((layout.p1_type, layout.p1_start, layout.p1_sectors), (layout.p2_type, layout.p2_start, layout.p2_sectors))):
+    # Entries 1, 2 and 4; entry 3 (GAMES) is added by the first boot (ppgrow).
+    for index, (ptype, start, count) in (
+            (0, (layout.p1_type, layout.p1_start, layout.p1_sectors)),
+            (1, (layout.p2_type, layout.p2_start, layout.p2_sectors)),
+            (3, (layout.p4_type, layout.p4_start, layout.p4_sectors))):
         at = 446 + 16 * index
         mbr[at] = 0  # not marked active, same as ArkOS4Clone
         mbr[at + 1:at + 4] = chs(start)
@@ -1224,9 +1250,10 @@ def finish_stage(stage: str) -> None:
 def games_layout_text(layout: Layout = LAYOUT) -> str:
     """/etc/paperplane-games: the layout gamessetup.sh checks the card against before it adds p3."""
     return ("# Written by tools/build_image.py: the card as this image makes it, in 512-byte\n"
-            "# sectors. gamessetup.sh adds GAMES at P3_START on the first boot.\n"
+            "# sectors (P4: SYSTEM-B, MBR entry 4). gamessetup.sh adds GAMES at P3_START on the first boot.\n"
             f"P1_START={layout.p1_start}\nP1_SECTORS={layout.p1_sectors}\nP2_START={layout.p2_start}\n"
-            f"P2_SECTORS={layout.p2_sectors}\nP3_START={layout.p3_start}\n")
+            f"P2_SECTORS={layout.p2_sectors}\nP4_START={layout.p4_start}\nP4_SECTORS={layout.p4_sectors}\n"
+            f"P3_START={layout.p3_start}\n")
 
 
 def check_game_dirs(dirs) -> list:
@@ -1827,7 +1854,7 @@ ROOT_INODE_SIZE = 256
 
 
 def build_ext4(path: str, stage: str, config_file: str, mke2fs: str, *, sectors: int, inodes: int = ROOT_INODES,
-               inode_size: int = ROOT_INODE_SIZE) -> dict:
+               inode_size: int = ROOT_INODE_SIZE, label: str = ROOT_LABEL) -> dict:
     """The root's ext4 file system of sectors 512-byte sectors from the staged root: PaperPlane's mke2fs settings,
     features, UUID, hash seed and fixed time, with inodes inodes of inode_size bytes, then the inodes normalized
     (normalize_ext4_inodes). One writer for every family (frozen-rule audit #2)."""
@@ -1836,7 +1863,7 @@ def build_ext4(path: str, stage: str, config_file: str, mke2fs: str, *, sectors:
     env = dict(os.environ, E2FSPROGS_FAKE_TIME=str(FIXED_EPOCH), MKE2FS_CONFIG=config_file)
     subprocess.run(
         [mke2fs, "-q", "-t", "ext4", "-b", str(EXT4_BLOCK_SIZE), "-I", str(inode_size), "-m", "0",
-         "-L", "rootfs", "-U", FS_UUID, "-N", str(inodes),
+         "-L", label, "-U", FS_UUID, "-N", str(inodes),
          "-E", f"hash_seed={FS_UUID},lazy_itable_init=0,root_owner=0:0",
          "-O", EXT4_FEATURES, "-d", stage, "-F", path,
          str(sectors * SECTOR // EXT4_BLOCK_SIZE)],

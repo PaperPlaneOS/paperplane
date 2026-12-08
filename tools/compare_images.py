@@ -145,7 +145,9 @@ def read_image(path: str) -> dict:
         parts = []
         for p in table.get("partitions", []):
             start, length = p["start_lba"] * SECTOR, p["sectors"] * SECTOR
-            fs = ii.probe_filesystem(img, start) or {}
+            # An entry whose partition starts at or past the image end has no bytes in the image (PaperPlane's
+            # SYSTEM-B): compared by its table entry only.
+            fs = (ii.probe_filesystem(img, start) or {}) if start < img.size else {"type": "not-in-image"}
             kind = fs.get("type", "unknown")
             item = {"number": p["number"], "type_id": p["type_id"], "start": p["start_lba"],
                     "sectors": p["sectors"], "fs": kind}
@@ -159,7 +161,8 @@ def read_image(path: str) -> dict:
                 item["sha256"] = range_sha256(img, start, start + length)
             parts.append(item)
         first = min([p["start"] for p in parts], default=1)
-        last_end = max([p["start"] + p["sectors"] for p in parts], default=1)
+        # A partition may run past the image end (a file system smaller than its partition, or an entry only).
+        last_end = max([min(p["start"] + p["sectors"], img.size // SECTOR) for p in parts], default=1)
         return {"path": path, "size": img.size, "mbr": mbr, "partitions": parts, "first_start": first,
                 "last_end": last_end, "img": img}
     except BaseException:

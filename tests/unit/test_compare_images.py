@@ -56,10 +56,11 @@ def tools():
 TOOLS = tools()
 
 
-def mbr(signature, p2_sectors=P2_N):
+def mbr(signature, p2_sectors=P2_N, p4=None):
     out = bytearray(SECTOR)
     out[440:444] = struct.pack("<I", signature)
-    for i, (ptype, start, count) in enumerate(((0x0B, P1, P1_N), (0x83, P2, p2_sectors), (0x0C, P3, P3_N))):
+    for i, (ptype, start, count) in enumerate(((0x0B, P1, P1_N), (0x83, P2, p2_sectors), (0x0C, P3, P3_N))
+                                              + ((p4,) if p4 else ())):
         at = 446 + 16 * i
         out[at + 4] = ptype
         out[at + 8:at + 16] = struct.pack("<II", start, count)
@@ -152,7 +153,7 @@ def make_image(path, spec):
     make_fat(os.path.join(base, "p3"), P3_N, spec["games"], "GAMES")
     with open(path, "wb") as fh:
         fh.truncate((P3 + P3_N) * SECTOR)
-        fh.write(mbr(spec["signature"], spec["p2_sectors"]))
+        fh.write(mbr(spec["signature"], spec["p2_sectors"], spec.get("p4")))
         fh.seek(LOADER[0] * SECTOR)
         fh.write(spec["loader"])
         for name, at in (("p1", P1), ("p2", P2), ("p3", P3)):
@@ -227,6 +228,21 @@ class SmallImages(unittest.TestCase):
         self.assertRegex(r.stdout, r"p2 ext4 rootfs: \d+ -> \d+ paths, equal\n")
         self.assertIn("p3 fat12 GAMES: 1 -> 1 paths, equal\n", r.stdout)
         self.assertIn("result: identical\n", r.stdout)
+
+    def test_an_entry_past_the_image_end_is_compared_by_its_entry(self):
+        # PaperPlane's SYSTEM-B: an MBR entry 4 whose sectors are not in the image file.
+        p4 = (0x83, P3 + P3_N, 16384)
+        old, new = self.image("p4-old", p4=p4), self.image("p4-new", p4=p4)
+        r = self.run_tool(old, new)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("p4 not-in-image: equal (whole partition)\n", r.stdout)
+        self.assertIn("result: identical\n", r.stdout)
+        report = json.loads(self.run_tool(old, new, "--json").stdout)
+        self.assertEqual(report["after_last_partition"]["bytes"], [0, 0])
+        moved = self.image("p4-moved", p4=(0x83, P3 + P3_N + 8192, 16384))
+        r = self.run_tool(old, moved)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("partition table: DIFFERS", r.stdout)
 
     def test_a_stage_that_changes_one_file(self):
         new = self.image("stage", signature=0x55667788,

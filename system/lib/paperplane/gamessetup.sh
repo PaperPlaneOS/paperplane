@@ -1,6 +1,6 @@
 #!/bin/sh
-# GAMES on the first boot. The image has only BOOT and the root; this adds
-# p3 from the first 4 MiB boundary after the root to the end of the card, formats it FAT32
+# GAMES on the first boot. The image has BOOT, SYSTEM-A and the SYSTEM-B entry (p4); this adds
+# p3 from the first 4 MiB boundary after SYSTEM-B to the end of the card, formats it FAT32
 # "GAMES" and copies the skeleton (README.txt and the frontend's folders) from the root.
 #
 # boot.sh runs this only when its one-read check says so: no p3 (setup), or a p3 of odd size
@@ -78,17 +78,17 @@ word() {
 
 read_layout() {
     local key value
-    P1_START= P1_SECTORS= P2_START= P2_SECTORS= P3_START=
+    P1_START= P1_SECTORS= P2_START= P2_SECTORS= P4_START= P4_SECTORS= P3_START=
     [ -r "$LAYOUT_FILE" ] || refuse "no layout file $LAYOUT_FILE"
     while IFS='=' read -r key value; do
         case $key in
-            P1_START|P1_SECTORS|P2_START|P2_SECTORS|P3_START)
+            P1_START|P1_SECTORS|P2_START|P2_SECTORS|P4_START|P4_SECTORS|P3_START)
                 is_uint "$value" || refuse "bad $key in $LAYOUT_FILE"
                 eval "$key=\$value"
                 ;;
         esac
     done <"$LAYOUT_FILE"
-    for key in "$P1_START" "$P1_SECTORS" "$P2_START" "$P2_SECTORS" "$P3_START"; do
+    for key in "$P1_START" "$P1_SECTORS" "$P2_START" "$P2_SECTORS" "$P4_START" "$P4_SECTORS" "$P3_START"; do
         is_uint "$key" || refuse "incomplete $LAYOUT_FILE"
     done
 }
@@ -114,7 +114,8 @@ wait_for_node() {
 }
 
 ppgrow_layout() {
-    "$PPGROW" "$1" "$DISK" "$P1_START" "$P1_SECTORS" "$P2_START" "$P2_SECTORS" "$P3_START"
+    "$PPGROW" "$1" "$DISK" "$P1_START" "$P1_SECTORS" "$P2_START" "$P2_SECTORS" "$P4_START" "$P4_SECTORS" \
+        "$P3_START"
 }
 
 mount_p3() {

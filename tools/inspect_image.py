@@ -1257,10 +1257,16 @@ def check_geometry(partitions: List[Dict[str, Any]], img: Image, sector_size: in
         end = (part["start_lba"] + part["sectors"]) * sector_size
         part["end_lba_inclusive"] = part["start_lba"] + part["sectors"] - 1
         part["bytes"] = part["sectors"] * sector_size
-        if end > img.size:
+        if part["start_lba"] * sector_size >= img.size:
+            # An entry only: the image holds none of its bytes (a partition the card's own data fills later).
+            part["in_image"] = False
+            notes.append(f"Partition {part['number']} starts at byte {part['start_lba'] * sector_size}, at or past "
+                         f"the image end at {img.size}: an entry only, not in the image.")
+        elif end > img.size:
             part["extends_past_image_end"] = True
             notes.append(f"Partition {part['number']} ends at byte {end}, past the "
-                         f"image end at {img.size}: truncated image or wrong sector size.")
+                         f"image end at {img.size}: truncated image, wrong sector size, or a file system "
+                         "smaller than its partition (see its file system's size).")
     for left, right in zip(ordered, ordered[1:]):
         if left["start_lba"] + left["sectors"] > right["start_lba"]:
             notes.append(f"Partitions {left['number']} and {right['number']} overlap.")
@@ -1349,11 +1355,14 @@ def inspect(image_path: str, args) -> Dict[str, Any]:
         limit = args.max_scan_mb * 1024 * 1024
         for part in partitions:
             offset = part["start_lba"] * sector_size
-            if _is_extended(part):
+            if _is_extended(part) or part.get("in_image") is False:
                 part["filesystem"] = None
                 continue
             fs = guarded(f"partition {part['number']} filesystem", probe_filesystem, img, offset)
             part["filesystem"] = fs
+            if fs and part.get("extends_past_image_end") and isinstance(fs.get("size_bytes"), int):
+                # A file system smaller than its partition: whole in the image when it ends by the image end.
+                part["filesystem_in_image"] = offset + fs["size_bytes"] <= img.size
             if fs is None:
                 undetermined.append(f"Partition {part['number']}: no recognised filesystem magic "
                                     f"at LBA {part['start_lba']}.")

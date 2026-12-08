@@ -103,7 +103,7 @@ class ImageCase(unittest.TestCase):
             cls.image = fh.read(LAYOUT.p3_start * SECTOR)
         p1 = cls.image[LAYOUT.p1_start * SECTOR:(LAYOUT.p1_start + LAYOUT.p1_sectors) * SECTOR]
         cls.p1 = p1
-        cls.p2 = cls.image[LAYOUT.p2_start * SECTOR:(LAYOUT.p2_start + LAYOUT.p2_sectors) * SECTOR]
+        cls.p2 = cls.image[LAYOUT.p2_start * SECTOR:(LAYOUT.p2_start + LAYOUT.p2_fs_sectors) * SECTOR]
         img = inspector.Image(cls.path)
         notes = []
         bpb = inspector.parse_bpb(p1[:SECTOR])
@@ -174,23 +174,40 @@ class Layout(ImageCase):
         parts = self.partitions()
         self.assertEqual(self.image[510:512], b"\x55\xaa")
         self.assertEqual(parts[0], (0, 0x0B, 32768, 524288))
-        self.assertEqual(parts[1], (0, 0x83, 557056, 1048576))
+        self.assertEqual(parts[1], (0, 0x83, 557056, 2097152), "SYSTEM-A, 1 GiB")
         self.assertEqual(parts[2], (0, 0, 0, 0), "GAMES is made on the first boot")
-        self.assertEqual(parts[3], (0, 0, 0, 0))
+        self.assertEqual(parts[3], (0, 0x83, 2654208, 2097152), "SYSTEM-B, 1 GiB, no bytes in the image")
 
     def test_partitions_do_not_overlap_and_fit(self):
         p1_end = 32768 + 524288
-        p2_end = 557056 + 1048576
+        p2_end = 557056 + 2097152
+        fs_end = 557056 + 1048576
         self.assertLessEqual(p1_end, 557056)
-        self.assertEqual(p2_end, 1605632)
-        self.assertEqual(p2_end, LAYOUT.p3_start, "GAMES starts where the image ends")
-        self.assertEqual(p2_end * SECTOR, os.path.getsize(self.path))
-        self.assertEqual(p2_end * SECTOR, self.manifest["image_bytes"])
+        self.assertEqual(p2_end, 2654208, "SYSTEM-B follows SYSTEM-A")
+        self.assertEqual(2654208 + 2097152, LAYOUT.p3_start, "GAMES starts where SYSTEM-B ends")
+        self.assertEqual(LAYOUT.p3_start, 4751360)
+        # The image ends where SYSTEM-A's file system ends.
+        self.assertEqual(fs_end * SECTOR, os.path.getsize(self.path))
+        self.assertEqual(fs_end * SECTOR, self.manifest["image_bytes"])
         self.assertEqual(self.manifest["image_bytes"], 822083584)
+        lay = self.manifest["layout"]
+        self.assertEqual((lay["p2"]["sectors"], lay["p2"]["fs_sectors"], lay["p2"]["label"]),
+                         (2097152, 1048576, "SYSTEM-A"))
+        self.assertEqual((lay["p4"]["in_image"], lay["p4"]["start"], lay["p4"]["sectors"], lay["p4"]["type"]),
+                         (False, 2654208, 2097152, "0x83"))
+        self.assertEqual((lay["image_sectors"], lay["boot_control_sector"]), (1605632, 8))
+
+    def test_root_file_system_is_512_mib_labelled_system_a(self):
+        sb = self.p2[1024:2048]
+        blocks, = struct.unpack_from("<I", sb, 4)
+        log_block, = struct.unpack_from("<I", sb, 24)
+        self.assertEqual(blocks * (1024 << log_block), 1048576 * SECTOR)
+        self.assertEqual(sb[120:136].rstrip(b"\0"), b"SYSTEM-A")
 
     def test_mbr_is_fresh_and_sectors_before_the_loader_are_empty(self):
         self.assertEqual(self.image[:440], common.MBR_MARKER.ljust(440, b"\0"), "the marker, no boot code")
         self.assertEqual(self.image[SECTOR:64 * SECTOR], bytes(63 * SECTOR))
+        self.assertEqual(self.image[8 * SECTOR:9 * SECTOR], bytes(SECTOR), "the boot control record: zero")
 
     def test_loader_bytes_are_the_pinned_range(self):
         # ArkOS4Clone 20261008's sectors 64-32767 with the BL31-only trust image, the device's U-Boot variant in its
@@ -265,7 +282,8 @@ class GamesSetup(ImageCase):
         self.assertEqual(text, common.games_layout_text(LAYOUT))
         values = dict(line.split("=") for line in text.splitlines() if not line.startswith("#"))
         self.assertEqual(values, {"P1_START": "32768", "P1_SECTORS": "524288", "P2_START": "557056",
-                                  "P2_SECTORS": "1048576", "P3_START": "1605632"})
+                                  "P2_SECTORS": "2097152", "P4_START": "2654208", "P4_SECTORS": "2097152",
+                                  "P3_START": "4751360"})
 
     def test_setup_script_is_on_the_root(self):
         self.assertEqual(self.fs.inode(self.tree["/lib/paperplane/gamessetup.sh"])["mode"] & 0o777, 0o755)
@@ -288,7 +306,7 @@ class GamesSetup(ImageCase):
     def test_manifest_says_where_games_comes_from(self):
         p3 = self.manifest["layout"]["p3"]
         self.assertFalse(p3["in_image"])
-        self.assertEqual(p3["start"], 1605632)
+        self.assertEqual(p3["start"], 4751360)
         self.assertEqual(self.manifest["games_setup"]["dirs"], [])
 
 
@@ -502,7 +520,7 @@ class Ext4Root(ImageCase):
         self.assertEqual(self.fs.state, 1, "cleanly unmounted")
         self.assertEqual(self.fs.rev_level, 1)
         self.assertEqual(self.fs.block_size, 4096)
-        self.assertEqual(self.fs.label, "rootfs")
+        self.assertEqual(self.fs.label, "SYSTEM-A")
         self.assertLessEqual(self.fs.blocks_count * self.fs.block_size, len(self.p2))
 
     def test_room_to_spare(self):
@@ -987,7 +1005,7 @@ class FrontendRehearsal(unittest.TestCase):
             cls.manifest = builder.build(out, os.path.join(cls.tmp.name, "work"), frontend, testlog="off")
         with open(os.path.join(out, cls.manifest["image"]), "rb") as fh:
             image = fh.read(LAYOUT.p3_start * SECTOR)
-        cls.fs = common.Ext4(image[LAYOUT.p2_start * SECTOR:(LAYOUT.p2_start + LAYOUT.p2_sectors) * SECTOR])
+        cls.fs = common.Ext4(image[LAYOUT.p2_start * SECTOR:(LAYOUT.p2_start + LAYOUT.p2_fs_sectors) * SECTOR])
         cls.tree = cls.fs.walk()
         p1 = image[LAYOUT.p1_start * SECTOR:(LAYOUT.p1_start + LAYOUT.p1_sectors) * SECTOR]
         img = inspector.Image(os.path.join(out, cls.manifest["image"]))

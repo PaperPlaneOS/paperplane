@@ -10,7 +10,11 @@
 # Only this script's own loop devices are ever detached.
 set -u
 BB=/x/bb
-P3_START=1605632
+P3_START=4751360
+# The image's table: p1 BOOT, p2 SYSTEM-A, entry 3 empty, entry 4 SYSTEM-B (sfdisk takes each line's entry
+# number from the end of its name).
+P12="x1 : start=32768,size=524288,type=b\nx2 : start=557056,size=2097152,type=83\n"
+P4="x4 : start=2654208,size=2097152,type=83\n"
 MNT=/x/look
 mkdir -p "$BB" /x/lib /x/cards "$MNT"
 cp /in/busybox "$BB/busybox"; chmod 755 "$BB/busybox"
@@ -32,12 +36,11 @@ attach() {
     LN=${LOOP#/dev/}
 }
 
-# new_card FILE GiB: an empty card with the image's MBR (p1 BOOT 0x0B, p2 root 0x83).
+# new_card FILE GiB: an empty card with the image's MBR (p1 BOOT 0x0B, p2 SYSTEM-A 0x83, entry 4 SYSTEM-B 0x83).
 new_card() {
     rm -f "$1"
     truncate -s "$2" "$1"
-    printf 'label: dos\nlabel-id: 0x5050abcd\nstart=32768,size=524288,type=b\nstart=557056,size=1048576,type=83\n' \
-        | sfdisk -q --no-reread "$1"
+    printf "label: dos\nlabel-id: 0x5050abcd\n$P12$P4" | sfdisk -q --no-reread "$1"
 }
 
 # boot CARD [ENV=VALUE...]: one boot's check (and setup, if it runs). BOOT_RC.
@@ -118,7 +121,7 @@ finals() {
 
 # set_p3 CARD TYPE SECTORS: an MBR p3 written the way a computer's tool would.
 set_p3() {
-    printf 'label: dos\nlabel-id: 0x5050abcd\nstart=32768,size=524288,type=b\nstart=557056,size=1048576,type=83\nstart=%s,size=%s,type=%s\n' \
+    printf "label: dos\nlabel-id: 0x5050abcd\n${P12}x3 : start=%s,size=%s,type=%s\n$P4" \
         "$P3_START" "$3" "$2" | sfdisk -q --no-reread "$1"
 }
 
@@ -194,17 +197,24 @@ case_refuse() {
     local o=/out/$1 c=/x/cards/$1.img size=8G
     mkdir -p "$o"
     case $1 in
-        refuse_too_small) size=1500M ;;
+        refuse_too_small) size=3G ;;
     esac
     new_card "$c" "$size"
     finals "$c"
     case $1 in
         refuse_p2_changed)
-            printf 'label: dos\nlabel-id: 0x5050abcd\nstart=32768,size=524288,type=b\nstart=557056,size=1050624,type=83\n' \
+            printf "label: dos\nlabel-id: 0x5050abcd\nx1 : start=32768,size=524288,type=b\nx2 : start=557056,size=2095104,type=83\n$P4" \
                 | sfdisk -q --no-reread "$c" ;;
-        refuse_p4_present)
-            printf 'label: dos\nlabel-id: 0x5050abcd\nstart=32768,size=524288,type=b\nstart=557056,size=1048576,type=83\n,0\nstart=16000000,size=2048,type=83\n' \
+        refuse_p4_missing)   # the card of an image from before SYSTEM-B: no entry 4
+            printf "label: dos\nlabel-id: 0x5050abcd\n$P12" | sfdisk -q --no-reread "$c" ;;
+        refuse_p4_other)
+            printf "label: dos\nlabel-id: 0x5050abcd\n${P12}x4 : start=2654208,size=2097152,type=c\n" \
                 | sfdisk -q --no-reread "$c" ;;
+        refuse_p4_moved)
+            printf "label: dos\nlabel-id: 0x5050abcd\n${P12}x4 : start=16000000,size=2048,type=83\n" \
+                | sfdisk -q --no-reread "$c" ;;
+        refuse_p3_in_p4)     # a layout file whose GAMES would start inside SYSTEM-B
+            sed 's/^P3_START=.*/P3_START=4743168/' /in/layout >/x/layout-p3-in-p4 ;;
         refuse_user_p3_even) set_p3 "$c" c "$FINAL" ;;
         refuse_user_p3_odd) set_p3 "$c" c "$SETUP" ;;
         refuse_da_wrong_size) set_p3 "$c" da $(( SETUP - 2 )) ;;
@@ -216,10 +226,12 @@ case_refuse() {
         refuse_no_layout) ;;
     esac
     look "$c" "$o/before"
-    if [ "$1" = refuse_no_layout ]; then LAYOUT=/x/none boot "$c"; else boot "$c"; fi
+    case $1 in refuse_no_layout) LAYOUT=/x/none ;; refuse_p3_in_p4) LAYOUT=/x/layout-p3-in-p4 ;; *) LAYOUT= ;; esac
+    boot "$c"
     record_boot "$o" boot1
-    if [ "$1" = refuse_no_layout ]; then LAYOUT=/x/none boot "$c"; else boot "$c"; fi
+    boot "$c"
     record_boot "$o" boot2
+    LAYOUT=
     look "$c" "$o/after"
     rm -f "$c"
 }

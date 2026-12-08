@@ -455,11 +455,11 @@ def stage_root(*, applets, bb_boot, bt_in, device_facts, firmware, frontend, fro
 
 
 def make_ext4(*, config_file, layout, mke2fs, p2_path, stage, **_):
-    """The root's ext4 file system (common.build_ext4: the layout's p2, common.ROOT_INODES), with the root's room
-    checked before and after."""
-    room = games_lib.check_root_room(stage, layout.p2_sectors, common.ROOT_INODES)
+    """The root's ext4 file system (common.build_ext4: the layout's p2_fs_sectors at the start of SYSTEM-A,
+    common.ROOT_INODES, labelled common.ROOT_LABEL), with the root's room checked before and after."""
+    room = games_lib.check_root_room(stage, layout.p2_fs_sectors, common.ROOT_INODES)
     try:
-        ext4_info = common.build_ext4(p2_path, stage, config_file, mke2fs, sectors=layout.p2_sectors,
+        ext4_info = common.build_ext4(p2_path, stage, config_file, mke2fs, sectors=layout.p2_fs_sectors,
                                       inodes=common.ROOT_INODES, inode_size=common.ROOT_INODE_SIZE)
     except subprocess.CalledProcessError as exc:
         raise BuildError(f"mke2fs failed ({exc.returncode}) on a root estimated at {room['blocks_needed_estimate']} "

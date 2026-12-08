@@ -1,8 +1,9 @@
 /* ppgrow: makes the GAMES partition on the first boot (system/lib/paperplane/gamessetup.sh).
  * PaperPlane, GPL-2.0-only (see LICENSE). Written here; no code taken from elsewhere.
  *
- * The image has two partitions, BOOT and the root. The first boot adds p3 after the root, to
- * the end of the card, and formats it FAT32 "GAMES". The MBR entry is the setup's marker:
+ * The image has BOOT (p1), SYSTEM-A (p2) and SYSTEM-B (p4, an MBR entry whose sectors the image
+ * does not write). The first boot adds p3 after SYSTEM-B, to the end of the card, and formats it
+ * FAT32 "GAMES". The MBR entry is the setup's marker:
  *
  *   unfinished: type 0xDA (non-FS data), SETUP sectors (odd)
  *   finished:   type 0x0C (FAT32 LBA),   FINAL sectors (even)
@@ -11,10 +12,12 @@
  * FINAL = END - P3START - 2048. The FAT32 is FINAL sectors long in both states. The boot script
  * reads p3's size from sysfs on every boot: an odd size is the only case that needs this program.
  *
- * Commands. LAYOUT is DISK P1START P1SECTORS P2START P2SECTORS P3START (sectors of 512 bytes):
+ * Commands. LAYOUT is DISK P1START P1SECTORS P2START P2SECTORS P4START P4SECTORS P3START (sectors
+ * of 512 bytes):
  *
  *   ppgrow check  LAYOUT   prints disk= end= setup= final= p3=none|setup|final|other; exit 0
- *                          when p1 and p2 are as given and p4 is empty, 2 when not (reason=)
+ *                          when p1, p2 and p4 are as given (p4: type 0x83, SYSTEM-B) and p3 starts
+ *                          after p4, 2 when not (reason=)
  *   ppgrow create LAYOUT   p3 must be none (or ppgrow's setup entry): zeroes p3's first 8 sectors,
  *                          writes the setup entry, then BLKPG_ADD_PARTITION
  *   ppgrow finish LAYOUT   p3 must be ppgrow's setup entry (or already final): writes the final
@@ -184,7 +187,7 @@ static void chs(uint8_t *p, uint32_t lba)
 
 struct layout {
 	const char *disk;
-	uint32_t p1_start, p1_sectors, p2_start, p2_sectors, p3_start;
+	uint32_t p1_start, p1_sectors, p2_start, p2_sectors, p4_start, p4_sectors, p3_start;
 	uint64_t disk_sectors;
 	uint32_t end, setup, final;
 	uint8_t mbr[SECTOR];
@@ -200,7 +203,8 @@ static int parse_layout(char **argv, struct layout *l)
 	l->disk = argv[0];
 	if (parse_u32(argv[1], &l->p1_start) || parse_u32(argv[2], &l->p1_sectors) ||
 	    parse_u32(argv[3], &l->p2_start) || parse_u32(argv[4], &l->p2_sectors) ||
-	    parse_u32(argv[5], &l->p3_start))
+	    parse_u32(argv[5], &l->p4_start) || parse_u32(argv[6], &l->p4_sectors) ||
+	    parse_u32(argv[7], &l->p3_start))
 		return -1;
 	return 0;
 }
@@ -244,11 +248,13 @@ static int load(struct layout *l, int flags)
 		l->reason = "p1_p2_not_as_built";
 		return 2;
 	}
-	if (!all_zero(e4, 16)) {
-		l->reason = "p4_present";
+	/* SYSTEM-B, exactly as the image's MBR has it: any other entry 4 is not this card's. */
+	if (!entry_is(e4, 0x83, l->p4_start, l->p4_sectors)) {
+		l->reason = "p4_not_as_built";
 		return 2;
 	}
-	if (l->p3_start < l->p2_start + l->p2_sectors || l->p3_start % ALIGN_SECTORS) {
+	if (l->p4_start < l->p2_start + l->p2_sectors || l->p3_start < l->p4_start + l->p4_sectors ||
+	    l->p3_start % ALIGN_SECTORS) {
 		l->reason = "bad_p3_start";
 		return 2;
 	}
@@ -560,17 +566,18 @@ static int cmd_format(char **argv)
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
-	if (argc == 8 && !strcmp(argv[1], "check"))
+	if (argc == 10 && !strcmp(argv[1], "check"))
 		return cmd_check(argv + 2);
-	if (argc == 8 && !strcmp(argv[1], "create"))
+	if (argc == 10 && !strcmp(argv[1], "create"))
 		return cmd_create(argv + 2);
-	if (argc == 8 && !strcmp(argv[1], "finish"))
+	if (argc == 10 && !strcmp(argv[1], "finish"))
 		return cmd_finish(argv + 2);
 	if (argc == 4 && !strcmp(argv[1], "probe"))
 		return cmd_probe(argv + 2);
 	if (argc == 5 && !strcmp(argv[1], "format"))
 		return cmd_format(argv + 2);
-	fprintf(stderr, "usage: ppgrow check|create|finish DISK P1START P1SECTORS P2START P2SECTORS P3START\n"
+	fprintf(stderr, "usage: ppgrow check|create|finish DISK P1START P1SECTORS P2START P2SECTORS P4START "
+			"P4SECTORS P3START\n"
 			"       ppgrow probe PART FINAL\n       ppgrow format PART FINAL HIDDEN\n");
 	return 1;
 }
