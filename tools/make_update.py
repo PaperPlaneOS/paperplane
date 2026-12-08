@@ -35,7 +35,8 @@ The Ed25519 signature (RFC 8032) covers every byte before the sig= line. The fac
 SYSTEM-A's file system (P2_START, P2_FS_SECTORS of the manifest's layout), and device, chip, layout, loader
 capabilities, version and sequence come from its /etc/paperplane-release, which must agree with the manifest's
 release record (version, sequence, device, chip; image/release.py writes both); the build id from the manifest,
-checked against the system's /etc/paperplane-build-id.
+checked against the system's /etc/paperplane-build-id. The system must hold its own boot entry,
+/boot/extlinux/extlinux.conf (an image whose boot files are on BOOT, a boot-sequence test image, is refused).
 
 A key's role comes from manifest/update-keys.json: a release version (YYYY.MM.N) is signed only with a release key,
 a development version (0000.00.N) only with a development key; a key not listed there is refused. The same rule holds
@@ -85,6 +86,10 @@ CHUNK = 4 << 20
 SYSTEM_LABEL = "SYSTEM-A"
 RELEASE_FILE = "/etc/paperplane-release"
 BUILD_ID_FILE = "/etc/paperplane-build-id"
+# The system's own boot entry: the loader starts the slot the boot control record names from this file (ppslot), so a
+# system without it cannot start after an install. An image built with a boot-sequence test kit keeps its kernel and
+# entries on BOOT instead, and its system is refused here.
+BOOT_CONF = "/boot/extlinux/extlinux.conf"
 
 
 class UpdateError(Exception):
@@ -481,6 +486,10 @@ def image_facts(image: str, manifest: str) -> tuple:
     version, device, chip, layout, loader = kv["VERSION"], kv["DEVICE"], kv["CHIP"], kv["LAYOUT"], kv["LOADER"]
     if str(version_sequence(version)) != kv["SEQUENCE"]:
         raise UpdateError(f"{RELEASE_FILE}: SEQUENCE {kv['SEQUENCE']} does not match VERSION {version}")
+    if fs.read(BOOT_CONF) is None:
+        raise UpdateError(f"{image}: SYSTEM-A has no {BOOT_CONF}, so the installed system could not start (the loader "
+                          "boots a slot from its own /boot). A test kit with a boot sequence keeps its boot files on "
+                          "BOOT: build the update from a plain image or one made with a kit with \"sequence\": false")
     rec = man.get("release")
     if not isinstance(rec, dict):
         raise UpdateError(f"{manifest}: no release record (version, sequence, device, chip)")

@@ -5,11 +5,11 @@ Run with: python3 -I tests/unit/test_make_update.py
 
 Checks: Ed25519 against RFC 8032's test vectors and against openssl (signatures made by each verified by the other,
 the same bytes for the same key and message); versions and sequences; keygen; build from a small image made here (an
-MBR and a SYSTEM-A ext4 made with mke2fs -d from a staged root holding /etc/paperplane-release and
-/etc/paperplane-build-id, with its manifest): the header's lines, order and values, the signature, the payload
+MBR and a SYSTEM-A ext4 made with mke2fs -d from a staged root holding /etc/paperplane-release,
+/etc/paperplane-build-id and /boot/extlinux/extlinux.conf, with its manifest): the header's lines, order and values, the signature, the payload
 (zstd, one frame, the system's bytes), the file's name, the same bytes from two builds; every refusal (a key's role
-against the version, a key not listed, an image that is not its manifest's, a system without the release file, a
-manifest whose release record is missing or differs from the release file, a label other than SYSTEM-A); verify's checks of a changed header, payload, length and key.
+against the version, a key not listed, an image that is not its manifest's, a system without the release file or
+without its boot entry, a manifest whose release record is missing or differs from the release file, a label other than SYSTEM-A); verify's checks of a changed header, payload, length and key.
 The zstd setting: the window log within ppupdate's decoder limit (WINDOW_LOG_MAX in packages/ppupdate/ppupdate.c, read
 here), frame windows read from frame headers, a frame over the limit refused. The index: its exact text from two
 devices' files, the same bytes twice, verify-index; every refusal (files of two versions, two files for one device, a
@@ -196,11 +196,16 @@ class Build(unittest.TestCase):
         return path
 
     def image(self, version="0000.00.3", release=True, label="SYSTEM-A", build_id="pp-0123abcd", name="img",
-              system_build_id=None, record=None) -> tuple:
-        """(image, manifest): an MBR with SYSTEM-A at P2_START and its ext4 made from a staged root. The manifest's
-        release record is the release file's facts, or record (None: as the file; False: none)."""
+              system_build_id=None, record=None, boot=True) -> tuple:
+        """(image, manifest): an MBR with SYSTEM-A at P2_START and its ext4 made from a staged root, with the system's
+        boot entry unless boot is False. The manifest's release record is the release file's facts, or record (None:
+        as the file; False: none)."""
         stage = os.path.join(self.tmp, name + "-root")
         os.makedirs(os.path.join(stage, "etc"))
+        if boot:
+            os.makedirs(os.path.join(stage, "boot", "extlinux"))
+            with open(os.path.join(stage, "boot", "extlinux", "extlinux.conf"), "w") as fh:
+                fh.write("LABEL test\n  LINUX /boot/Image\n")
         os.makedirs(os.path.join(stage, "usr", "sbin"))
         with open(os.path.join(stage, "usr", "sbin", "ppupdate"), "wb") as fh:
             fh.write(os.urandom(70000))  # extents past one block
@@ -352,6 +357,16 @@ class Build(unittest.TestCase):
         img, manifest = self.image(name="with")
         p = self.build(img, manifest, self.dev_key, "--version", "0000.00.4")
         self.assertEqual(p.returncode, 2)
+        self.assertEqual(os.listdir(self.out), [])
+
+    def test_without_the_systems_boot_entry(self):
+        """A system with no /boot/extlinux/extlinux.conf (a boot-sequence card's: its boot files are on BOOT) could
+        not start from its slot after an install: refused, nothing written."""
+        img, manifest = self.image(boot=False)
+        p = self.build(img, manifest, self.dev_key)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("SYSTEM-A has no /boot/extlinux/extlinux.conf", p.stderr)
+        self.assertIn('"sequence": false', p.stderr)
         self.assertEqual(os.listdir(self.out), [])
 
     def test_manifest_release_record_must_match(self):
