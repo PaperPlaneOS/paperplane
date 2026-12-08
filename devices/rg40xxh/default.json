@@ -3,7 +3,7 @@
   "default": {
     "loader": {
       "variant": "m3h",
-      "evidence": "Hardware verified on LPDDR3: boots to the menu. The current build: Proposed until its first boot; not yet booted on LPDDR4."
+      "evidence": "Hardware verified on LPDDR3: boots to the menu; not yet booted on LPDDR4."
     },
     "kernel": {
       "name": "h1",

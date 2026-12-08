@@ -406,7 +406,7 @@ class BuiltLoader(unittest.TestCase):
                              ("T4", variants["T4"]["sha256"], variants["T4"]["loader_range_sha256"]))
             self.assertTrue(loader["evidence"].startswith("Hardware verified for t2"), dev)
             self.assertIn("t4 itself: boots to the menu" if dev == "a10mini-v4" else
-                          "Proposed until its first boot", loader["evidence"])
+                          "t4 itself: boots to the menu", loader["evidence"])
 
     def test_the_builds_in_work_are_the_pinned_ones(self):
         for name in ("T4", "T5"):
