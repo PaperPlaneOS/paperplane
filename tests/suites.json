@@ -186,6 +186,17 @@
    "limit": 120
   },
   {
+   "name": "test_ppupdate",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_ppupdate.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_make_update",
    "argv": [
     "python3",

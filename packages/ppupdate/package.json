@@ -1,0 +1,33 @@
+{
+  "comment": "ppupdate, PaperPlane's update installer (ppupdate.c, sha256.h), linked with two downloaded sources, unchanged: Monocypher 4.0.2's Ed25519 check (src/monocypher.c, src/optional/monocypher-ed25519.c; sha256 also checked against monocypher.org's published SHA-512 and the GitHub release asset) and zstd 1.5.7's decompressor (lib/common and lib/decompress only, no assembly, no legacy formats; sha256 as the release's own .sha256 file).",
+  "format": 1,
+  "name": "ppupdate",
+  "version": "1",
+  "licence": "GPL-2.0-only; Monocypher BSD-2-Clause (LICENCE.md, its CC0-1.0 alternative not used); zstd BSD-3-Clause (LICENSE, its GPL-2.0 alternative not used)",
+  "sources": [
+    {
+      "name": "monocypher",
+      "version": "4.0.2",
+      "file": "monocypher-4.0.2.tar.gz",
+      "url": "https://monocypher.org/download/monocypher-4.0.2.tar.gz",
+      "mirror_url": "https://github.com/LoupVaillant/Monocypher/releases/download/4.0.2/monocypher-4.0.2.tar.gz",
+      "sha256": "38d07179738c0c90677dba3ceb7a7b8496bcfea758ba1a53e803fed30ae0879c",
+      "bytes": 939996
+    },
+    {
+      "name": "zstd",
+      "version": "1.5.7",
+      "file": "zstd-1.5.7.tar.gz",
+      "url": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
+      "sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
+      "bytes": 2434947
+    }
+  ],
+  "build": {
+    "sdk": "musl",
+    "script": "packages/ppupdate/build.sh",
+    "inputs": ["packages/ppupdate/ppupdate.c", "packages/ppupdate/sha256.h", "packages/ppupdate/sources.txt"],
+    "outputs": ["ppupdate"],
+    "toolchain": "Alpine 3.20 gcc 13.2.1_git20240309-r1, musl-dev 1.2.5-r4, binutils 2.42-r1 (sdk/musl)"
+  }
+}

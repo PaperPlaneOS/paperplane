@@ -21,7 +21,8 @@ import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
 import pkg  # noqa: E402
 
 # Every package the images take from the build cache, and its outputs.
-BUILT = {"ppsntp": ["ppsntp"], "ppgrow": ["ppgrow"], "ppbootctl": ["ppbootctl"], "ppxferd": ["ppxferd"], "dropbear": ["dropbear", "dbclient-test"],
+BUILT = {"ppsntp": ["ppsntp"], "ppgrow": ["ppgrow"], "ppbootctl": ["ppbootctl"], "ppupdate": ["ppupdate"],
+         "ppxferd": ["ppxferd"], "dropbear": ["dropbear", "dbclient-test"],
          "openssh-sftp": ["sftp-server"], "dosfstools": ["fsck.fat"], "busybox": ["busybox-boot", ".config"],
          "wpa-supplicant": ["wpa_supplicant", "wpa_cli"]}
 # Every package built per chip (build.chips: rk3326 and h700), the frontends': RetroArch and the libretro

@@ -1,0 +1,1324 @@
+/* ppupdate: checks and installs a signed system update from a file on GAMES into the other system
+ * partition, then sets that partition's trial start in the boot control record (through ppbootctl).
+ * PaperPlane, GPL-2.0-only (see LICENSE). Written here; Monocypher (Ed25519 verify) and zstd
+ * (decompression) are linked in unchanged (THIRD_PARTY.md).
+ *
+ * Commands (stdout: exactly the lines below; messages on stderr):
+ *
+ *   ppupdate check [GAMES_DIR]   one line: found VERSION PATH | none | invalid | device
+ *                                (GAMES_DIR default /mnt/games; files in its Update folder)
+ *   ppupdate install PATH        progress N (0-100) lines, then ready, or one line
+ *                                error invalid|device|none|failed
+ *   ppupdate done [GAMES_DIR]    after a trial start was marked good: removes the update files that
+ *                                verify, are for this device and hold the running version;
+ *                                one line: removed N
+ *
+ * Exit codes: 0 found, none, ready or done; 1 usage; 2 invalid, device, or install's none;
+ * 3 failed (I/O, written data that does not read back, the boot control record refused).
+ *
+ * The update file: a text header of at most HEADER_MAX bytes, then the zstd payload:
+ *   PPUPDATE 1
+ *   format=1                       version=YYYY.MM.N        sequence=<derived from the version>
+ *   devices=<name>[,<name>...]     chip=<name>              layout=<card layout>
+ *   loader=<capability>[,...]      compression=zstd         payload_bytes=N
+ *   payload_sha256=<hex>           system_bytes=N           system_sha256=<hex>
+ *   build_id=<id>
+ *   sig=<public key hex> <Ed25519 signature hex>
+ *   (an empty line)
+ * one key per line in this order. The signature covers every byte before the sig= line; the key
+ * must be listed in /etc/paperplane-update-keys (one "HEX NAME" per line).
+ *
+ * Facts: the running system's /etc/paperplane-release (VERSION, SEQUENCE, DEVICE, CHIP), the
+ * card's BOOT/card.txt (LAYOUT, LOADER_CAPS), the card and the running slot from root= on the
+ * kernel command line, the partitions from the card's MBR, the record from ppbootctl show.
+ *
+ * Install: everything is checked again (the check is never trusted), then the payload is read
+ * once from the open file, hashed, decompressed and written to the other slot's offset on the
+ * whole-disk device, bypassing the page cache, with a data sync every SYNC_EVERY bytes (each
+ * progress line follows a sync). The slot is read back bypassing the cache and hashed; then the
+ * slot's ext4 label is written, then ppbootctl trial. Until that last write the record still names
+ * the running system, so a power cut at any point before it starts the running system again.
+ *
+ * PPUPDATE_ROOT (unset on the device) is a prefix for every path the program opens: tests point it at
+ * a folder holding etc/, proc/, run/, usr/sbin/ppbootctl and dev/<card> (a disk image file).
+ */
+#define _GNU_SOURCE
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#ifdef __linux__
+#include <sys/mount.h>
+#endif
+
+#include "monocypher-ed25519.h"
+#include "sha256.h"
+#include "zstd.h"
+
+#define HEADER_MAX 4096
+#define MAGIC_LINE "PPUPDATE 1\n"
+#define VALUE_MAX 200
+#define PATH_MAX_LEN 4096
+#define DEV_MAX 256			/* the card's device path from root= */
+#define GAMES_MAX 1024			/* the GAMES folder's path */
+#define NAME_MAX_LEN 256
+#define SMALL_FILE_MAX 4096
+#define SECTOR 512u
+#define ALIGN 4096u
+#define CHUNK (1u << 20)		/* one write or read of the slot */
+#define IN_CHUNK (128u << 10)		/* one read of the payload */
+#define SYNC_EVERY (8u << 20)		/* bytes written between data syncs */
+#define FIRST_PART_SECTOR 32768u	/* every partition of layout 1 starts after the loader range */
+#define WINDOW_LOG_MAX 27		/* zstd window limit: 128 MiB */
+#define TRIAL_TRIES "1"
+#define BOOT_PRIVATE_MNT "/run/ppupdate-boot"
+
+/* ext4 superblock fields (at 1024 bytes into the slot) */
+#define SB_OFFSET 1024u
+#define SB_MAGIC_AT 0x38u
+#define SB_RO_COMPAT_AT 0x64u
+#define SB_LABEL_AT 0x78u
+#define SB_LABEL_LEN 16u
+#define EXT4_MAGIC 0xEF53u
+#define RO_COMPAT_METADATA_CSUM 0x400u
+
+enum result { RES_OK, RES_NONE, RES_INVALID, RES_DEVICE, RES_FAILED };
+static const char *const result_word[] = {"ok", "none", "invalid", "device", "failed"};
+
+static const char *root_prefix = "";
+
+struct manifest {
+	char version[16];
+	uint64_t seq;
+	char devices[VALUE_MAX + 1];
+	char chip[VALUE_MAX + 1];
+	char layout[VALUE_MAX + 1];
+	char loader[VALUE_MAX + 1];
+	uint64_t payload_bytes;
+	uint8_t payload_sha[32];
+	uint64_t system_bytes;
+	uint8_t system_sha[32];
+	uint8_t pub[32];
+	uint8_t sig[64];
+	size_t header_len;
+};
+
+struct facts {
+	int release_ok;
+	char version[16];
+	uint64_t seq;
+	char device[VALUE_MAX + 1];
+	char chip[VALUE_MAX + 1];
+	int card_ok;
+	char layout[VALUE_MAX + 1];
+	char caps[VALUE_MAX + 1];
+	int disk_ok;
+	char disk[DEV_MAX];		/* as on the command line (/dev/mmcblk0) */
+	unsigned int running;		/* 2 or 4 */
+};
+
+#ifdef PPUPDATE_TEST_HOOKS
+/* Host tests only: PPUPDATE_TEST_CUT=N ends the program at the Nth write boundary, as a power
+ * cut there would; the boundaries passed are counted on stderr at a normal end. */
+static long cut_at, boundaries;
+static void boundary(void)
+{
+	if (cut_at && ++boundaries == cut_at)
+		_exit(99);
+	if (!cut_at)
+		boundaries++;
+}
+#else
+static inline void boundary(void)
+{
+}
+#endif
+
+static void msg(const char *fmt, const char *a, const char *b)
+{
+	fprintf(stderr, "ppupdate: ");
+	fprintf(stderr, fmt, a, b);
+	fputc('\n', stderr);
+}
+
+static void path_of(char *out, const char *abs)
+{
+	if (snprintf(out, PATH_MAX_LEN, "%s%s", root_prefix, abs) >= PATH_MAX_LEN)
+		out[0] = 0;
+}
+
+/* ------------------------------------------------------------------------- small helpers --- */
+
+static int hex_decode(const char *s, size_t len, uint8_t *out)
+{
+	size_t i;
+
+	for (i = 0; i < len * 2; i++) {
+		int c = s[i], v;
+
+		if (c >= '0' && c <= '9')
+			v = c - '0';
+		else if (c >= 'a' && c <= 'f')
+			v = c - 'a' + 10;
+		else
+			return -1;
+		if (i & 1)
+			out[i / 2] = (uint8_t)(out[i / 2] | v);
+		else
+			out[i / 2] = (uint8_t)(v << 4);
+	}
+	return 0;
+}
+
+/* A decimal number without sign or leading zeros, at most 2^62. */
+static int parse_u64(const char *s, uint64_t *out)
+{
+	uint64_t v = 0;
+
+	if (!s[0] || (s[0] == '0' && s[1]) || strlen(s) > 19)
+		return -1;
+	for (; *s; s++) {
+		if (*s < '0' || *s > '9')
+			return -1;
+		v = v * 10 + (uint64_t)(*s - '0');
+	}
+	if (v > ((uint64_t)1 << 62))
+		return -1;
+	*out = v;
+	return 0;
+}
+
+/*
+ * YYYY.MM.N, N 1-999 without leading zeros; the sequence is YYYY*100000 + MM*1000 + N. Year 0000 is a
+ * development build (month 00); any other year is a release (month 01-12).
+ */
+static int version_seq(const char *v, uint64_t *seq)
+{
+	unsigned int y, m, n = 0;
+	size_t len = strlen(v), i;
+
+	if (len < 9 || len > 11 || v[4] != '.' || v[7] != '.' || v[8] == '0')
+		return -1;
+	for (i = 0; i < len; i++)
+		if (i != 4 && i != 7 && (v[i] < '0' || v[i] > '9'))
+			return -1;
+	y = (unsigned int)((v[0] - '0') * 1000 + (v[1] - '0') * 100 + (v[2] - '0') * 10 + (v[3] - '0'));
+	m = (unsigned int)((v[5] - '0') * 10 + (v[6] - '0'));
+	for (i = 8; i < len; i++)
+		n = n * 10 + (unsigned int)(v[i] - '0');
+	if (n < 1 || n > 999 || (y == 0 ? m != 0 : (m < 1 || m > 12)))
+		return -1;
+	*seq = (uint64_t)y * 100000u + m * 1000u + n;
+	return 0;
+}
+
+/* name appears in the comma-separated list */
+static int in_list(const char *list, const char *name)
+{
+	size_t n = strlen(name);
+	const char *p = list;
+
+	if (!n)
+		return 0;
+	while (*p) {
+		const char *end = strchr(p, ',');
+		size_t len = end ? (size_t)(end - p) : strlen(p);
+
+		if (len == n && !memcmp(p, name, n))
+			return 1;
+		if (!end)
+			break;
+		p = end + 1;
+	}
+	return 0;
+}
+
+/* Every item of a non-empty comma list matches [a-z0-9_-]+. */
+static int valid_list(const char *list)
+{
+	const char *p = list;
+	int need = 1;
+
+	for (; *p; p++) {
+		if (*p == ',') {
+			if (need)
+				return -1;
+			need = 1;
+		} else if (islower((unsigned char)*p) || isdigit((unsigned char)*p) || *p == '-' || *p == '_') {
+			need = 0;
+		} else {
+			return -1;
+		}
+	}
+	return need ? -1 : 0;
+}
+
+static ssize_t read_small(const char *path, char *buf, size_t size)
+{
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	ssize_t n;
+
+	if (fd < 0)
+		return -1;
+	n = read(fd, buf, size - 1);
+	close(fd);
+	if (n < 0)
+		return -1;
+	buf[n] = 0;
+	return n;
+}
+
+/* KEY=VALUE from a small text file (CR, surrounding quotes and spaces dropped); 0 when found. */
+static int kv_get(const char *text, const char *key, char *out, size_t size)
+{
+	size_t klen = strlen(key);
+	const char *line = text;
+
+	while (*line) {
+		const char *end = strchr(line, '\n');
+		size_t len = end ? (size_t)(end - line) : strlen(line);
+
+		if (len > klen && !memcmp(line, key, klen) && line[klen] == '=') {
+			const char *v = line + klen + 1;
+			size_t vlen = len - klen - 1;
+
+			while (vlen && (v[vlen - 1] == '\r' || v[vlen - 1] == ' '))
+				vlen--;
+			if (vlen >= 2 && (v[0] == '\'' || v[0] == '"') && v[vlen - 1] == v[0]) {
+				v++;
+				vlen -= 2;
+			}
+			if (!vlen || vlen >= size)
+				return -1;
+			memcpy(out, v, vlen);
+			out[vlen] = 0;
+			return 0;
+		}
+		if (!end)
+			break;
+		line = end + 1;
+	}
+	return -1;
+}
+
+/* ------------------------------------------------------------------------------- facts --- */
+
+static void load_release(struct facts *f)
+{
+	char path[PATH_MAX_LEN], text[SMALL_FILE_MAX], seq[24];
+	uint64_t derived;
+
+	path_of(path, "/etc/paperplane-release");
+	f->release_ok = 0;
+	if (read_small(path, text, sizeof text) < 0) {
+		msg("%s: %s", path, strerror(errno));
+		return;
+	}
+	if (kv_get(text, "VERSION", f->version, sizeof f->version) || kv_get(text, "SEQUENCE", seq, sizeof seq) ||
+	    kv_get(text, "DEVICE", f->device, sizeof f->device) || kv_get(text, "CHIP", f->chip, sizeof f->chip) ||
+	    parse_u64(seq, &f->seq) || version_seq(f->version, &derived) || derived != f->seq) {
+		msg("%s: %s", path, "VERSION, SEQUENCE, DEVICE or CHIP missing or not valid");
+		return;
+	}
+	f->release_ok = 1;
+}
+
+/* The card's whole-disk device and the running slot, from root=<disk>p<2|4> (an absolute path). */
+static void load_cmdline(struct facts *f)
+{
+	char path[PATH_MAX_LEN], line[SMALL_FILE_MAX], *word, *save = NULL;
+
+	path_of(path, "/proc/cmdline");
+	f->disk_ok = 0;
+	if (read_small(path, line, sizeof line) < 0)
+		return;
+	for (word = strtok_r(line, " \t\n", &save); word; word = strtok_r(NULL, " \t\n", &save)) {
+		const char *p;
+		size_t len;
+
+		if (strncmp(word, "root=/", 6))
+			continue;
+		p = word + 5;
+		len = strlen(p);
+		f->disk_ok = 0;
+		if (len < 4 || len >= sizeof f->disk || p[len - 2] != 'p' || (p[len - 1] != '2' && p[len - 1] != '4'))
+			continue;
+		memcpy(f->disk, p, len - 2);
+		f->disk[len - 2] = 0;
+		f->running = (unsigned int)(p[len - 1] - '0');
+		f->disk_ok = 1;
+	}
+	if (!f->disk_ok)
+		msg("%s: %s", path, "no root=<disk>p<2|4>");
+}
+
+/* The mount point (unescaped, without the prefix) of device dev in /proc/mounts; 0 when mounted. */
+static int mount_point(const char *dev, char *out, size_t size)
+{
+	char path[PATH_MAX_LEN], line[PATH_MAX_LEN];
+	FILE *fh;
+	int found = -1;
+
+	path_of(path, "/proc/mounts");
+	fh = fopen(path, "re");
+	if (!fh)
+		return -1;
+	while (found < 0 && fgets(line, sizeof line, fh)) {
+		char *sp = strchr(line, ' '), *mp, *end;
+		size_t o = 0;
+
+		if (!sp)
+			continue;
+		*sp = 0;
+		if (strcmp(line, dev))
+			continue;
+		mp = sp + 1;
+		end = strchr(mp, ' ');
+		if (!end)
+			continue;
+		*end = 0;
+		/* /proc/mounts writes space, tab, newline and backslash as \ooo */
+		while (*mp && o + 1 < size) {
+			if (mp[0] == '\\' && mp[1] >= '0' && mp[1] <= '7' && mp[2] >= '0' && mp[2] <= '7' &&
+			    mp[3] >= '0' && mp[3] <= '7') {
+				out[o++] = (char)((mp[1] - '0') * 64 + (mp[2] - '0') * 8 + (mp[3] - '0'));
+				mp += 4;
+			} else {
+				out[o++] = *mp++;
+			}
+		}
+		out[o] = 0;
+		found = 0;
+	}
+	fclose(fh);
+	return found;
+}
+
+static int read_card_txt(const char *dir, char *text, size_t size)
+{
+	char path[PATH_MAX_LEN];
+
+	snprintf(path, sizeof path, "%s%s/card.txt", root_prefix, dir);
+	if (read_small(path, text, size) < 0) {
+		msg("%s: %s", path, strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+/*
+ * BOOT's card.txt: read where BOOT is mounted, or from a private read-only mount made for the read.
+ * Missing or unreadable leaves card_ok 0: no file is for this device, nothing is written.
+ */
+static void load_card(struct facts *f)
+{
+	char dev[DEV_MAX + 8], dir[PATH_MAX_LEN], text[SMALL_FILE_MAX];
+	int got = -1;
+
+	f->card_ok = 0;
+	if (!f->disk_ok)
+		return;
+	snprintf(dev, sizeof dev, "%sp1", f->disk);
+	if (!mount_point(dev, dir, sizeof dir)) {
+		got = read_card_txt(dir, text, sizeof text);
+	} else {
+#ifdef __linux__
+		char mnt[PATH_MAX_LEN], devpath[PATH_MAX_LEN];
+
+		path_of(mnt, BOOT_PRIVATE_MNT);
+		path_of(devpath, dev);
+		if (mkdir(mnt, 0700) && errno != EEXIST) {
+			msg("%s: %s", mnt, strerror(errno));
+			return;
+		}
+		if (mount(devpath, mnt, "vfat", MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_NOATIME, NULL)) {
+			msg("mount %s: %s", devpath, strerror(errno));
+			rmdir(mnt);
+			return;
+		}
+		got = read_card_txt(BOOT_PRIVATE_MNT, text, sizeof text);
+		if (umount2(mnt, 0))
+			umount2(mnt, MNT_DETACH);
+		rmdir(mnt);
+#else
+		msg("%s: %s", dev, "BOOT is not mounted");
+#endif
+	}
+	if (got < 0)
+		return;
+	if (kv_get(text, "LAYOUT", f->layout, sizeof f->layout) ||
+	    kv_get(text, "LOADER_CAPS", f->caps, sizeof f->caps)) {
+		msg("%s: %s", "card.txt", "LAYOUT or LOADER_CAPS missing");
+		return;
+	}
+	f->card_ok = 1;
+}
+
+/* ---------------------------------------------------------------------------- the file --- */
+
+static const char *const header_keys[] = {
+	"format", "version", "sequence", "devices", "chip", "layout", "loader", "compression",
+	"payload_bytes", "payload_sha256", "system_bytes", "system_sha256", "build_id",
+};
+#define HEADER_KEYS (sizeof header_keys / sizeof header_keys[0])
+
+static int trusted(const uint8_t pub[32])
+{
+	char path[PATH_MAX_LEN], text[16384];
+	const char *line;
+
+	path_of(path, "/etc/paperplane-update-keys");
+	if (read_small(path, text, sizeof text) < 0) {
+		msg("%s: %s", path, strerror(errno));
+		return 0;
+	}
+	for (line = text; *line;) {
+		const char *end = strchr(line, '\n');
+		size_t len = end ? (size_t)(end - line) : strlen(line);
+		uint8_t key[32];
+
+		if (len >= 64 && (len == 64 || line[64] == ' ' || line[64] == '\r') && !hex_decode(line, 32, key) &&
+		    !memcmp(key, pub, 32))
+			return 1;
+		if (!end)
+			break;
+		line = end + 1;
+	}
+	return 0;
+}
+
+/* The header of the open file fd: RES_OK with m filled, or RES_INVALID. */
+static enum result read_header(int fd, const char *name, struct manifest *m)
+{
+	char buf[HEADER_MAX + 1], values[HEADER_KEYS][VALUE_MAX + 1];
+	const char *p = buf, *end;
+	size_t signed_len, i;
+	ssize_t n = pread(fd, buf, HEADER_MAX, 0);
+	struct stat st;
+	uint64_t check;
+
+	memset(m, 0, sizeof *m);
+	if (n < (ssize_t)strlen(MAGIC_LINE) || fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+		msg("%s: %s", name, "not an update file");
+		return RES_INVALID;
+	}
+	buf[n] = 0;	/* text is parsed up to the first NUL: the payload's bytes may hold one */
+	if (strncmp(buf, MAGIC_LINE, strlen(MAGIC_LINE))) {
+		msg("%s: %s", name, "not an update file");
+		return RES_INVALID;
+	}
+	p += strlen(MAGIC_LINE);
+	for (i = 0; i < HEADER_KEYS; i++) {
+		size_t klen = strlen(header_keys[i]), vlen;
+		const char *v;
+
+		end = strchr(p, '\n');
+		if (!end || strncmp(p, header_keys[i], klen) || p[klen] != '=') {
+			msg("%s: header line %s missing or out of order", name, header_keys[i]);
+			return RES_INVALID;
+		}
+		v = p + klen + 1;
+		vlen = (size_t)(end - v);
+		if (!vlen || vlen > VALUE_MAX) {
+			msg("%s: header value %s empty or too long", name, header_keys[i]);
+			return RES_INVALID;
+		}
+		memcpy(values[i], v, vlen);
+		values[i][vlen] = 0;
+		for (v = values[i]; *v; v++)
+			if (*v <= ' ' || *v > '~') {
+				msg("%s: header value %s not printable", name, header_keys[i]);
+				return RES_INVALID;
+			}
+		p = end + 1;
+	}
+	signed_len = (size_t)(p - buf);
+	/* sig=<64 hex> <128 hex>\n\n */
+	if (strncmp(p, "sig=", 4) || strlen(p) < 4 + 64 + 1 + 128 + 2 || p[4 + 64] != ' ' ||
+	    p[4 + 64 + 1 + 128] != '\n' || p[4 + 64 + 1 + 128 + 1] != '\n' || hex_decode(p + 4, 32, m->pub) ||
+	    hex_decode(p + 4 + 64 + 1, 64, m->sig)) {
+		msg("%s: %s", name, "no signature");
+		return RES_INVALID;
+	}
+	m->header_len = signed_len + 4 + 64 + 1 + 128 + 2;
+	if (!trusted(m->pub)) {
+		msg("%s: %s", name, "signed with a key this system does not trust");
+		return RES_INVALID;
+	}
+	if (crypto_ed25519_check(m->sig, m->pub, (const uint8_t *)buf, signed_len)) {
+		msg("%s: %s", name, "signature not valid");
+		return RES_INVALID;
+	}
+	/* signed: now the values can be trusted to be what the signer wrote; still check every one */
+	if (strcmp(values[0], "1") || strcmp(values[7], "zstd") || strlen(values[1]) >= sizeof m->version ||
+	    version_seq(values[1], &check) || parse_u64(values[2], &m->seq) || check != m->seq ||
+	    valid_list(values[3]) || valid_list(values[4]) || strchr(values[4], ',') || valid_list(values[5]) ||
+	    strchr(values[5], ',') ||
+	    valid_list(values[6]) || parse_u64(values[8], &m->payload_bytes) || strlen(values[9]) != 64 ||
+	    hex_decode(values[9], 32, m->payload_sha) || parse_u64(values[10], &m->system_bytes) ||
+	    strlen(values[11]) != 64 || hex_decode(values[11], 32, m->system_sha) || !m->system_bytes ||
+	    m->system_bytes % ALIGN || !m->payload_bytes) {
+		msg("%s: %s", name, "header values not valid");
+		return RES_INVALID;
+	}
+	strcpy(m->version, values[1]);
+	strcpy(m->devices, values[3]);
+	strcpy(m->chip, values[4]);
+	strcpy(m->layout, values[5]);
+	strcpy(m->loader, values[6]);
+	if ((uint64_t)st.st_size != m->header_len + m->payload_bytes) {
+		msg("%s: %s", name, "file size does not match its header");
+		return RES_INVALID;
+	}
+	return RES_OK;
+}
+
+/* Whether the update is for this device and card: RES_OK or RES_DEVICE. */
+static enum result for_this_device(const struct manifest *m, const struct facts *f, const char *name,
+				   int need_card)
+{
+	const char *p = m->loader;
+
+	if (!f->release_ok || !in_list(m->devices, f->device) || strcmp(m->chip, f->chip)) {
+		msg("%s: %s", name, "for another device");
+		return RES_DEVICE;
+	}
+	if (!need_card)
+		return RES_OK;
+	if (!f->card_ok || strcmp(m->layout, f->layout)) {
+		msg("%s: %s", name, "for another card layout");
+		return RES_DEVICE;
+	}
+	while (*p) {
+		char cap[VALUE_MAX + 1];
+		const char *end = strchr(p, ',');
+		size_t len = end ? (size_t)(end - p) : strlen(p);
+
+		memcpy(cap, p, len);
+		cap[len] = 0;
+		if (!in_list(f->caps, cap)) {
+			msg("%s: the card's loader lacks %s", name, cap);
+			return RES_DEVICE;
+		}
+		if (!end)
+			break;
+		p = end + 1;
+	}
+	return RES_OK;
+}
+
+/* ------------------------------------------------------------------------------- the card --- */
+
+struct part {
+	uint8_t type;
+	uint32_t start, sectors;
+};
+
+static uint32_t le32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* The target slot's MBR entry, checked: RES_OK, RES_DEVICE (too small for the system) or RES_FAILED. */
+static enum result target_part(const struct facts *f, unsigned int target, uint64_t system_bytes,
+			       struct part *t)
+{
+	char path[PATH_MAX_LEN];
+	uint8_t mbr[SECTOR];
+	struct part e[4];
+	int fd, i;
+	off_t disk_bytes;
+	ssize_t n;
+
+	path_of(path, f->disk);
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) {
+		msg("%s: %s", path, strerror(errno));
+		return RES_FAILED;
+	}
+	n = pread(fd, mbr, sizeof mbr, 0);
+	disk_bytes = lseek(fd, 0, SEEK_END);
+	close(fd);
+	if (n != (ssize_t)sizeof mbr || disk_bytes <= 0 || mbr[510] != 0x55 || mbr[511] != 0xAA) {
+		msg("%s: %s", path, "no partition table");
+		return RES_FAILED;
+	}
+	for (i = 0; i < 4; i++) {
+		const uint8_t *p = mbr + 446 + 16 * i;
+
+		e[i].type = p[4];
+		e[i].start = le32(p + 8);
+		e[i].sectors = le32(p + 12);
+	}
+	*t = e[target - 1];
+	if (t->type != 0x83 || !t->sectors || t->start < FIRST_PART_SECTOR ||
+	    ((uint64_t)t->start + t->sectors) * SECTOR > (uint64_t)disk_bytes) {
+		msg("%s: %s", path, "the other system partition is missing");
+		return RES_FAILED;
+	}
+	for (i = 0; i < 4; i++) {
+		if (i == (int)target - 1 || !e[i].type || !e[i].sectors)
+			continue;
+		if ((uint64_t)e[i].start < (uint64_t)t->start + t->sectors &&
+		    (uint64_t)t->start < (uint64_t)e[i].start + e[i].sectors) {
+			msg("%s: %s", path, "the other system partition overlaps another one");
+			return RES_FAILED;
+		}
+	}
+	if (system_bytes > (uint64_t)t->sectors * SECTOR) {
+		msg("%s: %s", path, "the other system partition is too small");
+		return RES_DEVICE;
+	}
+	return RES_OK;
+}
+
+/* ppbootctl ARGS...: its exit code (-1 when it could not run), its first output line in out. */
+static int bootctl(char *out, size_t size, const char *a1, const char *a2, const char *a3, const char *a4,
+		   const char *a5)
+{
+	char path[PATH_MAX_LEN];
+	char *argv[] = {"ppbootctl", (char *)a1, (char *)a2, (char *)a3, (char *)a4, (char *)a5, NULL};
+	char *envp[] = {"PATH=/usr/sbin:/usr/bin:/sbin:/bin", NULL};
+	int pipefd[2], status;
+	size_t got = 0;
+	pid_t pid;
+
+	path_of(path, "/usr/sbin/ppbootctl");
+	out[0] = 0;
+	if (pipe(pipefd))
+		return -1;
+	fflush(stdout);
+	pid = fork();
+	if (pid < 0) {
+		close(pipefd[0]);
+		close(pipefd[1]);
+		return -1;
+	}
+	if (!pid) {
+		dup2(pipefd[1], 1);
+		close(pipefd[0]);
+		close(pipefd[1]);
+		execve(path, argv, envp);
+		_exit(127);
+	}
+	close(pipefd[1]);
+	for (;;) {
+		char spill[256];
+		ssize_t n = got < size - 1 ? read(pipefd[0], out + got, size - 1 - got)
+					   : read(pipefd[0], spill, sizeof spill);
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			break;
+		if (got < size - 1)
+			got += (size_t)n;
+	}
+	out[got] = 0;
+	close(pipefd[0]);
+	while (waitpid(pid, &status, 0) < 0)
+		if (errno != EINTR)
+			return -1;
+	if (strchr(out, '\n'))
+		*strchr(out, '\n') = 0;
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static long field(const char *line, const char *key)
+{
+	char pat[32];
+	const char *p;
+
+	snprintf(pat, sizeof pat, " %s=", key);
+	p = strstr(line, pat);
+	if (!p || !isdigit((unsigned char)p[strlen(pat)]))
+		return -1;
+	return strtol(p + strlen(pat), NULL, 10);
+}
+
+/* ------------------------------------------------------------------------- write, read --- */
+
+static int progress_last = -1;
+
+static void progress(int n)
+{
+	if (n > progress_last) {
+		printf("progress %d\n", n);
+		progress_last = n;
+	}
+}
+
+static int open_uncached(const char *path, int flags)
+{
+#ifdef O_DIRECT
+	return open(path, flags | O_DIRECT | O_CLOEXEC);
+#else
+	int fd = open(path, flags | O_CLOEXEC);
+
+#ifdef F_NOCACHE
+	if (fd >= 0)
+		fcntl(fd, F_NOCACHE, 1);
+#endif
+	return fd;
+#endif
+}
+
+static int write_all(int fd, const uint8_t *buf, size_t len, off_t off)
+{
+	while (len) {
+		ssize_t n = pwrite(fd, buf, len, off);
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0) {
+			if (!n)
+				errno = EIO;
+			return -1;
+		}
+		buf += n;
+		off += n;
+		len -= (size_t)n;
+	}
+	return 0;
+}
+
+static int read_all(int fd, uint8_t *buf, size_t len, off_t off)
+{
+	while (len) {
+		ssize_t n = pread(fd, buf, len, off);
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0) {
+			if (!n)
+				errno = EIO;
+			return -1;
+		}
+		buf += n;
+		off += n;
+		len -= (size_t)n;
+	}
+	return 0;
+}
+
+/* The slot's first block must hold an ext4 superblock whose label can be written without a checksum. */
+static int superblock_ok(const uint8_t *block)
+{
+	const uint8_t *sb = block + SB_OFFSET;
+
+	return (sb[SB_MAGIC_AT] | sb[SB_MAGIC_AT + 1] << 8) == EXT4_MAGIC &&
+	       !(le32(sb + SB_RO_COMPAT_AT) & RO_COMPAT_METADATA_CSUM);
+}
+
+struct stream {
+	int in, out;
+	off_t base;		/* the slot's byte offset on the disk */
+	uint64_t written, synced;
+	uint64_t total;		/* system_bytes */
+	struct sha256 sys;
+	uint8_t *buf;		/* CHUNK bytes, ALIGN-aligned */
+};
+
+/* Writes the first len bytes of s->buf at the stream's position. */
+static enum result flush_chunk(struct stream *s, size_t len)
+{
+	if (!len)
+		return RES_OK;
+	if (len % ALIGN || s->written + len > s->total) {
+		msg("%s: %s", "payload", "decompresses to more than system_bytes");
+		return RES_INVALID;
+	}
+	if (!s->written && !superblock_ok(s->buf)) {
+		msg("%s: %s", "payload", "not an ext4 file system this installer can label");
+		return RES_INVALID;
+	}
+	sha256_update(&s->sys, s->buf, len);
+	boundary();
+	if (write_all(s->out, s->buf, len, s->base + (off_t)s->written)) {
+		msg("%s: %s", "write", strerror(errno));
+		return RES_FAILED;
+	}
+	s->written += len;
+	if (s->written - s->synced >= SYNC_EVERY || s->written == s->total) {
+		if (fdatasync(s->out)) {
+			msg("%s: %s", "sync", strerror(errno));
+			return RES_FAILED;
+		}
+		s->synced = s->written;
+		progress((int)(s->synced * 80 / s->total));
+	}
+	return RES_OK;
+}
+
+/* Payload -> SHA-256 -> zstd -> the slot. */
+static enum result write_slot(struct stream *s, const struct manifest *m)
+{
+	ZSTD_DCtx *z = ZSTD_createDCtx();
+	uint8_t *in = malloc(IN_CHUNK), digest[32];
+	uint64_t left = m->payload_bytes;
+	off_t at = (off_t)m->header_len;
+	struct sha256 pay;
+	enum result r = RES_OK;
+	size_t ret = 1;
+	ZSTD_outBuffer ob = {s->buf, CHUNK, 0};
+
+	if (!z || !in || ZSTD_isError(ZSTD_DCtx_setParameter(z, ZSTD_d_windowLogMax, WINDOW_LOG_MAX))) {
+		msg("%s: %s", "zstd", "out of memory");
+		r = RES_FAILED;
+		goto out;
+	}
+	sha256_init(&pay);
+	sha256_init(&s->sys);
+	while (left) {
+		size_t want = left < IN_CHUNK ? (size_t)left : IN_CHUNK;
+		ZSTD_inBuffer ib = {in, want, 0};
+
+		if (read_all(s->in, in, want, at)) {
+			msg("%s: %s", "read", strerror(errno));
+			r = RES_FAILED;
+			goto out;
+		}
+		at += (off_t)want;
+		left -= want;
+		sha256_update(&pay, in, want);
+		while (ib.pos < ib.size) {
+			ret = ZSTD_decompressStream(z, &ob, &ib);
+			if (ZSTD_isError(ret)) {
+				msg("%s: %s", "payload", ZSTD_getErrorName(ret));
+				r = RES_INVALID;
+				goto out;
+			}
+			if (ob.pos == ob.size) {
+				r = flush_chunk(s, ob.pos);
+				if (r != RES_OK)
+					goto out;
+				ob.pos = 0;
+			}
+		}
+	}
+	/* all input given: drain what the decoder still holds */
+	while (ret) {
+		ZSTD_inBuffer ib = {in, 0, 0};
+		size_t before = ob.pos;
+
+		ret = ZSTD_decompressStream(z, &ob, &ib);
+		if (ZSTD_isError(ret)) {
+			msg("%s: %s", "payload", ZSTD_getErrorName(ret));
+			r = RES_INVALID;
+			goto out;
+		}
+		if (ob.pos == ob.size) {
+			r = flush_chunk(s, ob.pos);
+			if (r != RES_OK)
+				goto out;
+			ob.pos = 0;
+		} else if (ret && ob.pos == before) {
+			msg("%s: %s", "payload", "ends inside a frame");
+			r = RES_INVALID;
+			goto out;
+		}
+	}
+	r = flush_chunk(s, ob.pos);
+	if (r != RES_OK)
+		goto out;
+	sha256_final(&pay, digest);
+	if (memcmp(digest, m->payload_sha, 32)) {
+		msg("%s: %s", "payload", "SHA-256 does not match the header");
+		r = RES_INVALID;
+		goto out;
+	}
+	sha256_final(&s->sys, digest);
+	if (s->written != s->total || memcmp(digest, m->system_sha, 32)) {
+		msg("%s: %s", "system", "size or SHA-256 does not match the header");
+		r = RES_INVALID;
+	}
+out:
+	ZSTD_freeDCtx(z);
+	free(in);
+	return r;
+}
+
+/* Reads the slot back, bypassing the page cache, and compares its SHA-256. */
+static enum result read_back(const char *disk, off_t base, const struct manifest *m, uint8_t *buf)
+{
+	struct sha256 h;
+	uint8_t digest[32];
+	uint64_t done = 0;
+	int fd = open_uncached(disk, O_RDONLY);
+
+	if (fd < 0) {
+		msg("%s: %s", disk, strerror(errno));
+		return RES_FAILED;
+	}
+	sha256_init(&h);
+	while (done < m->system_bytes) {
+		size_t len = m->system_bytes - done < CHUNK ? (size_t)(m->system_bytes - done) : CHUNK;
+
+		if (read_all(fd, buf, len, base + (off_t)done)) {
+			msg("%s: %s", "read back", strerror(errno));
+			close(fd);
+			return RES_FAILED;
+		}
+		sha256_update(&h, buf, len);
+		done += len;
+		progress(80 + (int)(done * 19 / m->system_bytes));
+	}
+	close(fd);
+	sha256_final(&h, digest);
+	if (memcmp(digest, m->system_sha, 32)) {
+		msg("%s: %s", "read back", "the written system does not match");
+		return RES_FAILED;
+	}
+	return RES_OK;
+}
+
+/* The slot's ext4 label (s_volume_name): SYSTEM-A for slot 2, SYSTEM-B for slot 4. */
+static enum result write_label(const char *disk, off_t base, unsigned int target, uint8_t *buf)
+{
+	uint8_t *back = buf + ALIGN;
+	uint8_t *label = buf + SB_OFFSET + SB_LABEL_AT;
+	int fd = open_uncached(disk, O_RDWR);
+
+	if (fd < 0) {
+		msg("%s: %s", disk, strerror(errno));
+		return RES_FAILED;
+	}
+	if (read_all(fd, buf, ALIGN, base) || !superblock_ok(buf)) {
+		msg("%s: %s", "label", "superblock not readable");
+		close(fd);
+		return RES_FAILED;
+	}
+	memset(label, 0, SB_LABEL_LEN);
+	memcpy(label, target == 2 ? "SYSTEM-A" : "SYSTEM-B", 8);
+	boundary();
+	errno = 0;
+	if (write_all(fd, buf, ALIGN, base) || fdatasync(fd) || read_all(fd, back, ALIGN, base) ||
+	    memcmp(buf, back, ALIGN)) {
+		msg("%s: %s", "label", errno ? strerror(errno) : "does not read back");
+		close(fd);
+		return RES_FAILED;
+	}
+	close(fd);
+	return RES_OK;
+}
+
+/* ---------------------------------------------------------------------------- commands --- */
+
+static int finish(enum result r)
+{
+	if (r == RES_OK) {
+		printf("ready\n");
+		return 0;
+	}
+	printf("error %s\n", result_word[r]);
+	return r == RES_FAILED ? 3 : 2;
+}
+
+static int cmd_install(const char *file)
+{
+	struct facts f;
+	struct manifest m;
+	struct part t;
+	struct stream s;
+	char disk[PATH_MAX_LEN], line[512], dev[DEV_MAX + 8], mnt[PATH_MAX_LEN], run[2], tgt[2];
+	unsigned int target;
+	enum result r;
+	int fd;
+
+	memset(&f, 0, sizeof f);
+	fd = open(file, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) {
+		msg("%s: %s", file, strerror(errno));
+		return finish(RES_NONE);
+	}
+	r = read_header(fd, file, &m);
+	if (r != RES_OK)
+		goto out;
+	load_release(&f);
+	load_cmdline(&f);
+	load_card(&f);
+	r = for_this_device(&m, &f, file, 1);
+	if (r != RES_OK)
+		goto out;
+	if (!f.disk_ok) {
+		r = RES_FAILED;
+		goto out;
+	}
+	if (m.seq <= f.seq) {
+		msg("%s: %s", file, "not newer than the running system");
+		r = RES_NONE;
+		goto out;
+	}
+	target = f.running == 2 ? 4 : 2;
+	r = target_part(&f, target, m.system_bytes, &t);
+	if (r != RES_OK)
+		goto out;
+	snprintf(dev, sizeof dev, "%sp%u", f.disk, target);
+	if (!mount_point(dev, mnt, sizeof mnt)) {
+		msg("%s: %s", dev, "mounted");
+		r = RES_FAILED;
+		goto out;
+	}
+	path_of(disk, f.disk);
+	if (bootctl(line, sizeof line, "show", disk, NULL, NULL, NULL) != 0 ||
+	    field(line, "good") != (long)f.running || field(line, "trial") != 0) {
+		msg("%s: %s", "boot control record", line[0] ? line : "not readable");
+		r = RES_FAILED;
+		goto out;
+	}
+
+	memset(&s, 0, sizeof s);
+	s.in = fd;
+	s.total = m.system_bytes;
+	s.base = (off_t)t.start * SECTOR;
+	if (posix_memalign((void **)&s.buf, ALIGN, CHUNK)) {
+		r = RES_FAILED;
+		goto out;
+	}
+	s.out = open_uncached(disk, O_WRONLY);
+	if (s.out < 0) {
+		msg("%s: %s", disk, strerror(errno));
+		free(s.buf);
+		r = RES_FAILED;
+		goto out;
+	}
+	progress(0);
+	r = write_slot(&s, &m);
+	if (close(s.out) && r == RES_OK) {
+		msg("%s: %s", disk, strerror(errno));
+		r = RES_FAILED;
+	}
+	if (r == RES_OK)
+		r = read_back(disk, s.base, &m, s.buf);
+	if (r == RES_OK)
+		r = write_label(disk, s.base, target, s.buf);
+	free(s.buf);
+	if (r != RES_OK)
+		goto out;
+	run[0] = (char)('0' + f.running);
+	tgt[0] = (char)('0' + target);
+	run[1] = tgt[1] = 0;
+	boundary();
+	if (bootctl(line, sizeof line, "trial", run, tgt, TRIAL_TRIES, disk) != 0 ||
+	    field(line, "trial") != (long)target) {
+		msg("%s: %s", "boot control record", line[0] ? line : "refused");
+		r = RES_FAILED;
+		goto out;
+	}
+	progress(100);
+out:
+	close(fd);
+#ifdef PPUPDATE_TEST_HOOKS
+	if (!cut_at)
+		fprintf(stderr, "ppupdate: boundaries=%ld\n", boundaries);
+#endif
+	return finish(r);
+}
+
+/* The candidate files in GAMES_DIR/Update: regular, *.update, not starting with a dot. */
+#define CANDIDATES_MAX 64
+struct candidate {
+	char path[GAMES_MAX + 8 + NAME_MAX_LEN];
+	char name[NAME_MAX_LEN];
+};
+
+static int list_candidates(const char *games, struct candidate **out, size_t *count)
+{
+	char dir[GAMES_MAX + 8];
+	struct dirent *d;
+	DIR *dh;
+	size_t n = 0, cap = 0;
+	struct candidate *list = NULL;
+
+	snprintf(dir, sizeof dir, "%s/Update", games);
+	*out = NULL;
+	*count = 0;
+	dh = opendir(dir);
+	if (!dh)
+		return 0;
+	while ((d = readdir(dh))) {
+		size_t len = strlen(d->d_name);
+		struct stat st;
+
+		if (d->d_name[0] == '.' || len < 8 || len >= sizeof list->name ||
+		    strcasecmp(d->d_name + len - 7, ".update") || fstatat(dirfd(dh), d->d_name, &st,
+									   AT_SYMLINK_NOFOLLOW) ||
+		    !S_ISREG(st.st_mode))
+			continue;
+		if (n == CANDIDATES_MAX)
+			break;
+		if (n == cap) {
+			struct candidate *more = realloc(list, (cap = cap ? cap * 2 : 8) * sizeof *list);
+
+			if (!more)
+				break;
+			list = more;
+		}
+		snprintf(list[n].path, sizeof list[n].path, "%s/%s", dir, d->d_name);
+		strcpy(list[n].name, d->d_name);
+		n++;
+	}
+	closedir(dh);
+	*out = list;
+	*count = n;
+	return 0;
+}
+
+/* GAMES_DIR from the argument, else the device's: 0, or -1 when the path is too long. */
+static int games_dir(char *out, const char *arg)
+{
+	char path[PATH_MAX_LEN];
+
+	if (arg)
+		snprintf(path, sizeof path, "%s", arg);
+	else
+		path_of(path, "/mnt/games");
+	if (!path[0] || strlen(path) >= GAMES_MAX)
+		return -1;
+	strcpy(out, path);
+	return 0;
+}
+
+static int cmd_check(const char *arg)
+{
+	char games[GAMES_MAX];
+	struct candidate *list;
+	struct facts f;
+	char best_version[16] = "";
+	size_t n, i, best = 0;
+	uint64_t best_seq = 0;
+	int seen_invalid = 0, seen_device = 0;
+
+	if (games_dir(games, arg) || list_candidates(games, &list, &n) || !n) {
+		printf("none\n");
+		return 0;
+	}
+	memset(&f, 0, sizeof f);
+	load_release(&f);
+	load_cmdline(&f);
+	load_card(&f);
+	for (i = 0; i < n; i++) {
+		struct manifest m;
+		struct part t;
+		enum result r;
+		int fd = open(list[i].path, O_RDONLY | O_CLOEXEC);
+
+		if (fd < 0) {
+			seen_invalid = 1;
+			continue;
+		}
+		r = read_header(fd, list[i].path, &m);
+		close(fd);
+		if (r == RES_OK)
+			r = for_this_device(&m, &f, list[i].path, 1);
+		if (r == RES_OK && !f.disk_ok)
+			r = RES_DEVICE;
+		if (r == RES_OK && target_part(&f, f.running == 2 ? 4 : 2, m.system_bytes, &t) != RES_OK)
+			r = RES_DEVICE;
+		if (r == RES_INVALID)
+			seen_invalid = 1;
+		else if (r == RES_DEVICE)
+			seen_device = 1;
+		else if (m.seq > f.seq && (m.seq > best_seq || (m.seq == best_seq &&
+							       strcmp(list[i].name, list[best].name) > 0))) {
+			best = i;
+			best_seq = m.seq;
+			strcpy(best_version, m.version);
+		}
+	}
+	if (best_seq) {
+		printf("found %s %s\n", best_version, list[best].path);
+		free(list);
+		return 0;
+	}
+	free(list);
+	printf("%s\n", seen_invalid ? "invalid" : seen_device ? "device" : "none");
+	return seen_invalid || seen_device ? 2 : 0;
+}
+
+static int cmd_done(const char *arg)
+{
+	char games[GAMES_MAX], dir[GAMES_MAX + 8];
+	struct candidate *list;
+	struct facts f;
+	size_t n, i;
+	int removed = 0, failed = 0;
+
+	n = 0;
+	list = NULL;
+	if (!games_dir(games, arg))
+		list_candidates(games, &list, &n);
+	memset(&f, 0, sizeof f);
+	if (n)
+		load_release(&f);
+	for (i = 0; i < n && f.release_ok; i++) {
+		struct manifest m;
+		enum result r;
+		int fd = open(list[i].path, O_RDONLY | O_CLOEXEC);
+
+		if (fd < 0)
+			continue;
+		r = read_header(fd, list[i].path, &m);
+		close(fd);
+		if (r != RES_OK || for_this_device(&m, &f, list[i].path, 0) != RES_OK || m.seq != f.seq)
+			continue;
+		if (unlink(list[i].path)) {
+			msg("%s: %s", list[i].path, strerror(errno));
+			failed = 1;
+		} else {
+			removed++;
+		}
+	}
+	free(list);
+	if (removed) {
+		int dfd;
+
+		snprintf(dir, sizeof dir, "%s/Update", games);
+		dfd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+		if (dfd >= 0) {
+			fsync(dfd);
+			close(dfd);
+		}
+	}
+	printf("removed %d\n", removed);
+	return failed ? 3 : 0;
+}
+
+static int usage(void)
+{
+	fprintf(stderr, "usage: ppupdate check [GAMES_DIR]\n"
+			"       ppupdate install PATH\n"
+			"       ppupdate done [GAMES_DIR]\n");
+	return 1;
+}
+
+int main(int argc, char **argv)
+{
+	const char *cmd = argc > 1 ? argv[1] : "";
+	const char *prefix = getenv("PPUPDATE_ROOT");
+
+	setvbuf(stdout, NULL, _IOLBF, 0);
+	if (prefix)
+		root_prefix = prefix;
+#ifdef PPUPDATE_TEST_HOOKS
+	if (getenv("PPUPDATE_TEST_CUT"))
+		cut_at = strtol(getenv("PPUPDATE_TEST_CUT"), NULL, 10);
+#endif
+	if (!strcmp(cmd, "check") && argc <= 3)
+		return cmd_check(argc == 3 ? argv[2] : NULL);
+	if (!strcmp(cmd, "install") && argc == 3)
+		return cmd_install(argv[2]);
+	if (!strcmp(cmd, "done") && argc <= 3)
+		return cmd_done(argc == 3 ? argv[2] : NULL);
+	return usage();
+}
