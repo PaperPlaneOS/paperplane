@@ -262,19 +262,15 @@ class Builder(unittest.TestCase):
 
     def test_the_default_tree_from_its_kernels_folder(self):
         """A default tree may be one a kernel's build makes in its own folder (h1/...): the plain image takes it from
-        there, with the other panel's tree from the same folder (both panels give pe6: read at boot) and a hand-switch
-        entry per panel, the default tree's first."""
+        there, with the other panel's tree from the same folder (both panels give pe6: read at boot) and one entry
+        (no entry file per panel: Volume Down and BOOT's extlinux/panel-swap choose the other panel)."""
         d = h700.load_default(os.path.join(DEV, "default.json"), self.device)
         entries = h700.default_entries(d, self.device)
         self.assertEqual(entries["device_trees"], {"rg34xx-hdmi-wifi-gpu.dtb": {"source": "h1/rg34xx-hdmi-wifi-gpu.dtb"},
                                                    "rg34xx-boe-hdmi-wifi-gpu.dtb":
                                                        {"source": "h1/rg34xx-boe-hdmi-wifi-gpu.dtb"}})
         self.assertEqual(entries["entries"], [{"name": "h1-lz4", "kernel": "Image-h1.lz4",
-                                               "dtb": "rg34xx-hdmi-wifi-gpu.dtb", "args": []},
-                                              {"name": "old", "kernel": "Image-h1.lz4",
-                                               "dtb": "rg34xx-hdmi-wifi-gpu.dtb", "args": [], "panel_fixed": True},
-                                              {"name": "boe", "kernel": "Image-h1.lz4",
-                                               "dtb": "rg34xx-boe-hdmi-wifi-gpu.dtb", "args": [], "panel_fixed": True}])
+                                               "dtb": "rg34xx-hdmi-wifi-gpu.dtb", "args": []}])
         self.assertEqual(h700.panel_levels(self.device),
                          {"rg34xx-hdmi-wifi-gpu.dtb": "high", "rg34xx-boe-hdmi-wifi-gpu.dtb": "low"})
         self.assertEqual(h700.panel_boot_stem(self.device, "rg34xx-boe-hdmi-wifi-gpu.dtb"), "rg34xx-pe6-low")

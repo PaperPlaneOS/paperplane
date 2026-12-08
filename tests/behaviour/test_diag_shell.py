@@ -1919,7 +1919,7 @@ printf 'bssid={ap}\\nip={ip}/24\\nrouter={router}\\ndns={dns} {router}\\nconnect
             self.assertEqual(os.path.exists(self.swap_file), bool(flag))
             self.assertFalse(fx.exists("run/paperplane/panel_swap"))
             self.assertFalse([c for c in fx.commands() if c.startswith("mount")], "BOOT is not mounted")
-        # No pp_panel= word (a model with one panel, or a hand-switch file): nothing either.
+        # No pp_panel= word (a model with one panel): nothing either.
         fx = self.panel_fixture(0, 1, False)
         fx.write("proc/cmdline", "root=/dev/mmcblk0p2 rootwait ro init=/init\n")
         self.assertEqual(self.once(fx).returncode, 0)

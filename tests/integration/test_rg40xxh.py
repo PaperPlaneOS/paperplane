@@ -223,8 +223,8 @@ class Builder(unittest.TestCase):
 
     def test_the_plain_image_carries_both_panels(self):
         """The plain image boots from extlinux.conf (the panel read at boot, the default v2 tree when it is unclear)
-        and carries the original panel's tree, with one entry file per panel (extlinux/extlinux.conf.v2, .original)
-        to copy over extlinux.conf."""
+        and carries the original panel's tree; one entry file, no file per panel (Volume Down and BOOT's
+        extlinux/panel-swap choose the other panel)."""
         name = NAME
         module = build_image.select(name)
         try:
@@ -235,13 +235,12 @@ class Builder(unittest.TestCase):
                              {f"{name}-v2-hdmi-wifi-gpu.dtb": {"source": f"h1/{name}-v2-hdmi-wifi-gpu.dtb"},
                               f"{name}-hdmi-wifi-gpu.dtb": {"source": f"h1/{name}-hdmi-wifi-gpu.dtb"}})
             self.assertEqual([(e["name"], e["dtb"], e["args"]) for e in entries["entries"]],
-                             [("h1-lz4", f"{name}-v2-hdmi-wifi-gpu.dtb", []),
-                              ("v2", f"{name}-v2-hdmi-wifi-gpu.dtb", []),
-                              ("original", f"{name}-hdmi-wifi-gpu.dtb", [])])
+                             [("h1-lz4", f"{name}-v2-hdmi-wifi-gpu.dtb", [])])
             self.assertEqual([h700.entry_file(entries, i, e["name"]) for i, e in enumerate(entries["entries"])],
-                             ["extlinux/extlinux.conf", "extlinux/extlinux.conf.v2", "extlinux/extlinux.conf.original"])
-            # Without the device record (a kit's view of the default pair) only the default entry.
-            self.assertEqual(len(h700.default_entries(d)["entries"]), 1)
+                             ["extlinux/extlinux.conf"])
+            # Without the device record (a kit's view of the default pair): the same entry, one tree.
+            self.assertEqual(h700.default_entries(d)["entries"], entries["entries"])
+            self.assertEqual(len(h700.default_entries(d)["device_trees"]), 1)
             # A default tree that is no panel's, while another panel is marked: refused.
             other = dict(d, default=dict(d["default"], device_tree=dict(d["default"]["device_tree"],
                                                                         file="h1/x.dtb")))

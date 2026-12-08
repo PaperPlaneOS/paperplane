@@ -116,7 +116,7 @@
               "table": {"type": "string", "pattern": "^firmware/panels/[A-Za-z0-9][A-Za-z0-9,._-]{0,63}\\.panel$"},
               "tree": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,40}\\.dtb$"},
               "pe6": {"enum": ["high", "low"],
-                      "description": "The level this panel drives on PE6 once powered (the vendor U-Boot's lcd_type: high = old, low = boe). On both panels of a two-panel model or on none. U-Boot reads PE6 at boot and loads the matching panel's tree, the default tree's panel when the read is unclear, the other one after Volume Down is held at power-on (kept until it is held again); the plain image also carries extlinux/extlinux.conf.<name> per panel, which loads that panel's tree with no read."}
+                      "description": "The level this panel drives on PE6 once powered (the vendor U-Boot's lcd_type: high = old, low = boe). On both panels of a two-panel model or on none. U-Boot reads PE6 at boot and loads the matching panel's tree, the default tree's panel when the read is unclear, the other one after Volume Down is held at power-on (kept until it is held again)."}
             }
           }
         }

@@ -68,8 +68,7 @@ PANEL_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
 # panels' trees, each on BOOT once per memory type under its level, <device>-pe6-<level>-<type>.dtb (panel_boot_stem).
 # An entry on one of them names PANEL_VAR[its own panel's level] in its FDT path: U-Boot puts the level it reads there,
 # the entry's own level when the read is unclear (so that panel is the fallback), the other level when the swap is on
-# (Volume Down held at power-on, or the swap file beside extlinux.conf, which Linux keeps as PANEL_WORD reports). The
-# plain image also has a hand-switch file per panel, extlinux/extlinux.conf.<panel>, with that panel's tree and no read.
+# (Volume Down held at power-on, or the swap file BOOT/extlinux/panel-swap, which Linux keeps as PANEL_WORD reports).
 # A device with one panel names no variable, so its boot never powers the panel early.
 PANEL_LEVELS = ("high", "low")
 PANEL_VAR = {"high": "${panel_pe6_or_high}", "low": "${panel_pe6_or_low}"}
@@ -522,10 +521,10 @@ def candidate_pair(record: dict, where: str) -> dict:
 
 def default_entries(record: dict, device: dict = None) -> dict:
     """The default slot as an entries record: no sequence, no README, no pp_entry (the plain image carries no pp_
-    word, and pp_entry= is how the scripts tell a test image). The first entry, extlinux.conf, is named after the
-    kernel (<name>-lz4 for an LZ4 file), its file on BOOT Image-<name><.gz|.lz4>. With the device record (the plain
-    image), a device that reads its panel at boot (panel_levels) adds the other panel's tree and a hand-switch entry file
-    per panel (above)."""
+    word, and pp_entry= is how the scripts tell a test image). The one entry, extlinux.conf, is named after the
+    kernel (<name>-lz4 for an LZ4 file), its file Image-<name><.gz|.lz4>. With the device record (the plain image), a
+    device that reads its panel at boot (panel_levels) adds the other panel's tree, which the entry's FDT path reaches
+    by the panel read."""
     slot = record["default"]
     kernel, source = slot["kernel"], slot["device_tree"]["file"]
     tree = source.rpartition("/")[2]    # a tree in a kernel's own folder goes on BOOT under its file name
@@ -542,13 +541,9 @@ def default_entries(record: dict, device: dict = None) -> dict:
     entries = [{"name": entry, "kernel": boot_kernel, "dtb": tree, "args": []}]
     trees = {tree: {"source": source}}
     if device is not None and panel_levels(device):
-        # The panel read at boot (PANEL_LEVELS): both panels' trees, and an entry file per panel, the default tree's
-        # first, extlinux/extlinux.conf.<panel>, which loads that panel's tree with no read: a unit is switched to a
-        # panel by copying its file over extlinux.conf.
-        own = panel_trees_on_boot(trees, device, source, record["where"])
-        for panel in sorted(device["panels"], key=lambda p: p["tree"] != own):
-            entries.append({"name": panel["name"], "kernel": boot_kernel, "dtb": panel["tree"], "args": [],
-                            "panel_fixed": True})
+        # The panel read at boot (PANEL_LEVELS): both panels' trees. Volume Down at power-on and BOOT's
+        # extlinux/panel-swap choose the other panel.
+        panel_trees_on_boot(trees, device, source, record["where"])
     spec = {"format": 1, "name": "default", "default": record["spec"], **options,
             "kernels": {boot_kernel: item}, "device_trees": trees, "entries": entries}
     return {"spec": spec, "where": record["where"], "sha256": record["sha256"], "options": options,
@@ -1529,9 +1524,8 @@ def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_defaul
         check_pairing(entry, kernel, tree)
         pairing = check_listed_pairing(entry, kernel, tree, pins)
         words = device["kernel_args"] + entry["args"]
-        # A panel tree read at boot (PANEL_LEVELS), except on a hand-switch file: the path that reads it, and the
-        # outcome for Linux.
-        reads_panel = panel_read and bool(tree.get("fdt_read")) and not entry.get("panel_fixed")
+        # A panel tree read at boot (PANEL_LEVELS): the path that reads it, and the outcome for Linux.
+        reads_panel = panel_read and bool(tree.get("fdt_read"))
         tail = [f"frontend={word}"] + screen_words(device) + ([PANEL_WORD] if reads_panel else []) + \
             ([f"pp_entry={entry['name']}"] if options["pp_entry_word"] else [])
         if from_default:
