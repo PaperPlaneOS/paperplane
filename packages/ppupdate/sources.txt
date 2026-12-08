@@ -1,10 +1,10 @@
 # The downloaded files ppupdate is built from, by path inside their archives (build.sh and
 # tests/unit/test_ppupdate.py read this list; nothing else of the archives is used).
-monocypher-4.0.2.tar.gz monocypher-4.0.2/LICENCE.md
-monocypher-4.0.2.tar.gz monocypher-4.0.2/src/monocypher.h
-monocypher-4.0.2.tar.gz monocypher-4.0.2/src/monocypher.c
-monocypher-4.0.2.tar.gz monocypher-4.0.2/src/optional/monocypher-ed25519.h
-monocypher-4.0.2.tar.gz monocypher-4.0.2/src/optional/monocypher-ed25519.c
+monocypher-4.0.3.tar.gz monocypher-4.0.3/LICENCE.md
+monocypher-4.0.3.tar.gz monocypher-4.0.3/src/monocypher.h
+monocypher-4.0.3.tar.gz monocypher-4.0.3/src/monocypher.c
+monocypher-4.0.3.tar.gz monocypher-4.0.3/src/optional/monocypher-ed25519.h
+monocypher-4.0.3.tar.gz monocypher-4.0.3/src/optional/monocypher-ed25519.c
 zstd-1.5.7.tar.gz zstd-1.5.7/LICENSE
 zstd-1.5.7.tar.gz zstd-1.5.7/lib/zstd.h
 zstd-1.5.7.tar.gz zstd-1.5.7/lib/zstd_errors.h

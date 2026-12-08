@@ -106,8 +106,16 @@ def sources(folder: str) -> str:
     return folder
 
 
+def source_top(name: str) -> str:
+    """The top folder of a pinned archive (name-version), from package.json."""
+    import json
+    with open(os.path.join(PKG, "package.json")) as fh:
+        pin = {s["name"]: s for s in json.load(fh)["sources"]}[name]
+    return f"{name}-{pin['version']}"
+
+
 def build_ppupdate(cc: str, src: str, out: str, hooks: bool) -> None:
-    mono, zstd = os.path.join(src, "monocypher-4.0.2", "src"), os.path.join(src, "zstd-1.5.7", "lib")
+    mono, zstd = os.path.join(src, source_top("monocypher"), "src"), os.path.join(src, source_top("zstd"), "lib")
     files = [os.path.join(PKG, "ppupdate.c"), os.path.join(mono, "monocypher.c"),
              os.path.join(mono, "optional", "monocypher-ed25519.c")]
     files += [os.path.join(zstd, "common", n + ".c") for n in

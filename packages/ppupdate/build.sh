@@ -5,12 +5,12 @@
 set -eu
 mkdir /tmp/b
 cd /tmp/b
-for archive in monocypher-4.0.2.tar.gz zstd-1.5.7.tar.gz; do
+for archive in monocypher-4.0.3.tar.gz zstd-1.5.7.tar.gz; do
   grep "^$archive " /in/packages/ppupdate/sources.txt | cut -d' ' -f2 >"$archive.list"
   tar -xzf "/dl/$archive" -T "$archive.list"
 done
 cp /in/packages/ppupdate/ppupdate.c /in/packages/ppupdate/sha256.h /tmp/b/
-M=monocypher-4.0.2/src
+M=monocypher-4.0.3/src
 Z=zstd-1.5.7/lib
 CFLAGS="-std=gnu11 -Os -mcpu=cortex-a35 -fno-pie -ffunction-sections -fdata-sections"
 # zstd: decompression only, portable C (no assembly), no legacy formats, no tracing hooks, one thread.
