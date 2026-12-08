@@ -4,7 +4,7 @@
   python3 -I tools/make_update.py keygen DIR [--name NAME]
         a new Ed25519 key: DIR/NAME.key (the 32-byte seed as hex, mode 0600) and DIR/NAME.pub (the public key as hex)
   python3 -I tools/make_update.py build --image IMG --manifest IMG.manifest.json --key KEYFILE [--out DIR]
-        [--keys-json manifest/update-keys.json] [--version VERSION]
+        [--keys-json manifest/update-keys.json]
         the update file for the image's system: DIR/paperplane-<device>-<version>.update (default DIR: the image's)
   python3 -I tools/make_update.py verify FILE --keys KEYSFILE
         every check the device makes that needs no card: header, signature, trusted key (KEYSFILE: "HEX NAME" lines,
@@ -21,13 +21,13 @@ content size and checksum):
 
 The Ed25519 signature (RFC 8032) covers every byte before the sig= line. The facts come from the image: the system is
 SYSTEM-A's file system (P2_START, P2_FS_SECTORS of the manifest's layout), and device, chip, layout, loader
-capabilities, version and sequence come from its /etc/paperplane-release; the build id from the manifest, checked
-against the system's /etc/paperplane-build-id. An image without /etc/paperplane-release needs --version, and then
-takes device and chip from the manifest, layout 1 and loader ppslot.
+capabilities, version and sequence come from its /etc/paperplane-release, which must agree with the manifest's
+release record (version, sequence, device, chip; image/release.py writes both); the build id from the manifest,
+checked against the system's /etc/paperplane-build-id.
 
 A key's role comes from manifest/update-keys.json: a release version (YYYY.MM.N) is signed only with a release key,
 a development version (0000.00.N) only with a development key; a key not listed there is refused. The same image,
-key and version give the same bytes (zstd and Ed25519 are deterministic).
+key and image give the same bytes (zstd and Ed25519 are deterministic).
 
 Host only, standard library only (Python 3.14's compression.zstd). The image and files read are data: nothing in
 them is run.
@@ -61,8 +61,6 @@ CHUNK = 4 << 20
 SYSTEM_LABEL = "SYSTEM-A"
 RELEASE_FILE = "/etc/paperplane-release"
 BUILD_ID_FILE = "/etc/paperplane-build-id"
-# Without /etc/paperplane-release: the only layout and loader capability there are.
-DEFAULT_LAYOUT, DEFAULT_LOADER = "1", "ppslot"
 
 
 class UpdateError(Exception):
@@ -416,7 +414,7 @@ def superblock_ok(system_start: bytes) -> None:
         raise UpdateError("the system's ext4 has metadata checksums: its label cannot be written as is")
 
 
-def image_facts(image: str, manifest: str, version_arg) -> tuple:
+def image_facts(image: str, manifest: str) -> tuple:
     """(fields without payload values, system bytes) from the image and its manifest."""
     with open(manifest) as fh:
         man = json.load(fh)
@@ -450,28 +448,22 @@ def image_facts(image: str, manifest: str, version_arg) -> tuple:
     if not isinstance(build_id, str) or (on_root is not None and on_root.decode().strip() != build_id):
         raise UpdateError(f"{image}: build id {build_id!r} is not the system's {BUILD_ID_FILE}")
     release = fs.read(RELEASE_FILE)
-    if release is not None:
-        if version_arg:
-            raise UpdateError(f"--version: the system's {RELEASE_FILE} holds the version")
-        kv = key_values(release.decode("utf-8", "replace"))
-        missing = [k for k in ("VERSION", "SEQUENCE", "DEVICE", "CHIP", "LAYOUT", "LOADER") if not kv.get(k)]
-        if missing:
-            raise UpdateError(f"{RELEASE_FILE}: {', '.join(missing)} missing")
-        version, device, chip, layout, loader = kv["VERSION"], kv["DEVICE"], kv["CHIP"], kv["LAYOUT"], kv["LOADER"]
-        if str(version_sequence(version)) != kv["SEQUENCE"]:
-            raise UpdateError(f"{RELEASE_FILE}: SEQUENCE {kv['SEQUENCE']} does not match VERSION {version}")
-    else:
-        if not version_arg:
-            raise UpdateError(f"{image}: the system has no {RELEASE_FILE}; give --version")
-        version, layout, loader = version_arg, DEFAULT_LAYOUT, DEFAULT_LOADER
-        m = re.fullmatch(r"devices/([a-z0-9-]+)/default\.json", str(man.get("device_default", {}).get("file")))
-        chips = sorted({c for c in man.get("inputs", {}).get("manifest", [])
-                        if re.fullmatch(r"chips/[a-z0-9-]+/chip\.json", c)})
-        if not m or len(chips) != 1:
-            raise UpdateError(f"{manifest}: no device (device_default.file) or chip (inputs.manifest)")
-        device, chip = m.group(1), chips[0].split("/")[1]
-        print(f"make_update: {RELEASE_FILE} missing: device {device}, chip {chip}, layout {layout}, "
-              f"loader {loader} taken from the manifest", file=sys.stderr)
+    if release is None:
+        raise UpdateError(f"{image}: the system has no {RELEASE_FILE}")
+    kv = key_values(release.decode("utf-8", "replace"))
+    missing = [k for k in ("VERSION", "SEQUENCE", "DEVICE", "CHIP", "LAYOUT", "LOADER") if not kv.get(k)]
+    if missing:
+        raise UpdateError(f"{RELEASE_FILE}: {', '.join(missing)} missing")
+    version, device, chip, layout, loader = kv["VERSION"], kv["DEVICE"], kv["CHIP"], kv["LAYOUT"], kv["LOADER"]
+    if str(version_sequence(version)) != kv["SEQUENCE"]:
+        raise UpdateError(f"{RELEASE_FILE}: SEQUENCE {kv['SEQUENCE']} does not match VERSION {version}")
+    rec = man.get("release")
+    if not isinstance(rec, dict):
+        raise UpdateError(f"{manifest}: no release record (version, sequence, device, chip)")
+    for key, value in (("version", version), ("sequence", int(kv["SEQUENCE"])), ("device", device), ("chip", chip)):
+        if rec.get(key) != value:
+            raise UpdateError(f"{manifest}: release {key} {rec.get(key)!r} is not the system's {RELEASE_FILE} "
+                              f"{value!r}")
     fields = {"format": 1, "version": version, "sequence": version_sequence(version), "devices": device,
               "chip": chip, "layout": layout, "loader": loader, "compression": "zstd", "build_id": build_id}
     return fields, system
@@ -488,11 +480,10 @@ def compress(system) -> bytes:
     return b"".join(out)
 
 
-def build(image: str, manifest: str, key: str, out_dir: str = None, keys_json: str = KEYS_JSON,
-          version: str = None) -> str:
+def build(image: str, manifest: str, key: str, out_dir: str = None, keys_json: str = KEYS_JSON) -> str:
     seed = read_seed(key)
     pub = public_key(seed).hex()
-    fields, system = image_facts(image, manifest, version)
+    fields, system = image_facts(image, manifest)
     roles = key_roles(keys_json)
     if pub not in roles:
         raise UpdateError(f"{key}: public key {pub[:12]} is not in {keys_json}")
@@ -565,7 +556,6 @@ def main(argv=None) -> int:
     b.add_argument("--key", required=True)
     b.add_argument("--out")
     b.add_argument("--keys-json", default=KEYS_JSON)
-    b.add_argument("--version")
     v = sub.add_parser("verify")
     v.add_argument("file")
     v.add_argument("--keys", required=True)
@@ -576,7 +566,7 @@ def main(argv=None) -> int:
             with open(pub_path) as fh:
                 print(f"key {key_path}\npublic {fh.read().strip()}")
         elif args.cmd == "build":
-            print(build(args.image, args.manifest, args.key, args.out, args.keys_json, args.version))
+            print(build(args.image, args.manifest, args.key, args.out, args.keys_json))
         else:
             f = verify(args.file, args.keys)
             print(f"ok version={f['version']} sequence={f['sequence']} devices={f['devices']} chip={f['chip']} "

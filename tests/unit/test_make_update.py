@@ -9,7 +9,7 @@ MBR and a SYSTEM-A ext4 made with mke2fs -d from a staged root holding /etc/pape
 /etc/paperplane-build-id, with its manifest): the header's lines, order and values, the signature, the payload
 (zstd, one frame, the system's bytes), the file's name, the same bytes from two builds; every refusal (a key's role
 against the version, a key not listed, an image that is not its manifest's, a system without the release file, a
-label other than SYSTEM-A); verify's checks of a changed header, payload, length and key.
+manifest whose release record is missing or differs from the release file, a label other than SYSTEM-A); verify's checks of a changed header, payload, length and key.
 
 Keys are made here; no other key is read. Skipped parts: openssl without Ed25519, no mke2fs (brew install
 e2fsprogs). Host only, standard library only. Writes only its scratch folder (removed afterwards); no bytecode.
@@ -189,8 +189,9 @@ class Build(unittest.TestCase):
         return path
 
     def image(self, version="0000.00.3", release=True, label="SYSTEM-A", build_id="pp-0123abcd", name="img",
-              system_build_id=None) -> tuple:
-        """(image, manifest): an MBR with SYSTEM-A at P2_START and its ext4 made from a staged root."""
+              system_build_id=None, record=None) -> tuple:
+        """(image, manifest): an MBR with SYSTEM-A at P2_START and its ext4 made from a staged root. The manifest's
+        release record is the release file's facts, or record (None: as the file; False: none)."""
         stage = os.path.join(self.tmp, name + "-root")
         os.makedirs(os.path.join(stage, "etc"))
         os.makedirs(os.path.join(stage, "usr", "sbin"))
@@ -219,10 +220,15 @@ class Build(unittest.TestCase):
             sha = hashlib.sha256(fh.read()).hexdigest()
         manifest = img[:-4] + ".manifest.json"
         with open(manifest, "w") as fh:
-            json.dump({"build_id": build_id, "image_sha256": sha, "device_default": {"file": "devices/rg-sp/default.json"},
-                       "inputs": {"manifest": ["manifest/rg-sp-image-inputs.json", "chips/h700/chip.json"]},
-                       "layout": {"partition_constants": {"P2_START": P2_START, "P2_FS_SECTORS": P2_FS_SECTORS}}},
-                      fh)
+            doc = {"build_id": build_id, "image_sha256": sha,
+                   "release": {"version": version, "sequence": mu.version_sequence(version), "device": "rg-sp",
+                               "chip": "h700"},
+                   "layout": {"partition_constants": {"P2_START": P2_START, "P2_FS_SECTORS": P2_FS_SECTORS}}}
+            if record is False:
+                del doc["release"]
+            elif record:
+                doc["release"].update(record)
+            json.dump(doc, fh)
         with open(fs, "rb") as fh:
             self.system = fh.read()
         return img, manifest
@@ -327,14 +333,25 @@ class Build(unittest.TestCase):
         img, manifest = self.image(release=False)
         p = self.build(img, manifest, self.dev_key)
         self.assertEqual(p.returncode, 1)
-        self.assertIn("give --version", p.stderr)
-        p = self.build(img, manifest, self.dev_key, "--version", "0000.00.4")
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("version=0000.00.4 sequence=4 devices=rg-sp chip=h700", self.verify(p.stdout.strip()).stdout)
+        self.assertIn("has no /etc/paperplane-release", p.stderr)
+        # The version comes from the image alone: there is no option for it.
         img, manifest = self.image(name="with")
         p = self.build(img, manifest, self.dev_key, "--version", "0000.00.4")
-        self.assertEqual(p.returncode, 1)
-        self.assertIn("holds the version", p.stderr)
+        self.assertEqual(p.returncode, 2)
+        self.assertEqual(os.listdir(self.out), [])
+
+    def test_manifest_release_record_must_match(self):
+        for n, (record, word) in enumerate(((False, "no release record"),
+                                            ({"version": "0000.00.4", "sequence": 4}, "release version"),
+                                            ({"sequence": 4}, "release sequence"),
+                                            ({"device": "rg34xx"}, "release device"),
+                                            ({"chip": "rk3326"}, "release chip"))):
+            with self.subTest(record=record):
+                img, manifest = self.image(name=f"r{n}", record=record)
+                p = self.build(img, manifest, self.dev_key)
+                self.assertEqual(p.returncode, 1)
+                self.assertIn(word, p.stderr)
+        self.assertEqual(os.listdir(self.out), [])
 
     def test_verify_refusals(self):
         img, manifest = self.image()
