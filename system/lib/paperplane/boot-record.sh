@@ -790,9 +790,11 @@ rotate_logs() {
 # kernel's, /proc/bus/input/devices) is masked here: key=value addresses and names become key=set (ssid=, the
 # status's own line, to its end), a quoted network name <ssid> (to the line's last quote: a name may hold a quote or
 # an escaped one), any other MAC address <mac>, any other IPv4 address <ip> (also one a full stop ends) and IPv6
-# address <ip>, each twice (two addresses one character apart). A value that is not a name or an address (none, -,
-# empty) stays. One sed over the record on tmpfs (BusyBox's, by its path: the root links no sed). The menu masks its
-# kernel log on GAMES by the same rules (its src/features/net_mask.c).
+# address <ip>, each twice (two addresses one character apart). The RK3326 kernel's pp_sdtune= word (the SD tuning
+# cache: it holds the card's CID, with its serial number) becomes pp_sdtune=set, in /proc/cmdline, the kernel's
+# "Kernel command line:" line and pstore alike; the kernel and the loader still get the whole word. A value that is
+# not a name or an address (none, -, empty) stays. One sed over the record on tmpfs (BusyBox's, by its path: the root
+# links no sed). The menu masks its kernel log on GAMES by the same rules (its src/features/net_mask.c).
 mask_net() {
     local v4 v6 h
     v4='(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}(\.*([^0-9.]|$))'
@@ -800,6 +802,7 @@ mask_net() {
     v6="(^|[^0-9A-Za-z:])(($h:){7}$h|($h(:$h)*)?::($h(:$h)*)?)([^0-9A-Za-z:]|\$)"
     "$BUSYBOX" sed -E \
         -e 's/^(ssid|bssid)=.+/\1=set/' \
+        -e 's/(^|[^A-Za-z0-9_])pp_sdtune=[^[:space:]]+/\1pp_sdtune=set/g' \
         -e 's/(^|[^A-Za-z0-9_])((connect_)?ssid_hex|bssid|ip|router|dns|addr|gateway|serverid|server_ip)=[0-9A-Fa-f][^[:space:],;]*/\1\2=set/g' \
         -e "s/SSID ?=? ?'.*'/SSID '<ssid>'/g" \
         -e 's/ssid=".*"/ssid="<ssid>"/g' \

@@ -1045,9 +1045,20 @@ MASK_CASES = (
     ("[   10.867855] NET: Unregistered PF_BLUETOOTH protocol family",
      "[   10.867855] NET: Unregistered PF_BLUETOOTH protocol family"),
     ("std::vector ssid=none ip=none router=-", "std::vector ssid=none ip=none router=-"),
+    # The RK3326 SD tuning cache's word (the card's CID): /proc/cmdline, the kernel's and pstore's copies.
+    ("console=ttyS2 pp_sdtune=5453505078000c00,1d00ffee5aa5c3d2,00000000fa6e5e71 quiet",
+     "console=ttyS2 pp_sdtune=set quiet"),
+    ("pp_sdtune=5453505078000c00,1d00ffee5aa5c3d2,00000000fa6e5e71", "pp_sdtune=set"),
+    ("<5>[    0.000000] Kernel command line: root=/dev/mmcblk0p2 pp_sdtune=5453505078000c00,1d00ffee5aa5c3d2",
+     "<5>[    0.000000] Kernel command line: root=/dev/mmcblk0p2 pp_sdtune=set"),
+    # The kernel's own pp_sdtune lines (no value), an empty word, and another word ending in it: they stay.
+    ("[    1.5] pp_sdtune: scan bad_ms=0 slow_bad=0 short=0 phases=12",
+     "[    1.5] pp_sdtune: scan bad_ms=0 slow_bad=0 short=0 phases=12"),
+    ("console=ttyS2 pp_sdtune= quiet", "console=ttyS2 pp_sdtune= quiet"),
+    ("x_pp_sdtune=5a5a", "x_pp_sdtune=5a5a"),
 )
 MASK_SECRETS = ("Fake Cafe", "Bob", "46616b65", "0a:1b:2c", "02:00:00", "10-22-33", "192.0.2", "198.51.100",
-                "203.0.113", "fe80", "2001")
+                "203.0.113", "fe80", "2001", "5453505078", "1d00ffee", "fa6e5e71")
 
 
 def mask_net_function():
