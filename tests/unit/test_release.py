@@ -24,7 +24,7 @@ BuildError = release.BuildError
 DEV = "443c701cdd7fb29a00db90b5805eb96c1fa66e482ee627d19be088acd7226fb5"
 REL = "1" * 64
 URL = "https://github.com/PaperPlaneOS/paperplane/releases/latest/download"
-LAN = "http://192.168.1.50:8080"
+LAN = "http://192.0.2.50:8080"  # RFC 5737 documentation address
 
 
 class Scratch(unittest.TestCase):

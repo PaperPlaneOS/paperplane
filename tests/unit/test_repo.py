@@ -38,6 +38,8 @@ AUTHORS_KEPT = (
     "devices/rg-sp/dts/",
     "packages/u-boot-sunxi/patches/",
     "packages/tf-a/patches/",
+    # Licence texts copied byte for byte from the pinned sources (tools/licences.py).
+    "system/usr/share/doc/paperplane/LICENSES",
 )
 
 
