@@ -1,0 +1,29 @@
+{
+ "format": 1,
+ "name": "slots-rg-sp",
+ "comment": "The RG SP system-slot test image: the default pair from SYSTEM-A's /boot, pp_testlog=1 and the slot test (system/lib/paperplane/slottest), where each boot checks its start against the plan and prepares the next.",
+ "devices": ["rg-sp"],
+ "sequence": false,
+ "slot_test": true,
+ "entries": [
+  {"name": "test", "args": ["pp_testlog=1"]}
+ ],
+ "readme": [
+  "PaperPlane slot test image for the RG SP",
+  "",
+  "Each boot checks itself, writes its record and then powers",
+  "off or restarts by itself. Leave the charger off.",
+  "",
+  "1. Power on. The first boot sets up the card. It powers off",
+  "   after the menu appears.",
+  "2. Power on 5 more times, letting it power off each time.",
+  "3. Power on once more: it copies the system (about a minute",
+  "   in the menu) and restarts by itself, several times. Wait",
+  "   until it powers off (about 5 minutes).",
+  "4. Power on 3 times, letting it power off each time.",
+  "5. Power on, and as soon as the screen lights up, hold Power",
+  "   until the unit is off.",
+  "6. Power on and let it power off.",
+  "7. Bring back BOOT/logs."
+ ]
+}

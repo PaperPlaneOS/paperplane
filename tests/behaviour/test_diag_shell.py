@@ -167,9 +167,9 @@ class Fixture:
             fh.write(hooks)
 
         for name in os.listdir(os.path.join(SYSTEM, "lib", "paperplane")):
-            # The soak test is only on a soak kit's image, where boot.sh starts it on every boot: its own tests
-            # (test_soak.py) install it.
-            if name in (".DS_Store", "soaktest"):
+            # The soak and slot tests are only on their kits' images, where boot.sh starts them on every boot: their
+            # own tests (test_soak.py, test_bootctl.py) install them.
+            if name in (".DS_Store", "soaktest", "slottest"):
                 continue
             with open(os.path.join(SYSTEM, "lib", "paperplane", name)) as fh:
                 self.install_script(name, fh.read())
@@ -4810,7 +4810,8 @@ class StaticScriptRules(unittest.TestCase):
         allowed = {"shutdown.sh": ['bounded 40 mount -o remount,ro "$1"',
                                    'bounded "$left" mount -o remount,ro "$PAPERPLANE_ROOT$path"'],
                    "logger.sh": ['mount -o remount,ro "$BOOT_MNT"'],
-                   "soaktest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }']}
+                   "soaktest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }'],
+                   "slottest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }']}
         for path in self.scripts():
             found = []
             for line in self.code_lines(path):
@@ -4917,6 +4918,14 @@ class StaticScriptRules(unittest.TestCase):
                             ("SOAK_LOG", r"\$BOOT_MNT/logs/soak-log\.txt"),
                             ("RTC", r"\$\{SOAKTEST_RTC:-\$SYS/class/rtc/rtc0\}")):
             self.assertRegex(soaktest, rf"(?m)^{name}={where}$", name)
+        # slottest's own names: its notes on tmpfs, its two files in BOOT's logs/ (mounted by it under the logger's
+        # lock).
+        slot_allowed = re.compile(r'^"?(\$NOTES"|\$STATE\.tmp"|\$LOG")')
+        with open(os.path.join(SYSTEM, "lib", "paperplane", "slottest")) as fh:
+            slottest = fh.read()
+        for name, where in (("NOTES", r"\$RUN_DIR/slottest\.log"), ("STATE", r"\$BOOT_MNT/logs/slottest-state\.txt"),
+                            ("LOG", r"\$BOOT_MNT/logs/slottest-log\.txt")):
+            self.assertRegex(slottest, rf"(?m)^{name}={where}$", name)
         with open(os.path.join(SYSTEM, "lib", "paperplane", "common.sh")) as fh:
             self.assertRegex(fh.read(), r"(?m)^KMSG=\$DEV/kmsg$")
         with open(os.path.join(ROOT, "devices", "a10mini-v4", "hooks.sh")) as fh:
@@ -5014,6 +5023,8 @@ class StaticScriptRules(unittest.TestCase):
                     if os.path.basename(path) == "reboottest" and reboot_allowed.match(target):
                         continue
                     if os.path.basename(path) == "soaktest" and soak_allowed.match(target):
+                        continue
+                    if os.path.basename(path) == "slottest" and slot_allowed.match(target):
                         continue
                     # system/'s sequence.sh (the RG SP's test images; the V4 never runs it) writes only its state
                     # file in the folder the logger passes, under $BOOT_MNT

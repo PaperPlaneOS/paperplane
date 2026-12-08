@@ -279,6 +279,16 @@ sleep_until() {
     sleep "$s.$f"
 }
 
+# The boot control record: on a start ppslot gave pp_bc= (a trial or a fallback), ppbootctl writes its result once
+# the menu has drawn; once per boot, from the timer's steps below. Nothing on a normal start.
+bootctl_step() {
+    [ -e "$RUN_DIR/menu_first_draw" ] && [ ! -e "$RUN_DIR/bootctl" ] || return 0
+    read_first_line "$PROC/cmdline"
+    case " $LINE " in *" pp_bc="*) ;; *) return 0 ;; esac
+    { "$PAPERPLANE_ROOT/usr/sbin/ppbootctl" boot "$PROC/cmdline" 2>&1; echo "exit $?"; } >"$RUN_DIR/bootctl.tmp"
+    mv -f "$RUN_DIR/bootctl.tmp" "$RUN_DIR/bootctl"
+}
+
 # Runs in the one subshell start_services forks. Builtins and its own sleeps only until half a
 # second in, after the first frame (T3 is about 0.9 s on the device, the first frame 0.04 s later).
 services_timer() {
@@ -298,6 +308,7 @@ services_timer() {
     due=
     [ -n "$MS" ] && due=$(( MS + FIRST_FRAME_AFTER_T3_MS + WIFI_AFTER_FRAME_MS ))
     sleep_until "$due" 2
+    bootctl_step
     # After a panel swap (Volume Down held at power-on) its file now, not at the settled record.
     panel_swap_due && { start_logger_once; wake_logger panel-swap; }
     wifi_timer
@@ -307,6 +318,7 @@ services_timer() {
     [ -n "$start" ] && due=$(( start + SETTLED_MS ))
     sleep_until "$due" 7.5
     mark t_settled
+    bootctl_step
     [ -e "$RUN_DIR/shutting_down" ] && note "settled timer at uptime $UPTIME_NOW: a power-off or reboot was under way"
     start_logger_once
     wake_logger settled

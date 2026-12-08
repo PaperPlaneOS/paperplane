@@ -1,0 +1,12 @@
+{
+ "format": 1,
+ "name": "slots-rk3326",
+ "comment": "The RK3326 system-slot test image: the testlog kit's image with the slot test (system/lib/paperplane/slottest), where each boot checks its start against the plan and prepares the next.",
+ "devices": ["a10mini-v4", "r36s"],
+ "text_menu": true,
+ "reboot_test": true,
+ "slot_test": true,
+ "entries": [
+  {"name": "test", "args": ["pp_testlog=1"]}
+ ]
+}

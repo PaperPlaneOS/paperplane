@@ -566,7 +566,7 @@ loader_lines() {
 }
 
 compose_txt() {
-    local why f
+    local why f bootctl
     why=$1
     printf 'PaperPlane boot record\n'
     printf 'boot_counter=%s\nbuild_id=%s\nrecord=%s\n' "$BOOT_NO" "$BUILD_ID" "$why"
@@ -641,6 +641,10 @@ compose_txt() {
     # Written by shutdown.sh just before this record, at a power-off or reboot.
     [ -e "$RUN_DIR/prereboot" ] && section 'state before the power-off or reboot' cat "$RUN_DIR/prereboot"
     [ -e "$RUN_DIR/reboot_test" ] && section 'reboot test' cat "$RUN_DIR/reboot_test"
+    # The boot control record: what this boot wrote to it (a trial or fallback start), and the record as it is now.
+    [ -e "$RUN_DIR/bootctl" ] && section 'boot control record written' cat "$RUN_DIR/bootctl"
+    bootctl=$PAPERPLANE_ROOT/usr/sbin/ppbootctl
+    [ -x "$bootctl" ] && section 'boot control record' "$bootctl" show
     # The soak test's own notes for this boot (soaktest, a test kit's image).
     [ -e "$RUN_DIR/soaktest.log" ] && section 'soak test' cat "$RUN_DIR/soaktest.log"
     [ -s "$RUN_DIR/soaktest.err" ] && section 'soak test errors' cat "$RUN_DIR/soaktest.err"
