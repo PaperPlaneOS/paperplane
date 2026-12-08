@@ -32,7 +32,7 @@ SUSTAIN = 4      # PP_STICK_SUSTAIN
 MARGIN = 3       # PP_STICK_MARGIN
 
 # The H700's values: GPADC 12 bits x scale 2, and the device trees' stick-range and stick-deadzone.
-H700 = {"full": FULL, "range": 3400, "deadzone": 45, "adc_max": 4095 * 2}
+H700 = {"full": FULL, "range": 2766, "deadzone": 45, "adc_max": 4095 * 2}
 # The R36S's: SARADC in mV (1800 mV) x scale 2.
 R36S = {"full": FULL, "range": 1150, "deadzone": 45, "adc_max": 1800 * 2}
 
@@ -66,8 +66,9 @@ static inline u32 int_sqrt64(u64 x)
 static inline s64 div64_s64(s64 a, s64 b) { return a / b; }
 """
 
-# argv: full range deadzone adc_max. stdin: "S cx cy" (a centre at open) or "P x y" (a poll).
-# Each poll prints: out_x out_y centre_x centre_y range_x- range_x+ range_y- range_y+ reach_x- reach_x+.
+# argv: full range deadzone adc_max [max_step]. stdin: "S cx cy" (a centre at open) or "P x y" (a poll).
+# Each poll prints: out_x out_y centre_x centre_y range_x- range_x+ range_y- range_y+ reach_x- reach_x+, then the
+# outputs after pp_glitch_filter() with max_step (as the RK3326 driver applies it; the outputs again when 0).
 # Exit 3: pp_stick_cfg_valid() refused the values.
 HARNESS = r"""
 #include <stdio.h>
@@ -78,11 +79,14 @@ int main(int argc, char **argv)
 {
 	struct pp_stick_cfg c;
 	struct pp_stick s;
+	struct pp_glitch gx = { 0 }, gy = { 0 };
 	char op;
-	int a, b, ox, oy;
+	int a, b, ox, oy, step = 0;
 
-	if (argc != 5)
+	if (argc != 5 && argc != 6)
 		return 2;
+	if (argc == 6)
+		step = atoi(argv[5]);
 	c.full = atoi(argv[1]);
 	c.range = atoi(argv[2]);
 	c.deadzone = atoi(argv[3]);
@@ -96,8 +100,9 @@ int main(int argc, char **argv)
 			continue;
 		}
 		pp_stick_update(&s, &c, a, b, &ox, &oy);
-		printf("%d %d %d %d %d %d %d %d %d %d\n", ox, oy, pp_stick_centre(&s.x), pp_stick_centre(&s.y),
-		       s.x.range[0], s.x.range[1], s.y.range[0], s.y.range[1], s.x.reach[0], s.x.reach[1]);
+		printf("%d %d %d %d %d %d %d %d %d %d %d %d\n", ox, oy, pp_stick_centre(&s.x), pp_stick_centre(&s.y),
+		       s.x.range[0], s.x.range[1], s.y.range[0], s.y.range[1], s.x.reach[0], s.x.reach[1],
+		       step ? pp_glitch_filter(&gx, ox, step) : ox, step ? pp_glitch_filter(&gy, oy, step) : oy);
 	}
 	return 0;
 }
@@ -135,7 +140,7 @@ def defuzz(value, old, fuzz):
 class Poll:
     def __init__(self, row):
         (self.x, self.y, self.cx, self.cy, self.xn, self.xp, self.yn, self.yp, self.reach_xn,
-         self.reach_xp) = row
+         self.reach_xp, self.fx, self.fy) = row
 
 
 @unittest.skipUnless(compiler(), "no C compiler")
@@ -154,11 +159,12 @@ class Shaping(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def run_polls(self, cfg, centre, polls):
+    def run_polls(self, cfg, centre, polls, max_step=0):
         """Init, a centre at open, then the polls [(x, y), ...]: one Poll per poll."""
         lines = [f"S {centre[0]} {centre[1]}"] + [f"P {x} {y}" for x, y in polls]
         p = subprocess.run([self.harness, str(cfg["full"]), str(cfg["range"]), str(cfg["deadzone"]),
-                            str(cfg["adc_max"])], input="\n".join(lines) + "\n", capture_output=True, text=True)
+                            str(cfg["adc_max"]), str(max_step)], input="\n".join(lines) + "\n",
+                           capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         return [Poll(list(map(int, line.split()))) for line in p.stdout.splitlines()]
 
@@ -184,10 +190,10 @@ class Shaping(unittest.TestCase):
         out = self.run_polls(H700, (c, c), self.hold(c, c, 5) + self.hold(c + rim, c, 10) + self.hold(c, c, 5)
                              + [(c + rim - rim * MARGIN // 100, c), (c + rim, c), (c + round(rim * 0.9), c)])
         learnt = rim - rim * MARGIN // 100
-        self.assertEqual((out[-1].xp, out[-1].xn, out[-1].yp, out[-1].yn), (learnt, 3400, 3400, 3400))
+        self.assertEqual((out[-1].xp, out[-1].xn, out[-1].yp, out[-1].yn), (learnt, 2766, 2766, 2766))
         self.assertEqual([o.x for o in out[-3:-1]], [FULL, FULL])
         self.assertTrue(1640 <= out[-1].x <= 1680, out[-1].x)     # 0.9 / 0.97 of the way, past the deadzone
-        # The default reaches full before the rim: 3400 of 3990.
+        # The default reaches full before the rim: 2766 of 3990.
         self.assertEqual(out[5].x, FULL)
 
     def test_the_range_never_narrows_and_a_new_centre_keeps_it(self):
@@ -208,7 +214,7 @@ class Shaping(unittest.TestCase):
                 for end in ((0, base[1]), (H700["adc_max"], base[1]), (base[0], 0), (base[0], H700["adc_max"])):
                     spikes += self.hold(*base, 10) + self.hold(*end, burst) + self.hold(*base, 10)
                 out = self.run_polls(H700, (c, c), spikes)
-                self.assertEqual({(o.xn, o.xp, o.yn, o.yp) for o in out}, {(3400, 3400, 3400, 3400)}, (burst, base))
+                self.assertEqual({(o.xn, o.xp, o.yn, o.yp) for o in out}, {(2766, 2766, 2766, 2766)}, (burst, base))
                 self.assertTrue(all(abs(o.x) <= FULL and abs(o.y) <= FULL for o in out))
         out = self.run_polls(H700, (c, c), self.hold(c, c, 10) + [(c + 3900, c), (c + 4000, c), (c + 3800, c),
                                                                    (c + 3950, c)] + self.hold(c, c, 5))
@@ -260,12 +266,12 @@ class Shaping(unittest.TestCase):
 
     def test_the_output_rises_from_zero_at_the_deadzone_edge(self):
         """Pushed out one count at a time from just outside the rest window: 0 inside the deadzone, then 1 or 2 just
-        past it, rising by at most 2 per count (the gain is about 0.55) to full output."""
+        past it, rising by at most 2 per count (the gain is about 0.67) to full output."""
         c = 4100
-        out = self.run_polls(H700, (c, c), [(c + d, c) for d in range(50, 3401)])
+        out = self.run_polls(H700, (c, c), [(c + d, c) for d in range(40, 2767)])
         xs = [o.x for o in out]
         first = next(i for i, v in enumerate(xs) if v)
-        self.assertTrue(80 <= first + 50 <= 90, first)             # 45 of 1800 at a range of 3400
+        self.assertTrue(65 <= first + 40 <= 75, first)             # 45 of 1800 at a range of 2766
         self.assertLessEqual(xs[first], 2)
         self.assertTrue(all(0 <= b - a <= 2 for a, b in zip(xs, xs[1:])))
         self.assertEqual(xs[-1], FULL)
@@ -292,6 +298,49 @@ class Shaping(unittest.TestCase):
         out = self.run_polls(H700, (c, c), creep + self.hold(c, c, 400))
         self.assertLessEqual(max(o.cx for o in out), c + window)
         self.assertEqual(out[-1].cx, c)
+
+    # A flick back to the centre on the R36S: the left stick's X readings (mV x 2) as one poll after another, from
+    # a stick recording on the earlier driver; its glitch filter kept full output for three polls after the stick
+    # had left the rim. Y rested at 1806.
+    FLICK = [3276, 3272, 3276, 3276, 3272, 3272, 3226, 3090, 2756, 1968, 1814, 1814, 1810, 1814, 1814]
+
+    def test_the_glitch_filter_follows_a_flick_back_to_the_centre(self):
+        """Through the R36S's values and max-step 225: on the way back the output is held one poll at most, follows
+        the stick in the poll before it reaches the centre, and is 0 when it is back."""
+        polls = [(1810, 1806)] * 40 + [(x, 1806) for x in self.FLICK]
+        out = self.run_polls(R36S, (1809, 1801), polls, max_step=225)[40:]
+        fx = [o.fx for o in out]
+        back = self.FLICK.index(1814)
+        self.assertEqual(fx[back:], [0] * (len(fx) - back), fx)
+        held = [i for i, o in enumerate(out) if o.fx != o.x]
+        self.assertTrue(all(b - a > 1 for a, b in zip(held, held[1:])), held)    # never two polls in a row
+        leave = self.FLICK.index(3226)
+        self.assertLessEqual(len([i for i in held if i >= leave]), 1, fx)
+        self.assertEqual(fx[back - 1], out[back - 1].x)
+        # The earlier filter (hold while a reading is more than max-step from both the last reported value and
+        # the last reading) on the same outputs still reported the stick far out when it was nearly back.
+        rep = prev = 0
+        old = []
+        for o in out:
+            if abs(o.x - rep) > 225 and abs(o.x - prev) > 225:
+                old.append(rep)
+            else:
+                rep = o.x
+                old.append(o.x)
+            prev = o.x
+        self.assertGreater(old[back - 1] - out[back - 1].x, 1000, old)
+
+    def test_the_glitch_filter_drops_one_stray_reading(self):
+        """At rest, and held at a partial push, one reading at either ADC end is never reported; two in a row are
+        (one poll late)."""
+        for base in (1810, 2400):
+            for end in (0, 3600):
+                polls = [(base, 1806)] * 40 + [(end, 1806)] + [(base, 1806)] * 5
+                out = self.run_polls(R36S, (1809, 1801), polls, max_step=225)[40:]
+                self.assertEqual({o.fx for o in out}, {out[-1].x}, (base, end))
+                polls = [(base, 1806)] * 40 + [(end, 1806)] * 3
+                out = self.run_polls(R36S, (1809, 1801), polls, max_step=225)[39:]
+                self.assertEqual([o.fx for o in out], [out[0].x, out[0].x, out[2].x, out[3].x], (base, end))
 
     def test_values_the_drivers_refuse(self):
         def code(cfg):
@@ -328,7 +377,7 @@ class DeviceTrees(unittest.TestCase):
     def test_h700_stick_models_share_one_set_of_values(self):
         trees = self.trees("rocknix-singleadc-joypad")
         self.assertEqual(len(trees), 6, sorted(trees))
-        want = {"button-adc-scale": 2, "button-adc-fuzz": 4, "button-adc-flat": 0, "stick-range": 3400,
+        want = {"button-adc-scale": 2, "button-adc-fuzz": 4, "button-adc-flat": 0, "stick-range": 2766,
                 "stick-deadzone": 45}
         for path, values in trees.items():
             self.assertEqual(values, want, path)

@@ -17,6 +17,10 @@ What, per stick and poll (static inline, integer only, no allocation):
    new centre at the next open keeps it;
  - each axis divided by its side's range, then a round deadzone rescaled so
    the output starts from 0 at its edge, and a round clamp to full scale.
+ - pp_glitch_filter(), for a driver with a max-step (the RK3326's): a jump
+   from a settled stick is held back one poll; the next poll is reported
+   whatever it reads, so a single stray reading is dropped and a real fast
+   move is followed at most one poll late.
 
 Why: the drivers' fixed gain and per-axis clamp reach full output at
 51-74 % of the stick's travel and pull the rim toward the diagonals; a
@@ -32,7 +36,7 @@ Status: built, not booted.
 
 --- /dev/null
 +++ b/drivers/input/joystick/pp-stick.h
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,256 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/*
 + * Analog stick shaping shared by PaperPlane's joypad drivers
@@ -60,6 +64,12 @@ Status: built, not booted.
 + * rescaled so that the output starts from 0 at its edge, and a round clamp
 + * to full, so the direction is kept everywhere (no snap to an axis, no pull
 + * toward the diagonals at the rim).
++ *
++ * Glitch filter (pp_glitch_filter, for a driver with a max-step): a reading
++ * that jumps more than max-step from the last reported value while the stick
++ * was settled is held back for one poll; the next poll is reported whatever
++ * it reads. A single stray reading is never reported, and a real fast move
++ * is followed one poll late at most, never held longer.
 + *
 + * The including file provides abs(), min(), max(), int_sqrt64(),
 + * div64_s64(), INT_MAX, s64 and u64 (the kernel's linux/kernel.h and
@@ -259,6 +269,27 @@ Status: built, not booted.
 +	}
 +	*out_x = s->x.out;
 +	*out_y = s->y.out;
++}
++
++struct pp_glitch {
++	int reported;	/* last value reported */
++	bool held;	/* the last poll's reading was held back */
++	bool moving;	/* the last reported reading was itself a jump */
++};
++
++/* One poll's output through the filter; returns the value to report. */
++static inline int pp_glitch_filter(struct pp_glitch *g, int sample, int max_step)
++{
++	bool jump = abs(sample - g->reported) > max_step;
++
++	if (jump && !g->held && !g->moving) {
++		g->held = true;
++		return g->reported;
++	}
++	g->held = false;
++	g->moving = jump;
++	g->reported = sample;
++	return sample;
 +}
 +
 +#endif /* PP_STICK_H */

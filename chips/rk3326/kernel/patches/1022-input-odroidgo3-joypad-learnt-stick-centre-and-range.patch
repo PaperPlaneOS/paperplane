@@ -12,8 +12,12 @@ What:
    from 0 at its edge, and a round clamp to +-900 x scale. This replaces the
    per-direction tuning percentages (abs_*-tuning), the unscaled radial
    deadzone (button-adc-deadzone, also its boot.ini word) and the per-axis
-   clamp; those are no longer read. The glitch filter (button-adc-max-step)
-   stays, after the shaping.
+   clamp; those are no longer read.
+ - The glitch filter (button-adc-max-step) stays, after the shaping, but as
+   pp_glitch_filter(): a jump from a settled stick is held back one poll and
+   the next poll is reported whatever it reads. The old filter held the last
+   value for as long as consecutive readings were more than max-step apart,
+   so a fast flick back to the centre kept full output for several polls.
  - sysfs: joypad_tuning (writable gains) is replaced by the read-only
    attribute sticks, the same format as the H700 driver's: the last poll's
    count and time, the shaping values, fuzz and flat, and per axis the ADC
@@ -64,13 +68,16 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  #define	CLAMP(x, low, high)  (((x) > (high)) ? (high) : (((x) < (low)) ? (low) : (x)))
  
  /*----------------------------------------------------------------------------*/
-@@ -111,16 +108,11 @@
+@@ -109,18 +106,12 @@
+ struct bt_adc {
+ 	struct iio_channel *channel;	/* direct-adc: 每轴独立 IIO 通道 */
  	int value;			/* 上报值 (mV) */
- 	int reported;			/* 上次上报值 (毛刺滤波后, 反转前) */
- 	int prev;			/* 上一个采样值 (含丢弃的毛刺) */
+-	int reported;			/* 上次上报值 (毛刺滤波后, 反转前) */
+-	int prev;			/* 上一个采样值 (含丢弃的毛刺) */
 -#if JOYPAD_DEBUG_TUNING
 -	int raw;			/* 校准前的原始 ADC 值 */
 -#endif
++	struct pp_glitch glitch;	/* glitch filter state (pp-stick.h) */
  	int report_type;		/* 上报类型 (EV_ABS) */
  	int max, min;			/* 输入设备范围 (mV) */
 -	int cal;			/* 校准后的 ADC 值 */
@@ -81,7 +88,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  };
  
  /* 模拟多路复用器结构 */
-@@ -184,7 +176,6 @@
+@@ -184,7 +175,6 @@
  
  	int bt_adc_fuzz, bt_adc_flat;	/* 上报阈值 (mV) */
  	int bt_adc_scale;		/* ADC 读值缩放 */
@@ -89,7 +96,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  	int bt_adc_max_step;		/* 毛刺判定阈值 (0 = 关闭滤波) */
  
  	struct mutex lock;
-@@ -207,6 +198,13 @@
+@@ -207,6 +197,13 @@
  	/* 摇杆切换功能（按住切换键时左摇杆→右摇杆） */
  	int stick_switch_code;		/* 切换键的 linux code */
  	bool stick_switch_active;	/* 切换键是否按下 */
@@ -103,7 +110,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  };
  
  /* ---------- 振动辅助函数 (GPIO + PWM 备选) ---------- */
-@@ -295,7 +293,6 @@
+@@ -295,7 +292,6 @@
  static unsigned int g_button_adc_fuzz = 0;
  static unsigned int g_button_adc_flat = 0;
  static unsigned int g_button_adc_scale = 0;
@@ -111,7 +118,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  
  static int button_adc_fuzz(char *str)
  {
-@@ -324,15 +321,6 @@
+@@ -324,15 +320,6 @@
  }
  __setup("button-adc-scale=", button_adc_scale);
  
@@ -127,7 +134,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  /*
   * PaperPlane: how many readings joypad_open() averages for each stick's centre,
   * pp_stick_samples=N on the kernel command line, 1 to PP_STICK_SAMPLES_MAX. Without
-@@ -500,9 +488,8 @@
+@@ -500,9 +487,8 @@
  /*
   * 属性:
   *
@@ -138,7 +145,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
   */
  /*----------------------------------------------------------------------------*/
  static ssize_t joypad_show_adc_fuzz(struct device *dev,
-@@ -516,39 +503,14 @@
+@@ -516,39 +502,14 @@
  }
  
  /*----------------------------------------------------------------------------*/
@@ -150,7 +157,8 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -{
 -	struct platform_device *pdev  = to_platform_device(dev);
 -	struct joypad *joypad = platform_get_drvdata(pdev);
--
++static DEVICE_ATTR(adc_fuzz, S_IRUGO, joypad_show_adc_fuzz, NULL);
+ 
 -	mutex_lock(&joypad->lock);
 -	joypad->bt_adc_fuzz = simple_strtoul(buf, NULL, 10);
 -	mutex_unlock(&joypad->lock);
@@ -159,7 +167,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -}
 -#endif
 -
--/*----------------------------------------------------------------------------*/
+ /*----------------------------------------------------------------------------*/
 -static DEVICE_ATTR(adc_fuzz, S_IWUSR | S_IRUGO,
 -		   joypad_show_adc_fuzz,
 -#if JOYPAD_DEBUG_TUNING
@@ -167,9 +175,8 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -#else
 -		   NULL);
 -#endif
-+static DEVICE_ATTR(adc_fuzz, S_IRUGO, joypad_show_adc_fuzz, NULL);
- 
- /*----------------------------------------------------------------------------*/
+-
+-/*----------------------------------------------------------------------------*/
  /*
   * 属性:
   *
@@ -180,7 +187,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
   */
  /*----------------------------------------------------------------------------*/
  static ssize_t joypad_show_adc_flat(struct device *dev,
-@@ -562,39 +524,14 @@
+@@ -562,39 +523,14 @@
  }
  
  /*----------------------------------------------------------------------------*/
@@ -223,7 +230,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
   */
  /*----------------------------------------------------------------------------*/
  static ssize_t joypad_show_adc_deadzone(struct device *dev,
-@@ -604,35 +541,11 @@
+@@ -604,37 +540,13 @@
  	struct platform_device *pdev  = to_platform_device(dev);
  	struct joypad *joypad = platform_get_drvdata(pdev);
  
@@ -240,7 +247,8 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -{
 -	struct platform_device *pdev  = to_platform_device(dev);
 -	struct joypad *joypad = platform_get_drvdata(pdev);
--
++static DEVICE_ATTR(adc_deadzone, S_IRUGO, joypad_show_adc_deadzone, NULL);
+ 
 -	mutex_lock(&joypad->lock);
 -	joypad->bt_adc_deadzone = simple_strtoul(buf, NULL, 10);
 -	mutex_unlock(&joypad->lock);
@@ -249,7 +257,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -}
 -#endif
 -
--/*----------------------------------------------------------------------------*/
+ /*----------------------------------------------------------------------------*/
 -static DEVICE_ATTR(adc_deadzone, S_IWUSR | S_IRUGO,
 -		   joypad_show_adc_deadzone,
 -#if JOYPAD_DEBUG_TUNING
@@ -257,18 +265,19 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -#else
 -		   NULL);
 -#endif
-+static DEVICE_ATTR(adc_deadzone, S_IRUGO, joypad_show_adc_deadzone, NULL);
- 
- /*----------------------------------------------------------------------------*/
+-
+-/*----------------------------------------------------------------------------*/
  /*
-@@ -676,72 +589,8 @@
+  * 属性:
+  *
+@@ -676,73 +588,9 @@
  /*
   * 属性:
   *
 - * /sys/devices/platform/odroidgo2_joypad/adc_cal [读写]
 + * /sys/devices/platform/odroidgo2_joypad/adc_cal [ro]: each axis's learnt centre
   */
--/*----------------------------------------------------------------------------*/
+ /*----------------------------------------------------------------------------*/
 -static ssize_t joypad_store_adc_cal(struct device *dev,
 -				      struct device_attribute *attr,
 -				      const char *buf,
@@ -332,10 +341,11 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -	return count;
 -}
 -
- /*----------------------------------------------------------------------------*/
+-/*----------------------------------------------------------------------------*/
  static ssize_t joypad_show_adc_cal(struct device *dev,
  				     struct device_attribute *attr,
-@@ -754,19 +603,22 @@
+ 				     char *buf)
+@@ -754,19 +602,22 @@
  
  	if (!joypad->amux_count)
  		return sprintf(buf, "adc disabled\n");
@@ -364,7 +374,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  
  /*----------------------------------------------------------------------------*/
  /*
-@@ -973,85 +825,60 @@
+@@ -973,86 +824,61 @@
  		   joypad_store_boost_weak);
  
  /*----------------------------------------------------------------------------*/
@@ -417,22 +427,16 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  
 -	if (!joypad->adcs)
 -		return sprintf(buf, "no adcs\n");
+-
+-	for (i = 0; i < joypad->amux_count && i < 4; i++) {
+-		struct bt_adc *adc = &joypad->adcs[i];
+-		const char *name;
 +	spin_lock(&joypad->stick_lock);
 +	if (pairs)
 +		memcpy(sticks, joypad->sticks, pairs * sizeof(*sticks));
 +	polls = joypad->stick_polls;
 +	us = joypad->stick_us;
 +	spin_unlock(&joypad->stick_lock);
- 
--	for (i = 0; i < joypad->amux_count && i < 4; i++) {
--		struct bt_adc *adc = &joypad->adcs[i];
--		const char *name;
-+	len = sysfs_emit(buf, "poll=%llu t_us=%lld full=%d range=%d deadzone=%d adc_max=%d fuzz=%d flat=%d\n",
-+			 polls, us, joypad->stick_cfg.full, joypad->stick_cfg.range,
-+			 joypad->stick_cfg.deadzone, joypad->stick_cfg.adc_max,
-+			 joypad->bt_adc_fuzz, joypad->bt_adc_flat);
-+	for (i = 0; i < pairs * 2; i++) {
-+		const struct pp_stick_axis *a = i & 1 ? &sticks[i / 2].y : &sticks[i / 2].x;
  
 -		switch (adc->report_type) {
 -		case ABS_X:  name = "x";  break;
@@ -445,6 +449,13 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -			"%s: raw=%d cal=%d val=%d  tuning_p=%d tuning_n=%d\n",
 -			name, adc->raw, adc->cal, adc->value,
 -			adc->tuning_p, adc->tuning_n);
++	len = sysfs_emit(buf, "poll=%llu t_us=%lld full=%d range=%d deadzone=%d adc_max=%d fuzz=%d flat=%d\n",
++			 polls, us, joypad->stick_cfg.full, joypad->stick_cfg.range,
++			 joypad->stick_cfg.deadzone, joypad->stick_cfg.adc_max,
++			 joypad->bt_adc_fuzz, joypad->bt_adc_flat);
++	for (i = 0; i < pairs * 2; i++) {
++		const struct pp_stick_axis *a = i & 1 ? &sticks[i / 2].y : &sticks[i / 2].x;
++
 +		len += sysfs_emit_at(buf, len,
 +			"%s: raw=%d centre=%d range_n=%d range_p=%d reach_n=%d reach_p=%d out=%d\n",
 +			joypad_axis_name(joypad->adcs[i].report_type), a->raw,
@@ -452,8 +463,8 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 +			a->reach[0], a->reach[1], a->out);
  	}
  	return len;
--}
--
+ }
+ 
 -static ssize_t joypad_store_tuning(struct device *dev,
 -				   struct device_attribute *attr,
 -				   const char *buf, size_t count)
@@ -463,7 +474,8 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -	struct bt_adc *adc;
 -	char key[8];
 -	int val, i;
--
++static DEVICE_ATTR(sticks, S_IRUGO, joypad_show_sticks, NULL);
+ 
 -	if (sscanf(buf, "%7s %d", key, &val) != 2)
 -		return -EINVAL;
 -
@@ -481,17 +493,17 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -		return count;
 -	}
 -	return -EINVAL;
- }
- 
+-}
+-
 -static DEVICE_ATTR(joypad_tuning, S_IWUSR | S_IRUGO,
 -		   joypad_show_tuning,
 -		   joypad_store_tuning);
 -#endif /* JOYPAD_DEBUG_TUNING */
-+static DEVICE_ATTR(sticks, S_IRUGO, joypad_show_sticks, NULL);
- 
+-
  /*----------------------------------------------------------------------------*/
  /*
-@@ -1239,9 +1066,7 @@
+  * 属性:
+@@ -1239,9 +1065,7 @@
  	&dev_attr_rumble_boost_strong.attr,
  	&dev_attr_rumble_boost_weak.attr,
  	&dev_attr_stick_switch_key.attr,
@@ -502,7 +514,41 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  	NULL,
  };
  
-@@ -1419,15 +1244,14 @@
+@@ -1383,33 +1207,7 @@
+ 	}
+ }
+ 
+-/*----------------------------------------------------------------------------*/
+-/**
+- * joypad_axis_filter() - 丢弃单次采样的大跳变(毛刺).
+- * @adc:      轴状态 (维护 reported/prev)
+- * @sample:   本次采样值 (输出值单位)
+- * @max_step: 单次轮询允许的最大变化量
+- *
+- * 与上次上报值和上一个采样值偏差都超过 max_step 的采样视为孤立毛刺,
+- * 直接丢弃并保持上次上报值; 下一次采样仍偏离上一采样不超过 max_step
+- * 的是真实移动, 立即放行, 摇杆仍可全速走完整个行程.
+- *
+- * 返回: 本次应上报的值
+- */
+-static int joypad_axis_filter(struct bt_adc *adc, int sample, int max_step)
+-{
+-	int delta_rep = abs(sample - adc->reported);
+-	int delta_prev = abs(sample - adc->prev);
+ 
+-	adc->prev = sample;
+-
+-	if (delta_rep > max_step && delta_prev > max_step)
+-		return adc->reported;	/* 毛刺: 丢弃, 保持上次上报值 */
+-
+-	adc->reported = sample;
+-	return sample;
+-}
+-
+ /*----------------------------------------------------------------------------*/
+ /**
+  * joypad_adc_report_pair() - 读取、处理并报告一对ADC摇杆轴(X/Y).
+@@ -1419,15 +1217,14 @@
   * @adcy:     Y轴ADC结构体
   * @idx:      X轴索引 (仅用于错误日志)
   *
@@ -520,7 +566,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  	int report_type_x, report_type_y;
  	int value_x, value_y, ret;
  
-@@ -1445,40 +1269,12 @@
+@@ -1445,51 +1242,22 @@
  		return;
  	}
  
@@ -553,20 +599,37 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -		adcy->value = ADC_DATA_TUNING(adcy->value, adcy->tuning_n);
 -	if (adcy->tuning_p && adcy->value > 0)
 -		adcy->value = ADC_DATA_TUNING(adcy->value, adcy->tuning_p);
+-
+-	/* 限制范围 */
+-	adcx->value = CLAMP(adcx->value, adcx->min, adcx->max);
+-	adcy->value = CLAMP(adcy->value, adcy->min, adcy->max);
 +	/* Learnt centre and per-direction range, round deadzone and clamp */
 +	spin_lock(&joypad->stick_lock);
 +	pp_stick_update(&joypad->sticks[idx / 2], &joypad->stick_cfg,
 +			value_x, value_y, &adcx->value, &adcy->value);
 +	spin_unlock(&joypad->stick_lock);
  
--	/* 限制范围 */
--	adcx->value = CLAMP(adcx->value, adcx->min, adcx->max);
--	adcy->value = CLAMP(adcy->value, adcy->min, adcy->max);
--
  	/*
- 	 * 毛刺滤波 (可选, DTS: button-adc-max-step, 输出值单位).
- 	 * 丢弃同时偏离上次上报值和上一采样超过 max_step 的孤立大跳变
-@@ -1613,8 +1409,13 @@
+-	 * 毛刺滤波 (可选, DTS: button-adc-max-step, 输出值单位).
+-	 * 丢弃同时偏离上次上报值和上一采样超过 max_step 的孤立大跳变
+-	 * (如超过半行程的ADC干扰), 保持上次上报值; 持续偏离上一采样
+-	 * 不超过 max_step 的是真实移动, 立即放行. 属性不存在时为0,
+-	 * 保持原有直接上报行为.
++	 * Glitch filter (optional, button-adc-max-step in output units, 0 or
++	 * absent: off): a jump from a settled stick is held back one poll and
++	 * the next poll is reported whatever it reads (pp_glitch_filter), so a
++	 * single stray reading is dropped and a fast move is never held longer.
+ 	 */
+ 	if (joypad->bt_adc_max_step) {
+-		adcx->value = joypad_axis_filter(adcx, adcx->value,
++		adcx->value = pp_glitch_filter(&adcx->glitch, adcx->value,
+ 						joypad->bt_adc_max_step);
+-		adcy->value = joypad_axis_filter(adcy, adcy->value,
++		adcy->value = pp_glitch_filter(&adcy->glitch, adcy->value,
+ 						joypad->bt_adc_max_step);
+ 	}
+ 
+@@ -1613,8 +1381,13 @@
  		joypad_stick_switch_update(joypad, poll_dev);
  
  		/* 2. 报告ADC摇杆轴 */
@@ -581,7 +644,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  
  		/* 3. 报告所有按钮状态 */
  		joypad_gpio_check(poll_dev);
-@@ -1698,9 +1499,10 @@
+@@ -1698,22 +1471,21 @@
  		value_x = sum_x / samples;
  		value_y = sum_y / samples;
  
@@ -595,8 +658,15 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  
  		/* 上报初始位置（校准后偏移为0） */
  		adcx->value = 0;
-@@ -1713,7 +1515,7 @@
- 		adcy->prev = 0;
+ 		adcy->value = 0;
+ 		input_report_abs(poll_dev->input, adcx->report_type, 0);
+ 		input_report_abs(poll_dev->input, adcy->report_type, 0);
+-		adcx->reported = 0;
+-		adcy->reported = 0;
+-		adcx->prev = 0;
+-		adcy->prev = 0;
++		adcx->glitch = (struct pp_glitch){ 0 };
++		adcy->glitch = (struct pp_glitch){ 0 };
  
  		dev_dbg(joypad->dev, "%s: adc[%d] calibrated = %d, adc[%d] calibrated = %d\n",
 -			__func__, nbtn, adcx->cal, nbtn + 1, adcy->cal);
@@ -604,7 +674,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  	}
  	#undef CALIBRATION_SAMPLES
  	if (joypad->amux_count)
-@@ -1905,10 +1707,6 @@
+@@ -1905,10 +1677,6 @@
  	adc->amux_ch = 0; /* 直接ADC模式中未使用 */
  	adc->invert = joypad->invert_absx;
  	adc->report_type = ABS_X;
@@ -615,7 +685,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  
  	/* 轴1: Y */
  	adc = &joypad->adcs[1];
-@@ -1936,10 +1734,6 @@
+@@ -1936,10 +1704,6 @@
  	adc->amux_ch = 1; /* 直接ADC模式中未使用 */
  	adc->invert = joypad->invert_absy;
  	adc->report_type = ABS_Y;
@@ -626,10 +696,11 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  
  	return 0;
  }
-@@ -2003,34 +1797,6 @@
+@@ -2002,34 +1766,6 @@
+ 
  		adc->report_type = report_type;
  		adc->invert = invert;
- 
+-
 -		/* 解析调优值 */
 -		switch (report_type) {
 -		case ABS_RY:
@@ -657,11 +728,10 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
 -				adc->tuning_n = ADC_TUNING_DEFAULT;
 -			break;
 -		}
--
+ 
  		/*
  		 * 如果指定了 "amux-channel-mapping", 则覆盖物理AMUX通道.
- 		 * DTS示例: amux-channel-mapping = <2 3 1 0>;
-@@ -2059,6 +1825,10 @@
+@@ -2059,6 +1795,10 @@
   */
  static int joypad_adc_setup(struct device *dev, struct joypad *joypad)
  {
@@ -672,7 +742,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  	/* 分配ADC轴结构体 */
  	joypad->adcs = devm_kzalloc(dev, joypad->amux_count *
  				sizeof(struct bt_adc), GFP_KERNEL);
-@@ -2069,9 +1839,35 @@
+@@ -2069,9 +1809,35 @@
  
  	/* 委托给特定模式的设置 */
  	if (joypad->direct_adc_mode)
@@ -710,7 +780,7 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  }
  
  /*----------------------------------------------------------------------------*/
-@@ -2332,10 +2128,7 @@
+@@ -2332,10 +2098,7 @@
  				" fuzz = %d, flat = %d, deadzone = %d\n",
  				__func__, adc->scale, adc->min, adc->max,
  				joypad->bt_adc_fuzz, joypad->bt_adc_flat,
@@ -722,21 +792,21 @@ diff -urN a/drivers/input/joystick/odroidgo3-joypad.c b/drivers/input/joystick/o
  		}
  	}
  
-@@ -2449,13 +2242,6 @@
+@@ -2448,13 +2211,6 @@
+ 	else
  		device_property_read_u32(dev, "button-adc-scale",
  					&joypad->bt_adc_scale);
- 
+-
 -	/* 摇杆死区值控制 */
 -	if (g_button_adc_deadzone)
 -		joypad->bt_adc_deadzone = g_button_adc_deadzone;
 -	else
 -		device_property_read_u32(dev, "button-adc-deadzone",
 -					&joypad->bt_adc_deadzone);
--
+ 
  	/*
  		毛刺滤波阈值(可选):
- 		与上次上报值和上一采样偏差都超过该值的采样视为孤立毛刺
-@@ -2718,6 +2504,7 @@
+@@ -2718,6 +2474,7 @@
  		dev_err(dev, "joypad devm_kzmalloc error!");
  		return -ENOMEM;
  	}

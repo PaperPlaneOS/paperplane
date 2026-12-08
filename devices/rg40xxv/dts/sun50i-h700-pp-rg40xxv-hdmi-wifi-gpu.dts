@@ -81,7 +81,7 @@
 		 * Sticks, the same on every H700 model: full output at stick-range (ADC value x scale) from the centre
 		 * until the driver has learnt each direction's travel; a round deadzone of stick-deadzone (output, of 1800).
 		 */
-		stick-range = <3400>;
+		stick-range = <2766>;
 		stick-deadzone = <45>;
 
 		invert-absx;
