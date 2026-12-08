@@ -1,0 +1,22 @@
+{
+  "format": 2,
+  "default": null,
+  "candidate": {
+    "picked": "The loader and kernel every H700 device boots, and this model's tree.",
+    "loader": {
+      "variant": "m3g",
+      "evidence": "Proposed: not yet booted."
+    },
+    "kernel": {
+      "name": "h1",
+      "file": "h1/Image.lz4",
+      "format": "lz4",
+      "unpacks_to": "h1/Image",
+      "evidence": "Proposed: not yet booted."
+    },
+    "device_tree": {
+      "file": "h1/rg35xx-pro-hdmi-wifi-gpu.dtb",
+      "evidence": "Proposed: not yet booted."
+    }
+  }
+}

@@ -133,7 +133,8 @@ class Records(unittest.TestCase):
                                  "rg35xx-sp": ["sun50i-h700-pp-rg35xx-sp-hdmi-wifi-gpu.dts"],
                                  "rg40xxv": ["sun50i-h700-pp-rg40xxv-hdmi-wifi-gpu.dts"],
                                  "rgcubexx": ["sun50i-h700-pp-rgcubexx-hdmi-wifi-gpu.dts"],
-                                 "rg35xx-h": ["sun50i-h700-pp-rg35xx-h-hdmi-wifi-gpu.dts"]})
+                                 "rg35xx-h": ["sun50i-h700-pp-rg35xx-h-hdmi-wifi-gpu.dts"],
+                                 "rg35xx-pro": ["sun50i-h700-pp-rg35xx-pro-hdmi-wifi-gpu.dts"]})
 
     def test_every_h700_hdmi_tree_has_the_hdmi_sound_include(self):
         """The audio hub nodes are a chip-level include in each device's -hdmi tree (the trees after it include that
@@ -148,7 +149,8 @@ class Records(unittest.TestCase):
         self.assertIn("sound-dai = <&hdmi>;", body)
         # Nothing that sets a voltage, a pin or a rate: no regulator, pinctrl or assigned clock.
         self.assertNotRegex(body, r"regulator|pinctrl|assigned-clock|microvolt|drive-strength")
-        for name in ("rg-sp", "rg34xx", "rg40xxh", "rg35xx-plus", "rg35xx-sp", "rg40xxv", "rgcubexx", "rg35xx-h"):
+        for name in ("rg-sp", "rg34xx", "rg40xxh", "rg35xx-plus", "rg35xx-sp", "rg40xxv", "rgcubexx", "rg35xx-h",
+                     "rg35xx-pro"):
             text = read(os.path.join(ROOT, "devices", name, "dts", f"sun50i-h700-pp-{name}-hdmi-wifi-gpu.dts"), "r")
             self.assertIn('#include "sun50i-h700-pp-hdmi-audio.dtsi"', text, name)
             others = [n for n in os.listdir(os.path.join(ROOT, "devices", name, "dts"))

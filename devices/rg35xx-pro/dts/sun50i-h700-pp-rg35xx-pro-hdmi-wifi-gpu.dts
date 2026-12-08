@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * PaperPlane's device tree for the Anbernic RG35XX Pro (H700, no lid, two analog sticks with L3 and R3):
+ * rg35xx-pro-hdmi-wifi-gpu.dtb, with the panel revision the stock firmware chooses when PE6 reads high ("old")
+ * (sun50i-h700-pp-rg35xx-pro-rev6-hdmi-wifi-gpu.dts has the PE6-low revision's). No overlays are applied at boot, so
+ * everything the device needs is here.
+ *
+ * Base: the upstream RG35XX Plus tree, as patched by chips/h700/kernel/patches/. ROCKNIX's
+ * sun50i-h700-anbernic-rg35xx-pro.dts (ROCKNIX/distribution cefc14339a4a, and the DTB of its nightly 20261111,
+ * decompiled; read, not copied) is the RG35XX Plus tree with the joypad (amux-count 4, the left stick's X and Y
+ * inverted, rumble on PWM2): the RG35XX H's joypad without its USB host port. ROCKNIX has one RG35XX Pro tree
+ * (the rg35xx-plus panel) and no PE6-low one; knulli's RG35XX Pro tree and handtop's table give the Pro the RG35XX
+ * H's two panels and PE6 pull-up (not checked against a stock RG35XX Pro image). PaperPlane's RG40XXH tree
+ * is the pattern for the joypad and everything after it.
+ * The BL31 reservation secmon@40000000 comes from sun50i-h616.dtsi.
+ */
+#include "sun50i-h700-anbernic-rg35xx-plus.dts"
+/*
+ * The H700's boot SD slot timing: the stock firmware's 180 degree phases at 50 MHz, pins at 30 mA (a
+ * chip-level default: chips/h700/kernel/dts/sun50i-h700-pp-sd-timing.dtsi).
+ */
+#include "sun50i-h700-pp-sd-timing.dtsi"
+
+/*
+ * The buttons and sticks are one input device, ROCKNIX's joypad (chips/h700/kernel/patches/2018), in place of the
+ * RG35XX Plus tree's gpio-keys gamepad: the same pins and key codes, plus L3 (PE8) and R3 (PE9). The volume keys
+ * and Power stay as they are.
+ */
+/delete-node/ &gpio_keys_gamepad;
+
+/ {
+	model = "Anbernic RG35XX Pro";
+	compatible = "anbernic,rg35xx-pro", "allwinner,sun50i-h700";
+
+	/*
+	 * Fixed MMC names, as the RG SP's and RG40XX H's trees have them: the boot card 4020000.mmc is mmc0
+	 * (root=/dev/mmcblk0p2), the second slot 4022000.mmc mmc1, the Wi-Fi host 4021000.mmc mmc2.
+	 */
+	aliases {
+		mmc0 = &mmc0;
+		mmc1 = &mmc2;
+		mmc2 = &mmc1;
+	};
+
+	/*
+	 * ROCKNIX's RG35XX Pro joypad node, value for value (its rg35xx-2024 joypad with amux-count 4: the left
+	 * stick's X and Y inverted, the right stick's axes not), without the rumble motor (pwms, pwm-names and the
+	 * rumble boosts: PWM2 in ROCKNIX's tree), which nothing here drives yet. Sticks: GPADC channel 0 behind a 4-way
+	 * multiplexer, selected by PI1 and PI2 (active low), PI0 an output; polled every 10 ms with the buttons.
+	 */
+	joypad: rocknix-singleadc-joypad {
+		compatible = "rocknix-singleadc-joypad";
+		hw_info = <0x01>;
+
+		joypad-name = "H700 Gamepad";
+		joypad-product = <0x14df>;
+		joypad-revision = <0x0100>;
+		joypad-vendor = <0x484b>;
+
+		status = "okay";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&joy_mux_pin>;
+
+		io-channel-names = "amux_adc";
+		io-channels = <&gpadc 0>;
+
+		/* Four channels; the mapping order is ABS_RY, ABS_RX, ABS_Y, ABS_X. */
+		amux-count = <4>;
+		amux-channel-mapping = <0 2 1 3>;
+		amux-a-gpios = <&pio 8 1 GPIO_ACTIVE_LOW>;	/* PI1 */
+		amux-b-gpios = <&pio 8 2 GPIO_ACTIVE_LOW>;	/* PI2 */
+
+		button-adc-scale = <2>;
+		button-adc-deadzone = <128>;
+		button-adc-fuzz = <32>;
+		button-adc-flat = <32>;
+
+		/* Reported value = raw value * tuning / 100, per direction. */
+		abs_x-p-tuning = <70>;
+		abs_x-n-tuning = <70>;
+		invert-absx;
+
+		abs_y-p-tuning = <70>;
+		abs_y-n-tuning = <70>;
+		invert-absy;
+
+		abs_rx-p-tuning = <70>;
+		abs_rx-n-tuning = <70>;
+
+		abs_ry-p-tuning = <70>;
+		abs_ry-n-tuning = <70>;
+
+		poll-interval = <10>;
+
+		sw1 {
+			gpios = <&pio 0 6 GPIO_ACTIVE_LOW>;	/* PA6 */
+			label = "GPIO DPAD-UP";
+			linux,code = <BTN_DPAD_UP>;
+		};
+		sw2 {
+			gpios = <&pio 4 0 GPIO_ACTIVE_LOW>;	/* PE0 */
+			label = "GPIO DPAD-DOWN";
+			linux,code = <BTN_DPAD_DOWN>;
+		};
+		sw3 {
+			gpios = <&pio 0 8 GPIO_ACTIVE_LOW>;	/* PA8 */
+			label = "GPIO DPAD-LEFT";
+			linux,code = <BTN_DPAD_LEFT>;
+		};
+		sw4 {
+			gpios = <&pio 0 9 GPIO_ACTIVE_LOW>;	/* PA9 */
+			label = "GPIO DPAD-RIGHT";
+			linux,code = <BTN_DPAD_RIGHT>;
+		};
+		sw5 {
+			gpios = <&pio 0 0 GPIO_ACTIVE_LOW>;	/* PA0 */
+			label = "GPIO BTN-A";
+			linux,code = <BTN_EAST>;
+		};
+		sw6 {
+			gpios = <&pio 0 1 GPIO_ACTIVE_LOW>;	/* PA1 */
+			label = "GPIO BTN-B";
+			linux,code = <BTN_SOUTH>;
+		};
+		sw7 {
+			gpios = <&pio 0 3 GPIO_ACTIVE_LOW>;	/* PA3 */
+			label = "GPIO BTN-X";
+			linux,code = <BTN_NORTH>;
+		};
+		sw8 {
+			gpios = <&pio 0 2 GPIO_ACTIVE_LOW>;	/* PA2 */
+			label = "GPIO BTN-Y";
+			linux,code = <BTN_WEST>;
+		};
+		sw9 {
+			gpios = <&pio 0 5 GPIO_ACTIVE_LOW>;	/* PA5 */
+			label = "BTN_SELECT";
+			linux,code = <BTN_SELECT>;
+		};
+		sw10 {
+			gpios = <&pio 0 4 GPIO_ACTIVE_LOW>;	/* PA4 */
+			label = "BTN_START";
+			linux,code = <BTN_START>;
+		};
+		sw11 {
+			gpios = <&pio 4 3 GPIO_ACTIVE_LOW>;	/* PE3 */
+			label = "GPIO BTN_F";
+			linux,code = <BTN_MODE>;
+		};
+		sw12 {
+			gpios = <&pio 4 8 GPIO_ACTIVE_LOW>;	/* PE8 */
+			label = "BTN_THUMBL";
+			linux,code = <BTN_THUMBL>;
+		};
+		sw13 {
+			gpios = <&pio 4 9 GPIO_ACTIVE_LOW>;	/* PE9 */
+			label = "BTN_THUMBR";
+			linux,code = <BTN_THUMBR>;
+		};
+		sw14 {
+			gpios = <&pio 0 12 GPIO_ACTIVE_LOW>;	/* PA12 */
+			label = "GPIO BTN_TR";
+			linux,code = <BTN_TR>;
+		};
+		sw15 {
+			gpios = <&pio 0 7 GPIO_ACTIVE_LOW>;	/* PA7 */
+			label = "GPIO BTN_TR2";
+			linux,code = <BTN_TR2>;
+		};
+		sw16 {
+			gpios = <&pio 0 10 GPIO_ACTIVE_LOW>;	/* PA10 */
+			label = "GPIO BTN_TL";
+			linux,code = <BTN_TL>;
+		};
+		sw17 {
+			gpios = <&pio 0 11 GPIO_ACTIVE_LOW>;	/* PA11 */
+			label = "GPIO BTN_TL2";
+			linux,code = <BTN_TL2>;
+		};
+	};
+};
+
+/* The sticks' ADC: GPADC channel 0, as ROCKNIX's tree and the upstream RG35XX H tree enable it. */
+&gpadc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	channel@0 {
+		reg = <0>;
+	};
+};
+
+/* The multiplexer's PI0, an output, as ROCKNIX's tree and the upstream RG35XX H tree set it. */
+&pio {
+	joy_mux_pin: joy-mux-pin {
+		pins = "PI0";
+		function = "gpio_out";
+	};
+};
+
+/*
+ * The panel table: panels/anbernic,rg35xx-plus-panel.panel, the revision the stock firmware chooses when PE6
+ * reads high, with ROCKNIX's values (devices/rg35xx-pro/panels/anbernic,rg35xx-plus-panel.json).
+ * The RG35XX Pro's panels are the RG35XX H's, as knulli has them.
+ * The "-rev6" tree names the other revision's table instead.
+ */
+&panel {
+	compatible = "anbernic,rg35xx-plus-panel", "panel-mipi-dpi-spi";
+};
+
+/*
+ * vdd-dram at 1.1 V, the LPDDR4 value the loader's SPL sets (CONFIG_AXP_DCDC3_VOLT=1100, ROCKNIX's and mainline
+ * U-Boot's LPDDR4 defconfigs). Already the upstream RG35XX 2024 tree's value; stated here so that this file and the
+ * image builder's check (the device data's memory.vdd_dram_mv) name the same value. Units may have either memory
+ * type, so the image builder puts this tree on the card once per memory type, the LPDDR3 file with only these two
+ * values at 1.2 V (image/boot/extlinux.py memory_trees).
+ */
+&reg_dcdc3 {
+	regulator-min-microvolt = <1100000>;
+	regulator-max-microvolt = <1100000>;
+};
+
+/* HDMI on: the HDMI controller and connector, as the RG SP's tree. */
+&hdmi {
+	status = "okay";
+};
+
+&{/connector} {
+	status = "okay";
+};
+
+/*
+ * HDMI sound, as the RG SP's tree: the chip-level include chips/h700/kernel/dts/sun50i-h700-pp-hdmi-audio.dtsi,
+ * for the kernel's audio hub driver (chips/h700/kernel/patches/2014).
+ */
+#include "sun50i-h700-pp-hdmi-audio.dtsi"
+
+/*
+ * The Wi-Fi SDIO host on (4021000.mmc), with ROCKNIX's 0127 (chips/h700/kernel/patches/2016) as the RG SP's tree:
+ * &mmc1 at the tree's own status, okay. Its supplies (CLDO4, ALDO4), the mmc-pwrseq-simple (PG18) and the
+ * RTL8821CS node come from the RG35XX 2024/Plus trees unchanged.
+ */
+&mmc1 {
+	status = "okay";
+};
+
+/*
+ * The H700's GPU table, as the RG SP's tree: sun50i-h700-pp-gpu-opp.dtsi (chip level: 420-600 MHz at 900 mV,
+ * 696 MHz at 960 mV) and vdd-gpu-sys (&reg_dcdc2) widened from the fixed 940 mV to 900-960 mV (the RG SP's
+ * table). No other clock, voltage, PMIC or DRAM setting changes.
+ */
+#include "sun50i-h700-pp-gpu-opp.dtsi"
+
+&reg_dcdc2 {
+	regulator-min-microvolt = <900000>;
+	regulator-max-microvolt = <960000>;
+};
