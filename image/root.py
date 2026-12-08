@@ -464,9 +464,10 @@ def stage_root(*, applets, bb_boot, bt_in, device_facts, firmware, frontend, fro
     return locals()
 
 
-def make_ext4(*, config_file, layout, mke2fs, p2_path, stage, **_):
+def make_ext4(*, config_file, layout, mke2fs, p2_path, stage, warnings, **_):
     """The root's ext4 file system (common.build_ext4: the layout's p2_fs_sectors at the start of SYSTEM-A,
-    common.ROOT_INODES, labelled common.ROOT_LABEL), with the root's room checked before and after."""
+    common.ROOT_INODES, labelled common.ROOT_LABEL), with the root's room checked before and after: a root that does
+    not fit is refused, one more than games.ROOT_FULL_WARN_PERCENT full is a warning."""
     room = games_lib.check_root_room(stage, layout.p2_fs_sectors, common.ROOT_INODES)
     try:
         ext4_info = common.build_ext4(p2_path, stage, config_file, mke2fs, sectors=layout.p2_fs_sectors,
@@ -475,6 +476,9 @@ def make_ext4(*, config_file, layout, mke2fs, p2_path, stage, **_):
         raise BuildError(f"mke2fs failed ({exc.returncode}) on a root estimated at {room['blocks_needed_estimate']} "
                          f"of {room['blocks_total']} blocks and {room['inodes_needed']} inodes")
     room["after_mke2fs"] = games_lib.ext4_room(p2_path)
+    full = games_lib.root_full_warning(room["after_mke2fs"])
+    if full:
+        warnings.append(full)
     return locals()
 
 

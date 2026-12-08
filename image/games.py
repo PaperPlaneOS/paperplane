@@ -976,6 +976,23 @@ def ext4_room(path: str) -> dict:
     inodes, blocks, _r, free_blocks, free_inodes = struct.unpack_from("<IIIII", sb, 0)
     return {"blocks": blocks, "free_blocks": free_blocks, "inodes": inodes, "free_inodes": free_inodes}
 
+
+# The packed root's use (blocks or inodes, metadata included) above which the build warns: an update ships a whole
+# file system of this size, so a root near its end leaves a later release no room to grow.
+ROOT_FULL_WARN_PERCENT = 90
+
+
+def root_full_warning(after: dict, limit: int = ROOT_FULL_WARN_PERCENT):
+    """The warning for a packed root (ext4_room's numbers) more than limit percent full, by blocks or inodes, else
+    None. A root that does not fit is refused before (check_root_room) or by mke2fs."""
+    used = {what: (after[what] - after[f"free_{what}"], after[what]) for what in ("blocks", "inodes")}
+    over = [f"{what} {n} of {total} ({n * 100 / total:.1f}%)" for what, (n, total) in used.items()
+            if n * 100 > total * limit]
+    if not over:
+        return None
+    return (f"the system's ext4 is more than {limit}% full: {', '.join(over)} in use; a later release has little room "
+            "to grow within the slot's file system")
+
 def resolve_on_stage(stage: str, path: str) -> str:
     """An absolute path on the root, links followed inside the staged root (an absolute target is
     taken from the root's top, as the device sees it). Returns the final path relative to the root,
