@@ -4,8 +4,8 @@
 # menu's build folders, never to a card or a device.
 #
 #   tools/make_image.sh                        asks what to build (the A10 Mini V4)
-#   tools/make_image.sh [--device NAME] KIND [--rebuild quick|full|none] [--frontend DIR] [--test KIT [--dev-version N]]
-#                       [--out DIR] [--verify]
+#   tools/make_image.sh [--device NAME] KIND [--rebuild quick|full|none] [--frontend DIR]
+#                       [--test KIT [--dev-version N] [--update-url URL]] [--out DIR] [--verify]
 #
 # --device: a folder of devices/ (a10mini-v4, the default; r36s, rg-sp, rg34xx, rg40xxh, rg35xx-plus, rg35xx-sp,
 # rg40xxv, rgcubexx, rg35xx-h, rg35xx-pro, rg34xx-sp), first or among the options. A device whose default.json names a
@@ -21,6 +21,8 @@
 # --test KIT: a test kit (tests/kits/<name>): the test image, with the kit's test words, boot sequence, README and test
 # files. On the RK3326 the text menu's image is always a test image.
 # --dev-version N: a test image's version is 0000.00.N (1-999, default 1); a plain image takes manifest/release.json's.
+# --update-url URL: a test image's update base URL, http(s)://host[:port][/path]; a plain image (and a test image
+# without it) takes manifest/release.json's https URL.
 # --out: where the image, its .sha256 and its manifest go. Default work/images-NAME.
 # --verify: builds the image twice, the second into a scratch folder, and compares them byte for byte.
 #
@@ -69,6 +71,7 @@ DEVICE=
 FRONTEND=
 KIT=
 DEV_VERSION=
+UPDATE_URL=
 
 if [ $# -ge 2 ] && [ "$1" = --device ]; then
 	DEVICE=$2
@@ -100,6 +103,7 @@ else
 		--frontend) FRONTEND=$2 ;;
 		--test) KIT=$2 ;;
 		--dev-version) DEV_VERSION=$2 ;;
+		--update-url) UPDATE_URL=$2 ;;
 		*) usage ;;
 		esac
 		shift 2
@@ -123,6 +127,7 @@ else
 fi
 case $DEV_VERSION in *[!0-9]*) usage ;; esac
 [ -z "$DEV_VERSION" ] || [ -n "$KIT" ] || stop "--dev-version goes with --test: a plain image takes manifest/release.json's version"
+[ -z "$UPDATE_URL" ] || [ -n "$KIT" ] || stop "--update-url goes with --test: a plain image takes manifest/release.json's update_url"
 if [ -n "$KIT" ]; then
 	[ -f "$KIT/kit.json" ] || stop "no kit.json in $KIT"
 	KIT=$(CDPATH='' cd -- "$KIT" && pwd)
@@ -181,6 +186,7 @@ build() {
 	[ -z "$FRONTEND" ] || set -- "$@" --frontend "$FRONTEND"
 	[ -z "$KIT" ] || set -- "$@" --test "$KIT"
 	[ -z "$DEV_VERSION" ] || set -- "$@" --dev-version "$DEV_VERSION"
+	[ -z "$UPDATE_URL" ] || set -- "$@" --update-url "$UPDATE_URL"
 	if ! python3 -I tools/build_image.py --device "$DEVICE" "$@" >"$log" 2>&1; then
 		cat "$log" >&2
 		stop "the image builder refused"

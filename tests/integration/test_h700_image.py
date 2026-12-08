@@ -1348,6 +1348,9 @@ class DefaultImage(unittest.TestCase):
         release = self.manifest["release"]
         self.assertEqual((release["development"], release["device"], release["chip"], release["update_keys"]["trusted"]),
                          (False, "rg-sp", "h700", []))
+        # The project's https update URL (manifest/release.json), never a test URL.
+        self.assertEqual(release["update_url"], sys.modules["image.release"].load_update_url(False)["url"])
+        self.assertTrue(release["update_url"].startswith("https://"))
         self.assertEqual(self.manifest["boot_files"]["card.txt"]["sha256"], hashlib.sha256(self.fat["card.txt"]).hexdigest())
         self.assertEqual(self.system[d.boot_kernel], self.inputs.read(d.kernel["file"]))
         self.assertEqual(self.system[typed(d.boot_tree)], self.inputs.read(d.tree))

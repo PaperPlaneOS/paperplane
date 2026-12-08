@@ -414,9 +414,12 @@ class ReleaseFacts(ImageCase):
     def test_release_file(self):
         rel = sys.modules["image.release"]
         version = rel.load_version(False)
+        url = rel.load_update_url(False)["url"]
         self.assertEqual(self.root_text("/etc/paperplane-release"),
                          f"VERSION={version['version']}\nSEQUENCE={version['sequence']}\nDEVICE=a10mini-v4\n"
-                         "CHIP=rk3326\nLAYOUT=1\nLOADER=ppslot\n")
+                         f"CHIP=rk3326\nLAYOUT=1\nLOADER=ppslot\nUPDATE_URL={url}\n")
+        self.assertTrue(url.startswith("https://"))
+        self.assertEqual(self.manifest["release"]["update_url"], url)
         self.assertEqual(self.fs.inode(self.tree["/etc/paperplane-release"])["mode"] & 0o777, 0o644)
         m = self.manifest["release"]
         self.assertEqual((m["version"], m["sequence"], m["development"], m["device"], m["chip"]),
