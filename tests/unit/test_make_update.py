@@ -294,6 +294,13 @@ class Build(unittest.TestCase):
             self.assertEqual(fh.read(), first)
         self.assertEqual(sorted(os.listdir(self.out)), ["paperplane-rg-sp-0000.00.3.update"])
 
+    def test_out_folder_missing(self):
+        img, manifest = self.image()
+        p = self.build(img, manifest, self.dev_key, "--out", os.path.join(self.out, "missing"))
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("no such folder", p.stderr)
+        self.assertEqual(os.listdir(self.out), [])
+
     def test_release_build(self):
         img, manifest = self.image(version="2026.12.1")
         p = self.build(img, manifest, self.rel_key)
@@ -530,6 +537,13 @@ class Index(unittest.TestCase):
                 self.assertNotEqual(p.returncode, 0)
                 self.assertIn(word, p.stderr)
                 self.assertEqual(os.listdir(self.out), [])
+
+    def test_index_out_folder_missing(self):
+        f = update_file(self.files, self.dev_seed, "0000.00.4")
+        p = self.run_tool("index", "--key", self.keys["dev"], "--out", os.path.join(self.out, "missing"),
+                          "--keys-json", self.keys_json, f)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("no such folder", p.stderr)
 
     def test_two_files_for_one_device(self):
         a = update_file(self.files, self.rel_seed, "2026.12.2")

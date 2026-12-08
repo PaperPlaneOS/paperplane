@@ -560,6 +560,9 @@ def build(image: str, manifest: str, key: str, out_dir: str = None, keys_json: s
     if pub not in roles:
         raise UpdateError(f"{key}: public key {pub[:12]} is not in {keys_json}")
     check_role(fields["version"], roles[pub][1], roles[pub][0])
+    out_dir = out_dir or os.path.dirname(os.path.abspath(image))
+    if not os.path.isdir(out_dir):
+        raise UpdateError(f"{out_dir}: no such folder")
     payload = compress(memoryview(system))
     fields.update(payload_bytes=len(payload), payload_sha256=hashlib.sha256(payload).hexdigest(),
                   system_bytes=len(system), system_sha256=hashlib.sha256(system).hexdigest())
@@ -567,7 +570,6 @@ def build(image: str, manifest: str, key: str, out_dir: str = None, keys_json: s
     head = signed + f"sig={pub} {sign(seed, signed).hex()}\n\n".encode()
     if len(head) > HEADER_MAX:
         raise UpdateError(f"header is {len(head)} bytes, more than {HEADER_MAX}")
-    out_dir = out_dir or os.path.dirname(os.path.abspath(image))
     out = os.path.join(out_dir, update_name(fields["devices"], fields["version"]))
     write_atomic(out, head + payload)
     return out
@@ -617,6 +619,8 @@ def index(key: str, out_dir: str, files: list, keys_json: str = KEYS_JSON) -> st
     roles = key_roles(keys_json)
     if pub not in roles:
         raise UpdateError(f"{key}: public key {pub[:12]} is not in {keys_json}")
+    if not os.path.isdir(out_dir):
+        raise UpdateError(f"{out_dir}: no such folder")
     if not files:
         raise UpdateError("an index lists at least one update file")
     entries, facts = {}, set()
