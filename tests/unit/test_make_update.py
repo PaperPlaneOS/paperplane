@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""Host tests for tools/make_update.py, the tool that makes and signs update files.
+
+Run with: python3 -I tests/unit/test_make_update.py
+
+Checks: Ed25519 against RFC 8032's test vectors and against openssl (signatures made by each verified by the other,
+the same bytes for the same key and message); versions and sequences; keygen; build from a small image made here (an
+MBR and a SYSTEM-A ext4 made with mke2fs -d from a staged root holding /etc/paperplane-release and
+/etc/paperplane-build-id, with its manifest): the header's lines, order and values, the signature, the payload
+(zstd, one frame, the system's bytes), the file's name, the same bytes from two builds; every refusal (a key's role
+against the version, a key not listed, an image that is not its manifest's, a system without the release file, a
+label other than SYSTEM-A); verify's checks of a changed header, payload, length and key.
+
+Keys are made here; no other key is read. Skipped parts: openssl without Ed25519, no mke2fs (brew install
+e2fsprogs). Host only, standard library only. Writes only its scratch folder (removed afterwards); no bytecode.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import make_update as mu  # noqa: E402
+
+TOOL = os.path.join(ROOT, "tools", "make_update.py")
+TOOL_DIRS = ("/opt/homebrew/bin", "/opt/homebrew/opt/e2fsprogs/sbin", "/usr/local/bin",
+             "/usr/local/opt/e2fsprogs/sbin", "/usr/sbin", "/sbin")
+SECTOR = 512
+P2_START, P2_FS_SECTORS = 2048, 4096  # a 2 MiB system
+# PaperPlane's ext4 features (image/common.py EXT4_FEATURES)
+EXT4_FEATURES = "none,filetype,extent,sparse_super,large_file"
+
+# RFC 8032 section 7.1: (secret key, public key, message, signature)
+RFC8032 = [
+    ("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+     "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
+     "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe2465"
+     "5141438e7a100b"),
+    ("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+     "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72",
+     "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aee"
+     "b00d291612bb0c00"),
+    ("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+     "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025", "af82",
+     "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28d"
+     "c027beceea1ec40a"),
+    ("833fe62409237b9d62ec77587520911e9a759cec1d19755b7da901b96dca3d42",
+     "ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf",
+     "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e"
+     "2a9ac94fa54ca49f",
+     "dc2a4459e7369633a52b1bf277839a00201009a3efbf3ecb69bea2186c26b58909351fc9ac90b3ecfdfbc7c66431e0303dca179c138ac17a"
+     "d9bef1177331a704"),
+]
+
+
+def find_tool(name: str):
+    return shutil.which(name, path=os.pathsep.join([os.environ.get("PATH", "")] + list(TOOL_DIRS)))
+
+
+def openssl_ed25519():
+    """An openssl that signs raw Ed25519 messages, or None."""
+    for path in (shutil.which("openssl"), "/opt/homebrew/bin/openssl", "/usr/local/bin/openssl"):
+        if path and os.path.exists(path):
+            p = subprocess.run([path, "genpkey", "-algorithm", "ed25519"], capture_output=True)
+            if p.returncode == 0:
+                return path
+    return None
+
+
+def pem(kind: str, der: bytes) -> bytes:
+    import base64
+    return (f"-----BEGIN {kind}-----\n".encode() + base64.encodebytes(der) + f"-----END {kind}-----\n".encode())
+
+
+class Signatures(unittest.TestCase):
+    def test_rfc8032_vectors(self):
+        for sk, pk, msg, sig in RFC8032:
+            sk, pk, msg, sig = (bytes.fromhex(x) for x in (sk, pk, msg, sig))
+            self.assertEqual(mu.public_key(sk), pk)
+            self.assertEqual(mu.sign(sk, msg), sig)
+            self.assertTrue(mu.verify_signature(pk, msg, sig))
+            bad = bytearray(sig)
+            bad[0] ^= 1
+            self.assertFalse(mu.verify_signature(pk, msg, bytes(bad)))
+            self.assertFalse(mu.verify_signature(pk, msg + b"x", sig))
+
+    def test_s_not_reduced_is_refused(self):
+        sk, pk, msg, sig = (bytes.fromhex(x) for x in RFC8032[0])
+        s = int.from_bytes(sig[32:], "little") + mu._Q
+        self.assertFalse(mu.verify_signature(pk, msg, sig[:32] + s.to_bytes(32, "little")))
+
+    @unittest.skipUnless(openssl_ed25519(), "no openssl with Ed25519")
+    def test_openssl_agrees(self):
+        openssl = openssl_ed25519()
+        tmp = tempfile.mkdtemp(prefix="make-update-ssl-")
+        try:
+            for i, msg in enumerate((b"", b"PPUPDATE 1\nformat=1\n", os.urandom(3000))):
+                seed = os.urandom(32)
+                key, pub, m, sig = (os.path.join(tmp, f"{n}{i}") for n in ("key", "pub", "msg", "sig"))
+                with open(key, "wb") as fh:
+                    fh.write(pem("PRIVATE KEY", bytes.fromhex("302e020100300506032b657004220420") + seed))
+                with open(pub, "wb") as fh:
+                    fh.write(pem("PUBLIC KEY", bytes.fromhex("302a300506032b6570032100") + mu.public_key(seed)))
+                with open(m, "wb") as fh:
+                    fh.write(msg)
+                p = subprocess.run([openssl, "pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", m],
+                                   capture_output=True, check=True)
+                self.assertEqual(p.stdout, mu.sign(seed, msg))
+                self.assertTrue(mu.verify_signature(mu.public_key(seed), msg, p.stdout))
+                with open(sig, "wb") as fh:
+                    fh.write(mu.sign(seed, msg))
+                p = subprocess.run([openssl, "pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", pub, "-in", m,
+                                    "-sigfile", sig], capture_output=True)
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class Versions(unittest.TestCase):
+    def test_sequences(self):
+        self.assertEqual(mu.version_sequence("2026.12.1"), 202612001)
+        self.assertEqual(mu.version_sequence("2027.01.999"), 202701999)
+        self.assertEqual(mu.version_sequence("0000.00.7"), 7)
+        self.assertLess(mu.version_sequence("0000.00.999"), mu.version_sequence("2026.01.1"))
+        for bad in ("2026.13.1", "2026.00.1", "0000.01.1", "2026.12.0", "2026.12.01", "2026.12.1000", "26.12.1",
+                    "2026.12", "2026-12-1", ""):
+            with self.assertRaises(mu.UpdateError, msg=bad):
+                mu.version_sequence(bad)
+
+
+class Keys(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="make-update-keys-")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_keygen(self):
+        p = subprocess.run([sys.executable, "-I", TOOL, "keygen", self.tmp, "--name", "release1"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        key, pub = os.path.join(self.tmp, "release1.key"), os.path.join(self.tmp, "release1.pub")
+        self.assertEqual(stat.S_IMODE(os.stat(key).st_mode), 0o600)
+        with open(pub) as fh:
+            self.assertEqual(fh.read().strip(), mu.public_key(mu.read_seed(key)).hex())
+        self.assertIn(f"public {mu.public_key(mu.read_seed(key)).hex()}", p.stdout)
+        p = subprocess.run([sys.executable, "-I", TOOL, "keygen", self.tmp, "--name", "release1"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("never overwritten", p.stderr)
+
+
+@unittest.skipUnless(find_tool("mke2fs"), "no mke2fs")
+class Build(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="make-update-build-")
+        self.dev_seed, self.rel_seed, self.other_seed = os.urandom(32), os.urandom(32), os.urandom(32)
+        self.dev_key = self.key_file("dev", self.dev_seed)
+        self.rel_key = self.key_file("rel", self.rel_seed)
+        self.other_key = self.key_file("other", self.other_seed)
+        self.keys_json = os.path.join(self.tmp, "update-keys.json")
+        with open(self.keys_json, "w") as fh:
+            json.dump({"format": 1, "keys": [
+                {"name": "test-development", "role": "development", "public": mu.public_key(self.dev_seed).hex()},
+                {"name": "test-release", "role": "release", "public": mu.public_key(self.rel_seed).hex()}]}, fh)
+        self.device_keys = os.path.join(self.tmp, "paperplane-update-keys")
+        with open(self.device_keys, "w") as fh:
+            fh.write(f"{mu.public_key(self.dev_seed).hex()} test-development\n"
+                     f"{mu.public_key(self.rel_seed).hex()} test-release\n")
+        self.out = os.path.join(self.tmp, "out")
+        os.makedirs(self.out)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def key_file(self, name: str, seed: bytes) -> str:
+        path = os.path.join(self.tmp, name + ".key")
+        with open(path, "w") as fh:
+            fh.write(seed.hex() + "\n")
+        return path
+
+    def image(self, version="0000.00.3", release=True, label="SYSTEM-A", build_id="pp-0123abcd", name="img",
+              system_build_id=None) -> tuple:
+        """(image, manifest): an MBR with SYSTEM-A at P2_START and its ext4 made from a staged root."""
+        stage = os.path.join(self.tmp, name + "-root")
+        os.makedirs(os.path.join(stage, "etc"))
+        os.makedirs(os.path.join(stage, "usr", "sbin"))
+        with open(os.path.join(stage, "usr", "sbin", "ppupdate"), "wb") as fh:
+            fh.write(os.urandom(70000))  # extents past one block
+        if release:
+            with open(os.path.join(stage, "etc", "paperplane-release"), "w") as fh:
+                fh.write(f"VERSION={version}\nSEQUENCE={mu.version_sequence(version)}\nDEVICE=rg-sp\nCHIP=h700\n"
+                         "LAYOUT=1\nLOADER=ppslot\n")
+        with open(os.path.join(stage, "etc", "paperplane-build-id"), "w") as fh:
+            fh.write((system_build_id or build_id) + "\n")
+        fs = os.path.join(self.tmp, name + ".ext4")
+        subprocess.run([find_tool("mke2fs"), "-q", "-t", "ext4", "-b", "4096", "-I", "256", "-m", "0", "-O",
+                        EXT4_FEATURES, "-L", label, "-E", "root_owner=0:0", "-d", stage, "-F", fs,
+                        str(P2_FS_SECTORS * SECTOR // 4096)], check=True, capture_output=True,
+                       env={"PATH": "/usr/bin:/bin", "E2FSPROGS_FAKE_TIME": "1794009600"})
+        img = os.path.join(self.tmp, name + ".img")
+        mbr = bytearray(SECTOR)
+        struct.pack_into("<B3xB3xII", mbr, 446 + 16, 0, 0x83, P2_START, 2 * P2_FS_SECTORS)
+        mbr[510:512] = b"\x55\xaa"
+        with open(img, "wb") as fh, open(fs, "rb") as src:
+            fh.write(mbr)
+            fh.seek(P2_START * SECTOR)
+            fh.write(src.read())
+        with open(img, "rb") as fh:
+            sha = hashlib.sha256(fh.read()).hexdigest()
+        manifest = img[:-4] + ".manifest.json"
+        with open(manifest, "w") as fh:
+            json.dump({"build_id": build_id, "image_sha256": sha, "device_default": {"file": "devices/rg-sp/default.json"},
+                       "inputs": {"manifest": ["manifest/rg-sp-image-inputs.json", "chips/h700/chip.json"]},
+                       "layout": {"partition_constants": {"P2_START": P2_START, "P2_FS_SECTORS": P2_FS_SECTORS}}},
+                      fh)
+        with open(fs, "rb") as fh:
+            self.system = fh.read()
+        return img, manifest
+
+    def build(self, img, manifest, key, *extra):
+        return subprocess.run([sys.executable, "-I", TOOL, "build", "--image", img, "--manifest", manifest, "--key",
+                               key, "--keys-json", self.keys_json, "--out", self.out] + list(extra),
+                              capture_output=True, text=True)
+
+    def verify(self, path, keys=None):
+        return subprocess.run([sys.executable, "-I", TOOL, "verify", path, "--keys", keys or self.device_keys],
+                              capture_output=True, text=True)
+
+    def test_dev_build_format(self):
+        img, manifest = self.image()
+        p = self.build(img, manifest, self.dev_key)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        path = p.stdout.strip()
+        self.assertEqual(path, os.path.join(self.out, "paperplane-rg-sp-0000.00.3.update"))
+        with open(path, "rb") as fh:
+            data = fh.read()
+        head_end = data.index(b"\n\n") + 2
+        lines = data[:head_end].decode().split("\n")
+        self.assertEqual(lines[0], "PPUPDATE 1")
+        self.assertEqual([x.split("=")[0] for x in lines[1:14]], list(mu.HEADER_KEYS))
+        f = dict(x.split("=", 1) for x in lines[1:14])
+        payload = data[head_end:]
+        self.assertEqual(f, {
+            "format": "1", "version": "0000.00.3", "sequence": "3", "devices": "rg-sp", "chip": "h700",
+            "layout": "1", "loader": "ppslot", "compression": "zstd", "payload_bytes": str(len(payload)),
+            "payload_sha256": hashlib.sha256(payload).hexdigest(), "system_bytes": str(P2_FS_SECTORS * SECTOR),
+            "system_sha256": hashlib.sha256(self.system).hexdigest(), "build_id": "pp-0123abcd"})
+        self.assertLessEqual(head_end, mu.HEADER_MAX)
+        sig_line = lines[14]
+        self.assertTrue(sig_line.startswith("sig="))
+        pub, sig = sig_line[4:].split(" ")
+        self.assertEqual(pub, mu.public_key(self.dev_seed).hex())
+        signed = data[:data.index(b"sig=")]
+        self.assertTrue(mu.verify_signature(bytes.fromhex(pub), signed, bytes.fromhex(sig)))
+        from compression import zstd
+        self.assertEqual(payload[:4], b"\x28\xb5\x2f\xfd")
+        self.assertEqual(zstd.decompress(payload), self.system)
+        p = self.verify(path)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("ok version=0000.00.3 sequence=3 devices=rg-sp chip=h700 key=test-development", p.stdout)
+        self.assertEqual(self.verify(path, self.keys_json).returncode, 0)
+
+    def test_same_bytes_twice(self):
+        img, manifest = self.image()
+        p = self.build(img, manifest, self.dev_key)
+        with open(p.stdout.strip(), "rb") as fh:
+            first = fh.read()
+        os.unlink(p.stdout.strip())
+        p = self.build(img, manifest, self.dev_key)
+        with open(p.stdout.strip(), "rb") as fh:
+            self.assertEqual(fh.read(), first)
+        self.assertEqual(sorted(os.listdir(self.out)), ["paperplane-rg-sp-0000.00.3.update"])
+
+    def test_release_build(self):
+        img, manifest = self.image(version="2026.12.1")
+        p = self.build(img, manifest, self.rel_key)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(p.stdout.strip().endswith("paperplane-rg-sp-2026.12.1.update"))
+        self.assertIn("sequence=202612001", self.verify(p.stdout.strip()).stdout)
+
+    def test_roles_refused(self):
+        img, manifest = self.image(version="2026.12.1", name="rel")
+        p = self.build(img, manifest, self.dev_key)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("signed only with a release key", p.stderr)
+        img, manifest = self.image(version="0000.00.2", name="dev")
+        p = self.build(img, manifest, self.rel_key)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("signed only with a development key", p.stderr)
+        p = self.build(img, manifest, self.other_key)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("is not in", p.stderr)
+        self.assertEqual(os.listdir(self.out), [])
+
+    def test_image_not_its_manifests(self):
+        img, manifest = self.image()
+        with open(img, "r+b") as fh:
+            fh.seek(100)
+            fh.write(b"x")
+        p = self.build(img, manifest, self.dev_key)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("image_sha256", p.stderr)
+
+    def test_build_id_not_the_systems(self):
+        img, manifest = self.image(system_build_id="pp-ffffffff")
+        p = self.build(img, manifest, self.dev_key)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("paperplane-build-id", p.stderr)
+
+    def test_label_not_system_a(self):
+        img, manifest = self.image(label="rootfs")
+        p = self.build(img, manifest, self.dev_key)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("label", p.stderr)
+
+    def test_without_release_file(self):
+        img, manifest = self.image(release=False)
+        p = self.build(img, manifest, self.dev_key)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("give --version", p.stderr)
+        p = self.build(img, manifest, self.dev_key, "--version", "0000.00.4")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("version=0000.00.4 sequence=4 devices=rg-sp chip=h700", self.verify(p.stdout.strip()).stdout)
+        img, manifest = self.image(name="with")
+        p = self.build(img, manifest, self.dev_key, "--version", "0000.00.4")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("holds the version", p.stderr)
+
+    def test_verify_refusals(self):
+        img, manifest = self.image()
+        path = self.build(img, manifest, self.dev_key).stdout.strip()
+        with open(path, "rb") as fh:
+            good = fh.read()
+        head_end = good.index(b"\n\n") + 2
+        cases = {
+            "header": good.replace(b"chip=h700", b"chip=h701"),
+            "payload": good[:-50] + bytes([good[-50] ^ 1]) + good[-49:],
+            "length": good + b"\0",
+            "unsigned": good[:good.index(b"sig=")] + b"\n" + good[head_end:],
+            "order": good.replace(b"format=1\nversion", b"version", 1),
+        }
+        for name, data in cases.items():
+            with self.subTest(name=name):
+                bad = os.path.join(self.tmp, name + ".update")
+                with open(bad, "wb") as fh:
+                    fh.write(data)
+                self.assertEqual(self.verify(bad).returncode, 1)
+        with open(self.device_keys, "w") as fh:
+            fh.write(f"{mu.public_key(self.rel_seed).hex()} test-release\n")
+        p = self.verify(path)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("not in", p.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

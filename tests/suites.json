@@ -186,6 +186,17 @@
    "limit": 120
   },
   {
+   "name": "test_make_update",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_make_update.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_bootctl",
    "argv": [
     "python3",

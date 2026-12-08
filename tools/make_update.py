@@ -1,0 +1,591 @@
+#!/usr/bin/env python3
+"""Update files: a signed copy of an image's system for ppupdate (packages/ppupdate). Run with python3 -I.
+
+  python3 -I tools/make_update.py keygen DIR [--name NAME]
+        a new Ed25519 key: DIR/NAME.key (the 32-byte seed as hex, mode 0600) and DIR/NAME.pub (the public key as hex)
+  python3 -I tools/make_update.py build --image IMG --manifest IMG.manifest.json --key KEYFILE [--out DIR]
+        [--keys-json manifest/update-keys.json] [--version VERSION]
+        the update file for the image's system: DIR/paperplane-<device>-<version>.update (default DIR: the image's)
+  python3 -I tools/make_update.py verify FILE --keys KEYSFILE
+        every check the device makes that needs no card: header, signature, trusted key (KEYSFILE: "HEX NAME" lines,
+        as /etc/paperplane-update-keys, or update-keys.json), payload and system sizes and SHA-256
+
+The file: a text header, at most 4096 bytes, then the payload (the system's ext4, zstd level 19, one frame with its
+content size and checksum):
+
+  PPUPDATE 1
+  format=1 / version / sequence / devices / chip / layout / loader / compression=zstd / payload_bytes /
+  payload_sha256 / system_bytes / system_sha256 / build_id      (one key=value per line, in this order)
+  sig=<public key hex> <signature hex>
+  (an empty line)
+
+The Ed25519 signature (RFC 8032) covers every byte before the sig= line. The facts come from the image: the system is
+SYSTEM-A's file system (P2_START, P2_FS_SECTORS of the manifest's layout), and device, chip, layout, loader
+capabilities, version and sequence come from its /etc/paperplane-release; the build id from the manifest, checked
+against the system's /etc/paperplane-build-id. An image without /etc/paperplane-release needs --version, and then
+takes device and chip from the manifest, layout 1 and loader ppslot.
+
+A key's role comes from manifest/update-keys.json: a release version (YYYY.MM.N) is signed only with a release key,
+a development version (0000.00.N) only with a development key; a key not listed there is refused. The same image,
+key and version give the same bytes (zstd and Ed25519 are deterministic).
+
+Host only, standard library only (Python 3.14's compression.zstd). The image and files read are data: nothing in
+them is run.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import struct
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KEYS_JSON = os.path.join(ROOT, "manifest", "update-keys.json")
+
+HEADER_MAX = 4096
+MAGIC_LINE = b"PPUPDATE 1\n"
+HEADER_KEYS = ("format", "version", "sequence", "devices", "chip", "layout", "loader", "compression",
+               "payload_bytes", "payload_sha256", "system_bytes", "system_sha256", "build_id")
+VALUE = re.compile(r"[!-~]{1,200}")
+NAME_LIST = re.compile(r"[a-z0-9_-]+(,[a-z0-9_-]+)*")
+NAME = re.compile(r"[a-z0-9_-]+")
+VERSION = re.compile(r"(\d{4})\.(\d{2})\.([1-9]\d{0,2})")
+HEX64 = re.compile(r"[0-9a-f]{64}")
+ZSTD_LEVEL = 19
+SECTOR = 512
+ALIGN = 4096
+CHUNK = 4 << 20
+SYSTEM_LABEL = "SYSTEM-A"
+RELEASE_FILE = "/etc/paperplane-release"
+BUILD_ID_FILE = "/etc/paperplane-build-id"
+# Without /etc/paperplane-release: the only layout and loader capability there are.
+DEFAULT_LAYOUT, DEFAULT_LOADER = "1", "ppslot"
+
+
+class UpdateError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ versions ---
+
+def version_sequence(version: str) -> int:
+    """YYYY.MM.N (N 1-999) -> YYYY*100000 + MM*1000 + N. Year 0000 is a development build (month 00), any other
+    year a release (month 01-12)."""
+    m = VERSION.fullmatch(version or "")
+    if not m:
+        raise UpdateError(f"version {version!r} is not YYYY.MM.N")
+    y, mo, n = (int(g) for g in m.groups())
+    if (y == 0 and mo != 0) or (y != 0 and not 1 <= mo <= 12):
+        raise UpdateError(f"version {version!r}: month {mo:02d} not valid for year {y:04d}")
+    return y * 100000 + mo * 1000 + n
+
+
+def is_development(version: str) -> bool:
+    return version.startswith("0000.")
+
+
+# ------------------------------------------------------------------- Ed25519 ---
+# RFC 8032 section 6 (the reference code), with SHA-512 from hashlib. Signing is not constant-time: it runs only on
+# the signer's own machine, where no one can time it.
+
+_P = 2 ** 255 - 19
+_Q = 2 ** 252 + 27742317777372353535851937790883648493
+_D = -121665 * pow(121666, _P - 2, _P) % _P
+_SQRT_M1 = pow(2, (_P - 1) // 4, _P)
+
+
+def _sha512_modq(data: bytes) -> int:
+    return int.from_bytes(hashlib.sha512(data).digest(), "little") % _Q
+
+
+def _add(a, b):
+    p = _P
+    x = (a[1] - a[0]) * (b[1] - b[0]) % p
+    y = (a[1] + a[0]) * (b[1] + b[0]) % p
+    c = 2 * a[3] * b[3] * _D % p
+    d = 2 * a[2] * b[2] % p
+    e, f, g, h = y - x, d - c, d + c, y + x
+    return (e * f % p, g * h % p, f * g % p, e * h % p)
+
+
+def _mul(s: int, pt):
+    q = (0, 1, 1, 0)
+    while s > 0:
+        if s & 1:
+            q = _add(q, pt)
+        pt = _add(pt, pt)
+        s >>= 1
+    return q
+
+
+def _equal(a, b) -> bool:
+    return (a[0] * b[2] - b[0] * a[2]) % _P == 0 and (a[1] * b[2] - b[1] * a[2]) % _P == 0
+
+
+def _recover_x(y: int, sign: int):
+    if y >= _P:
+        return None
+    x2 = (y * y - 1) * pow(_D * y * y + 1, _P - 2, _P) % _P
+    if x2 == 0:
+        return None if sign else 0
+    x = pow(x2, (_P + 3) // 8, _P)
+    if (x * x - x2) % _P:
+        x = x * _SQRT_M1 % _P
+    if (x * x - x2) % _P:
+        return None
+    if (x & 1) != sign:
+        x = _P - x
+    return x
+
+
+_GY = 4 * pow(5, _P - 2, _P) % _P
+_GX = _recover_x(_GY, 0)
+_G = (_GX, _GY, 1, _GX * _GY % _P)
+
+
+def _compress(pt) -> bytes:
+    zinv = pow(pt[2], _P - 2, _P)
+    x, y = pt[0] * zinv % _P, pt[1] * zinv % _P
+    return (y | ((x & 1) << 255)).to_bytes(32, "little")
+
+
+def _decompress(s: bytes):
+    if len(s) != 32:
+        return None
+    y = int.from_bytes(s, "little")
+    sign = y >> 255
+    y &= (1 << 255) - 1
+    x = _recover_x(y, sign)
+    return None if x is None else (x, y, 1, x * y % _P)
+
+
+def _expand(seed: bytes):
+    h = hashlib.sha512(seed).digest()
+    a = int.from_bytes(h[:32], "little")
+    a &= (1 << 254) - 8
+    a |= 1 << 254
+    return a, h[32:]
+
+
+def public_key(seed: bytes) -> bytes:
+    if len(seed) != 32:
+        raise UpdateError("an Ed25519 seed is 32 bytes")
+    return _compress(_mul(_expand(seed)[0], _G))
+
+
+def sign(seed: bytes, message: bytes) -> bytes:
+    a, prefix = _expand(seed)
+    pub = _compress(_mul(a, _G))
+    r = _sha512_modq(prefix + message)
+    rs = _compress(_mul(r, _G))
+    s = (r + _sha512_modq(rs + pub + message) * a) % _Q
+    return rs + s.to_bytes(32, "little")
+
+
+def verify_signature(pub: bytes, message: bytes, signature: bytes) -> bool:
+    if len(signature) != 64:
+        return False
+    a = _decompress(pub)
+    r = _decompress(signature[:32])
+    s = int.from_bytes(signature[32:], "little")
+    if a is None or r is None or s >= _Q:
+        return False
+    h = _sha512_modq(signature[:32] + pub + message)
+    return _equal(_mul(s, _G), _add(r, _mul(h, a)))
+
+
+# ---------------------------------------------------------------------- keys ---
+
+def read_seed(path: str) -> bytes:
+    with open(path) as fh:
+        text = fh.read().strip()
+    if not HEX64.fullmatch(text):
+        raise UpdateError(f"{path}: not a 32-byte seed in hex")
+    return bytes.fromhex(text)
+
+
+def keygen(folder: str, name: str) -> tuple:
+    if not NAME.fullmatch(name):
+        raise UpdateError(f"key name {name!r}: use a-z, 0-9, - and _")
+    os.makedirs(folder, exist_ok=True)
+    key_path, pub_path = os.path.join(folder, name + ".key"), os.path.join(folder, name + ".pub")
+    for p in (key_path, pub_path):
+        if os.path.lexists(p):
+            raise UpdateError(f"{p} exists: a key is never overwritten")
+    seed = os.urandom(32)
+    fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(seed.hex() + "\n")
+    with open(pub_path, "x") as fh:
+        fh.write(public_key(seed).hex() + "\n")
+    return key_path, pub_path
+
+
+def key_roles(path: str) -> dict:
+    """{public hex: (name, role)} from update-keys.json: a list of {name, role, public}, at the top or as "keys"."""
+    with open(path) as fh:
+        doc = json.load(fh)
+    entries = doc.get("keys") if isinstance(doc, dict) else doc
+    if not isinstance(entries, list):
+        raise UpdateError(f"{path}: no list of keys")
+    out = {}
+    for e in entries:
+        if not (isinstance(e, dict) and HEX64.fullmatch(str(e.get("public", ""))) and
+                e.get("role") in ("release", "development") and isinstance(e.get("name"), str)):
+            raise UpdateError(f"{path}: each key needs name, role (release or development) and public (hex)")
+        if e["public"] in out:
+            raise UpdateError(f"{path}: key {e['public'][:12]} listed twice")
+        out[e["public"]] = (e["name"], e["role"])
+    return out
+
+
+def trusted_keys(path: str) -> dict:
+    """{public bytes: name} from a device keys file ("HEX NAME" lines) or an update-keys.json."""
+    with open(path) as fh:
+        text = fh.read()
+    if text.lstrip().startswith(("{", "[")):
+        return {bytes.fromhex(k): v[0] for k, v in key_roles(path).items()}
+    out = {}
+    for line in text.splitlines():
+        parts = line.split(None, 1)
+        if parts and HEX64.fullmatch(parts[0]):
+            out[bytes.fromhex(parts[0])] = parts[1].strip() if len(parts) > 1 else ""
+    return out
+
+
+# ---------------------------------------------------------------------- ext4 ---
+
+class Ext4:
+    """Reads regular files by path from an ext4 image held in memory: extents only, linear directories (the
+    features PaperPlane's mke2fs uses: no dir_index, flex_bg, 64bit or inline data)."""
+
+    def __init__(self, data):
+        self.d = data
+        sb = bytes(data[1024:2048])
+        if len(sb) < 1024 or struct.unpack_from("<H", sb, 0x38)[0] != 0xEF53:
+            raise UpdateError("the system is not an ext4 file system")
+        self.blocks = struct.unpack_from("<I", sb, 0x04)[0]
+        self.first_data = struct.unpack_from("<I", sb, 0x14)[0]
+        self.bs = 1024 << struct.unpack_from("<I", sb, 0x18)[0]
+        self.ipg = struct.unpack_from("<I", sb, 0x28)[0]
+        self.inode_size = struct.unpack_from("<H", sb, 0x58)[0] or 128
+        self.incompat = struct.unpack_from("<I", sb, 0x60)[0]
+        self.ro_compat = struct.unpack_from("<I", sb, 0x64)[0]
+        self.label = sb[0x78:0x88].rstrip(b"\0").decode("ascii", "replace")
+        self.desc_size = struct.unpack_from("<H", sb, 0xFE)[0] if self.incompat & 0x80 else 32
+
+    def _inode(self, n: int) -> bytes:
+        group, index = divmod(n - 1, self.ipg)
+        desc = (self.first_data + 1) * self.bs + group * self.desc_size
+        table = struct.unpack_from("<I", self.d, desc + 8)[0]
+        at = table * self.bs + index * self.inode_size
+        return bytes(self.d[at:at + self.inode_size])
+
+    def _extents(self, node: bytes, out: list) -> None:
+        magic, entries, _, depth = struct.unpack_from("<HHHH", node, 0)
+        if magic != 0xF30A:
+            raise UpdateError("ext4: an extent header not valid")
+        for i in range(entries):
+            e = node[12 + 12 * i:24 + 12 * i]
+            if depth:
+                leaf = struct.unpack_from("<I", e, 4)[0] | struct.unpack_from("<H", e, 8)[0] << 32
+                self._extents(bytes(self.d[leaf * self.bs:(leaf + 1) * self.bs]), out)
+            else:
+                lblock, length, hi, lo = struct.unpack_from("<IHHI", e, 0)
+                unwritten = length > 32768
+                out.append((lblock, length - 32768 if unwritten else length, hi << 32 | lo, unwritten))
+
+    def _data(self, n: int) -> bytes:
+        ino = self._inode(n)
+        size = struct.unpack_from("<I", ino, 4)[0] | struct.unpack_from("<I", ino, 0x6C)[0] << 32
+        if not struct.unpack_from("<I", ino, 0x20)[0] & 0x80000:
+            raise UpdateError(f"ext4: inode {n} has no extents")
+        extents = []
+        self._extents(ino[0x28:0x28 + 60], extents)
+        out = bytearray(size)
+        for lblock, length, start, unwritten in extents:
+            at = lblock * self.bs
+            if unwritten or at >= size:
+                continue
+            chunk = bytes(self.d[start * self.bs:(start + length) * self.bs])
+            out[at:at + len(chunk)] = chunk[:size - at]
+        return bytes(out)
+
+    def read(self, path: str):
+        """The file's bytes, or None when the path does not exist."""
+        n = 2
+        for part in [p for p in path.split("/") if p]:
+            mode = struct.unpack_from("<H", self._inode(n), 0)[0]
+            if mode & 0xF000 != 0x4000:
+                return None
+            d, at, found = self._data(n), 0, None
+            while at + 8 <= len(d):
+                ino, rec, nlen = struct.unpack_from("<IHB", d, at)
+                if rec < 8:
+                    break
+                if ino and d[at + 8:at + 8 + nlen] == part.encode():
+                    found = ino
+                    break
+                at += rec
+            if found is None:
+                return None
+            n = found
+        if struct.unpack_from("<H", self._inode(n), 0)[0] & 0xF000 != 0x8000:
+            return None
+        return self._data(n)
+
+
+def key_values(text: str) -> dict:
+    out = {}
+    for line in text.splitlines():
+        k, sep, v = line.partition("=")
+        if sep and re.fullmatch(r"[A-Z_][A-Z0-9_]*", k):
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                v = v[1:-1]
+            out[k] = v
+    return out
+
+
+# ----------------------------------------------------------------- the file ---
+
+def header_text(fields: dict) -> bytes:
+    lines = [MAGIC_LINE]
+    for k in HEADER_KEYS:
+        v = str(fields[k])
+        if not VALUE.fullmatch(v):
+            raise UpdateError(f"header value {k}={v!r} is not printable ASCII without spaces")
+        lines.append(f"{k}={v}\n".encode())
+    return b"".join(lines)
+
+
+def parse_header(data: bytes) -> tuple:
+    """(fields, signed bytes, public key, signature, header length) from a file's first bytes, as ppupdate reads
+    them; UpdateError otherwise."""
+    head = data[:HEADER_MAX]
+    if not head.startswith(MAGIC_LINE):
+        raise UpdateError("not an update file")
+    at, fields = len(MAGIC_LINE), {}
+    for k in HEADER_KEYS:
+        end = head.find(b"\n", at)
+        line = head[at:end].decode("ascii", "replace") if end >= 0 else ""
+        key, sep, value = line.partition("=")
+        if end < 0 or key != k or not sep or not VALUE.fullmatch(value):
+            raise UpdateError(f"header line {k} missing, out of order or not valid")
+        fields[k] = value
+        at = end + 1
+    signed = head[:at]
+    m = re.match(rb"sig=([0-9a-f]{64}) ([0-9a-f]{128})\n\n", head[at:])
+    if not m:
+        raise UpdateError("no signature")
+    return fields, signed, bytes.fromhex(m.group(1).decode()), bytes.fromhex(m.group(2).decode()), at + m.end()
+
+
+def check_fields(f: dict) -> dict:
+    """The header's values checked as the device checks them; numbers and hashes converted."""
+    if f["format"] != "1" or f["compression"] != "zstd":
+        raise UpdateError("format or compression not known")
+    if not re.fullmatch(r"[1-9]\d{0,18}", f["sequence"]) or version_sequence(f["version"]) != int(f["sequence"]):
+        raise UpdateError("sequence does not match the version")
+    for k in ("devices", "loader"):
+        if not NAME_LIST.fullmatch(f[k]):
+            raise UpdateError(f"{k} is not a list of names")
+    for k in ("chip", "layout"):
+        if not NAME.fullmatch(f[k]):
+            raise UpdateError(f"{k} is not a name")
+    for k in ("payload_bytes", "system_bytes"):
+        if not re.fullmatch(r"[1-9]\d{0,18}", f[k]):
+            raise UpdateError(f"{k} is not a number")
+    for k in ("payload_sha256", "system_sha256"):
+        if not HEX64.fullmatch(f[k]):
+            raise UpdateError(f"{k} is not a SHA-256")
+    if int(f["system_bytes"]) % ALIGN:
+        raise UpdateError(f"system_bytes is not a multiple of {ALIGN}")
+    return f
+
+
+def superblock_ok(system_start: bytes) -> None:
+    """The system's superblock as ppupdate needs it: ext4, a label it can write without a checksum."""
+    sb = system_start[1024:2048]
+    if len(sb) < 1024 or struct.unpack_from("<H", sb, 0x38)[0] != 0xEF53:
+        raise UpdateError("the system is not an ext4 file system")
+    if struct.unpack_from("<I", sb, 0x64)[0] & 0x400:
+        raise UpdateError("the system's ext4 has metadata checksums: its label cannot be written as is")
+
+
+def image_facts(image: str, manifest: str, version_arg) -> tuple:
+    """(fields without payload values, system bytes) from the image and its manifest."""
+    with open(manifest) as fh:
+        man = json.load(fh)
+    want = man.get("image_sha256")
+    h = hashlib.sha256()
+    with open(image, "rb") as fh:
+        for block in iter(lambda: fh.read(CHUNK), b""):
+            h.update(block)
+    if want != h.hexdigest():
+        raise UpdateError(f"{image}: SHA-256 is not the manifest's image_sha256")
+    consts = man.get("layout", {}).get("partition_constants", {})
+    start, sectors = consts.get("P2_START"), consts.get("P2_FS_SECTORS")
+    if not (isinstance(start, int) and isinstance(sectors, int) and start > 0 and sectors > 0):
+        raise UpdateError(f"{manifest}: layout.partition_constants has no P2_START and P2_FS_SECTORS")
+    with open(image, "rb") as fh:
+        mbr = fh.read(SECTOR)
+        if mbr[510:512] != b"\x55\xaa" or struct.unpack_from("<I", mbr, 446 + 16 + 8)[0] != start:
+            raise UpdateError(f"{image}: MBR entry 2 does not start at P2_START")
+        fh.seek(start * SECTOR)
+        system = fh.read(sectors * SECTOR)
+    if len(system) != sectors * SECTOR:
+        raise UpdateError(f"{image}: shorter than SYSTEM-A's file system")
+    superblock_ok(system)
+    fs = Ext4(memoryview(system))
+    if fs.label != SYSTEM_LABEL:
+        raise UpdateError(f"{image}: SYSTEM-A's label is {fs.label!r}")
+    if fs.blocks * fs.bs != len(system):
+        raise UpdateError(f"{image}: the ext4 is {fs.blocks * fs.bs} bytes, P2_FS_SECTORS says {len(system)}")
+    build_id = man.get("build_id")
+    on_root = fs.read(BUILD_ID_FILE)
+    if not isinstance(build_id, str) or (on_root is not None and on_root.decode().strip() != build_id):
+        raise UpdateError(f"{image}: build id {build_id!r} is not the system's {BUILD_ID_FILE}")
+    release = fs.read(RELEASE_FILE)
+    if release is not None:
+        if version_arg:
+            raise UpdateError(f"--version: the system's {RELEASE_FILE} holds the version")
+        kv = key_values(release.decode("utf-8", "replace"))
+        missing = [k for k in ("VERSION", "SEQUENCE", "DEVICE", "CHIP", "LAYOUT", "LOADER") if not kv.get(k)]
+        if missing:
+            raise UpdateError(f"{RELEASE_FILE}: {', '.join(missing)} missing")
+        version, device, chip, layout, loader = kv["VERSION"], kv["DEVICE"], kv["CHIP"], kv["LAYOUT"], kv["LOADER"]
+        if str(version_sequence(version)) != kv["SEQUENCE"]:
+            raise UpdateError(f"{RELEASE_FILE}: SEQUENCE {kv['SEQUENCE']} does not match VERSION {version}")
+    else:
+        if not version_arg:
+            raise UpdateError(f"{image}: the system has no {RELEASE_FILE}; give --version")
+        version, layout, loader = version_arg, DEFAULT_LAYOUT, DEFAULT_LOADER
+        m = re.fullmatch(r"devices/([a-z0-9-]+)/default\.json", str(man.get("device_default", {}).get("file")))
+        chips = sorted({c for c in man.get("inputs", {}).get("manifest", [])
+                        if re.fullmatch(r"chips/[a-z0-9-]+/chip\.json", c)})
+        if not m or len(chips) != 1:
+            raise UpdateError(f"{manifest}: no device (device_default.file) or chip (inputs.manifest)")
+        device, chip = m.group(1), chips[0].split("/")[1]
+        print(f"make_update: {RELEASE_FILE} missing: device {device}, chip {chip}, layout {layout}, "
+              f"loader {loader} taken from the manifest", file=sys.stderr)
+    fields = {"format": 1, "version": version, "sequence": version_sequence(version), "devices": device,
+              "chip": chip, "layout": layout, "loader": loader, "compression": "zstd", "build_id": build_id}
+    return fields, system
+
+
+def compress(system) -> bytes:
+    from compression import zstd
+    c = zstd.ZstdCompressor(options={zstd.CompressionParameter.compression_level: ZSTD_LEVEL,
+                                     zstd.CompressionParameter.checksum_flag: 1,
+                                     zstd.CompressionParameter.content_size_flag: 1})
+    c.set_pledged_input_size(len(system))
+    out = [c.compress(system[i:i + CHUNK]) for i in range(0, len(system), CHUNK)]
+    out.append(c.flush(zstd.ZstdCompressor.FLUSH_FRAME))
+    return b"".join(out)
+
+
+def build(image: str, manifest: str, key: str, out_dir: str = None, keys_json: str = KEYS_JSON,
+          version: str = None) -> str:
+    seed = read_seed(key)
+    pub = public_key(seed).hex()
+    fields, system = image_facts(image, manifest, version)
+    roles = key_roles(keys_json)
+    if pub not in roles:
+        raise UpdateError(f"{key}: public key {pub[:12]} is not in {keys_json}")
+    name, role = roles[pub]
+    if is_development(fields["version"]) and role != "development":
+        raise UpdateError(f"development version {fields['version']}: signed only with a development key "
+                          f"({name} is {role})")
+    if not is_development(fields["version"]) and role != "release":
+        raise UpdateError(f"release version {fields['version']}: signed only with a release key ({name} is {role})")
+    payload = compress(memoryview(system))
+    fields.update(payload_bytes=len(payload), payload_sha256=hashlib.sha256(payload).hexdigest(),
+                  system_bytes=len(system), system_sha256=hashlib.sha256(system).hexdigest())
+    signed = header_text(fields)
+    head = signed + f"sig={pub} {sign(seed, signed).hex()}\n\n".encode()
+    if len(head) > HEADER_MAX:
+        raise UpdateError(f"header is {len(head)} bytes, more than {HEADER_MAX}")
+    out_dir = out_dir or os.path.dirname(os.path.abspath(image))
+    out = os.path.join(out_dir, f"paperplane-{fields['devices']}-{fields['version']}.update")
+    fd, tmp = tempfile.mkstemp(dir=out_dir, prefix=".make_update-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(head)
+            fh.write(payload)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, out)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    return out
+
+
+def verify(path: str, keys_file: str) -> dict:
+    """Checks a file as the device does (except the card's facts); returns its header's fields."""
+    from compression import zstd
+    keys = trusted_keys(keys_file)
+    with open(path, "rb") as fh:
+        data = fh.read()
+    fields, signed, pub, sig, head_len = parse_header(data)
+    if pub not in keys:
+        raise UpdateError(f"signed with key {pub.hex()[:12]}, not in {keys_file}")
+    if not verify_signature(pub, signed, sig):
+        raise UpdateError("signature not valid")
+    check_fields(fields)
+    payload = data[head_len:]
+    if len(payload) != int(fields["payload_bytes"]):
+        raise UpdateError("file size does not match its header")
+    if hashlib.sha256(payload).hexdigest() != fields["payload_sha256"]:
+        raise UpdateError("payload SHA-256 does not match the header")
+    d = zstd.ZstdDecompressor()
+    system = d.decompress(payload, max_length=int(fields["system_bytes"]) + 1)
+    if not d.eof or d.unused_data or len(system) != int(fields["system_bytes"]):
+        raise UpdateError("payload is not one zstd frame of system_bytes")
+    if hashlib.sha256(system).hexdigest() != fields["system_sha256"]:
+        raise UpdateError("system SHA-256 does not match the header")
+    superblock_ok(system[:4096])
+    fields["key_name"] = keys[pub]
+    return fields
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="make_update.py", description="Signed update files for ppupdate.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    k = sub.add_parser("keygen")
+    k.add_argument("dir")
+    k.add_argument("--name", default="update")
+    b = sub.add_parser("build")
+    b.add_argument("--image", required=True)
+    b.add_argument("--manifest", required=True)
+    b.add_argument("--key", required=True)
+    b.add_argument("--out")
+    b.add_argument("--keys-json", default=KEYS_JSON)
+    b.add_argument("--version")
+    v = sub.add_parser("verify")
+    v.add_argument("file")
+    v.add_argument("--keys", required=True)
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "keygen":
+            key_path, pub_path = keygen(args.dir, args.name)
+            with open(pub_path) as fh:
+                print(f"key {key_path}\npublic {fh.read().strip()}")
+        elif args.cmd == "build":
+            print(build(args.image, args.manifest, args.key, args.out, args.keys_json, args.version))
+        else:
+            f = verify(args.file, args.keys)
+            print(f"ok version={f['version']} sequence={f['sequence']} devices={f['devices']} chip={f['chip']} "
+                  f"key={f['key_name']} system_bytes={f['system_bytes']}")
+    except (UpdateError, OSError, ValueError) as exc:
+        print(f"make_update: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
