@@ -116,11 +116,11 @@ const char *pp_fo_name_problem(enum pp_fo_name why)
 {
 	switch (why) {
 	case NAME_OK: return "";
-	case NAME_EMPTY: return "Enter a name";
-	case NAME_DOTS: return "Invalid name";
-	case NAME_BAD_CHAR: return "Can't contain \" * / : < > ? \\ |";
-	case NAME_END: return "Can't end with a dot or space";
-	case NAME_LONG: return "Name too long";
+	case NAME_EMPTY: return N_("Enter a name");
+	case NAME_DOTS: return N_("Invalid name");
+	case NAME_BAD_CHAR: return N_("Can't contain \" * / : < > ? \\ |");
+	case NAME_END: return N_("Can't end with a dot or space");
+	case NAME_LONG: return N_("Name too long");
 	}
 	return "";
 }
@@ -128,28 +128,28 @@ const char *pp_fo_name_problem(enum pp_fo_name why)
 const char *pp_fo_strerror(int err)
 {
 	static const char *const text[FO_ERR_COUNT] = {
-		[FO_OK] = "Done",
-		[FO_CANCELLED] = "Cancelled",
-		[FO_BAD_NAME] = "Invalid name",
-		[FO_BAD_PATH] = "Invalid location",
-		[FO_PROTECTED] = "Protected item",
-		[FO_EXISTS] = "Name already in use",
-		[FO_NOT_FOUND] = "Item not found",
-		[FO_NOT_DIR] = "Not a folder",
-		[FO_NO_SPACE] = "Not enough space",
-		[FO_TOO_BIG] = "File too large (max 4 GB)",
-		[FO_INTO_ITSELF] = "Can't move a folder into itself",
-		[FO_SAME_PLACE] = "Already in this folder",
-		[FO_NOT_SUPPORTED] = "Unsupported file type",
-		[FO_TOO_DEEP] = "Path too long",
-		[FO_IO] = "Card error",
+		[FO_OK] = N_("Done"),
+		[FO_CANCELLED] = N_("Cancelled"),
+		[FO_BAD_NAME] = N_("Invalid name"),
+		[FO_BAD_PATH] = N_("Invalid location"),
+		[FO_PROTECTED] = N_("Protected item"),
+		[FO_EXISTS] = N_("Name already in use"),
+		[FO_NOT_FOUND] = N_("Item not found"),
+		[FO_NOT_DIR] = N_("Not a folder"),
+		[FO_NO_SPACE] = N_("Not enough space"),
+		[FO_TOO_BIG] = N_("File too large (max 4 GB)"),
+		[FO_INTO_ITSELF] = N_("Can't move a folder into itself"),
+		[FO_SAME_PLACE] = N_("Already in this folder"),
+		[FO_NOT_SUPPORTED] = N_("Unsupported file type"),
+		[FO_TOO_DEEP] = N_("Path too long"),
+		[FO_IO] = N_("Card error"),
 	};
-	return err >= 0 && err < FO_ERR_COUNT && text[err] ? text[err] : "Something went wrong";
+	return err >= 0 && err < FO_ERR_COUNT && text[err] ? text[err] : N_("Something went wrong");
 }
 
 const char *pp_fo_strerror_copy(int err)
 {
-	return err == FO_INTO_ITSELF ? "Can't copy a folder into itself" : pp_fo_strerror(err);
+	return err == FO_INTO_ITSELF ? N_("Can't copy a folder into itself") : pp_fo_strerror(err);
 }
 
 int pp_fo_rel_ok(const char *rel)
@@ -1156,13 +1156,13 @@ const char *pp_fo_errname(int err)
 const char *pp_fo_errshort(int err)
 {
 	static const char *const text[FO_ERR_COUNT] = {
-		[FO_OK] = "Done", [FO_CANCELLED] = "Cancelled", [FO_BAD_NAME] = "Invalid name", [FO_BAD_PATH] = "Invalid location",
-		[FO_PROTECTED] = "Protected", [FO_EXISTS] = "Name taken", [FO_NOT_FOUND] = "Not found",
-		[FO_NOT_DIR] = "Not a folder", [FO_NO_SPACE] = "No space", [FO_TOO_BIG] = "Too large",
-		[FO_INTO_ITSELF] = "Into itself", [FO_SAME_PLACE] = "Same folder", [FO_NOT_SUPPORTED] = "Unsupported",
-		[FO_TOO_DEEP] = "Path too long", [FO_IO] = "Card error",
+		[FO_OK] = N_("Done"), [FO_CANCELLED] = N_("Cancelled"), [FO_BAD_NAME] = N_("Invalid name"), [FO_BAD_PATH] = N_("Invalid location"),
+		[FO_PROTECTED] = N_("Protected"), [FO_EXISTS] = N_("Name taken"), [FO_NOT_FOUND] = N_("Not found"),
+		[FO_NOT_DIR] = N_("Not a folder"), [FO_NO_SPACE] = N_("No space"), [FO_TOO_BIG] = N_("Too large"),
+		[FO_INTO_ITSELF] = N_("Into itself"), [FO_SAME_PLACE] = N_("Same folder"), [FO_NOT_SUPPORTED] = N_("Unsupported"),
+		[FO_TOO_DEEP] = N_("Path too long"), [FO_IO] = N_("Card error"),
 	};
-	return err >= 0 && err < FO_ERR_COUNT && text[err] ? text[err] : "Error";
+	return err >= 0 && err < FO_ERR_COUNT && text[err] ? text[err] : N_("Error");
 }
 
 static const char *const g_op_name[] = { "copy", "move", "delete" };

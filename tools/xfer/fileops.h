@@ -33,6 +33,12 @@
 #include <stdint.h>
 #include <sys/stat.h>
 
+/* N_ marks a text for the menu's translations (paperplane-menu src/core/lang.h, which defines it the same way): the
+ * texts stay English here, and the menu translates them where it draws them. */
+#ifndef N_
+#define N_(s) s
+#endif
+
 /* The program that links this file provides these: a monotonic clock in ms, and its log (one
  * line each; never a password). The menu's are in its log.c, ppxferd has its own. */
 uint64_t pp_now_ms(void);
