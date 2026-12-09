@@ -5,11 +5,11 @@
  "locked": {
   "outputs": {
    "rk3326": {
-    "sha256": "6c26d466789235abda6629d50c73aa825f9254324ed231b7aec5c1c7d341cac9",
+    "sha256": "6d28e58aff5765bca2b309c3d6d71482c7466b82065ab42e5927db7aff3c722f",
     "bytes": 31242240
    },
    "h700": {
-    "sha256": "69824b2784fbe23481d7bea5b5296f3a7be89155c99f52003c0b5512a192cc24",
+    "sha256": "b1d47f2fd0e5e1a94fd34ec551896f7be844e57b003d58a91d230aa8bb8d8a72",
     "bytes": 31242240
    }
   }

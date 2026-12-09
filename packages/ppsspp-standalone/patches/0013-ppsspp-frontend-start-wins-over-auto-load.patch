@@ -1,0 +1,37 @@
+Origin: ours (PaperPlane).
+UI: the frontend's own start wins over the auto load of a save state
+
+PPSSPP's "Auto load savestate" (AutoLoadSaveState) loads a numbered slot once
+the game has booted. PaperPlane's menu starts a game in two more ways, and
+either must win:
+- PP_RESUME_LOAD names a state the frontend loads (patch 0008: Recent games'
+  A, the resume boot). Queued after it, the slot would load over it, as
+  RetroArch's resume patch already prevents for its own auto load.
+- PP_FRESH_START=1 asks for the game from its beginning (Y on the game list
+  or on Recent games): no state at all for that start.
+Either one skips the auto load for that run; the setting itself is not
+changed, so the next start follows it again.
+
+--- a/UI/EmuScreen.cpp
++++ b/UI/EmuScreen.cpp
+@@ -17,6 +17,7 @@
+ 
+ #include "ppsspp_config.h"
+ 
++#include <cstdlib>
+ #include <functional>
+ 
+ using namespace std::placeholders;
+@@ -2220,6 +2221,12 @@
+ 	if (autoLoadFailed_) {
+ 		return;
+ 	}
++	// PaperPlane: the frontend's own start wins: a state it loads (PP_RESUME_LOAD, UI/PaperPlane.h) or a start from
++	// the game's beginning it asks for (PP_FRESH_START=1).
++	const char *ppResume = getenv("PP_RESUME_LOAD"), *ppFresh = getenv("PP_FRESH_START");
++	if ((ppResume && *ppResume) || (ppFresh && ppFresh[0] == '1' && !ppFresh[1])) {
++		return;
++	}
+ 
+ 	int autoSlot = -1;
+ 

@@ -278,6 +278,14 @@
         "by": "ours"
       },
       "what": "Core/ControlMapper.cpp/.h: while a combination's modifier (an input mapped only in combinations: the hotkey button) is held, only the combinations it is in act; the game's buttons and sticks read as released, as RetroArch blocks a game's input while its hotkey button is held"
+    },
+    {
+      "file": "0013-ppsspp-frontend-start-wins-over-auto-load.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "UI/EmuScreen.cpp: no auto load of a save state (AutoLoadSaveState) for a run with PP_RESUME_LOAD (the frontend's state wins, patch 0008) or PP_FRESH_START=1 (the game from its beginning: Y on the menu's game list or Recent games)"
     }
   ],
   "build": {
