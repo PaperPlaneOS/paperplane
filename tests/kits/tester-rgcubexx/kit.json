@@ -1,7 +1,7 @@
 {
  "format": 1,
  "name": "tester-rgcubexx",
- "comment": "The RG CubeXX device test image: the candidate pair from SYSTEM-A's /boot, a development version that trusts the release and development update keys, and pp_testlog=1. Its steps are the rgcubexx-first kit's.",
+ "comment": "The RG CubeXX device test image: the candidate pair from SYSTEM-A's /boot, a development version that trusts the release and development update keys, and pp_testlog=1.",
  "devices": [
   "rgcubexx"
  ],
