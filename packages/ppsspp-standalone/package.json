@@ -285,7 +285,7 @@
       "origin": {
         "by": "ours"
       },
-      "what": "UI/EmuScreen.cpp: no auto load of a save state (AutoLoadSaveState) for a run with PP_RESUME_LOAD (the frontend's state wins, patch 0008) or PP_FRESH_START=1 (the game from its beginning: Y on the menu's game list or Recent games)"
+      "what": "UI/EmuScreen.cpp, UI/PaperPlane.h: no auto load of a save state (AutoLoadSaveState) for a run with PP_RESUME_LOAD (the frontend's state wins, patch 0008) or PP_FRESH_START=1 (the game from its beginning: Y on the menu's game list or Recent games)"
     }
   ],
   "build": {

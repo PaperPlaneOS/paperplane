@@ -10,7 +10,8 @@ either must win:
 - PP_FRESH_START=1 asks for the game from its beginning (Y on the game list
   or on Recent games): no state at all for that start.
 Either one skips the auto load for that run; the setting itself is not
-changed, so the next start follows it again.
+changed, so the next start follows it again. UI/PaperPlane.h, the
+frontend's contract (patch 0008), says so.
 
 --- a/UI/EmuScreen.cpp
 +++ b/UI/EmuScreen.cpp
@@ -35,3 +36,14 @@ changed, so the next start follows it again.
  
  	int autoSlot = -1;
  
+--- a/UI/PaperPlane.h
++++ b/UI/PaperPlane.h
+@@ -12,6 +12,8 @@
+ // - At the start, PP_RESUME_LOAD names a state to load once the game has booted. Nothing is shown until the frame
+ //   after the load (the frontend's own screen stays up); a state that cannot be loaded ends the program with exit
+ //   code 75 before anything is written.
++// - PPSSPP's own auto load of a save state (AutoLoadSaveState) is skipped for a run with PP_RESUME_LOAD, whose state
++//   wins, or with PP_FRESH_START=1, which asks for the game from its beginning with no state at all (patch 0013).
+ #pragma once
+ 
+ #include <cstdint>
