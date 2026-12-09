@@ -72,7 +72,8 @@ ROMs and BIOS files are not included.
 - Tailscale and Syncthing, off until switched on
 - Bluetooth controllers and HDMI output with sound (H700)
 - PortMaster, installed from Settings
-- Box art and video previews; list, grid and Art Book Next themes; dark and light backgrounds
+- Box art and video previews, and a screensaver of the games' clips; list, grid and Art Book Next themes; dark and
+  light backgrounds
 
 ## Tailscale and Syncthing
 
