@@ -1,0 +1,88 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, every chip: a game fades in from black over its first PP_FADE_IN_MS ms when the menu asks for it (it does
+after a start that ended in black: its fade to black, or its Starting screen; never after the Resuming screen, whose
+picture goes on into the game's). Many cores show blank frames first (the GBA's white with no BIOS logo, the NES's and
+the PC Engine's grey); in the fade they stay nearly black.
+
+What: gfx/drivers/gl2.c ("gl", the games' video driver). After the game's frame is drawn (and its shader passes, if
+any), pp_fade_in() draws the same quad once more with blending (GL_ZERO, GL_CONSTANT_COLOR) and the constant colour
+(b, b, b, 1): the picture on screen times b, with b = t * t and t the time since the first frame drawn over
+PP_FADE_IN_MS (0..1). The menu, the overlay and the notifications are drawn after it, undimmed. Nothing waits: every
+frame is drawn and shown when it would be without it; while the fade lasts each frame has one more quad. At its end
+"PP_TIMING ra_fade_in_end <ms>" on stderr (CLOCK_MONOTONIC, as 0001's markers), which the menu copies into its log.
+Without PP_FADE_IN_MS (or 0, or above 2000) nothing changes.
+
+Applied by every chip's build, under the same patch.log rule. Against RetroArch v1.22.2 (69a4f0ea) with 0001-0009
+applied.
+
+--- a/gfx/drivers/gl2.c
++++ b/gfx/drivers/gl2.c
+@@ -32,6 +32,7 @@
+ 
+ #include <stdint.h>
+ #include <stdlib.h>
++#include <time.h> /* PaperPlane: clock_gettime (pp_fade_in) */
+ #include <math.h>
+ #include <string.h>
+ 
+@@ -3423,6 +3424,49 @@ static void gl2_pbo_async_readback(gl2_t *gl)
+    gl2_renderchain_unbind_pbo();
+ }
+ 
++/* PaperPlane: the game fades in from black over its first PP_FADE_IN_MS ms (the menu sets it after a start that
++ * ended in black; unset or 0: nothing, as upstream). The frame just drawn is drawn once more with blending
++ * (GL_ZERO, GL_CONSTANT_COLOR): what is on screen times b, b = t * t, t the time since the first frame drawn over
++ * PP_FADE_IN_MS (0..1), so the blank frames many cores show first stay nearly black. Nothing waits: each frame is
++ * drawn and shown when it would be without it, with one more quad while the fade lasts. Its end: PP_TIMING
++ * ra_fade_in_end, read by the menu for its log. */
++static void pp_fade_in(void)
++{
++   static int ms = -1;
++   static long long t0;
++   struct timespec ts;
++   long long now;
++   float t, b;
++   if (ms < 0)
++   {
++      const char *v = getenv("PP_FADE_IN_MS");
++      ms = v ? atoi(v) : 0;
++      if (ms < 0 || ms > 2000)
++         ms = 0;
++   }
++   if (!ms)
++      return;
++   clock_gettime(CLOCK_MONOTONIC, &ts);
++   now = (long long)ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
++   if (!t0)
++      t0 = now;
++   t = (float)(now - t0) / ((float)ms * 1000.0f);
++   if (t >= 1.0f)
++   {
++      ms = 0;
++      fprintf(stderr, "PP_TIMING ra_fade_in_end %llu\n", (unsigned long long)(now / 1000));
++      fflush(stderr);
++      return;
++   }
++   b = t * t;
++   glEnable(GL_BLEND);
++   glBlendColor(b, b, b, 1.0f);
++   glBlendFunc(GL_ZERO, GL_CONSTANT_COLOR);
++   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++   glDisable(GL_BLEND);
++}
++
+ static bool gl2_frame(void *data, const void *frame,
+       unsigned frame_width, unsigned frame_height,
+       uint64_t frame_count,
+@@ -3645,6 +3689,9 @@ static bool gl2_frame(void *data, const void *frame,
+             frame_count, &gl->tex_info, &feedback_info,
+             video_scale_integer);
+ 
++   /* PaperPlane: the game's fade-in (pp_fade_in, above), over the game's picture alone. */
++   pp_fade_in();
++
+    /* Set prev textures. */
+    gl2_renderchain_bind_prev_texture(gl,
+          chain, &gl->tex_info);
