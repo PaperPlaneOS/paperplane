@@ -174,9 +174,9 @@ testlog_on() {
 # never writes it.
 FAILURE_FILE=$RUN_DIR/failure
 
-# record_on: true on a test boot, or once something failed this boot. No fork.
+# record_on: true on a test boot, once something failed this boot, or with Diagnostic logs on (logger.sh). No fork.
 record_on() {
-    testlog_on || [ -e "$FAILURE_FILE" ]
+    testlog_on || [ -e "$FAILURE_FILE" ] || [ -e "$RUN_DIR/diag" ]
 }
 
 # failure_mark WHAT: notes a failure; the record follows at the logger's next write. No fork.

@@ -2426,6 +2426,222 @@ class FailureRecord(unittest.TestCase):
         self.assertEqual(boot[at:boot.index("\n    fi\n", at)].count("record_failure"), 0)
 
 
+class DiagnosticLogs(unittest.TestCase):
+    """Diagnostic logs (the menu's setting): while it is on the menu keeps /run/paperplane/diag with its log's number,
+    and the logger writes the full record, as a test boot's, to GAMES's PaperPlane/logs as system-<n>.txt and .csv,
+    masked as on BOOT, the newest DIAG_KEEP boots kept. Without the file nothing of it is read or written; a test boot
+    keeps its record on BOOT whatever the file says."""
+
+    PLAIN = TestBootGate.PLAIN
+    GAMES_LINE = "/dev/mmcblk0p3 /mnt/games vfat rw 0 0\n"
+
+    def fixture(self, cmdline=None, number="42", mounted=True, shell=DASH):
+        fx = Fixture(shell)
+        self.addCleanup(fx.cleanup)
+        fx.prepare_run_dir()
+        fx.write("proc/cmdline", cmdline or self.PLAIN)
+        fx.write("run/paperplane/t3", "3.51\n")
+        fx.write("run/paperplane/menu_first_draw", "3.55\n")
+        if mounted:
+            fx.write("proc/mounts", "/dev/root / ext4 ro 0 0\n" + self.GAMES_LINE)
+        os.makedirs(os.path.join(fx.root, "mnt", "games"))
+        if number is not None:
+            fx.write("run/paperplane/diag", number + "\n")
+        self.games_logs = os.path.join(fx.root, "mnt", "games", "PaperPlane", "logs")
+        self.boot_logs = os.path.join(fx.root, "run", "paperplane-boot", "logs")
+        return fx
+
+    def once(self, fx, why="settled", **env):
+        return subprocess.run([os.path.join(fx.lib, "logger.sh"), "once", why], env=fx.env(**env),
+                              capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+
+    def record(self, n=42, ext="txt"):
+        return read_text(os.path.join(self.games_logs, f"system-{n:05d}.{ext}"))
+
+    def test_off_writes_nothing_to_games_and_reads_nothing_for_a_record(self):
+        for shell in SHELLS:
+            fx = self.fixture(number=None, shell=shell)
+            self.assertEqual(self.once(fx).returncode, 0, shell)
+            self.assertFalse(os.path.exists(os.path.join(fx.root, "mnt", "games", "PaperPlane")), shell)
+            self.assertFalse(os.path.exists(self.boot_logs), shell)
+            for name in ("record.txt", "record.csv", "diag_rotation", "uboot_slot", "clock_mark"):
+                self.assertFalse(os.path.exists(os.path.join(fx.run, name)), (shell, name))
+            # BOOT only for the SD tuning cache, read-only, as on any plain boot; GAMES never mounted.
+            self.assertEqual([c for c in fx.commands() if c.startswith("mount")],
+                             [f"mount -t vfat -o ro,noatime {fx.root}/dev/mmcblk0p1 {fx.root}/run/paperplane-boot"],
+                             shell)
+
+    def test_on_the_full_record_goes_to_games_beside_the_menu_s_log(self):
+        for shell in SHELLS:
+            fx = self.fixture(shell=shell)
+            Logger.uboot_disk(self, fx)
+            self.assertEqual(self.once(fx).returncode, 0, shell)
+            self.assertEqual(sorted(os.listdir(self.games_logs)), ["system-00042.csv", "system-00042.txt"], shell)
+            text = self.record()
+            self.assertIn("\nboot_counter=42\n", text)
+            self.assertIn("\ntestlog=off\nrecord_why=diagnostic-logs\n", text)
+            # A test boot's parts: the loader's, its stages, the LEDs, the test sections and the power state.
+            for part in ("\nu_boot_slot=crc32:", "\nbootstage=absent", "== leds (/sys/class/leds, read only) ==",
+                         "== clocks: display, video PLL, SD ==", "== power supplies (uevent) ==",
+                         "== power state (/sys/class/power_supply, read only) ==", "== dmesg =="):
+                self.assertIn(part, text, (shell, part))
+            self.assertEqual(self.record(ext="csv").splitlines()[1].split(",")[0], "42")
+            # Nothing on BOOT but the device's own step; the files synced in place (GAMES stays mounted).
+            self.assertFalse(os.path.exists(self.boot_logs), shell)
+            commands = fx.commands()
+            self.assertFalse(any(c.startswith(("mount", "umount")) and "/mnt/games" in c for c in commands), shell)
+            self.assertFalse(any(c.startswith("mount -t vfat -o rw") for c in commands), shell)
+            self.assertIn(f"sync {self.games_logs}/system-00042.tmp", commands, shell)
+            self.assertIn(f"sync {self.games_logs}/system-00042.ctmp", commands, shell)
+            self.assertIn(f"sync {self.games_logs}", commands, shell)
+            self.assertEqual(fx.read("run/paperplane/log_status"), "saved system-00042 (settled)\n")
+
+    def test_the_record_is_masked_as_on_boot(self):
+        fx = self.fixture(self.PLAIN.replace("\n", " pp_sdtune=5453505078000c00,1d00ffee5aa5c3d2,00000000fa6e5e71\n"))
+        dmesg = os.path.join(fx.dir, "dmesg.txt")
+        with open(dmesg, "w") as fh:
+            fh.write("[    5.0] wlan0: authenticate with 0a:1b:2c:3d:4e:5f\n[    6.0] ppwifi: ip=192.0.2.15 router=192.0.2.1\n"
+                     "[    7.0] Kernel command line: root=/dev/mmcblk0p2 pp_sdtune=5453505078000c00,1d00ffee5aa5c3d2\n")
+        self.assertEqual(self.once(fx, FAKE_DMESG=dmesg).returncode, 0)
+        text = self.record()
+        for secret in ("0a:1b:2c", "192.0.2", "5453505078", "1d00ffee", "fa6e5e71"):
+            self.assertNotIn(secret, text)
+        self.assertIn("pp_sdtune=set", text)
+        self.assertIn("<mac>", text)
+
+    def test_a_test_boot_keeps_its_record_on_boot_whatever_the_file_says(self):
+        fx = self.fixture(self.PLAIN.replace("\n", " pp_testlog=1\n"))
+        self.assertEqual(self.once(fx).returncode, 0)
+        self.assertTrue(os.path.exists(os.path.join(self.boot_logs, "boot-00001.txt")))
+        self.assertIn("\nrecord_why=testlog\n", read_text(os.path.join(self.boot_logs, "boot-00001.txt")))
+        self.assertFalse(os.path.exists(os.path.join(fx.root, "mnt", "games", "PaperPlane")))
+
+    def test_a_failure_with_the_setting_on_is_on_boot_and_on_games(self):
+        fx = self.fixture()
+        fx.write("run/paperplane/failure", "frontend-failed\n")
+        self.assertEqual(self.once(fx, "frontend-exit").returncode, 0)
+        boot = read_text(os.path.join(self.boot_logs, "boot-00001.txt"))
+        self.assertIn("\nrecord_why=diagnostic-logs, failure (frontend-failed)\n", boot)
+        self.assertIn("\nrecord_why=diagnostic-logs, failure (frontend-failed)\n", self.record())
+
+    def test_without_games_mounted_it_is_mounted_for_the_write_and_unmounted(self):
+        # The power-off or restart record: shutdown.sh has unmounted GAMES before it.
+        fx = self.fixture(mounted=False)
+        self.assertEqual(self.once(fx, "shutdown-poweroff").returncode, 0)
+        self.assertIn("record=shutdown-poweroff\n", self.record())
+        commands = fx.commands()
+        games = f"{fx.root}/mnt/games"
+        mount = commands.index(f"mount -t vfat -o rw,noatime,utf8,iocharset=ascii {fx.root}/dev/mmcblk0p3 {games}")
+        umount = commands.index(f"umount {games}")
+        self.assertLess(mount, umount)
+        self.assertIn("sync", commands[mount:umount])
+        self.assertEqual(fx.read("run/paperplane/games_record_unmount"), "clean\n")
+        self.assertFalse(os.path.isdir(os.path.join(fx.run, "log.lock")))
+
+    def test_games_that_cannot_be_mounted_is_reported_and_nothing_hangs(self):
+        fx = self.fixture(mounted=False)
+        self.assertEqual(self.once(fx, "shutdown-poweroff", FAKE_MOUNT_FAIL="1").returncode, 1)
+        self.assertIn("FAILED: cannot mount GAMES", fx.read("run/paperplane/log_status"))
+        self.assertFalse(os.path.isdir(os.path.join(fx.run, "log.lock")))
+
+    def test_a_bad_number_writes_nothing(self):
+        for number in ("", "abc", "12345678901", "-3"):
+            fx = self.fixture(number=number)
+            self.assertEqual(self.once(fx).returncode, 1, number)
+            self.assertFalse(os.path.exists(self.games_logs), number)
+            self.assertIn("FAILED: no log number", fx.read("run/paperplane/log_status"), number)
+
+    def test_rotation_keeps_the_newest_20_boots_and_nothing_else_is_touched(self):
+        fx = self.fixture(number="130")
+        os.makedirs(self.games_logs)
+        others = ("boot-00003.txt", "boot-00129.txt", "boot_count.txt", "retroarch-last.txt", "retroarch-00120-1.txt",
+                  "system-00125.tmp", "system-abc.txt", "kernel-after-game.txt")
+        for name in others:
+            with open(os.path.join(self.games_logs, name), "w") as fh:
+                fh.write("x\n")
+        for n in range(1, 130):
+            for ext in ("txt", "csv"):
+                with open(os.path.join(self.games_logs, f"system-{n:05d}.{ext}"), "w") as fh:
+                    fh.write(f"old {n}\n")
+        fx.write("run/paperplane/t_settled", "10.88\n")
+        self.assertEqual(self.once(fx).returncode, 0)
+        kept = sorted({int(m.group(1)) for m in (re.fullmatch(r"system-(\d+)\.(txt|csv)", n)
+                                                   for n in os.listdir(self.games_logs)) if m})
+        # At most 50 boots' records go in one boot (as on BOOT): 129 old ones and this one, so 50 go now.
+        self.assertEqual(kept, list(range(51, 131)))
+        self.assertRegex(fx.read("run/paperplane/diag_rotation"), r"^removed=100 files of 50 boots, kept 80 boots, keep=20 ms=\d+\n$")
+        for name in others:
+            self.assertTrue(os.path.exists(os.path.join(self.games_logs, name)), name)
+        # The next boots finish it: 20 boots, this one among them.
+        for n in (131, 132):
+            fx.write("run/paperplane/diag", f"{n}\n")
+            os.unlink(os.path.join(fx.run, "diag_rotation"))
+            self.assertEqual(self.once(fx).returncode, 0)
+        kept = sorted({int(m.group(1)) for m in (re.fullmatch(r"system-(\d+)\.(txt|csv)", n)
+                                                   for n in os.listdir(self.games_logs)) if m})
+        self.assertEqual(kept, list(range(113, 133)))
+        # Its result is in the boot's next record.
+        self.assertIn("\nlog_rotation=not yet\n", self.record(132))
+        self.assertEqual(self.once(fx, "wifi").returncode, 0)
+        self.assertRegex(self.record(132), r"\nlog_rotation=removed=24 files of 12 boots, kept 20 boots, keep=20 ms=\d+\n")
+        # BOOT's rotation is its own: not run for a GAMES record.
+        self.assertFalse(os.path.exists(os.path.join(fx.run, "log_rotation")))
+
+    def test_power_off_writes_the_captures_and_the_record_to_games(self):
+        fx = self.fixture()
+        fx.write("proc/mounts", "/dev/root / ext4 ro 0 0\n" + self.GAMES_LINE)
+        proc = fx.call([os.path.join(fx.lib, "shutdown.sh"), "poweroff"],
+                       env=fx.env(PAPERPLANE_SHUTDOWN_WATCHDOG="60"), stdin=subprocess.DEVNULL, text=False)
+        self.assertEqual(proc.returncode, 0)
+        text = self.record()
+        self.assertIn("record=shutdown-poweroff\n", text)
+        self.assertIn("== state before the power-off or reboot ==", text)
+        self.assertFalse(os.path.exists(self.boot_logs))
+        # The plain step's word only: the stuck-screen help is a test boot's.
+        self.assertNotIn("20 seconds", fx.read("dev/tty1"))
+        self.assertIn("busybox poweroff -f", fx.commands())
+
+    def test_wake_starts_the_logger_once_in_its_own_session_then_wakes_it(self):
+        fx = self.fixture()
+        # The script as installed, behind a stand-in for the daemon it starts (logger.sh with no argument).
+        fx.write_exec(os.path.join(fx.lib, "logger-real.sh"), read_text(os.path.join(fx.lib, "logger.sh")))
+        fx.write_exec(os.path.join(fx.lib, "logger.sh"),
+                      f'#!{DASH}\n[ $# -eq 0 ] && {{ echo "daemon started" >>"$PAPERPLANE_TEST_LOG"; exit 0; }}\n'
+                      f'exec "{fx.lib}/logger-real.sh" "$@"\n')
+        run = lambda: subprocess.run([os.path.join(fx.lib, "logger.sh"), "wake", "diag"], env=fx.env(),
+                                     capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+        self.assertEqual(run().returncode, 0)
+        wait_until(lambda: "daemon started" in fx.commands(), "the daemon")
+        self.assertTrue(os.path.isdir(os.path.join(fx.run, "logger.started")))
+        # Started: the second asks the running one (the FIFO), and starts nothing.
+        reader = subprocess.Popen([DASH, "-c", 'read -r w <"$0"; echo "$w"', os.path.join(fx.run, "log.fifo")],
+                                  stdout=subprocess.PIPE, text=True)
+        self.addCleanup(reader.kill)
+        self.assertEqual(run().returncode, 0)
+        self.assertEqual(reader.communicate(timeout=TIMEOUT)[0], "diag\n")
+        self.assertEqual(fx.commands().count("daemon started"), 1)
+
+    def test_wake_without_the_setting_starts_nothing(self):
+        fx = self.fixture(number=None)
+        proc = subprocess.run([os.path.join(fx.lib, "logger.sh"), "wake", "diag"], env=fx.env(),
+                              capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+        self.assertEqual(proc.returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(fx.run, "logger.started")))
+
+    def test_the_off_path_on_the_boot_side_is_one_stat_of_tmpfs(self):
+        # boot.sh and the scripts it runs before the first frame never name the file; common.sh's record_on asks it
+        # (after testlog_on and the failure file), and record_on runs only after the first frame (start_logger_once at
+        # the settled timer or a frontend's exit, shutdown.sh). The menu writes it (src/features/diag_logs.c).
+        lib = os.path.join(SYSTEM, "lib", "paperplane")
+        users = sorted(n for n in os.listdir(lib) if re.search(r"DIAG_FILE|/diag\b", read_text(os.path.join(lib, n))))
+        self.assertEqual(users, ["boot-record.sh", "common.sh", "logger.sh"])
+        common = read_text(os.path.join(lib, "common.sh"))
+        self.assertIn('record_on() {\n    testlog_on || [ -e "$FAILURE_FILE" ] || [ -e "$RUN_DIR/diag" ]\n}\n', common)
+        self.assertIn("\nDIAG_FILE=$RUN_DIR/diag\n", read_text(os.path.join(lib, "logger.sh")))
+        # The logger starts the daemon for the menu in a session of its own.
+        self.assertIn('setsid "$LIB/logger.sh" </dev/null', read_text(os.path.join(lib, "logger.sh")))
+
+
 class Shutdown(unittest.TestCase):
     def fixture(self):
         fx = Fixture(DASH)
@@ -4805,11 +5021,11 @@ class StaticScriptRules(unittest.TestCase):
 
     def test_no_script_remounts_or_writes_root(self):
         # The only remount is to read-only, of a card partition other than the root: the FAT
-        # dirty-bit guard in shutdown.sh and the logger's BOOT fallback (Shutdown and Captures
+        # dirty-bit guard in shutdown.sh and the logger's BOOT and GAMES fallbacks (Shutdown and Captures
         # tests show the root is never named).
         allowed = {"shutdown.sh": ['bounded 40 mount -o remount,ro "$1"',
                                    'bounded "$left" mount -o remount,ro "$PAPERPLANE_ROOT$path"'],
-                   "logger.sh": ['mount -o remount,ro "$BOOT_MNT"'],
+                   "logger.sh": ['mount -o remount,ro "$GAMES_MNT"', 'mount -o remount,ro "$BOOT_MNT"'],
                    "soaktest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }'],
                    "slottest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }']}
         for path in self.scripts():
@@ -5316,7 +5532,8 @@ L=$R/run/paperplane-boot/logs
     sed -n "/^ROTATE_KEEP=/,/^ROTATE_MAX_BOOTS=/p" /in/boot-record.sh
     echo 'BOOT_NO_FILE=$RUN_DIR/boot_no'
     sed -n "/^allocate_boot_no() {/,/^}/p;/^record_no() {/,/^}/p;/^rotate_logs() {/,/^}/p" /in/boot-record.sh
-    # As write_files: the number, this boot's record, then the rotation.
+    # As write_files: BOOT's folder and figures, the number, this boot's record, then the rotation.
+    echo 'REC_DIR=$BOOT_MNT/logs REC_PREFIX=boot REC_KEEP=$ROTATE_KEEP ROTATE_NAME=log_rotation'
     echo 'allocate_boot_no; : >"$BOOT_MNT/logs/$BOOT_NAME.txt"; rotate_logs; echo "BOOT $BOOT_NO $(cat $RUN_DIR/log_rotation)"'
 } >/x/t.sh
 echo "1.00 1.00" >$R/proc/uptime

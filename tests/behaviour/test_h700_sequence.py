@@ -689,7 +689,7 @@ class LoaderStamps(unittest.TestCase):
         self.assertLess(logger.index("        record_reads\n"), logger.index("    if ! mount -t vfat"),
                         "read before BOOT is mounted, in the logger's own process")
         self.assertIn("                case $RECORD_WHY in shutdown-*) read_loader_kind; read_bootstage ;; esac\n", text)
-        self.assertIn("    testlog_on && read_bootstage\n", text)
+        self.assertIn("    full_record && read_bootstage\n", text)
         self.assertIn("section 'loader boot stages (/proc/device-tree/bootstage)' cat \"$BOOTSTAGE_RECORDS\"", text)
         self.assertIn("bootstage=not read yet (read after the first frame)", text)
         self.assertIn("loader_stamps=${stages:-not read}", text)

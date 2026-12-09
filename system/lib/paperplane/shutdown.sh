@@ -2,7 +2,8 @@
 # Power-off and reboot, for the menu, the frontend supervisor and the kernel's /sbin/poweroff helper.
 #
 # Order: tell the frontend to stop, flush and unmount the game partition, write the card log on BOOT (on a test
-# boot, pp_testlog=1, or after a failure: common.sh record_on), power off. Root is read-only and never touched. A
+# boot, pp_testlog=1, or after a failure: common.sh record_on; with Diagnostic logs on, to GAMES, mounted again for
+# it: logger.sh games_record), power off. Root is read-only and never touched. A
 # hang in any step ends at the watchdog, whose -f action still syncs. A reboot on an image with the SD power cut
 # (/etc/paperplane-sd-powercut) ends in powercut.sh, run from a tmpfs copy.
 #
@@ -593,7 +594,7 @@ REQUEST_UP=$UPTIME_NOW
 read_first_line "$RUN_DIR/stage"; REQUEST_STAGE=${LINE:-?}
 if [ -e "$RUN_DIR/t_settled" ]; then settled_at_start=1; else settled_at_start=0; fi
 kmsg "pp_shutdown: $action start uptime=$UPTIME_NOW settled=$([ "$settled_at_start" = 1 ] && echo before || echo not_yet)"
-# The captures are read only for the boot record: on a test boot, or after a failure (record_on).
+# The captures are read only for the boot record: on a test boot, after a failure or with Diagnostic logs on (record_on).
 record_on && capture_request
 # The step's word; a test boot (pp_testlog=1) adds what to do if the screen stays.
 printf '\033[0m\033[r\033[2J\033[H\n %s...\n' "$word" >>"$TTY" 2>/dev/null
@@ -629,7 +630,7 @@ elif [ -e "$RUN_DIR/t_settled" ]; then SETTLED_WHEN=during
 else SETTLED_WHEN=not_yet; fi
 record_on && capture_prereboot
 
-# The record on a test boot or after a failure (record_on); otherwise only the device's own step
+# The record on a test boot, after a failure or with Diagnostic logs on (record_on); otherwise only the device's own step
 # (logger.sh write_record): the SD tuning cache, if this boot has not saved it yet, the panel swap file, if
 # this boot swapped the panel and has not written it yet, or a test image's sequence step.
 if record_on || sdtune_pending || panel_swap_due || { [ "${PP_CAP_SEQUENCE:-0}" = 1 ] && sequence_card; }; then

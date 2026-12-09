@@ -433,22 +433,24 @@ class LoggerParts(unittest.TestCase):
         self.assertEqual(logger, read(os.path.join(SYSTEM, "lib", "paperplane", "logger.sh")), "system/'s, no copy")
         self.assertIn('    . "$LIB/boot-record.sh"\n', logger)
         self.assertIn('\n. "$LIB/startup-record.sh"; . "$LIB/sleep-record.sh"\n', text)
-        # The clock line, the loader's hash and its boot stages behind pp_testlog=1, before compose_txt, so the clock
-        # line is in this record's dmesg; without the word only in a failure's record, the loader's hash and stages
-        # at a power-off or restart (the RG SP's rule, PP_LOADER_READ test_first_record_or_failure_poweroff).
+        # The clock line, the loader's hash and its boot stages in a full record (pp_testlog=1, or Diagnostic logs on:
+        # full_record), before compose_txt, so the clock line is in this record's dmesg; otherwise only in a failure's
+        # record, the loader's hash and stages at a power-off or restart (the RG SP's rule, PP_LOADER_READ
+        # test_first_record_or_failure_poweroff).
         self.assertIn('    if [ "$RECORD_NOW" = 1 ]; then\n        record_parts\n        record_reads\n', logger)
-        self.assertIn("record_reads() {\n    testlog_on && clock_mark\n", text)
-        self.assertIn("        test_first_record_or_failure_poweroff)\n            if testlog_on; then\n"
+        self.assertIn("full_record() {\n    testlog_on || [ -e \"$DIAG_FILE\" ]\n}\n", text)
+        self.assertIn("record_reads() {\n    full_record && clock_mark\n", text)
+        self.assertIn("        test_first_record_or_failure_poweroff)\n            if full_record; then\n"
                       "                read_loader_kind\n            else\n"
                       "                case $RECORD_WHY in shutdown-*) read_loader_kind; read_bootstage ;; esac\n"
-                      "            fi ;;\n    esac\n    testlog_on && read_bootstage\n", text)
+                      "            fi ;;\n    esac\n    full_record && read_bootstage\n", text)
         body = text[text.index("compose_txt() {"):]
         body = body[:body.index("\n}\n")]
-        self.assertTrue(body.rstrip().endswith("    testlog_on && section 'power state (/sys/class/power_supply, read only)' "
+        self.assertTrue(body.rstrip().endswith("    full_record && section 'power state (/sys/class/power_supply, read only)' "
                                                "power_state\n    return 0"), "the last section of the record")
         self.assertIn("    if record_has backlight; then\n        section 'backlight' backlight_lines\n"
                       "    else\n        section 'backlight' cat \"$RUN_DIR/backlight\"\n    fi\n"
-                      "    testlog_on && section 'leds (/sys/class/leds, read only)' led_lines\n"
+                      "    full_record && section 'leds (/sys/class/leds, read only)' led_lines\n"
                       "    section 'sd tuning cache' cat \"$SDTUNE_STATUS\"\n"
                       "    if [ -n \"${PP_RECORD_SUPPLIES:-}\" ]; then\n        section 'power supply' power_supply_values\n"
                       "    else\n        section 'power supply' power_supply_lines\n    fi\n", body)

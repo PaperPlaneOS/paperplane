@@ -95,7 +95,7 @@ class Static(unittest.TestCase):
         self.assertNotRegex(body, r"\$\(|`")
 
     def test_boot_is_checked_before_the_loggers_first_mount(self):
-        body = function(source("logger.sh"), "write_record")
+        body = function(source("logger.sh"), "boot_write")
         check = body.index('fat_marked_dirty 1 && { "$LIB/fatrepair.sh" BOOT; record_on && RECORD_NOW=1; }')
         self.assertLess(body.index("boot_partition"), check)
         self.assertLess(check, body.index('mount -t vfat -o "$BOOT_MODE,noatime"'))

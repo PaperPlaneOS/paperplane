@@ -15,8 +15,11 @@ PSTORE_MAX_BYTES=262144
 RECORD_TXT=$RUN_DIR/record.txt
 RECORD_CSV=$RUN_DIR/record.csv
 BOOT_NO_FILE=$RUN_DIR/boot_no
-# Rotation (rotate_logs): BOOT/logs keeps the newest ROTATE_KEEP boots' records by number.
+# Rotation (rotate_logs): BOOT/logs keeps the newest ROTATE_KEEP boots' records by number; with Diagnostic logs on,
+# GAMES's PaperPlane/logs the newest DIAG_KEEP boots' system records (a few hundred KiB each, so a few MiB in all,
+# which is still several boots before and after a problem).
 ROTATE_KEEP=100
+DIAG_KEEP=20
 # An image with the soak test (soaktest, a test kit's) keeps a whole run's records: 250 cycles and the boots around it.
 [ -x "$LIB/soaktest" ] && ROTATE_KEEP=300
 ROTATE_MAX_BOOTS=50
@@ -40,12 +43,18 @@ BOOTSTAGE_DIR=${PAPERPLANE_BOOTSTAGE_DIR:-$PROC/device-tree/bootstage}
 BOOTSTAGE_STATUS=$RUN_DIR/bootstage
 BOOTSTAGE_RECORDS=$RUN_DIR/bootstage.txt
 
-# record_has PART: a shared part of the record that a device may have only on a test boot. On a test
-# boot every one; otherwise those named in the device's PP_RECORD_ALWAYS: stages (the loader's boot
+# full_record: the record with every part: a test boot's, or one with Diagnostic logs on (logger.sh DIAG_FILE). A
+# failure's alone has the shared parts. No fork.
+full_record() {
+    testlog_on || [ -e "$DIAG_FILE" ]
+}
+
+# record_has PART: a shared part of the record that a device may have only on a test boot. In a full
+# record every one; otherwise those named in the device's PP_RECORD_ALWAYS: stages (the loader's boot
 # stages lines), entry (the pp_entry= and sequence= lines), backlight (the backlight's now: lines).
 # No fork.
 record_has() {
-    testlog_on && return 0
+    full_record && return 0
     case " ${PP_RECORD_ALWAYS:-} " in *" $1 "*) return 0 ;; esac
     return 1
 }
@@ -393,23 +402,23 @@ read_bootstage() {
     printf 'bootstage_read=%s..%s record=%s\n' "$t0" "$UPTIME_NOW" "${RECORD_WHY:-?}" >"$BOOTSTAGE_STATUS.time"
 }
 
-# The reads made only for the record, before BOOT is mounted, each once per boot. On a test boot the
+# The reads made only for the record, before BOOT is mounted, each once per boot. In a full record the
 # start-up clock line (clock_mark), and the loader's boot stages after the loader. The loader by the
 # device's rule (PP_LOADER_READ): every_record, at every record (the V4's U-Boot slot);
-# test_first_record_or_failure_poweroff, on a test boot from its first record, and without the word
+# test_first_record_or_failure_poweroff, in a full record from its first record, and otherwise
 # only for a power-off or restart record, with the boot stages (the RG SP's: about 140 ms).
 record_reads() {
-    testlog_on && clock_mark
+    full_record && clock_mark
     case ${PP_LOADER_READ:-} in
         every_record) read_loader_kind ;;
         test_first_record_or_failure_poweroff)
-            if testlog_on; then
+            if full_record; then
                 read_loader_kind
             else
                 case $RECORD_WHY in shutdown-*) read_loader_kind; read_bootstage ;; esac
             fi ;;
     esac
-    testlog_on && read_bootstage
+    full_record && read_bootstage
     return 0
 }
 
@@ -532,12 +541,13 @@ fat_dirty_line() {
     printf 'fat_dirty=%s\n' "${list:-none}"
 }
 
-# record_why=: why this record is written: testlog (a test boot), failure (what
+# record_why=: why this record is written: testlog (a test boot) or diagnostic-logs (the setting on), failure (what
 # failed this boot, each once, from common.sh FAILURE_FILE), or both. No fork.
 record_why_line() {
     local why list w
     why=
-    testlog_on && why=testlog
+    if testlog_on; then why=testlog
+    elif [ -e "$DIAG_FILE" ]; then why=diagnostic-logs; fi
     if [ -e "$FAILURE_FILE" ]; then
         list=
         while IFS= read -r w; do
@@ -587,7 +597,7 @@ compose_txt() {
         printf 'sequence=%s\n' "${LINE:-not read}"
     fi
     fat_dirty_line
-    read_first_line "$RUN_DIR/log_rotation"
+    read_first_line "$RUN_DIR/${ROTATE_NAME:-log_rotation}"
     printf 'log_rotation=%s\n' "${LINE:-not yet}"
     printf 'clock=/proc/uptime seconds; t1_kernel=0 is the uptime zero by convention\n'
     printf 't1_kernel=0\n'
@@ -611,7 +621,7 @@ compose_txt() {
     else
         section 'backlight' cat "$RUN_DIR/backlight"
     fi
-    testlog_on && section 'leds (/sys/class/leds, read only)' led_lines
+    full_record && section 'leds (/sys/class/leds, read only)' led_lines
     section 'sd tuning cache' cat "$SDTUNE_STATUS"
     if [ -n "${PP_RECORD_SUPPLIES:-}" ]; then
         section 'power supply' power_supply_values
@@ -655,7 +665,7 @@ compose_txt() {
     section 'wifi stop at power-off' wifi_stop
     if [ -r "$PAPERPLANE_ROOT/etc/ppbt/device.conf" ]; then
         section 'bluetooth stop at power-off' bt_stop
-        testlog_on && section 'bluetooth log (on, off, sleep, wake, power-off), last 40 lines' bt_lines
+        full_record && section 'bluetooth log (on, off, sleep, wake, power-off), last 40 lines' bt_lines
     fi
     section 'time sync log (uptime ms, event), last 16 KiB' time_log
     section 'time sync errors, last 4 KiB' time_errors
@@ -667,7 +677,7 @@ compose_txt() {
         section 'network services status' net_status
         section 'tailscale log (uptime ms, event), last 16 KiB' net_log tailscale.log
         section 'syncthing log (uptime ms, event), last 16 KiB' net_log sync.log
-        if testlog_on; then
+        if full_record; then
             section 'network services probe (uptime ms), last 16 KiB' net_log netapps.log
             section 'syncthing warnings and errors, last 40' sync_warnings
         fi
@@ -687,7 +697,7 @@ compose_txt() {
     [ -e "$RUN_DIR/input_devices" ] && section 'input devices found' cat "$RUN_DIR/input_devices"
     section '/proc/bus/input/devices' cat "$PROC/bus/input/devices"
     [ -e "$BOOTSTAGE_RECORDS" ] && section 'loader boot stages (/proc/device-tree/bootstage)' cat "$BOOTSTAGE_RECORDS"
-    if testlog_on; then
+    if full_record; then
         section "${PP_RECORD_REGULATORS:+$PP_RECORD_REGULATORS and }pp_boot" dram_and_stamps
         section 'clocks: display, video PLL, SD' clock_lines
         section 'SD hosts (debugfs ios)' mmc_ios
@@ -696,7 +706,7 @@ compose_txt() {
     fi
     section 'pstore from the previous boot' pstore_files
     section 'dmesg' dmesg
-    testlog_on && section 'power state (/sys/class/power_supply, read only)' power_state
+    full_record && section 'power state (/sys/class/power_supply, read only)' power_state
     return 0
 }
 
@@ -733,13 +743,15 @@ allocate_boot_no() {
     return 0
 }
 
-# record_no NAME: sets REC_NO to the number of a record's name, boot-<digits>.txt or .csv, the
-# whole name (leading zeros taken off: ash reads them as octal). Returns 1 for anything else.
+# record_no NAME: sets REC_NO to the number of a record's name, <REC_PREFIX>-<digits>.txt or .csv (boot-, or system-
+# on GAMES: write_files), the whole name (leading zeros taken off: ash reads them as octal). Returns 1 for anything
+# else.
 record_no() {
-    local v
+    local v p
     REC_NO=
-    case $1 in boot-*.txt|boot-*.csv) ;; *) return 1 ;; esac
-    v=${1#boot-}
+    p=${REC_PREFIX:-boot}
+    case $1 in "$p"-*.txt|"$p"-*.csv) ;; *) return 1 ;; esac
+    v=${1#"$p"-}
     v=${v%.???}
     case $v in ''|*[!0-9]*|??????????*) return 1 ;; esac
     while [ "${v#0}" != "$v" ]; do v=${v#0}; done
@@ -747,16 +759,18 @@ record_no() {
 }
 
 # Log rotation, once per boot: BOOT/logs keeps the records (boot-N.txt and .csv) of the newest
-# ROTATE_KEEP boots by number, this boot's always among them. Only at the settled write: t_settled
+# ROTATE_KEEP boots by number, this boot's always among them; GAMES's PaperPlane/logs the system-N records of the
+# newest DIAG_KEEP (write_files sets REC_DIR, REC_PREFIX, REC_KEEP and ROTATE_NAME). Only at the settled write: t_settled
 # is there (10 s into boot.sh's timer, after the first frame), and never once a power-off or
 # reboot is under way. At most ROTATE_MAX_BOOTS boots' records go in one boot, so a card with
 # many more is cleaned over a few boots and BOOT stays mounted only briefly. Nothing else in logs/
 # is touched: boot_count.txt, a .tmp or .ctmp left by a torn write, any other file. Numbering
 # can't repeat: allocate_boot_no takes the higher of the counter and the highest record, and the
-# highest records are the ones kept. The result, in log_rotation, is in the next record.
+# highest records are the ones kept (on GAMES the menu's number, which only goes up). The result, in ROTATE_NAME
+# (log_rotation or diag_rotation) on tmpfs, is in the next record.
 rotate_logs() {
     local f nos n k lo hi mid c v removed t0
-    [ -e "$RUN_DIR/log_rotation" ] && return 0
+    [ -e "$RUN_DIR/$ROTATE_NAME" ] && return 0
     [ -e "$RUN_DIR/t_settled" ] || return 0
     [ -e "$RUN_DIR/shutting_down" ] && return 0
     is_uint "$BOOT_NO" || return 0
@@ -765,7 +779,7 @@ rotate_logs() {
     nos=' '
     n=0
     hi=0
-    for f in "$BOOT_MNT"/logs/boot-*; do
+    for f in "$REC_DIR/$REC_PREFIX"-*; do
         [ -f "$f" ] || continue
         record_no "${f##*/}" || continue
         [ "$REC_NO" = "$BOOT_NO" ] && continue
@@ -774,8 +788,8 @@ rotate_logs() {
         n=$(( n + 1 ))
         [ "$REC_NO" -gt "$hi" ] && hi=$REC_NO
     done
-    # k boots go: the oldest, so that this one and ROTATE_KEEP - 1 others stay.
-    k=$(( n - (ROTATE_KEEP - 1) ))
+    # k boots go: the oldest, so that this one and REC_KEEP - 1 others stay.
+    k=$(( n - (REC_KEEP - 1) ))
     [ "$k" -gt "$ROTATE_MAX_BOOTS" ] && k=$ROTATE_MAX_BOOTS
     removed=0
     if [ "$k" -gt 0 ]; then
@@ -788,7 +802,7 @@ rotate_logs() {
             for v in $nos; do [ "$v" -le "$mid" ] && c=$(( c + 1 )); done
             if [ "$c" -ge "$k" ]; then hi=$mid; else lo=$(( mid + 1 )); fi
         done
-        for f in "$BOOT_MNT"/logs/boot-*; do
+        for f in "$REC_DIR/$REC_PREFIX"-*; do
             [ -f "$f" ] || continue
             record_no "${f##*/}" || continue
             [ "$REC_NO" = "$BOOT_NO" ] && continue
@@ -800,7 +814,7 @@ rotate_logs() {
     fi
     uptime_now; to_ms "$UPTIME_NOW"
     printf 'removed=%s files of %s boots, kept %s boots, keep=%s ms=%s\n' "$removed" "$k" \
-        "$(( n - k + 1 ))" "$ROTATE_KEEP" "$(( ${MS:-0} - ${t0:-0} ))" >"$RUN_DIR/log_rotation"
+        "$(( n - k + 1 ))" "$REC_KEEP" "$(( ${MS:-0} - ${t0:-0} ))" >"$RUN_DIR/$ROTATE_NAME"
 }
 
 # mask_net: the record without network details: no network name, plain or in
@@ -831,20 +845,33 @@ mask_net() {
         -e "s/$v6/\\1<ip>\\8/g" -e "s/$v6/\\1<ip>\\8/g"
 }
 
+# write_files WHY [games]: the record's text and csv, BOOT/logs/boot-<n> (allocate_boot_no), or with games GAMES's
+# PaperPlane/logs/system-<n> (BOOT_NO and BOOT_NAME set by logger.sh games_record), each file under a temporary name,
+# then renamed; on GAMES, which stays mounted, each synced (BOOT's caller syncs and unmounts).
 write_files() {
-    mkdir -p "$BOOT_MNT/logs" || { log_status "FAILED: cannot create /logs"; return 1; }
-    allocate_boot_no || { log_status "FAILED: cannot write boot_count.txt"; return 1; }
+    local fsync
+    fsync=
+    if [ "${2:-}" = games ]; then
+        REC_DIR=$GAMES_MNT/PaperPlane/logs REC_PREFIX=system REC_KEEP=$DIAG_KEEP ROTATE_NAME=diag_rotation
+        fsync=1
+        mkdir -p "$REC_DIR" || { log_status "FAILED: cannot create PaperPlane/logs on GAMES"; return 1; }
+    else
+        REC_DIR=$BOOT_MNT/logs REC_PREFIX=boot REC_KEEP=$ROTATE_KEEP ROTATE_NAME=log_rotation
+        mkdir -p "$REC_DIR" || { log_status "FAILED: cannot create /logs"; return 1; }
+        allocate_boot_no || { log_status "FAILED: cannot write boot_count.txt"; return 1; }
+    fi
 
     # Built on tmpfs first: a dmesg failure still leaves everything else.
     compose_txt "$1" 2>&1 | mask_net >"$RECORD_TXT"
     compose_csv "$1" >"$RECORD_CSV" 2>/dev/null
 
-    cp "$RECORD_TXT" "$BOOT_MNT/logs/$BOOT_NAME.tmp" \
-        && mv -f "$BOOT_MNT/logs/$BOOT_NAME.tmp" "$BOOT_MNT/logs/$BOOT_NAME.txt" \
+    cp "$RECORD_TXT" "$REC_DIR/$BOOT_NAME.tmp" && { [ -z "$fsync" ] || sync "$REC_DIR/$BOOT_NAME.tmp"; } \
+        && mv -f "$REC_DIR/$BOOT_NAME.tmp" "$REC_DIR/$BOOT_NAME.txt" \
         || { log_status "FAILED: cannot write $BOOT_NAME.txt"; return 1; }
-    cp "$RECORD_CSV" "$BOOT_MNT/logs/$BOOT_NAME.ctmp" \
-        && mv -f "$BOOT_MNT/logs/$BOOT_NAME.ctmp" "$BOOT_MNT/logs/$BOOT_NAME.csv" \
+    cp "$RECORD_CSV" "$REC_DIR/$BOOT_NAME.ctmp" && { [ -z "$fsync" ] || sync "$REC_DIR/$BOOT_NAME.ctmp"; } \
+        && mv -f "$REC_DIR/$BOOT_NAME.ctmp" "$REC_DIR/$BOOT_NAME.csv" \
         || { log_status "FAILED: cannot write $BOOT_NAME.csv"; return 1; }
+    [ -z "$fsync" ] || sync "$REC_DIR"
     log_status "saved $BOOT_NAME ($1)"
     rotate_logs
     return 0
