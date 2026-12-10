@@ -409,6 +409,48 @@ class MakeImage(unittest.TestCase):
             self.assertIn("the paperplane frontend did not build", result.stderr)
             self.assertEqual(os.listdir(out), [])
 
+    @staticmethod
+    def stub_frontend(top, verify_exit):
+        """A frontend checkout at top whose build packs top/out/frontend-x and whose verify prints a line and exits
+        with verify_exit."""
+        entry = os.path.join(top, "scripts", "frontend.sh")
+        os.makedirs(os.path.dirname(entry))
+        folder = os.path.join(top, "out", "frontend-x")
+        with open(entry, "w") as fh:
+            fh.write("#!/bin/sh\n"
+                     "case $1 in\n"
+                     f"build) mkdir -p '{folder}' && echo '{{}}' > '{folder}/frontend.json' && "
+                     f"echo FRONTEND_DIR='{folder}' ;;\n"
+                     f"verify) echo \"verify $2: out/device-h700/pp-media is stale\" >&2; exit {verify_exit} ;;\n"
+                     "*) exit 3 ;;\n"
+                     "esac\n")
+        return folder
+
+    def test_a_frontend_that_is_not_current_stops_it_before_any_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = self.stub_frontend(tmp, 1)
+            out = os.path.join(tmp, "images")
+            result = self.run_script("paperplane", "--rebuild", "none", "--out", out, PAPERPLANE_MENU=tmp)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(f"verify {folder}: out/device-h700/pp-media is stale", result.stderr)
+            self.assertIn("Stopped: the paperplane frontend is not current", result.stderr)
+            self.assertEqual(os.listdir(out), [])
+
+    def test_a_frontend_folder_inside_a_checkout_is_verified_there(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            top = os.path.join(tmp, "menu")
+            folder = self.stub_frontend(top, 1)
+            os.makedirs(folder)
+            with open(os.path.join(folder, "frontend.json"), "w") as fh:
+                fh.write("{}\n")
+            git("init", "-q", top, cwd=tmp)
+            out = os.path.join(tmp, "images")
+            result = self.run_script("paperplane", "--frontend", folder, "--out", out)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(f"verify {folder}: out/device-h700/pp-media is stale", result.stderr)
+            self.assertIn(f"Stopped: the frontend in {folder} is not current", result.stderr)
+            self.assertEqual(os.listdir(out), [])
+
     def test_device_is_a10mini_v4_r36s_rg_sp_or_rg34xx(self):
         for args in (("--device", "bogus", "diag"), ("diag", "--device", "bogus"), ("--device", "rg-sp"),
                      ("--device", "rg34xx"), ("--device",), ("--device", "a10mini-v4", "bogus")):
