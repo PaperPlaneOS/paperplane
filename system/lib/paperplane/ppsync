@@ -34,6 +34,9 @@ ETC=${PPSYNC_ETC:-$PAPERPLANE_ROOT/etc/ppsync}
 R=${PPSYNC_RUN:-$PAPERPLANE_ROOT/run/ppsync}
 GAMES_DIR=$GAMES_MNT/PaperPlane/sync
 ENABLED=$GAMES_DIR/enabled
+# The web page's password hash as the first start made it (the password paperplane): the screens show that password
+# while the configuration still has this hash.
+DEFAULT_PW=$GAMES_DIR/default-gui-hash
 DB=$GAMES_DIR/db
 LOG=$RUN_DIR/sync.log
 ERR=$RUN_DIR/ppsync.err
@@ -73,7 +76,7 @@ rest() {
 }
 
 # The first start's configuration: Syncthing makes the keys and the GUI password's hash, PaperPlane's template the
-# rest. Kept from then on: the web page changes it.
+# rest. Kept from then on: the web page changes it. The hash is also kept in DEFAULT_PW.
 first_config() {
     local gen id pw ak ign
     gen=$R/gen
@@ -93,6 +96,7 @@ first_config() {
             -e "s|@APIKEY@|$ak|" >"$gen/config.new" || return 1
     grep -q '@[A-Z]*@' "$gen/config.new" && return 1
     cp "$gen/cert.pem" "$GAMES_DIR/cert.pem" && cp "$gen/key.pem" "$GAMES_DIR/key.pem" &&
+        na_put "$DEFAULT_PW" "$pw" &&
         cp "$gen/config.new" "$GAMES_DIR/config.xml.tmp" && mv -f "$GAMES_DIR/config.xml.tmp" "$GAMES_DIR/config.xml" ||
         return 1
     rm -rf "$gen"
@@ -429,6 +433,7 @@ state_lists() {
 # The screen file (run/ppsync/screen), written whole. Lines:
 #   pid=PID                   the Syncthing it was read from
 #   me=ID, name=NAME, user=USER   this device's ID and name, the web page's user
+#   default_password=1        only while the web page's password is the first start's (DEFAULT_PW)
 #   status=nodevices|notconnected|syncing|uptodate
 #   folder TAB ID TAB ON TAB PATH TAB LABEL        a folder; ON 0 when paused; PATH below GAMES when it is there
 #   offer TAB FOLDER-ID TAB DEVICE-ID TAB LABEL TAB DEVICE-NAME   a folder a paired device offers
@@ -436,7 +441,7 @@ state_lists() {
 #   asking TAB ID TAB NAME                         a device that asks to pair
 # Syncing: a scan under way (Sync now, a game's end), or something to receive or to send to a connected device.
 cmd_screen() {
-    local st id
+    local st id defpw
     na_pid "$R/pid" "$COMM"
     [ -n "$PID" ] || { rm -f "$R/screen"; return 1; }
     na_held && return 0
@@ -454,7 +459,9 @@ cmd_screen() {
             flat R "/rest/db/completion?device=$id"
         done
     } >>"$R/state.$$"
-    "$BUSYBOX" awk -F '\t' -v pid="$PID" -v games="$GAMES_MNT" -v busy="$([ -e "$R/scanning" ] && echo 1 || echo 0)" '
+    read_first_line "$DEFAULT_PW"
+    defpw=$LINE
+    "$BUSYBOX" awk -F '\t' -v pid="$PID" -v games="$GAMES_MNT" -v defpw="$defpw" -v busy="$([ -e "$R/scanning" ] && echo 1 || echo 0)" '
     function short(id) { return substr(id, 1, 7) }
     {
         n = split($1, p, "\037")
@@ -462,6 +469,7 @@ cmd_screen() {
         v = $2
         if (t == "S" && p[2] == "myID") me = v
         else if (t == "G" && p[2] == "user") user = v
+        else if (t == "G" && p[2] == "password") pw = v
         else if (t == "D") {
             i = p[2] + 1
             if (nd < i) nd = i
@@ -491,6 +499,7 @@ cmd_screen() {
         print "me=" me
         for (i = 1; i <= nd; i++) if (did[i] == me) print "name=" dname[i]
         print "user=" user
+        if (defpw != "" && pw == defpw) print "default_password=1"
         paired = 0
         connected = 0
         for (i = 1; i <= nd; i++) {

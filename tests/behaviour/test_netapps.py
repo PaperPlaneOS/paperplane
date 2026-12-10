@@ -192,7 +192,7 @@ rm -f /r/run/ppnet/held
 C=$G/PaperPlane/sync/config.xml
 say "config name=$(grep -c 'name="paperplane-rg-sp"' $C) tls=$(grep -c '<gui enabled="true" tls="true"' $C) addr=$(grep -c '<address>0.0.0.0:8384</address>' $C) user=$(grep -c '<user>paperplane</user>' $C) hashed=$(grep -c '<password>\$2' $C) plain=$(grep -c '<password>paperplane' $C) left=$(grep -c '@[A-Z]*@' $C) keep=$(grep -c '<param key="keep" val="5">' $C) path=$(grep -c 'path="/mnt/games"' $C) global=$(grep -c '<globalAnnounceEnabled>false' $C) relays=$(grep -c '<relaysEnabled>false' $C) ur=$(grep -c '<urAccepted>-1' $C)"
 say "ignore-lines [$(sed -n 's|^            <line>\(.*\)</line>$|\1|p' $C | grep -v '^//' | $B/tr '\n' '|')]"
-say "keys cert=$([ -s $G/PaperPlane/sync/cert.pem ] && echo 1) key=$([ -s $G/PaperPlane/sync/key.pem ] && echo 1)"
+say "keys cert=$([ -s $G/PaperPlane/sync/cert.pem ] && echo 1) key=$([ -s $G/PaperPlane/sync/key.pem ] && echo 1) default_hash=$(grep -cF "<password>$(cat $G/PaperPlane/sync/default-gui-hash)</password>" $C)"
 say "ping $("$L/ppsync" rest /rest/system/ping | $B/tr -d ' \n')"
 W="$B/wget -q -T 10 -O /dev/null --no-check-certificate --header Content-Type:application/json"
 good=no; $W --post-data '{"username":"paperplane","password":"paperplane"}' https://127.0.0.1:8384/rest/noauth/auth/password && good=yes
@@ -262,7 +262,7 @@ PP /rest/config/folders "{\"id\":\"pc-roms\",\"label\":\"Roms \\\"GBA\\\" <x>/y\
 PP /rest/config/folders "{\"id\":\"pc other\",\"label\":\"Other\",\"path\":\"/tmp/pc/Other\",\"devices\":[{\"deviceID\":\"$ID\"}]}"
 i=0; while [ "$("$L/ppsync" rest /rest/cluster/pending/folders | grep -c '"offeredBy"')" -lt 2 ] && [ $i -lt 100 ]; do sleep 0.2; i=$((i+1)); done
 S=$(scr)
-say "screen me=$(echo "$S" | grep -c "^me=$ID\$") name=$(echo "$S" | sed -n 's/^name=//p') user=$(echo "$S" | sed -n 's/^user=//p') status=$(echo "$S" | sed -n 's/^status=//p') device=[$(echo "$S" | grep "^device|$PCID|" | cut -d'|' -f3-)] folder=[$(echo "$S" | grep '^folder|saves|' | cut -d'|' -f3-)] offers=$(echo "$S" | grep -c "^offer|.*|$PCID|") roms=[$(echo "$S" | grep '^offer|pc-roms|' | cut -d'|' -f4-)] pid=$(echo "$S" | grep -c "^pid=$(cat /r/run/ppsync/pid)\$")"
+say "screen me=$(echo "$S" | grep -c "^me=$ID\$") name=$(echo "$S" | sed -n 's/^name=//p') user=$(echo "$S" | sed -n 's/^user=//p') default_password=$(echo "$S" | sed -n 's/^default_password=//p') status=$(echo "$S" | sed -n 's/^status=//p') device=[$(echo "$S" | grep "^device|$PCID|" | cut -d'|' -f3-)] folder=[$(echo "$S" | grep '^folder|saves|' | cut -d'|' -f3-)] offers=$(echo "$S" | grep -c "^offer|.*|$PCID|") roms=[$(echo "$S" | grep '^offer|pc-roms|' | cut -d'|' -f4-)] pid=$(echo "$S" | grep -c "^pid=$(cat /r/run/ppsync/pid)\$")"
 "$L/ppsync" act accept pc-roms "$PCID"; ra=$?
 "$L/ppsync" act decline "pc other" "$PCID"; rd=$?
 F=$("$L/ppsync" rest /rest/config/folders/pc-roms)
@@ -295,6 +295,16 @@ say "forget rc=$rf status=$(echo "$S" | sed -n 's/^status=//p') devices=$(echo "
 i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
 S=$(scr)
 say "pair rc=$rp device=[$(echo "$S" | grep "^device|$PCID|" | cut -d'|' -f3-)] asking=$(echo "$S" | grep -c '^asking|') saves_shared=$("$L/ppsync" rest /rest/config/folders/saves | grep -c "\"deviceID\": \"$PCID\"") log=$(grep -c ' change ' /r/run/paperplane/sync.log)"
+# ---- the web page's password changed (another hash in the configuration, as the web page writes it): the screens'
+# file no longer says it is the default
+"$L/ppsync" stop test
+HOME=/tmp /p/syncthing generate --config=/tmp/pw --data=/tmp/pw --gui-password=other --no-port-probing >/dev/null 2>&1
+NEWPW=$(sed -n 's|^        <password>\(.*\)</password>$|\1|p' /tmp/pw/config.xml)
+sed -i "s|^        <password>.*</password>$|        <password>$NEWPW</password>|" $C
+"$L/ppsync" follow
+i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+S=$(scr)
+say "password-changed hashed=$(grep -c '^        <password>\$2' $C) user=$(echo "$S" | sed -n 's/^user=//p') default_lines=$(echo "$S" | grep -c '^default_password=')"
 # ---- a power-off with a device connected and nothing to send: no wait, and quick
 "$L/ppsync" drain 100
 t0=$(ms); PPNET_DRAIN_TENTHS=50 "$L/ppnet" stop shutdown; t1=$(ms)
@@ -465,7 +475,7 @@ class Services(unittest.TestCase):
         self.assertEqual(self.line("ignore-lines").strip("[]|").split("|"),
                          ["PSP/SYSTEM", "PORTS/.config", "PORTS/.cache", "(?d).pp-tmp-*", "(?d).DS_Store", "(?d)._*",
                           "(?d)Thumbs.db", "(?d)desktop.ini"])
-        self.assertEqual(self.kv("keys"), {"cert": "1", "key": "1"})
+        self.assertEqual(self.kv("keys"), {"cert": "1", "key": "1", "default_hash": "1"})
 
     def test_rest_and_the_web_page_login(self):
         self.assertIn('"ping":"pong"', self.line("ping"))
@@ -476,13 +486,16 @@ class Services(unittest.TestCase):
 
     def test_the_screens_file(self):
         kv = self.kv("screen")
-        self.assertEqual((kv["me"], kv["name"], kv["user"], kv["status"], kv["pid"]),
-                         ("1", "paperplane-rg-sp", "paperplane", "uptodate", "1"))
+        self.assertEqual((kv["me"], kv["name"], kv["user"], kv["default_password"], kv["status"], kv["pid"]),
+                         ("1", "paperplane-rg-sp", "paperplane", "1", "uptodate", "1"))
         self.assertEqual(kv["offers"], "2")
         line = self.line("screen")
         self.assertIn("device=[1|pc]", line)  # connected, by the name this device gave it
         self.assertIn("folder=[1|Saves|Saves]", line)  # on, its path below GAMES, its label
         self.assertIn('roms=[Roms "GBA" <x>/y|pc]', line)  # the label unescaped, the offering device's name
+
+    def test_a_changed_web_page_password_is_not_the_default(self):
+        self.assertEqual(self.kv("password-changed"), {"hashed": "1", "user": "paperplane", "default_lines": "0"})
 
     def test_an_offer_accepted_goes_to_games_under_its_label(self):
         kv = self.kv("accept")
