@@ -190,12 +190,12 @@
       "what": "SDL3: a gamepad of buttons only (the RG SP's, the RG34XX's) is a joystick without libudev; packages/sdl2/patches/0002 for SDL3"
     },
     {
-      "file": "0002-sdl3-kmsdrm-turn-the-picture-180-degrees-on-request.patch",
+      "file": "0002-sdl3-kmsdrm-turned-panels-turned-at-the-swap.patch",
       "fuzz": 0,
       "origin": {
         "by": "ours"
       },
-      "what": "SDL3 KMSDRM: SDL_KMSDRM_ROTATION=180 turns every frame (the A10 Mini V4's panel); packages/sdl2/patches/0007 for SDL3, without the cursor; after an atomic swap the program's context also waits for the page flip, as the turn's does"
+      "what": "SDL3 KMSDRM: SDL_KMSDRM_ROTATION=180 turns every frame (the A10 Mini V4's panel); packages/sdl2/patches/0007 for SDL3, without the cursor; after an atomic swap the program's context also waits for the page flip, as the turn's does. And a portrait mode whose connector's \"panel orientation\" is Left Side Up (270) or Right Side Up (90), the RG28XX's panel: programs see its modes with their sides swapped (640x480) and draw into a surface of their own at that size; at each swap its front buffer (an EGL image of the GBM buffer) is drawn turned by SDL's own GLES 2 context onto the CRTC mode's surface, which the chosen swap shows; packages/sdl2/patches/0009 for SDL3 (the same SDL_kmsdrmturn.h). A landscape or square mode reads nothing"
     },
     {
       "file": "0003-ppsspp-cmake-sdl3-ttf-optional.patch",
