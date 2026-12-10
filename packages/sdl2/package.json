@@ -53,6 +53,13 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "0009-kmsdrm-quarter-turned-panel-turned-at-the-swap.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
     }
   ]
 }
