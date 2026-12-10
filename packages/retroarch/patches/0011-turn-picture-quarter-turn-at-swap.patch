@@ -1,0 +1,686 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, every chip: the whole picture turned a quarter turn at the swap for a panel mounted that way (the
+RG28XX: a 480x640 portrait panel showing a 640x480 screen), with no compositor and no video_rotation, so the game,
+RGUI, the widgets, the fade-in and every read-back stay those of a landscape screen.
+
+What: gfx/drivers_context/drm_ctx.c ("kms"). At the first video mode's set-up, a portrait mode (vdisplay above
+hdisplay) reads its connector's "panel orientation" property: "Left Side Up" turns 270 degrees, "Right Side Up" 90,
+anything else nothing. A landscape mode (every other PaperPlane device, every HDMI mode) never reads it, and its path
+is upstream's but for a branch at the swap and one when the size is asked. With a turn the context reports the
+logical size (640x480) while the mode and the GBM surface keep the panel's, the video drivers draw into an FBO of the
+logical size (pp_turn_fbo, gfx/video_driver.h: gl2's backbuffer binding, glcore's binds of 0) instead of the window,
+and each swap first draws that FBO onto the window with one textured quad of its own (nearest, one texel per pixel),
+putting back every GL state it changes, then binds the FBO again: the next frame and any read-back between frames
+(screenshots, the resume and switcher frames of 0003 and 0008, 0003's flat-frame check) see the upright logical
+picture. The geometry, the angle from the property and the logical size are in gfx/drivers_context/pp_turn.h (no GL
+or DRM calls; PaperPlane's tests/unit/test_retroarch_turn.py rasterises the quad on the host and checks every pixel
+for both angles). One RARCH_LOG line when the turn is on. With PP_TURN_LOG=1 (set by the menu on a test boot only,
+as the timing drains the GPU) each turn is timed (glFinish before and after, CLOCK_MONOTONIC) and "PP_TURN angle=
+frames= avg_us= max_us=" goes to stderr at the context's teardown; without it there is no glFinish and no clock read.
+
+Applied by every chip's build, under the same patch.log rule. Against RetroArch v1.22.2 (69a4f0ea) with 0001-0010
+applied.
+
+--- /dev/null
++++ b/gfx/drivers_context/pp_turn.h
+@@ -0,0 +1,55 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++/* Geometry for the KMS context's quarter turn at the swap (drm_ctx.c), kept free of GL and DRM so it can be
++ * tested on the host.
++ *
++ * 270 (Left Side Up): memory (xm, ym) shows logical (Wl-1-ym, xm).
++ * 90 (Right Side Up): memory (xm, ym) shows logical (ym, Hl-1-xm).
++ * GL's origin is bottom-left, so the texture coordinates come out affine in the window position and one quad
++ * samples every texel at its centre. */
++#ifndef PP_TURN_H
++#define PP_TURN_H
++
++#include <string.h>
++
++/* Only a portrait mode reads the connector's property. */
++static inline int pp_turn_portrait(unsigned mode_w, unsigned mode_h)
++{
++   return mode_h > mode_w;
++}
++
++/* A half turn stays video_rotation's job, so anything but Left/Right Side Up is 0. */
++static inline unsigned pp_turn_angle(const char *orientation, unsigned mode_w, unsigned mode_h)
++{
++   if (!orientation || !pp_turn_portrait(mode_w, mode_h))
++      return 0;
++   if (!strcmp(orientation, "Left Side Up"))
++      return 270;
++   if (!strcmp(orientation, "Right Side Up"))
++      return 90;
++   return 0;
++}
++
++static inline void pp_turn_size(unsigned angle, unsigned mode_w, unsigned mode_h,
++      unsigned *w, unsigned *h)
++{
++   int turned = angle == 90 || angle == 270;
++   *w = turned ? mode_h : mode_w;
++   *h = turned ? mode_w : mode_h;
++}
++
++/* A triangle strip over the window: x, y in NDC, then s, t into the FBO. */
++static inline void pp_turn_quad(unsigned angle, float q[16])
++{
++   static const float corner[4][2] = { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } };
++   int k;
++   for (k = 0; k < 4; k++)
++   {
++      float u = corner[k][0], v = corner[k][1];
++      q[k * 4 + 0] = 2.0f * u - 1.0f;
++      q[k * 4 + 1] = 2.0f * v - 1.0f;
++      q[k * 4 + 2] = angle == 90 ? 1.0f - v : v;
++      q[k * 4 + 3] = angle == 90 ? u : 1.0f - u;
++   }
++}
++
++#endif
+--- a/gfx/drivers/gl2.c
++++ b/gfx/drivers/gl2.c
+@@ -329,7 +329,8 @@ static void gl2_set_viewport(gl2_t *gl,
+ void glkitview_bind_fbo(void);
+ #define gl2_renderchain_bind_backbuffer() glkitview_bind_fbo()
+ #else
+-#define gl2_renderchain_bind_backbuffer() gl2_bind_fb(0)
++/* PaperPlane: the KMS context's turn FBO, or 0 */
++#define gl2_renderchain_bind_backbuffer() gl2_bind_fb(pp_turn_fbo)
+ #endif
+ 
+ /**
+@@ -2143,7 +2144,11 @@ static bool gl2_renderchain_init_hw_render(
+       }
+    }
+ 
+-   gl2_renderchain_bind_backbuffer();
++   /* PaperPlane: FBOs aren't shared between contexts, so a shared context can't see pp_turn_fbo */
++   if (gl->flags & GL2_FLAG_SHARED_CONTEXT_USE)
++      gl2_bind_fb(0);
++   else
++      gl2_renderchain_bind_backbuffer();
+    gl->flags |= GL2_FLAG_HW_RENDER_FBO_INIT;
+ 
+    if (gl->flags & GL2_FLAG_SHARED_CONTEXT_USE)
+--- a/gfx/drivers/gl3.c
++++ b/gfx/drivers/gl3.c
+@@ -280,7 +280,7 @@ void gl3_framebuffer_copy(
+ 
+    glUseProgram(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+-   glBindFramebuffer(GL_FRAMEBUFFER, 0);
++   glBindFramebuffer(GL_FRAMEBUFFER, pp_turn_fbo); /* PaperPlane */
+ }
+ 
+ void gl3_framebuffer_copy_partial(
+@@ -342,7 +342,7 @@ void gl3_framebuffer_copy_partial(
+    glDisableVertexAttribArray(1);
+    glUseProgram(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+-   glBindFramebuffer(GL_FRAMEBUFFER, 0);
++   glBindFramebuffer(GL_FRAMEBUFFER, pp_turn_fbo); /* PaperPlane */
+ }
+ 
+ GLuint gl3_compile_shader(GLenum stage, const char *source)
+@@ -3694,7 +3694,7 @@ static void gl3_renderchain_render(
+    fbo_tex_info_cnt++;
+ 
+    /* Render our FBO texture to back buffer. */
+-   glBindFramebuffer(GL_FRAMEBUFFER, 0);
++   glBindFramebuffer(GL_FRAMEBUFFER, pp_turn_fbo); /* PaperPlane */
+ 
+    gl->chain.shader->use(gl, gl->chain.shader_data,
+          gl->chain.num_fbo_passes + 1, true);
+@@ -3933,7 +3933,7 @@ static bool gl3_frame(void *data, const void *frame,
+       {
+          if (gl->chain.num_fbo_passes == 0)
+          {
+-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
++            glBindFramebuffer(GL_FRAMEBUFFER, pp_turn_fbo); /* PaperPlane */
+             gl3_set_viewport(gl, width, height, false, true);
+          }
+ 
+@@ -4097,7 +4097,7 @@ static bool gl3_frame(void *data, const void *frame,
+       gl3_filter_chain_build_offscreen_passes(filter_chain,
+             &gl->filter_chain_vp);
+ 
+-      glBindFramebuffer(GL_FRAMEBUFFER, 0);
++      glBindFramebuffer(GL_FRAMEBUFFER, pp_turn_fbo); /* PaperPlane */
+       glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+       glClear(GL_COLOR_BUFFER_BIT);
+       gl3_filter_chain_build_viewport_pass(filter_chain,
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -60,6 +60,7 @@
+ #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
+ #include <glsym/glsym.h>
+ #endif
++#include "pp_turn.h" /* PaperPlane */
+ 
+ #ifdef HAVE_OPENGLES
+ 
+@@ -88,6 +89,9 @@ typedef struct gfx_ctx_drm_data
+    unsigned fb_height;
+    bool core_hw_context_enable;
+    bool waiting_for_flip;
++   /* PaperPlane: quarter turn at the swap; fb_width/fb_height stay the mode's size */
++   unsigned pp_turn;
++   unsigned pp_turn_fbo, pp_turn_tex, pp_turn_prog, pp_turn_vbo;
+ } gfx_ctx_drm_data_t;
+ 
+ struct drm_fb
+@@ -497,8 +501,8 @@ static void gfx_ctx_drm_check_window(void *data, bool *quit,
+ {
+    *resize = false;
+    *quit   = (bool)frontend_driver_get_signal_handler_state();
+-   *width = g_drm_mode->hdisplay;
+-   *height = g_drm_mode->vdisplay;
++   pp_turn_size(((gfx_ctx_drm_data_t*)data)->pp_turn, /* PaperPlane */
++         g_drm_mode->hdisplay, g_drm_mode->vdisplay, width, height);
+ }
+ 
+ static void drm_flip_handler(int fd, unsigned frame,
+@@ -561,6 +565,305 @@ static bool gfx_ctx_drm_queue_flip(gfx_ctx_drm_data_t *drm)
+    return false;
+ }
+ 
++/* PaperPlane: a panel mounted a quarter turn. The drivers draw upright into pp_turn_fbo and each swap
++ * draws it turned onto the window, so read-backs between frames stay upright. Landscape modes never read
++ * the property and keep upstream's path. */
++static int pp_turn_decided = -1;
++static struct
++{
++   int on; /* PP_TURN_LOG=1: glFinish around each turn, so test boots only */
++   unsigned frames;
++   long long us_sum, us_max;
++} pp_turn_log;
++
++static unsigned pp_turn_panel_angle(unsigned mode_w, unsigned mode_h)
++{
++   drmModeObjectPropertiesPtr props;
++   unsigned angle = 0;
++   uint32_t i;
++   if (!pp_turn_portrait(mode_w, mode_h))
++      return 0;
++   if (!(props = drmModeObjectGetProperties(g_drm_fd, g_connector_id, DRM_MODE_OBJECT_CONNECTOR)))
++      return 0;
++   for (i = 0; i < props->count_props; i++)
++   {
++      drmModePropertyPtr prop = drmModeGetProperty(g_drm_fd, props->props[i]);
++      int j;
++      if (!prop)
++         continue;
++      if ((prop->flags & DRM_MODE_PROP_ENUM) && string_is_equal(prop->name, "panel orientation"))
++         for (j = 0; j < prop->count_enums; j++)
++            if (prop->enums[j].value == props->prop_values[i])
++               angle = pp_turn_angle(prop->enums[j].name, mode_w, mode_h);
++      drmModeFreeProperty(prop);
++   }
++   drmModeFreeObjectProperties(props);
++   return angle;
++}
++
++#ifdef HAVE_OPENGLES
++static long long pp_turn_us(void)
++{
++   struct timespec ts;
++   clock_gettime(CLOCK_MONOTONIC, &ts);
++   return (long long)ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
++}
++
++static const char pp_turn_vs[] =
++   "attribute vec2 pp_pos;\n"
++   "attribute vec2 pp_tc;\n"
++   "varying vec2 v_tc;\n"
++   "void main()\n"
++   "{\n"
++   "   v_tc = pp_tc;\n"
++   "   gl_Position = vec4(pp_pos, 0.0, 1.0);\n"
++   "}\n";
++
++/* mediump leaves too little room around texel centres at 640 texels */
++static const char pp_turn_fs[] =
++   "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
++   "precision highp float;\n"
++   "#else\n"
++   "precision mediump float;\n"
++   "#endif\n"
++   "uniform sampler2D pp_tex;\n"
++   "varying vec2 v_tc;\n"
++   "void main()\n"
++   "{\n"
++   "   gl_FragColor = texture2D(pp_tex, v_tc);\n"
++   "}\n";
++
++static GLuint pp_turn_shader(GLenum type, const char *src)
++{
++   GLint ok = 0;
++   GLuint sh = glCreateShader(type);
++   glShaderSource(sh, 1, &src, NULL);
++   glCompileShader(sh);
++   glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
++   if (!ok)
++   {
++      glDeleteShader(sh);
++      return 0;
++   }
++   return sh;
++}
++
++static void pp_turn_free_gl(gfx_ctx_drm_data_t *drm)
++{
++   if (drm->pp_turn_fbo)
++      glDeleteFramebuffers(1, (GLuint*)&drm->pp_turn_fbo);
++   if (drm->pp_turn_tex)
++      glDeleteTextures(1, (GLuint*)&drm->pp_turn_tex);
++   if (drm->pp_turn_vbo)
++      glDeleteBuffers(1, (GLuint*)&drm->pp_turn_vbo);
++   if (drm->pp_turn_prog)
++      glDeleteProgram(drm->pp_turn_prog);
++   drm->pp_turn_fbo = drm->pp_turn_tex = drm->pp_turn_vbo = drm->pp_turn_prog = 0;
++}
++
++/* No depth or stencil: the window has none either. Leaves the FBO bound and every other binding as it was. */
++static bool pp_turn_setup(gfx_ctx_drm_data_t *drm)
++{
++   float quad[16];
++   GLfloat clear[4];
++   GLint prog = 0, tex = 0, abuf = 0, linked = 0;
++   GLuint vs, fs, name;
++   GLenum status;
++   unsigned w, h;
++
++   pp_turn_size(drm->pp_turn, drm->fb_width, drm->fb_height, &w, &h);
++   glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
++   glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
++   glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &abuf);
++   glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
++
++   vs                = pp_turn_shader(GL_VERTEX_SHADER, pp_turn_vs);
++   fs                = pp_turn_shader(GL_FRAGMENT_SHADER, pp_turn_fs);
++   drm->pp_turn_prog = glCreateProgram();
++   if (vs && fs)
++   {
++      glAttachShader(drm->pp_turn_prog, vs);
++      glAttachShader(drm->pp_turn_prog, fs);
++      glBindAttribLocation(drm->pp_turn_prog, 0, "pp_pos");
++      glBindAttribLocation(drm->pp_turn_prog, 1, "pp_tc");
++      glLinkProgram(drm->pp_turn_prog);
++      glGetProgramiv(drm->pp_turn_prog, GL_LINK_STATUS, &linked);
++   }
++   if (vs)
++      glDeleteShader(vs);
++   if (fs)
++      glDeleteShader(fs);
++   if (!linked)
++   {
++      pp_turn_free_gl(drm);
++      return false;
++   }
++   glUseProgram(drm->pp_turn_prog);
++   glUniform1i(glGetUniformLocation(drm->pp_turn_prog, "pp_tex"), 0);
++
++   pp_turn_quad(drm->pp_turn, quad);
++   glGenBuffers(1, &name);
++   drm->pp_turn_vbo = name;
++   glBindBuffer(GL_ARRAY_BUFFER, name);
++   glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
++
++   glGenTextures(1, &name);
++   drm->pp_turn_tex = name;
++   glBindTexture(GL_TEXTURE_2D, name);
++   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)w, (GLsizei)h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
++
++   glGenFramebuffers(1, &name);
++   drm->pp_turn_fbo = name;
++   glBindFramebuffer(GL_FRAMEBUFFER, name);
++   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, drm->pp_turn_tex, 0);
++   status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
++   if (status == GL_FRAMEBUFFER_COMPLETE)
++   {
++      glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++      glClear(GL_COLOR_BUFFER_BIT);
++      glClearColor(clear[0], clear[1], clear[2], clear[3]);
++   }
++
++   glUseProgram((GLuint)prog);
++   glBindTexture(GL_TEXTURE_2D, (GLuint)tex);
++   glBindBuffer(GL_ARRAY_BUFFER, (GLuint)abuf);
++   if (status != GL_FRAMEBUFFER_COMPLETE)
++   {
++      glBindFramebuffer(GL_FRAMEBUFFER, 0);
++      pp_turn_free_gl(drm);
++      return false;
++   }
++   pp_turn_fbo = drm->pp_turn_fbo;
++   return true;
++}
++
++/* Puts back every state it touches except the framebuffer, which stays the window for the swap. Relies on
++ * the drivers leaving depth, stencil and culling off between frames. */
++static void pp_turn_draw(gfx_ctx_drm_data_t *drm)
++{
++   GLint prog = 0, abuf = 0, active = 0, tex = 0, vp[4];
++   GLint on[2], buf[2], size[2], type[2], norm[2], stride[2];
++   GLvoid *ptr[2];
++   GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
++   GLboolean blend   = glIsEnabled(GL_BLEND);
++   GLuint k;
++
++   glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
++   glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &abuf);
++   glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
++   glGetIntegerv(GL_VIEWPORT, vp);
++   for (k = 0; k < 2; k++)
++   {
++      glGetVertexAttribiv(k, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &on[k]);
++      glGetVertexAttribiv(k, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &buf[k]);
++      glGetVertexAttribiv(k, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size[k]);
++      glGetVertexAttribiv(k, GL_VERTEX_ATTRIB_ARRAY_TYPE, &type[k]);
++      glGetVertexAttribiv(k, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &norm[k]);
++      glGetVertexAttribiv(k, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride[k]);
++      glGetVertexAttribPointerv(k, GL_VERTEX_ATTRIB_ARRAY_POINTER, &ptr[k]);
++   }
++   if (active != GL_TEXTURE0)
++      glActiveTexture(GL_TEXTURE0);
++   glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
++
++   glBindFramebuffer(GL_FRAMEBUFFER, 0);
++   glViewport(0, 0, (GLsizei)drm->fb_width, (GLsizei)drm->fb_height);
++   if (scissor)
++      glDisable(GL_SCISSOR_TEST);
++   if (blend)
++      glDisable(GL_BLEND);
++   glUseProgram(drm->pp_turn_prog);
++   glBindTexture(GL_TEXTURE_2D, drm->pp_turn_tex);
++   glBindBuffer(GL_ARRAY_BUFFER, drm->pp_turn_vbo);
++   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const GLvoid*)0);
++   glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const GLvoid*)(2 * sizeof(float)));
++   glEnableVertexAttribArray(0);
++   glEnableVertexAttribArray(1);
++   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++
++   for (k = 0; k < 2; k++)
++   {
++      glBindBuffer(GL_ARRAY_BUFFER, (GLuint)buf[k]);
++      glVertexAttribPointer(k, size[k], (GLenum)type[k], (GLboolean)norm[k], stride[k], ptr[k]);
++      if (!on[k])
++         glDisableVertexAttribArray(k);
++   }
++   glBindBuffer(GL_ARRAY_BUFFER, (GLuint)abuf);
++   glBindTexture(GL_TEXTURE_2D, (GLuint)tex);
++   if (active != GL_TEXTURE0)
++      glActiveTexture((GLenum)active);
++   glUseProgram((GLuint)prog);
++   if (blend)
++      glEnable(GL_BLEND);
++   if (scissor)
++      glEnable(GL_SCISSOR_TEST);
++   glViewport(vp[0], vp[1], vp[2], vp[3]);
++}
++
++static void pp_turn_present(gfx_ctx_drm_data_t *drm)
++{
++   long long t0 = 0, us;
++   if (pp_turn_log.on)
++   {
++      glFinish();
++      t0 = pp_turn_us();
++   }
++   pp_turn_draw(drm);
++   if (!pp_turn_log.on)
++      return;
++   glFinish();
++   us = pp_turn_us() - t0;
++   pp_turn_log.frames++;
++   pp_turn_log.us_sum += us;
++   if (us > pp_turn_log.us_max)
++      pp_turn_log.us_max = us;
++}
++#else
++static bool pp_turn_setup(gfx_ctx_drm_data_t *drm) { return false; }
++static void pp_turn_present(gfx_ctx_drm_data_t *drm) { }
++#endif
++
++/* A set-up again gets a new EGL context, and the old GL objects went with the old one. */
++static void pp_turn_start(gfx_ctx_drm_data_t *drm)
++{
++   const char *log;
++   drm->pp_turn_fbo = drm->pp_turn_tex = drm->pp_turn_vbo = drm->pp_turn_prog = 0;
++   pp_turn_fbo      = 0;
++   if (pp_turn_decided < 0)
++      pp_turn_decided = (int)pp_turn_panel_angle(drm->fb_width, drm->fb_height);
++   drm->pp_turn = pp_turn_portrait(drm->fb_width, drm->fb_height) ? (unsigned)pp_turn_decided : 0;
++   if (!drm->pp_turn)
++      return;
++   if (drm_api != GFX_CTX_OPENGL_ES_API || !pp_turn_setup(drm))
++   {
++      RARCH_ERR("[KMS] PaperPlane: the picture cannot be turned %u degrees for the panel.\n", drm->pp_turn);
++      drm->pp_turn = 0;
++      return;
++   }
++   log             = getenv("PP_TURN_LOG");
++   pp_turn_log.on  = log && !strcmp(log, "1");
++   RARCH_LOG("[KMS] PaperPlane: picture turned %u degrees at the swap (%ux%u on a %ux%u mode).\n",
++         drm->pp_turn, drm->fb_height, drm->fb_width, drm->fb_width, drm->fb_height);
++}
++
++static void pp_turn_stop(gfx_ctx_drm_data_t *drm)
++{
++   if (drm->pp_turn && pp_turn_log.on)
++   {
++      fprintf(stderr, "PP_TURN angle=%u frames=%u avg_us=%lld max_us=%lld\n", drm->pp_turn, pp_turn_log.frames,
++            pp_turn_log.frames ? pp_turn_log.us_sum / pp_turn_log.frames : 0LL, pp_turn_log.us_max);
++      fflush(stderr);
++   }
++   memset(&pp_turn_log, 0, sizeof(pp_turn_log));
++   drm->pp_turn = 0;
++   drm->pp_turn_fbo = drm->pp_turn_tex = drm->pp_turn_vbo = drm->pp_turn_prog = 0;
++   pp_turn_fbo = 0;
++}
++
+ /* PaperPlane: resume into game (retroarch-resume.patch), the hold. On a resume launch
+  * (PP_RESUME_LOAD set) nothing goes on screen until the restored game does, so that the menu's
+  * own buffer (its Resuming screen) stays on the CRTC until then: no SETCRTC at the video mode's
+@@ -613,30 +916,34 @@ static bool pp_hold_on(void)
+ /* Whether the frame about to be swapped is one flat colour: five rows (1/6 .. 5/6 of the height)
+  * across the game's viewport (the rectangle the GL driver draws the game's frame into; the whole
+  * frame when it is not known), so that black bars around the picture do not count; read from the
+- * default framebuffer (RetroArch's own context is current at the swap, gl2.c), stopping at the
+- * first pixel that differs. 1 flat, 0 not, -1 not read. */
++ * default framebuffer or, when turned, from the turn FBO (RetroArch's own context is current at the
++ * swap, gl2.c), stopping at the first pixel that differs. 1 flat, 0 not, -1 not read. */
+ static int pp_frame_flat(gfx_ctx_drm_data_t *drm)
+ {
+ #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
+    static uint8_t row[4096 * 4];
+    struct video_viewport vp;
+    GLint fbo      = 0;
+-   unsigned w     = drm->fb_width, h = drm->fb_height, k, x;
++   GLint shown    = (GLint)drm->pp_turn_fbo;
++   unsigned fw, fh, w, h, k, x;
+    int x0         = 0, y0 = 0;
+    uint32_t first = 0, px;
+    bool flat      = true;
+    long long t0, us;
+    if (drm_api != GFX_CTX_OPENGL_API && drm_api != GFX_CTX_OPENGL_ES_API)
+       return -1;
++   pp_turn_size(drm->pp_turn, drm->fb_width, drm->fb_height, &fw, &fh);
++   w = fw;
++   h = fh;
+    memset(&vp, 0, sizeof(vp));
+    if (     video_driver_get_viewport_info(&vp)
+          && vp.width && vp.height && vp.x >= 0 && vp.y >= 0
+-         && (unsigned)vp.x + vp.width  <= drm->fb_width
+-         && (unsigned)vp.y + vp.height <= drm->fb_height)
++         && (unsigned)vp.x + vp.width  <= fw
++         && (unsigned)vp.y + vp.height <= fh)
+    {
+       /* viewport_info's y counts from the top (gl2_viewport_info), glReadPixels' from the bottom */
+       x0 = vp.x;
+-      y0 = (int)(drm->fb_height - (unsigned)vp.y - vp.height);
++      y0 = (int)(fh - (unsigned)vp.y - vp.height);
+       w  = vp.width;
+       h  = vp.height;
+    }
+@@ -644,8 +951,8 @@ static int pp_frame_flat(gfx_ctx_drm_data_t *drm)
+       return -1;
+    t0 = pp_hold_us();
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+-   if (fbo)
+-      glBindFramebuffer(GL_FRAMEBUFFER, 0);
++   if (fbo != shown)
++      glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)shown);
+    for (k = 1; k <= 5 && flat; k++)
+    {
+       glReadPixels(x0, (GLint)(y0 + (int)(h * k / 6)), (GLsizei)w, 1, GL_RGBA, GL_UNSIGNED_BYTE, row);
+@@ -661,7 +968,7 @@ static int pp_frame_flat(gfx_ctx_drm_data_t *drm)
+          }
+       }
+    }
+-   if (fbo)
++   if (fbo != shown)
+       glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fbo);
+    us = pp_hold_us() - t0;
+    pp_hold.samples++;
+@@ -758,10 +1065,18 @@ static void gfx_ctx_drm_swap_buffers(void *data)
+    /* PaperPlane: the resume hold (above): decided before the swap, which leaves the back buffer undefined. */
+    bool pp_ends = pp_hold.on == 1 && pp_hold_ends(drm);
+ 
++   if (drm->pp_turn) /* PaperPlane */
++      pp_turn_present(drm);
++
+ #ifdef HAVE_EGL
+    egl_swap_buffers(&drm->egl);
+ #endif
+ 
++#ifdef HAVE_OPENGLES
++   if (drm->pp_turn)
++      glBindFramebuffer(GL_FRAMEBUFFER, drm->pp_turn_fbo);
++#endif
++
+    /* PaperPlane: the resume hold (above): this frame's buffer taken and the last one handed back,
+     * nothing flipped; the frame that ends it goes up. */
+    if (pp_hold.on == 1)
+@@ -806,8 +1121,7 @@ static void gfx_ctx_drm_get_video_size(void *data,
+    if (!drm)
+       return;
+ 
+-   *width  = drm->fb_width;
+-   *height = drm->fb_height;
++   pp_turn_size(drm->pp_turn, drm->fb_width, drm->fb_height, width, height); /* PaperPlane */
+ }
+ 
+ static void gfx_ctx_drm_get_video_output_size(void *data,
+@@ -818,9 +1132,7 @@ static void gfx_ctx_drm_get_video_output_size(void *data,
+    if (!drm)
+       return;
+ 
+-   *width  = drm->fb_width;
+-   *height = drm->fb_height;
+-
++   pp_turn_size(drm->pp_turn, drm->fb_width, drm->fb_height, width, height); /* PaperPlane */
+ }
+ 
+ static void free_drm_resources(gfx_ctx_drm_data_t *drm)
+@@ -861,6 +1173,8 @@ static void gfx_ctx_drm_destroy_resources(gfx_ctx_drm_data_t *drm)
+    /* Make sure we acknowledge all page-flips. */
+    gfx_ctx_drm_wait_flip(drm, true);
+ 
++   pp_turn_stop(drm); /* PaperPlane */
++
+ #ifdef HAVE_EGL
+    egl_destroy(&drm->egl);
+ #endif
+@@ -1116,6 +1430,8 @@ static bool gfx_ctx_drm_set_video_mode(void *data,
+       goto error;
+    }
+ 
++   pp_turn_start(drm); /* PaperPlane */
++
+    drm->bo   = gbm_surface_lock_front_buffer(drm->gbm_surface);
+ 
+    if (!(fb = (struct drm_fb*)gbm_bo_get_user_data(drm->bo)))
+--- a/gfx/drivers_shader/shader_gl3.cpp
++++ b/gfx/drivers_shader/shader_gl3.cpp
+@@ -584,7 +584,7 @@ Framebuffer::Framebuffer(GLenum format_, unsigned max_levels_)
+ 
+    /* Need to bind to create */
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+-   glBindFramebuffer(GL_FRAMEBUFFER, 0);
++   glBindFramebuffer(GL_FRAMEBUFFER, pp_turn_fbo); /* PaperPlane */
+ 
+    if (format == 0)
+       format = GL_RGBA8;
+@@ -673,7 +673,7 @@ void Framebuffer::init()
+       }
+    }
+ 
+-   glBindFramebuffer(GL_FRAMEBUFFER, 0);
++   glBindFramebuffer(GL_FRAMEBUFFER, pp_turn_fbo); /* PaperPlane */
+    glBindTexture(GL_TEXTURE_2D, 0);
+ }
+ 
+@@ -1791,12 +1791,12 @@ void Pass::build_commands(
+    glDisable(GL_FRAMEBUFFER_SRGB);
+ #endif
+ 
+-   glBindFramebuffer(GL_FRAMEBUFFER, 0);
++   glBindFramebuffer(GL_FRAMEBUFFER, pp_turn_fbo); /* PaperPlane */
+ 
+    if (!final_pass)
+       if (framebuffer->get_levels() > 1)
+       {
+-         glBindFramebuffer(GL_FRAMEBUFFER, 0);
++         glBindFramebuffer(GL_FRAMEBUFFER, pp_turn_fbo); /* PaperPlane */
+          glBindTexture(GL_TEXTURE_2D, framebuffer->get_image());
+          glGenerateMipmap(GL_TEXTURE_2D);
+          glBindTexture(GL_TEXTURE_2D, 0);
+@@ -2252,7 +2252,7 @@ void gl3_filter_chain::clear_history_and_feedback()
+          glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+          glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+          glClear(GL_COLOR_BUFFER_BIT);
+-         glBindFramebuffer(GL_FRAMEBUFFER, 0);
++         glBindFramebuffer(GL_FRAMEBUFFER, pp_turn_fbo); /* PaperPlane */
+       }
+    }
+    for (i = 0; i < passes.size(); i++)
+@@ -2265,7 +2265,7 @@ void gl3_filter_chain::clear_history_and_feedback()
+          glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+          glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+          glClear(GL_COLOR_BUFFER_BIT);
+-         glBindFramebuffer(GL_FRAMEBUFFER, 0);
++         glBindFramebuffer(GL_FRAMEBUFFER, pp_turn_fbo); /* PaperPlane */
+       }
+    }
+ }
+--- a/gfx/video_driver.c
++++ b/gfx/video_driver.c
+@@ -472,6 +472,7 @@ const video_driver_t *video_drivers[] = {
+ };
+ 
+ static video_driver_state_t video_driver_st = { 0 };
++unsigned pp_turn_fbo                      = 0;
+ static const video_display_server_t *current_display_server =
+ &dispserv_null;
+ 
+--- a/gfx/video_driver.h
++++ b/gfx/video_driver.h
+@@ -1406,6 +1406,10 @@ extern const gfx_ctx_driver_t gfx_ctx_null;
+ extern const shader_backend_t gl_glsl_backend;
+ extern const shader_backend_t gl_cg_backend;
+ 
++/* PaperPlane: where the GL drivers draw instead of the window; non-zero only while the KMS context
++ * turns the picture for a quarter-turned panel. */
++extern unsigned pp_turn_fbo;
++
+ RETRO_END_DECLS
+ 
+ #endif

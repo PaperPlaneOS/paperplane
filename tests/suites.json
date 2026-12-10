@@ -501,6 +501,17 @@
    "limit": 120
   },
   {
+   "name": "test_retroarch_turn",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_retroarch_turn.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_kernels",
    "argv": [
     "python3",

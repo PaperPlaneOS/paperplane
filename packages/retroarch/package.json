@@ -42,7 +42,10 @@
      "test": "the menu's tests/run_smoke_retroarch_resume.sh"},
     {"file": "0010-game-fade-in.patch", "fuzz": 0, "origin": {"by": "ours"},
      "what": "gfx/drivers/gl2.c: with $PP_FADE_IN_MS (the menu's, after a start that ended in black) the game's picture fades in from black over its first ms, as the square of the time; the frame drawn once more with blending (GL_ZERO, GL_CONSTANT_COLOR), nothing waits; PP_TIMING ra_fade_in_end at its end; without the variable nothing changes",
-     "test": "the menu's host tests (PP_FADE_IN_MS only after a start in black); the blend checked on Mesa's llvmpipe once, not in the suites"}
+     "test": "the menu's host tests (PP_FADE_IN_MS only after a start in black); the blend checked on Mesa's llvmpipe once, not in the suites"},
+    {"file": "0011-turn-picture-quarter-turn-at-swap.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "gfx/drivers_context/drm_ctx.c (\"kms\"): a portrait mode whose connector's \"panel orientation\" is a quarter turn has its picture drawn into an FBO of the logical size and turned onto the window at the swap; the context reports the logical size and read-backs stay upright (pp_turn_fbo). A landscape mode never reads the property; $PP_TURN_LOG=1 logs each turn's time",
+     "test": "tests/unit/test_retroarch_turn.py (the geometry of gfx/drivers_context/pp_turn.h, rasterised on the host, every pixel for 90 and 270; no turn for 0, 180, unknown or landscape); the GL path only on the device"}
   ],
   "build": {
     "sdk": "glibc",
