@@ -2850,7 +2850,7 @@ class SharedH700Kernel(unittest.TestCase):
         for sym in ("CONFIG_NINTENDO_FF", "CONFIG_SND_SOC_SUNXI_AAUDIO"):
             self.assertEqual(h1.get(sym, "n"), "n", sym)
         self.assertEqual(sorted(h1["CONFIG_EXTRA_FIRMWARE"].strip('"').split()),
-                         ["panels/anbernic,rg34xx-panel.panel",
+                         ["panels/anbernic,rg28xx-panel.panel", "panels/anbernic,rg34xx-panel.panel",
                           "panels/anbernic,rg34xx-sp-panel.panel", "panels/anbernic,rg34xx-sp-v2-panel.panel",
                           "panels/anbernic,rg35xx-plus-panel.panel", "panels/anbernic,rg35xx-plus-rev6-panel.panel",
                           "panels/anbernic,rg35xx-sp-v2-panel.panel", "panels/anbernic,rg40xx-panel.panel",
