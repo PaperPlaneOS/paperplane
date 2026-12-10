@@ -15,6 +15,7 @@ the device's state:
 | Anbernic RG SP | `rg-sp` | H700 | 720 x 480 | Supported |
 | Anbernic RG34XX | `rg34xx` | H700 | 720 x 480 | Supported |
 | Anbernic RG40XXH | `rg40xxh` | H700 | 640 x 480 | Supported |
+| Anbernic RG28XX | `rg28xx` | H700 | 640 x 480 (480 x 640 panel, turned) | In testing |
 | Anbernic RG34XX SP | `rg34xx-sp` | H700 | 720 x 480 | In testing |
 | Anbernic RG35XX H | `rg35xx-h` | H700 | 640 x 480 | In testing |
 | Anbernic RG35XX Plus | `rg35xx-plus` | H700 | 640 x 480 | In testing |
@@ -23,8 +24,7 @@ the device's state:
 | Anbernic RG40XXV | `rg40xxv` | H700 | 640 x 480 | In testing |
 | Anbernic RG CubeXX | `rgcubexx` | H700 | 720 x 720 | In testing |
 
-Support for the Anbernic RG28XX (H700) and the Miyoo Flip (Rockchip RK3566) is planned; neither has a device folder
-yet.
+Support for the Miyoo Flip (Rockchip RK3566) is planned; it has no device folder yet.
 
 `tests/unit/test_device_data.py` checks every device's data and its default against the pins.
 

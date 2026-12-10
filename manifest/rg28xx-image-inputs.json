@@ -1,0 +1,43 @@
+{
+ "comment": "The Anbernic RG28XX's own part of the H700 image builder's pins (devices/rg28xx/device.json \"pins\"); everything else is chip-wide (chips/h700/chip.json, merged by load_pins).",
+ "format": 1,
+ "chip": "chips/h700/chip.json",
+ "image_prefix": "rg28xx",
+ "device": {
+  "path": "devices/rg28xx",
+  "overlay": "overlay",
+  "files": [
+   "default.json",
+   "device.json"
+  ]
+ },
+ "loader": {
+  "built": {
+   "comment": "The H700 loader m3h (tools/build_loader_h700.sh), written at sector 16 with zeros after it: one SPL for LPDDR3 and LPDDR4, pinned in chips/h700/loader/pins.json with rail values equal to the device's memory.vdd_dram_mv.",
+   "pins_file": "chips/h700/loader/pins.json",
+   "default_dir": "work/loader-build/h700",
+   "file_name": "u-boot-sunxi-with-spl.bin"
+  }
+ },
+ "kernel": {
+  "pairings": {
+   "comment": "The RG28XX's kernel runs only with its own trees (check_listed_pairing): h1 with its tree under h1/, and each tree only with h1.",
+   "kernels": {
+    "h1/Image": {
+     "device_trees": [
+      "h1/rg28xx-hdmi-gpu.dtb"
+     ],
+     "evidence": "Proposed: not yet booted."
+    }
+   },
+   "device_trees": {
+    "h1/rg28xx-hdmi-gpu.dtb": {
+     "kernels": [
+      "h1/Image"
+     ],
+     "evidence": "Proposed: not yet booted."
+    }
+   }
+  }
+ }
+}

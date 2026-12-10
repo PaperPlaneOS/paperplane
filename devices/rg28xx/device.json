@@ -1,0 +1,33 @@
+{
+  "format": 2,
+  "chip": "h700",
+  "name": "Anbernic RG28XX",
+  "title": "RG28XX",
+  "pins": "manifest/rg28xx-image-inputs.json",
+  "memory": {
+    "vdd_dram_mv": {
+      "lpddr3": 1200,
+      "lpddr4": 1100
+    }
+  },
+  "display": {
+    "backlight_fallback": 80,
+    "width_px": 480,
+    "height_px": 640,
+    "panels": [
+      {
+        "name": "rg28xx",
+        "table": "firmware/panels/anbernic,rg28xx-panel.panel",
+        "tree": "rg28xx-hdmi-gpu.dtb"
+      }
+    ]
+  },
+  "capabilities": {
+    "sticks": 0,
+    "rumble": false
+  },
+  "wireless": null,
+  "wifi": {
+    "sdio_host_node": null
+  }
+}

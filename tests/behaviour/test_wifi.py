@@ -2821,6 +2821,10 @@ HINT=; chan_hint; echo "hint=${HINT:-none}"
         self.assertEqual(open(os.path.join(d, "addrs")).read(), "7361766564 192.0.2.20\n")
         self.assertEqual(open(os.path.join(d, "channels")).read(), "7361766564 2437\n")
 
+# The devices without Wi-Fi or Bluetooth (device.json "wireless": null).
+NO_WIFI = {"rg28xx"}
+
+
 class WifiParametersByChip(unittest.TestCase):
     """Every device's Wi-Fi load parameters as its builder writes them into device.conf: on each H700 device (RTL8821CS,
     rtw88) rtw88_core gets disable_lps_deep=y and no other module gets anything; on each RK3326 device (RTL8188F,
@@ -2840,6 +2844,9 @@ class WifiParametersByChip(unittest.TestCase):
                 chip = json.load(fh)["chip"]
             chips.setdefault(chip, []).append(device)
             with self.subTest(device=device):
+                if device in NO_WIFI:  # no wireless section, nothing to load
+                    self.assertNotIn("wireless", data)
+                    continue
                 record = data["wireless"]
                 params = self.conf_params(record)
                 self.assertEqual(sorted(params), sorted(m["name"] for m in record["modules"]))

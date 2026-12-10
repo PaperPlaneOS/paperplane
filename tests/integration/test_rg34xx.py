@@ -135,7 +135,8 @@ class Records(unittest.TestCase):
                                  "rgcubexx": ["sun50i-h700-pp-rgcubexx-hdmi-wifi-gpu.dts"],
                                  "rg35xx-h": ["sun50i-h700-pp-rg35xx-h-hdmi-wifi-gpu.dts"],
                                  "rg35xx-pro": ["sun50i-h700-pp-rg35xx-pro-hdmi-wifi-gpu.dts"],
-                                 "rg34xx-sp": ["sun50i-h700-pp-rg34xx-sp-hdmi-wifi-gpu.dts"]})
+                                 "rg34xx-sp": ["sun50i-h700-pp-rg34xx-sp-hdmi-wifi-gpu.dts"],
+                                 "rg28xx": ["sun50i-h700-pp-rg28xx-hdmi-gpu.dts"]})
 
     def test_every_h700_hdmi_tree_has_the_hdmi_sound_include(self):
         """The audio hub nodes are a chip-level include in each device's -hdmi tree (the trees after it include that
@@ -150,12 +151,13 @@ class Records(unittest.TestCase):
         self.assertIn("sound-dai = <&hdmi>;", body)
         # Nothing that sets a voltage, a pin or a rate: no regulator, pinctrl or assigned clock.
         self.assertNotRegex(body, r"regulator|pinctrl|assigned-clock|microvolt|drive-strength")
+        # Each device's -hdmi tree (the RG28XX's has no Wi-Fi in its name: it has none).
         for name in ("rg-sp", "rg34xx", "rg40xxh", "rg35xx-plus", "rg35xx-sp", "rg40xxv", "rgcubexx", "rg35xx-h",
-                     "rg35xx-pro", "rg34xx-sp"):
-            text = read(os.path.join(ROOT, "devices", name, "dts", f"sun50i-h700-pp-{name}-hdmi-wifi-gpu.dts"), "r")
+                     "rg35xx-pro", "rg34xx-sp", "rg28xx"):
+            hdmi_tree = f"sun50i-h700-pp-{name}-hdmi-gpu.dts" if name == "rg28xx" else f"sun50i-h700-pp-{name}-hdmi-wifi-gpu.dts"
+            text = read(os.path.join(ROOT, "devices", name, "dts", hdmi_tree), "r")
             self.assertIn('#include "sun50i-h700-pp-hdmi-audio.dtsi"', text, name)
-            others = [n for n in os.listdir(os.path.join(ROOT, "devices", name, "dts"))
-                      if n != f"sun50i-h700-pp-{name}-hdmi-wifi-gpu.dts"]
+            others = [n for n in os.listdir(os.path.join(ROOT, "devices", name, "dts")) if n != hdmi_tree]
             for n in others:
                 self.assertNotIn("hdmi-audio.dtsi", read(os.path.join(ROOT, "devices", name, "dts", n), "r"), n)
         # Built as it is (chips/h700/kernel/kernels.json has no empty_includes).

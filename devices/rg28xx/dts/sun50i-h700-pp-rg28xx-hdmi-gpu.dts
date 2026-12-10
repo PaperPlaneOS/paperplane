@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * Anbernic RG28XX: the RG35XX Plus board with a 480x640 panel mounted a quarter turn, and no Wi-Fi or Bluetooth.
+ * The turn comes from the panel table's rotation, which the panel driver reports as the connector's
+ * "panel orientation"; ROCKNIX's panel "rotation" property is left out because our driver doesn't read it.
+ */
+#include "sun50i-h700-anbernic-rg35xx-plus.dts"
+#include "sun50i-h700-pp-sd-timing.dtsi"
+
+/ {
+	model = "Anbernic RG28XX";
+	compatible = "anbernic,rg28xx", "allwinner,sun50i-h700";
+
+	/* Same names as the other H700 trees, so root=/dev/mmcblk0p2 holds. */
+	aliases {
+		mmc0 = &mmc0;
+		mmc1 = &mmc2;
+		mmc2 = &mmc1;
+	};
+};
+
+&panel {
+	compatible = "anbernic,rg28xx-panel", "panel-mipi-dpi-spi";
+};
+
+/* Stated so the image builder's memory.vdd_dram_mv check sees the LPDDR4 value the SPL sets. */
+&reg_dcdc3 {
+	regulator-min-microvolt = <1100000>;
+	regulator-max-microvolt = <1100000>;
+};
+
+&hdmi {
+	status = "okay";
+};
+
+&{/connector} {
+	status = "okay";
+};
+
+#include "sun50i-h700-pp-hdmi-audio.dtsi"
+
+/* No Wi-Fi or Bluetooth chip: keep the SDIO host, its power sequence and the BT UART off their pins. */
+&mmc1 {
+	status = "disabled";
+};
+
+&wifi_pwrseq {
+	status = "disabled";
+};
+
+&uart1 {
+	status = "disabled";
+};
+
+/* The GPU table needs vdd-gpu-sys to range over 900-960 mV instead of the fixed 940 mV. */
+#include "sun50i-h700-pp-gpu-opp.dtsi"
+
+&reg_dcdc2 {
+	regulator-min-microvolt = <900000>;
+	regulator-max-microvolt = <960000>;
+};

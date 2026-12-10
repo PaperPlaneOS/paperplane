@@ -1,0 +1,55 @@
+{
+ "format": 1,
+ "name": "tester-rg28xx",
+ "comment": "The RG28XX device test image: the candidate pair from SYSTEM-A's /boot, a development version that trusts the release and development update keys, and pp_testlog=1.",
+ "devices": [
+  "rg28xx"
+ ],
+ "sequence": false,
+ "entries": [
+  {
+   "name": "test",
+   "args": [
+    "pp_testlog=1"
+   ]
+  }
+ ],
+ "readme": [
+  "PaperPlane test image for the RG28XX",
+  "",
+  "The RG28XX's screen is mounted sideways inside the unit, so",
+  "PaperPlane turns every picture. Check that each one is the",
+  "right way up and fills the screen.",
+  "",
+  "Use a spare card. The first boot sets up the card and takes",
+  "longer. Every boot writes a test log. On every boot write down:",
+  "the boot number, the lights, whether the picture is clear and",
+  "the right way up, and anything odd.",
+  "",
+  "Boot 1: power on. The boot logo and the menu: the right way",
+  "up? Power off from the menu.",
+  "Boots 2 to 4: on battery. Wait for the menu, power off.",
+  "Boot 5: on the charger. Wait for the menu, power off.",
+  "Boot 6: Settings, Input test: press every button. Settings",
+  "should show no Wi-Fi (this model has none). Power off.",
+  "Boot 7: Settings, Theme: try every theme. Open a game list",
+  "in each, and in Cart try the game list styles too.",
+  "Boot 8: start a game that is not a PSP game: the picture?",
+  "Open RetroArch's menu (Menu and X): the same? Quit the game.",
+  "Start a PSP game: the same? Its menu (Menu and X): the same?",
+  "If PortMaster is on the card, start a port: the same?",
+  "Boot 9: with a TV on HDMI, the menu and a game on the TV:",
+  "the right way up? Unplug the TV: back on the device's screen?",
+  "Boot 10: tap Power: it sleeps. Tap Power: it wakes, the",
+  "picture the right way up. Do it once in a game too.",
+  "Boot 11 and later: use it as you like.",
+  "",
+  "If the screen stays dark and nothing happens for a minute,",
+  "hold Power until the unit is off: that is a safe power-off.",
+  "Write down the boot number and try the next boot.",
+  "",
+  "Afterwards, on a computer, copy off GAMES/PaperPlane/logs (and",
+  "BOOT/logs if it is there) and the BOOT/extlinux folder, and",
+  "send them with your notes."
+ ]
+}

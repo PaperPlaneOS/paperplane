@@ -1,0 +1,13 @@
+{
+ "format": 1,
+ "of": "manifest/rg28xx-image-inputs.json",
+ "comment": "The expected outputs of manifest/rg28xx-image-inputs.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "kernel": {
+   "pins": {
+    "comment": "The RG28XX's trees, one, its one panel, under h1/. Its kernel is h1, every H700 device's, pinned chip-wide.",
+    "h1/rg28xx-hdmi-gpu.dtb": "456b94a3600bda7f2e2620109194d7a9405664867443254d19b72b5ce63c1130"
+   }
+  }
+ }
+}

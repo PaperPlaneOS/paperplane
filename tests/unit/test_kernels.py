@@ -169,7 +169,8 @@ class Recipes(unittest.TestCase):
                    "anbernic,rg35xx-sp-v2-panel": "2251794f1454376faac2c50438a517c1ef76501509b6f4d505a2c5d64bcf6e4f",
                    "anbernic,rg40xx-panel": "519eae7a9dfe39435581cc53559b10362dc00e7f58a1c87ad0770a61299d39ed",
                    "anbernic,rg40xx-v2-panel": "95bc84fdbbabdaa29a4a5934155c519a5855f19f4d26e7a4b957bb8176a1b743",
-                   "anbernic,rgcubexx-panel": "c8f38b80281e3d90dc68a6bd2c92ccc235e85c3cb4c2ef6db8606b7cf37658d7"}
+                   "anbernic,rgcubexx-panel": "c8f38b80281e3d90dc68a6bd2c92ccc235e85c3cb4c2ef6db8606b7cf37658d7",
+                   "anbernic,rg28xx-panel": "178895af5eb14e3cd0ddfbc18d86278d30376f3a535a5bab96e06bf5658f7248"}
         blobs = {}
         for dev in family_devices("h700"):
             ddir = os.path.join(ROOT, "devices", dev)
@@ -231,7 +232,7 @@ class Recipes(unittest.TestCase):
                     self.assertIn(slot["device_tree"]["sha256"], {pins[f"{t}.dtb"][0] for t in trees}, dev)
                     self.assertEqual(slot["kernel"]["config"], f"chips/{chip}/kernel/linux.config", dev)
         self.assertEqual(sorted(x[2] for x in words("h700") if x[0] == "tree"),
-                         ["rg-sp-hdmi-wifi-gpu", "rg34xx-boe-hdmi-wifi-gpu", "rg34xx-hdmi-wifi-gpu",
+                         ["rg-sp-hdmi-wifi-gpu", "rg28xx-hdmi-gpu", "rg34xx-boe-hdmi-wifi-gpu", "rg34xx-hdmi-wifi-gpu",
                           "rg34xx-sp-hdmi-wifi-gpu", "rg34xx-sp-v2-hdmi-wifi-gpu", "rg35xx-h-hdmi-wifi-gpu",
                           "rg35xx-h-rev6-hdmi-wifi-gpu", "rg35xx-plus-hdmi-wifi-gpu", "rg35xx-plus-rev6-hdmi-wifi-gpu",
                           "rg35xx-pro-hdmi-wifi-gpu", "rg35xx-pro-rev6-hdmi-wifi-gpu", "rg35xx-sp-hdmi-wifi-gpu",

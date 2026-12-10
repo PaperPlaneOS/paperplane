@@ -25,7 +25,7 @@ import scratch_data  # noqa: E402
 
 DEVICES = {"a10mini-v4": "rk3326", "r36s": "rk3326", "rg-sp": "h700", "rg34xx": "h700", "rg40xxh": "h700",
            "rg35xx-plus": "h700", "rg35xx-sp": "h700", "rg40xxv": "h700", "rgcubexx": "h700", "rg35xx-h": "h700",
-           "rg35xx-pro": "h700", "rg34xx-sp": "h700"}
+           "rg35xx-pro": "h700", "rg34xx-sp": "h700", "rg28xx": "h700"}
 SCHEMAS = schema.Schemas(os.path.join(ROOT, "schema"))
 
 
@@ -84,9 +84,10 @@ class Differences(unittest.TestCase):
                        "display.height_px", "capabilities.sticks", "boot.kernel_args", "wireless.chip",
                        "wireless.usb_id", "wireless.firmware_files", "boot_files"},
             # The H700 stick models' gamepad is another input device (the joypad driver: its name, its identity, L3, R3
-            # and the four axes). The RG CubeXX's screen is square (720x720).
+            # and the four axes). The RG CubeXX's screen is square (720x720). The RG28XX has no Wi-Fi or Bluetooth:
+            # no wireless section and no Wi-Fi host.
             "h700": {"name", "title", "display.panels", "display.width_px", "display.height_px",
-                     "capabilities.lid",
+                     "capabilities.lid", "wireless", "wifi.sdio_host_node",
                      "capabilities.sticks", "capabilities.rumble", "input.joypad", "input.gamepad.vendor",
                      "input.gamepad.product", "input.gamepad.buttons.leftstick", "input.gamepad.buttons.rightstick",
                      "input.gamepad.axes.leftx", "input.gamepad.axes.lefty", "input.gamepad.axes.rightx",
@@ -99,8 +100,9 @@ class Differences(unittest.TestCase):
                 for b in data:
                     la, lb = leaves(a), leaves(b)
                     differ |= {k for k in set(la) | set(lb) if la.get(k) != lb.get(k)}
-            # boot_files: a whole per-device section.
+            # boot_files: a whole per-device section; on the H700 so is wireless (there or not at all).
             differ = {("boot_files" if k.startswith("boot_files.")
+                       else "wireless" if chip == "h700" and k.startswith("wireless.")
                        else "display.panels" if k.startswith("display.panels") else k) for k in differ}
             with self.subTest(chip=chip):
                 self.assertEqual(differ, want[chip])
@@ -135,7 +137,7 @@ class Facts(unittest.TestCase):
         self.assertEqual({d: devicedata.load(ROOT, d)["facts"]["PP_CAP_STICKS"] for d in DEVICES},
                          {"a10mini-v4": "0", "r36s": "2", "rg-sp": "0", "rg34xx": "", "rg40xxh": "2", "rg35xx-plus": "0",
                           "rg35xx-sp": "0", "rg40xxv": "1", "rgcubexx": "2", "rg35xx-h": "2", "rg35xx-pro": "2",
-                          "rg34xx-sp": "2"})
+                          "rg34xx-sp": "2", "rg28xx": "0"})
         one = copy.deepcopy(devicedata.load(ROOT, "rg40xxh")["data"])
         one["capabilities"]["sticks"] = 1
         self.assertEqual(devicedata.facts("rgone", one)["PP_CAP_STICKS"], "1")
@@ -149,7 +151,7 @@ class Facts(unittest.TestCase):
                          {"a10mini-v4": "A10 MINI V4", "r36s": "R36S", "rg-sp": "RG SP", "rg34xx": "RG34XX",
                           "rg40xxh": "RG40XXH", "rg35xx-plus": "RG35XX PLUS", "rg35xx-sp": "RG35XX SP",
                           "rg40xxv": "RG40XXV", "rgcubexx": "RG CUBEXX", "rg35xx-h": "RG35XX H",
-                          "rg35xx-pro": "RG35XX PRO", "rg34xx-sp": "RG34XX SP"})
+                          "rg35xx-pro": "RG35XX PRO", "rg34xx-sp": "RG34XX SP", "rg28xx": "RG28XX"})
 
     def test_a_wifi_host_goes_with_sdio_wifi(self):
         """A device without Wi-Fi keeps no Wi-Fi host (PP_CAP_WIFI_HOST): refused unless it removes both."""

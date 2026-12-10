@@ -86,6 +86,10 @@ A model built with two panels declares both in `display.panels`, each with its i
 `pe6` at which the boot loader recognises it. `tools/make_panel_h700.py` makes an init table from its description
 and shows the values of an existing table.
 
+A panel mounted a quarter turn (the RG28XX's 480 x 640 panel) keeps its own size in `display`; its init table's
+rotation becomes the connector's "panel orientation", from which the menu, RetroArch and SDL turn the picture to a
+640 x 480 screen. HDMI is never turned.
+
 ## Tests that list devices
 
 A new device needs its line in:
