@@ -60,7 +60,7 @@
   },
   {
    "path": "packages/sdl2/patches/0009-kmsdrm-quarter-turned-panel-turned-at-the-swap.patch",
-   "sha256": "6475f53af2de2ebfeb041008dca8fd71dcab3a9b32c05343ff1ed56f4cc247bf"
+   "sha256": "a7a14e5e5f948cd721e0aae05f0290a301957013add50a0c7259ee55e518b499"
   }
  ],
  "container": "pp-sdk-glibc-ports:ae129b4c6e43",

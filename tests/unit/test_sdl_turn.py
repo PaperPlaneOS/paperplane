@@ -1,23 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Host tests for SDL's swap-time quarter turn (packages/sdl2 patch 0009 and packages/ppsspp-standalone patch 0002,
-src/video/kmsdrm/SDL_kmsdrmturn.h, the same file in both).
+"""Host tests for SDL's quarter turn at the swap (packages/sdl2 patch 0009, packages/ppsspp-standalone patch 0002,
+which carry the same SDL_kmsdrmturn.h).
 
 Run with: python3 -I tests/unit/test_sdl_turn.py
 
-On a panel mounted a quarter turn (the RG28XX: a 480x640 mode showing a 640x480 screen) SDL's KMSDRM driver gives
-programs the landscape screen and draws each frame (a GBM buffer, first row the picture's top) onto the panel's mode
-with one quad: a viewport and texture coordinates turned. This takes SDL_kmsdrmturn.h out of the patches, builds a
-small harness around it with the host's C compiler, rasterises that quad on the CPU with GL's rules (pixel centres,
-bottom-left window origin, nearest sampling) and checks every pixel of the panel's memory against the panel geometry:
-with the screen W x H and memory H x W (row 0 scanned first),
-  270 ("Left Side Up"):  memory (xm, ym) shows the screen's (W-1-ym, xm);
-  90  ("Right Side Up"): memory (xm, ym) shows the screen's (ym, H-1-xm),
-as the kernel's console, the menu and RetroArch (test_retroarch_turn.py) turn. Also: a program of another size scaled
-into the turned screen (SDL_KMSDRM_SCALE_FROM, with bars), the angle from the connector's "panel orientation" (none for
-a landscape or square mode), and the mouse cursor's turned image and place. Skipped without a C compiler.
-
-Host only, standard library only. Writes only its scratch folder (removed afterwards); no bytecode.
+Builds SDL_kmsdrmturn.h from the patches into a small C harness, rasterises the turned draw with GL's rules and checks
+every pixel of the panel's memory against the panel geometry, for both angles and with SDL_KMSDRM_SCALE_FROM. Also the
+modes a turned display offers and the cursor's turned image and place. Skipped without a C compiler.
 """
 
 import array
@@ -42,6 +32,7 @@ HEADER = "src/video/kmsdrm/SDL_kmsdrmturn.h"
 #                                         pixel (row 0 first) the picture's pixel it shows (two little-endian uint16,
 #                                         65535 65535 for none); on stderr the smallest distance of a sample from a
 #                                         texel's edge, in texels.
+#       offered TURN W H                  KMSDRM_TurnModeOffered (1 or 0)
 #       point TURN W H X Y                KMSDRM_TurnPoint
 #       place TURN W H w h HX HY X Y      KMSDRM_TurnCursorPlace
 #       pixel TURN w h I J                KMSDRM_TurnImagePixel
@@ -64,6 +55,10 @@ int main(int argc, char **argv)
     if (argc == 5 && !strcmp(argv[1], "turn")) {
         const char *name = strcmp(argv[2], "-") ? argv[2] : NULL;
         printf("%d\n", KMSDRM_TurnFor(atoi(argv[3]), atoi(argv[4]), name));
+        return 0;
+    }
+    if (argc == 5 && !strcmp(argv[1], "offered")) {
+        printf("%d\n", KMSDRM_TurnModeOffered(atoi(argv[2]), atoi(argv[3]), atoi(argv[4])) ? 1 : 0);
         return 0;
     }
     if (argc == 7 && !strcmp(argv[1], "point")) {
@@ -274,6 +269,20 @@ class Turn(unittest.TestCase):
         for w, h in ((640, 480), (720, 480), (1920, 1080), (720, 720), (480, 480)):
             for name in ("Left Side Up", "Right Side Up", "Normal", None):
                 self.assertEqual(self.run_harness("turn", "-" if name is None else name, w, h), [0], (name, w, h))
+
+    def test_the_modes_a_turned_display_offers(self):
+        """SDL3 lists a turned display's modes sides swapped: only its portrait modes, the ones the turn decided from
+        the CRTC's mode applies to; a landscape or square mode of the same connector would be shown unturned. An
+        unturned display offers every mode."""
+        modes = ((480, 640), (720, 1280), (640, 480), (1920, 1080), (720, 720))
+        for w, h in modes:
+            self.assertEqual(self.run_harness("offered", 0, w, h), [1], (w, h))
+        for turn in (270, 90):
+            for w, h in modes:
+                self.assertEqual(self.run_harness("offered", turn, w, h), [1 if h > w else 0], (turn, w, h))
+                if h > w:
+                    self.assertEqual(self.run_harness("turn", "Left Side Up" if turn == 270 else "Right Side Up",
+                                                      w, h), [turn], "an offered mode is turned the same way")
 
     def test_a_screen_point_on_the_panel(self):
         """KMSDRM_TurnPoint is the rule backwards: memory (xm, ym) shows the point it gives."""

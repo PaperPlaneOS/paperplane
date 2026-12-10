@@ -30,7 +30,10 @@ SDL_KMSDRM_ROTATION=180 adds nothing to a quarter turn. The mouse cursor, on
 its own plane, is turned too: its image a quarter turn in the cursor buffer
 and its place so that the hot spot lands on the program's point. If the
 drawing context cannot be made, 0008's fall-back logs it; a portrait panel has
-no mode of the screen's size, so then no picture is shown.
+no mode of the screen's size, so then no picture is shown: the CRTC refuses the
+program's buffer for the panel's mode, which the log says once (not a wait for
+DRM master), and each frame is paced at 10 ms, as SDL's swap while switched
+away to another VT. A frame whose EGL image cannot be made is paced the same.
 
 The geometry is in src/video/kmsdrm/SDL_kmsdrmturn.h (no GL, DRM or SDL
 calls), the same file as in PaperPlane's SDL3 patch for standalone PPSSPP;
@@ -44,20 +47,12 @@ copied here: the turn is 0008's own draw with its coordinates turned.
 
 --- /dev/null
 +++ b/src/video/kmsdrm/SDL_kmsdrmturn.h
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,95 @@
 +/* SPDX-License-Identifier: Zlib */
-+/* PaperPlane: a panel mounted a quarter turn, the geometry of KMSDRM's swap-time turn (no GL, DRM or SDL
-+   calls). The same file is in PaperPlane's SDL2 and SDL3 patches; PaperPlane's tests/unit/test_sdl_turn.py
-+   rasterises the turned draw with it on the host and checks every pixel.
-+
-+   The panel's mode is portrait (the RG28XX's: 480x640) while programs see a landscape screen, its sides
-+   swapped (640x480). The connector's "panel orientation" property (Linux drm_connector.c) says how the panel
-+   is mounted. With the screen W x H (X to the right, Y down) and the panel's memory H x W pixels (memory row 0
-+   scanned out first):
-+     270 ("Left Side Up"):  memory (xm, ym) shows the screen's (X = W-1-ym, Y = xm);
-+     90  ("Right Side Up"): memory (xm, ym) shows the screen's (X = ym,     Y = H-1-xm).
-+   The kernel's console, PaperPlane's menu (its src/core/turn.h) and RetroArch (PaperPlane's patch 0011,
-+   pp_turn.h) turn the same way. */
++/* PaperPlane: geometry for a panel mounted a quarter turn, kept free of GL, DRM and SDL calls so it can be
++   tested on the host. Programs see the W x H screen; the panel's memory is H x W.
++     270 (Left Side Up):  memory (xm, ym) shows screen (W-1-ym, xm)
++     90  (Right Side Up): memory (xm, ym) shows screen (ym, H-1-xm) */
 +#ifndef SDL_kmsdrmturn_h_
 +#define SDL_kmsdrmturn_h_
 +
@@ -70,9 +65,6 @@ copied here: the turn is 0008's own draw with its coordinates turned.
 +    return *a == *b;
 +}
 +
-+/* The turn of a mode_w x mode_h mode whose connector's "panel orientation" is name (NULL or "" when it has
-+   none): 270 or 90 for a portrait mode mounted a quarter turn, else 0. A landscape or square mode is never
-+   turned. */
 +static inline int KMSDRM_TurnFor(int mode_w, int mode_h, const char *name)
 +{
 +    if (mode_h <= mode_w || !name) {
@@ -87,8 +79,13 @@ copied here: the turn is 0008's own draw with its coordinates turned.
 +    return 0;
 +}
 +
-+/* The viewport (GL window coordinates: x to the right, y up, on the H x W window) that shows the W x H
-+   screen's rectangle x, y, w, h (y down) turned: view[0..3] = x, y, width, height. */
++/* The turn is decided once from the CRTC's mode, so a landscape mode on a turned display would show sideways. */
++static inline int KMSDRM_TurnModeOffered(int turn, int mode_w, int mode_h)
++{
++    return !turn || mode_h > mode_w;
++}
++
++/* Screen rectangle (y down) to the GL viewport on the turned H x W window (y up). */
 +static inline void KMSDRM_TurnViewport(int turn, int W, int H, int x, int y, int w, int h, int view[4])
 +{
 +    if (turn == 270) {
@@ -102,8 +99,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
 +    view[3] = w;
 +}
 +
-+/* The texture coordinates of the turned draw: for the quad's corner p (clip space, -1 to 1 across the
-+   viewport) t = 0.5 + 0.5 * (a . p, b . p), with t.y = 0 the picture's top row (a GBM buffer's first row). */
++/* t = 0.5 + 0.5 * (a.p, b.p) for clip-space corner p; t.y = 0 is the GBM buffer's first row. */
 +static inline void KMSDRM_TurnAxes(int turn, float a[2], float b[2])
 +{
 +    const float s = turn == 270 ? 1.0f : -1.0f;
@@ -113,7 +109,6 @@ copied here: the turn is 0008's own draw with its coordinates turned.
 +    b[1] = 0.0f;
 +}
 +
-+/* The screen's point (x, y) (W x H) as the panel's memory point. */
 +static inline void KMSDRM_TurnPoint(int turn, int W, int H, int *x, int *y)
 +{
 +    const int X = *x, Y = *y;
@@ -126,8 +121,6 @@ copied here: the turn is 0008's own draw with its coordinates turned.
 +    }
 +}
 +
-+/* Pixel (i, j) of a w x h image on the screen, as pixel (*xm, *ym) of the same image turned (h x w) in the
-+   panel's memory. */
 +static inline void KMSDRM_TurnImagePixel(int turn, int w, int h, int i, int j, int *xm, int *ym)
 +{
 +    if (turn == 270) {
@@ -139,8 +132,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
 +    }
 +}
 +
-+/* The memory place (top left) of a w x h cursor image turned, whose hot spot (hot_x, hot_y) is on the
-+   screen's point (*x, *y): the hot spot lands on that point turned. */
++/* Places the turned cursor image so its hot spot stays on the turned point. */
 +static inline void KMSDRM_TurnCursorPlace(int turn, int W, int H, int w, int h, int hot_x, int hot_y, int *x, int *y)
 +{
 +    int hx, hy;
@@ -153,14 +145,11 @@ copied here: the turn is 0008's own draw with its coordinates turned.
 +#endif /* SDL_kmsdrmturn_h_ */
 --- a/src/video/kmsdrm/SDL_kmsdrmmouse.c
 +++ b/src/video/kmsdrm/SDL_kmsdrmmouse.c
-@@ -78,6 +78,17 @@
+@@ -78,6 +78,14 @@
      *y = (int)dispdata->mode.vdisplay - *y - curdata->h + curdata->hot_y;
  }
  
-+/* PaperPlane: on a panel mounted a quarter turn (dispdata->turn, SDL_kmsdrmturn.h) the picture is
-+   turned (SDL_kmsdrmopengles.c) and so is the cursor's image (KMSDRM_DumpCursorToBO); its plane's
-+   place for the mouse at (x, y) puts the hot spot on that point of the turned picture (scaled first on
-+   a scaled display). The hint for 180 degrees adds nothing to it. */
++/* PaperPlane: SDL_KMSDRM_ROTATION=180 is ignored on a quarter-turned panel. */
 +static void KMSDRM_QuarterCursorPlace(SDL_DisplayData *dispdata, KMSDRM_CursorData *curdata, int *x, int *y)
 +{
 +    KMSDRM_ScalePoint(dispdata, x, y);
@@ -171,7 +160,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
  static SDL_Cursor *KMSDRM_CreateDefaultCursor(void)
  {
      return SDL_CreateCursor(default_cdata, default_cmask, DEFAULT_CWIDTH, DEFAULT_CHEIGHT, DEFAULT_CHOTX, DEFAULT_CHOTY);
-@@ -171,7 +182,7 @@
+@@ -171,7 +179,7 @@
      size_t bufsize;
      uint8_t *ready_buffer = NULL;
      uint8_t *src_row;
@@ -180,14 +169,13 @@ copied here: the turn is 0008's own draw with its coordinates turned.
  
      int i;
      int ret;
-@@ -195,7 +206,17 @@
+@@ -195,7 +203,16 @@
      /* Copy from the cursor buffer to a buffer that we can dump to the GBM BO. */
      for (i = 0; i < curdata->h; i++) {
          src_row = &((uint8_t *)curdata->buffer)[i * curdata->w * 4];
 -        if (turned) {
 +        if (dispdata->turn) {
-+            /* PaperPlane: turned a quarter (above), each pixel to its turned place; the turned
-+               image is h x w, cut to the buffer. */
++            /* PaperPlane: the turned image is h x w, so clip it to the buffer */
 +            int j, xm, ym;
 +            for (j = 0; j < curdata->w; j++) {
 +                KMSDRM_TurnImagePixel(dispdata->turn, curdata->w, curdata->h, j, i, &xm, &ym);
@@ -199,7 +187,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
              /* PaperPlane: turned 180 degrees, the last row first, each row backwards. */
              const uint32_t *src = &curdata->buffer[(curdata->h - 1 - i) * curdata->w];
              uint32_t *dst = (uint32_t *)(ready_buffer + (i * bo_stride));
-@@ -216,13 +237,18 @@
+@@ -216,13 +233,16 @@
  
      /* Put the GBM BO buffer on screen using the DRM interface. */
      bo_handle = KMSDRM_gbm_bo_get_handle(dispdata->cursor_bo).u32;
@@ -207,9 +195,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
 -        /* PaperPlane: the hot spot is in the plane's place (KMSDRM_TurnedCursorPlace),
 -           which depends on this cursor's size and hot spot, so it is set again now. */
 +    if (turned || dispdata->turn) {
-+        /* PaperPlane: the hot spot is in the plane's place (KMSDRM_TurnedCursorPlace,
-+           KMSDRM_QuarterCursorPlace), which depends on this cursor's size and hot spot, so it is
-+           set again now. */
++        /* PaperPlane: the plane's place depends on this cursor's size and hot spot */
          SDL_Mouse *mouse = SDL_GetMouse();
          int x = mouse ? mouse->x : 0, y = mouse ? mouse->y : 0;
 -        KMSDRM_TurnedCursorPlace(dispdata, curdata, &x, &y);
@@ -223,7 +209,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
          ret = KMSDRM_drmModeSetCursor(viddata->drm_fd, dispdata->crtc->crtc_id,
                                        bo_handle, dispdata->cursor_w, dispdata->cursor_h);
          if (!ret) {
-@@ -424,12 +450,17 @@
+@@ -424,12 +444,16 @@
          if (dispdata->cursor_bo) {
              int ret = 0;
  
@@ -231,7 +217,6 @@ copied here: the turn is 0008's own draw with its coordinates turned.
 -                /* PaperPlane: the place mirrored for the turned picture (above). */
 -                KMSDRM_TurnedCursorPlace(dispdata, (KMSDRM_CursorData *)mouse->cur_cursor->driverdata, &x, &y);
 +            if (dispdata->turn && mouse->cur_cursor->driverdata) {
-+                /* PaperPlane: the place for the picture turned a quarter (above). */
 +                KMSDRM_QuarterCursorPlace(dispdata, (KMSDRM_CursorData *)mouse->cur_cursor->driverdata, &x, &y);
 +            } else {
 +                if (KMSDRM_CursorTurned() && mouse->cur_cursor->driverdata) {
@@ -246,13 +231,12 @@ copied here: the turn is 0008's own draw with its coordinates turned.
              ret = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc->crtc_id, x, y);
  
              if (ret) {
-@@ -490,7 +521,12 @@
+@@ -490,7 +514,11 @@
              return;
          }
  
 -        if (KMSDRM_CursorTurned() && mouse->cur_cursor->driverdata) {
 +        if (dispdata->turn && mouse->cur_cursor->driverdata) {
-+            /* PaperPlane: the place for the picture turned a quarter (above). */
 +            int x = mouse->x, y = mouse->y;
 +            KMSDRM_QuarterCursorPlace(dispdata, (KMSDRM_CursorData *)mouse->cur_cursor->driverdata, &x, &y);
 +            ret = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc->crtc_id, x, y);
@@ -266,16 +250,15 @@ copied here: the turn is 0008's own draw with its coordinates turned.
      EGLContext context;
      EGLSurface surface;
      GLuint program;
-+    GLint filter; /* the program's buffer's sampling: nearest for a turn at one texel a pixel, else linear */
++    GLint filter;
      struct
      {
          struct gbm_bo *bo;
-@@ -315,6 +316,15 @@
+@@ -315,6 +316,14 @@
      "varying highp vec2 t;\n"
      "void main() { t = vec2(0.5) + vec2(f.x * p.x, -f.y * p.y) * 0.5; gl_Position = vec4(p, 0.0, 1.0); }\n";
  
-+/* PaperPlane: the same on a panel mounted a quarter turn (SDL_kmsdrmturn.h KMSDRM_TurnAxes): t's axes
-+   are the quad's turned, a and b. */
++/* PaperPlane: the quarter turn, axes from KMSDRM_TurnAxes */
 +static const char turn_vertex[] =
 +    "attribute vec2 p;\n"
 +    "uniform vec2 a;\n"
@@ -286,7 +269,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
  /* The frame log (SDL_KMSDRM_STATS=1, a hint or the environment; PaperPlane's menu sets it for a
     port on a test boot only): every 600 frames and at the end a line on stderr, "PP_SDL frames",
     with the time between swaps (avg, max), how long the scaling took on the CPU (make current, draw,
-@@ -439,7 +449,7 @@
+@@ -439,7 +448,7 @@
  }
  
  /* With sc->context current on its surface: the program and the GL entry points. */
@@ -295,7 +278,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
  {
      GLuint (GL_APIENTRYP CreateShader)(GLenum) = SDL_GL_GetProcAddress("glCreateShader");
      void (GL_APIENTRYP ShaderSource)(GLuint, GLsizei, const GLchar *const *, const GLint *) = SDL_GL_GetProcAddress("glShaderSource");
-@@ -476,7 +486,7 @@
+@@ -476,7 +485,7 @@
          return SDL_FALSE;
      }
      vs = CreateShader(GL_VERTEX_SHADER);
@@ -304,7 +287,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
      ShaderSource(vs, 1, &src, NULL);
      CompileShader(vs);
      fs = CreateShader(GL_FRAGMENT_SHADER);
-@@ -494,7 +504,14 @@
+@@ -494,7 +503,14 @@
      }
      UseProgram(sc->program);
      Uniform1i(GetUniformLocation(sc->program, "s"), 0);
@@ -320,18 +303,17 @@ copied here: the turn is 0008's own draw with its coordinates turned.
      VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, rot180_quad);
      EnableVertexAttribArray(0);
      sc->ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-@@ -542,7 +559,9 @@
+@@ -542,7 +558,8 @@
      EGLDisplay display = _this->egl_data->egl_display;
      static const EGLint attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
      const char *hint = SDL_GetHint("SDL_KMSDRM_ROTATION");
 -    SDL_bool turned = (hint && SDL_strcmp(hint, "180") == 0) ? SDL_TRUE : SDL_FALSE;
-+    /* PaperPlane: a quarter turn (dispdata->turn) is the panel's mounting; SDL_KMSDRM_ROTATION=180 does
-+       not add to it. */
++    /* PaperPlane: SDL_KMSDRM_ROTATION=180 is ignored on a quarter-turned panel */
 +    SDL_bool turned = (!dispdata->turn && hint && SDL_strcmp(hint, "180") == 0) ? SDL_TRUE : SDL_FALSE;
      KMSDRM_Scale *sc = (KMSDRM_Scale *)SDL_calloc(1, sizeof(*sc));
      EGLenum api = _this->egl_data->eglQueryAPI();
      const char *why = NULL;
-@@ -583,7 +602,9 @@
+@@ -583,7 +600,9 @@
          why = "no GLES 2 context";
          goto fail;
      }
@@ -342,7 +324,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
          why = "no GL program";
          goto fail;
      }
-@@ -592,6 +613,11 @@
+@@ -592,6 +611,11 @@
          fprintf(stderr, "PP_SDL scale from=%dx%d to=%dx%d at=%d,%d mode=%dx%d@%u turned=%d\n", dispdata->mode.hdisplay,
                  dispdata->mode.vdisplay, dispdata->scale_w, dispdata->scale_h, dispdata->scale_x, dispdata->scale_y,
                  dispdata->scan_mode.hdisplay, dispdata->scan_mode.vdisplay, (unsigned)dispdata->scan_mode.vrefresh, turned);
@@ -354,7 +336,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
      }
      return SDL_TRUE;
  
-@@ -639,8 +665,8 @@
+@@ -639,8 +663,8 @@
      }
      sc->BindTexture(GL_TEXTURE_2D, sc->image[k].texture);
      sc->ImageTargetTexture2D(GL_TEXTURE_2D, sc->image[k].image);
@@ -365,12 +347,12 @@ copied here: the turn is 0008's own draw with its coordinates turned.
      sc->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
      sc->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
      sc->image[k].bo = bo;
-@@ -685,7 +711,11 @@
+@@ -685,7 +709,11 @@
          }
          sc->Clear(GL_COLOR_BUFFER_BIT);
          sc->BindTexture(GL_TEXTURE_2D, texture);
 -        sc->Viewport(dispdata->scale_x, dispdata->scale_y, dispdata->scale_w, dispdata->scale_h);
-+        if (dispdata->turn) { /* PaperPlane: turned (SDL_kmsdrmturn.h) */
++        if (dispdata->turn) { /* PaperPlane */
 +            sc->Viewport(dispdata->turn_view[0], dispdata->turn_view[1], dispdata->turn_view[2], dispdata->turn_view[3]);
 +        } else {
 +            sc->Viewport(dispdata->scale_x, dispdata->scale_y, dispdata->scale_w, dispdata->scale_h);
@@ -378,16 +360,41 @@ copied here: the turn is 0008's own draw with its coordinates turned.
          sc->DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
          if (sample) {
              sc->Finish();
+@@ -697,6 +725,9 @@
+     if (!swapped) {
+         KMSDRM_gbm_surface_release_buffer(windata->gs, bo);
+         SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: scaling: %s", texture ? "eglSwapBuffers failed" : "no EGL image");
++        if (!texture && dispdata->turn) {
++            SDL_Delay(10); /* PaperPlane: don't spin when there's nothing to show, as SDL does while VT-switched */
++        }
+         return NULL;
+     }
+     if (sc->held) {
+@@ -826,7 +857,16 @@
+ 
+         if (ret) {
+             if (windata->crtc_waits++ == 0) {
+-                SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "Could not set videomode on CRTC (%d), waiting for DRM master.", ret);
++                if (dispdata->turn && windata->scale < 0 &&
++                    (dispdata->scan_mode.hdisplay != dispdata->mode.hdisplay ||
++                     dispdata->scan_mode.vdisplay != dispdata->mode.vdisplay)) {
++                    /* PaperPlane: the turn was given up and the panel has no mode of the program's size */
++                    SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Could not set videomode on CRTC (%d): the turned panel's %dx%d mode does not take the %dx%d picture, nothing shown.",
++                                 ret, dispdata->scan_mode.hdisplay, dispdata->scan_mode.vdisplay, dispdata->mode.hdisplay,
++                                 dispdata->mode.vdisplay);
++                } else {
++                    SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "Could not set videomode on CRTC (%d), waiting for DRM master.", ret);
++                }
+             }
+             SDL_Delay(10);
+             return 0;
 --- a/src/video/kmsdrm/SDL_kmsdrmvideo.c
 +++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c
-@@ -722,6 +722,44 @@
+@@ -722,6 +722,41 @@
      return SDL_FALSE;
  }
  
-+/* PaperPlane: the turn of a panel mounted a quarter turn (SDL_kmsdrmturn.h): for a portrait mode,
-+   the connector's "panel orientation" property (Linux drm_connector.c; an immutable enum, read with
-+   no master); 0 for a landscape or square mode, which reads nothing, and when the property is not
-+   there or cannot be read. */
++/* PaperPlane: only a portrait mode reads "panel orientation"; it is immutable, so no master is needed. */
 +static int KMSDRM_PanelTurn(int fd, const drmModeConnector *connector, const drmModeModeInfo *mode)
 +{
 +    drmModeObjectPropertiesPtr props;
@@ -425,15 +432,13 @@ copied here: the turn is 0008's own draw with its coordinates turned.
  /* Gets a DRM connector, builds an SDL_Display with it, and adds it to the
     list of SDL Displays in _this->displays[]  */
  static void KMSDRM_AddDisplay(_THIS, drmModeConnector *connector, drmModeRes *resources)
-@@ -885,14 +923,25 @@
+@@ -885,14 +920,23 @@
         it for a port while its picture is on a TV): the display is W x H for programs and every
         frame is scaled to the mode the CRTC runs, the aspect ratio kept (SDL_kmsdrmopengles.c).
         W x H keeps the connector's timing otherwise (its refresh rate). Nothing changes without
 -       the hint, with a malformed one, or when the CRTC's mode is already W x H. */
 +       the hint, with a malformed one, or when the CRTC's mode is already W x H.
-+       A panel mounted a quarter turn (KMSDRM_PanelTurn: a portrait mode only) is scaled the same
-+       way from the screen programs see, the mode's sides swapped (W x H unless the hint gives
-+       another size), and every frame is drawn turned (turn_view). */
++       A quarter-turned panel goes through the same path, from the mode with its sides swapped. */
      {
          const char *hint = SDL_GetHint("SDL_KMSDRM_SCALE_FROM");
 +        const int turn = KMSDRM_PanelTurn(viddata->drm_fd, connector, &dispdata->mode);
@@ -455,7 +460,7 @@ copied here: the turn is 0008's own draw with its coordinates turned.
              dispdata->scan_mode = dispdata->mode;
              if (mw * h >= mh * w) { /* bars left and right */
                  dispdata->scale_h = mh;
-@@ -903,6 +952,10 @@
+@@ -903,6 +947,10 @@
              }
              dispdata->scale_x = (mw - dispdata->scale_w) / 2;
              dispdata->scale_y = (mh - dispdata->scale_h) / 2;
@@ -476,16 +481,13 @@ copied here: the turn is 0008's own draw with its coordinates turned.
  
  #ifndef DRM_FORMAT_MOD_INVALID
  #define DRM_FORMAT_MOD_INVALID 0x00ffffffffffffffULL
-@@ -128,6 +129,14 @@
+@@ -128,6 +129,11 @@
      SDL_bool scaled;
      drmModeModeInfo scan_mode;
      int scale_x, scale_y, scale_w, scale_h;
 +
-+    /* PaperPlane: a panel mounted a quarter turn (SDL_kmsdrmturn.h; KMSDRM_AddDisplay): turn is 90
-+       or 270 when the CRTC's mode is portrait and the connector's "panel orientation" says so, else
-+       0. Turned, the display is scaled (above) from the screen programs see, the mode's sides
-+       swapped, scale_x, scale_y, scale_w x scale_h are on that screen, and turn_view is the
-+       viewport on scan_mode that shows them turned. */
++    /* PaperPlane: 90 or 270 for a quarter-turned panel. scale_* are then on the swapped screen and
++       turn_view is the matching viewport on scan_mode. */
 +    int turn;
 +    int turn_view[4];
  } SDL_DisplayData;

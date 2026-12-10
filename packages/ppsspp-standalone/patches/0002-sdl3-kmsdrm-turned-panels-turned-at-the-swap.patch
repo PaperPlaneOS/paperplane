@@ -43,45 +43,41 @@ at 90, as the kernel's console, PaperPlane's menu and RetroArch turn.
 
 How: the drm modes stay the connector's (the CRTC's), and programs see each
 with its sides swapped: the display's modes, the window's size and resize
-events. The window's GBM and EGL surfaces (gs, egl_surface) are the CRTC's
-mode's and only SDL's turn draws into them; the program draws into a surface
-of its own at the screen's size (screen_gs, screen_surface), which its
-context is made current on (KMSDRM_GLES_CreateContext and MakeCurrent). At
-each swap that surface is swapped, its front buffer becomes a texture (an EGL
-image of the GBM buffer itself, EGL_NATIVE_PIXMAP_KHR, as SDL2's 0008: no
-copy), and SDL's own GLES 2 context draws it once, turned, onto the CRTC's
-surface, nearest at one texel a pixel; then the swap SDL chose (atomic fenced
-or double-buffered, or legacy) shows that surface with the turn's context
-current, so the fence follows the turn's draw and the wait for the page flip
-goes to the context that draws into the shown buffers. The atomic swaps' plane
-source is the mode's size on a turned display (the window's is the screen's).
-The program's context and GL state are never touched: PPSSPP's own binds of
+events. The display lists only the connector's portrait modes: the turn is
+decided once, from the CRTC's mode, and a landscape or square mode would be
+shown unturned. The window's GBM and EGL surfaces (gs, egl_surface) are the
+CRTC's mode's and only SDL's turn draws into them; the program draws into a
+surface of its own at the screen's size (screen_gs, screen_surface), which its
+context is made current on (KMSDRM_GLES_CreateContext and MakeCurrent). At each
+swap that surface is swapped, its front buffer becomes a texture (an EGL image
+of the GBM buffer itself, EGL_NATIVE_PIXMAP_KHR, as SDL2's 0008: no copy), and
+SDL's own GLES 2 context draws it once, turned, onto the CRTC's surface,
+nearest at one texel a pixel; then the swap SDL chose (atomic fenced or
+double-buffered, or legacy) shows that surface with the turn's context current,
+so the fence follows the turn's draw and the wait for the page flip goes to the
+context that draws into the shown buffers. The atomic swaps' plane source is
+the mode's size on a turned display (the window's is the screen's). The
+program's context and GL state are never touched: PPSSPP's own binds of
 framebuffer 0, its read-backs (its resume and switcher frames, PaperPlane's
 0008) and its alpha clear (0007) all see the upright 640x480 screen. The
 program's buffer is given back one frame later. One textured draw a frame is
 the whole cost. If the turn's context cannot be made it is given up (logged)
-and nothing more is shown. The mouse cursor is not turned (PaperPlane's PPSSPP
-never shows it); Vulkan windows are not turned.
+and nothing more is shown; each swap then, and each frame whose EGL image
+cannot be made, fails after a 10 ms wait, as SDL's swap while switched away to
+another VT, so the program is paced and does not spin. The mouse cursor is not
+turned (PaperPlane's PPSSPP never shows it); Vulkan windows are not turned.
 
 PaperPlane's tests/unit/test_sdl_turn.py checks that this patch's
 SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 
 --- /dev/null
 +++ b/src/video/kmsdrm/SDL_kmsdrmturn.h
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,95 @@
 +/* SPDX-License-Identifier: Zlib */
-+/* PaperPlane: a panel mounted a quarter turn, the geometry of KMSDRM's swap-time turn (no GL, DRM or SDL
-+   calls). The same file is in PaperPlane's SDL2 and SDL3 patches; PaperPlane's tests/unit/test_sdl_turn.py
-+   rasterises the turned draw with it on the host and checks every pixel.
-+
-+   The panel's mode is portrait (the RG28XX's: 480x640) while programs see a landscape screen, its sides
-+   swapped (640x480). The connector's "panel orientation" property (Linux drm_connector.c) says how the panel
-+   is mounted. With the screen W x H (X to the right, Y down) and the panel's memory H x W pixels (memory row 0
-+   scanned out first):
-+     270 ("Left Side Up"):  memory (xm, ym) shows the screen's (X = W-1-ym, Y = xm);
-+     90  ("Right Side Up"): memory (xm, ym) shows the screen's (X = ym,     Y = H-1-xm).
-+   The kernel's console, PaperPlane's menu (its src/core/turn.h) and RetroArch (PaperPlane's patch 0011,
-+   pp_turn.h) turn the same way. */
++/* PaperPlane: geometry for a panel mounted a quarter turn, kept free of GL, DRM and SDL calls so it can be
++   tested on the host. Programs see the W x H screen; the panel's memory is H x W.
++     270 (Left Side Up):  memory (xm, ym) shows screen (W-1-ym, xm)
++     90  (Right Side Up): memory (xm, ym) shows screen (ym, H-1-xm) */
 +#ifndef SDL_kmsdrmturn_h_
 +#define SDL_kmsdrmturn_h_
 +
@@ -94,9 +90,6 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    return *a == *b;
 +}
 +
-+/* The turn of a mode_w x mode_h mode whose connector's "panel orientation" is name (NULL or "" when it has
-+   none): 270 or 90 for a portrait mode mounted a quarter turn, else 0. A landscape or square mode is never
-+   turned. */
 +static inline int KMSDRM_TurnFor(int mode_w, int mode_h, const char *name)
 +{
 +    if (mode_h <= mode_w || !name) {
@@ -111,8 +104,13 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    return 0;
 +}
 +
-+/* The viewport (GL window coordinates: x to the right, y up, on the H x W window) that shows the W x H
-+   screen's rectangle x, y, w, h (y down) turned: view[0..3] = x, y, width, height. */
++/* The turn is decided once from the CRTC's mode, so a landscape mode on a turned display would show sideways. */
++static inline int KMSDRM_TurnModeOffered(int turn, int mode_w, int mode_h)
++{
++    return !turn || mode_h > mode_w;
++}
++
++/* Screen rectangle (y down) to the GL viewport on the turned H x W window (y up). */
 +static inline void KMSDRM_TurnViewport(int turn, int W, int H, int x, int y, int w, int h, int view[4])
 +{
 +    if (turn == 270) {
@@ -126,8 +124,7 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    view[3] = w;
 +}
 +
-+/* The texture coordinates of the turned draw: for the quad's corner p (clip space, -1 to 1 across the
-+   viewport) t = 0.5 + 0.5 * (a . p, b . p), with t.y = 0 the picture's top row (a GBM buffer's first row). */
++/* t = 0.5 + 0.5 * (a.p, b.p) for clip-space corner p; t.y = 0 is the GBM buffer's first row. */
 +static inline void KMSDRM_TurnAxes(int turn, float a[2], float b[2])
 +{
 +    const float s = turn == 270 ? 1.0f : -1.0f;
@@ -137,7 +134,6 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    b[1] = 0.0f;
 +}
 +
-+/* The screen's point (x, y) (W x H) as the panel's memory point. */
 +static inline void KMSDRM_TurnPoint(int turn, int W, int H, int *x, int *y)
 +{
 +    const int X = *x, Y = *y;
@@ -150,8 +146,6 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    }
 +}
 +
-+/* Pixel (i, j) of a w x h image on the screen, as pixel (*xm, *ym) of the same image turned (h x w) in the
-+   panel's memory. */
 +static inline void KMSDRM_TurnImagePixel(int turn, int w, int h, int i, int j, int *xm, int *ym)
 +{
 +    if (turn == 270) {
@@ -163,8 +157,7 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    }
 +}
 +
-+/* The memory place (top left) of a w x h cursor image turned, whose hot spot (hot_x, hot_y) is on the
-+   screen's point (*x, *y): the hot spot lands on that point turned. */
++/* Places the turned cursor image so its hot spot stays on the turned point. */
 +static inline void KMSDRM_TurnCursorPlace(int turn, int W, int H, int w, int h, int hot_x, int hot_y, int *x, int *y)
 +{
 +    int hx, hy;
@@ -185,13 +178,12 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
  
  #define VOID2U64(x) ((uint64_t)(size_t)(x))
  
-@@ -81,7 +82,12 @@
+@@ -81,7 +82,11 @@
         so we manually unload the library whenever we want. */
  }
  
 -SDL_EGL_CreateContext_impl(KMSDRM)
-+/* PaperPlane: the program's context on the program's surface (SDL_kmsdrmvideo.h KMSDRM_ProgramSurface:
-+   its own one on a turned display, else egl_surface as SDL_EGL_CreateContext_impl). */
++/* PaperPlane: as SDL_EGL_CreateContext_impl, on the program's own surface when turned */
 +SDL_GLContext KMSDRM_GLES_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
 +{
 +    return SDL_EGL_CreateContext(_this, KMSDRM_ProgramSurface(window->internal));
@@ -199,29 +191,29 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
  
  bool KMSDRM_GLES_SetSwapInterval(SDL_VideoDevice *_this, int interval)
  {
-@@ -201,6 +207,10 @@
+@@ -201,6 +206,10 @@
      info.fb_id = fb->fb_id;
      info.src_w = window->w;  // !!! FIXME: was windata->src_w in the original atomic patch
      info.src_h = window->h;  // !!! FIXME: was windata->src_h in the original atomic patch
-+    if (dispdata->turn) {  // PaperPlane: the buffer is the CRTC's mode's, not the window's size (turned)
++    if (dispdata->turn) {  // PaperPlane: when turned the buffer has the mode's size, not the window's
 +        info.src_w = dispdata->mode.hdisplay;
 +        info.src_h = dispdata->mode.vdisplay;
 +    }
      info.crtc_w = dispdata->mode.hdisplay;  // !!! FIXME: was windata->output_w in the original atomic patch
      info.crtc_h = dispdata->mode.vdisplay;  // !!! FIXME: was windata->output_h in the original atomic patch
      info.crtc_x = 0;  // !!! FIXME: was windata->output_x in the original atomic patch
-@@ -346,6 +356,10 @@
+@@ -346,6 +355,10 @@
      info.fb_id = fb->fb_id;
      info.src_w = window->w;  // !!! FIXME: was windata->src_w in the original atomic patch
      info.src_h = window->h;  // !!! FIXME: was windata->src_h in the original atomic patch
-+    if (dispdata->turn) {  // PaperPlane: the buffer is the CRTC's mode's, not the window's size (turned)
++    if (dispdata->turn) {  // PaperPlane: when turned the buffer has the mode's size, not the window's
 +        info.src_w = dispdata->mode.hdisplay;
 +        info.src_h = dispdata->mode.vdisplay;
 +    }
      info.crtc_w = dispdata->mode.hdisplay;  // !!! FIXME: was windata->output_w in the original atomic patch
      info.crtc_h = dispdata->mode.vdisplay;  // !!! FIXME: was windata->output_h in the original atomic patch
      info.crtc_x = 0;  // !!! FIXME: was windata->output_x in the original atomic patch
-@@ -503,6 +517,473 @@
+@@ -503,6 +516,461 @@
      return true;
  }
  
@@ -404,21 +396,11 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    return true;
 +}
 +
-+/* PaperPlane: a panel mounted a quarter turn (SDL_DisplayData turn, SDL_kmsdrmturn.h; the RG28XX: a
-+   480x640 mode showing a 640x480 screen). The program draws into its own surface at the screen's size
-+   (screen_surface, KMSDRM_ProgramSurface), with its own context and GL state, never touched here. At
-+   each swap that surface is swapped (nothing is shown from it), its new front buffer becomes a texture
-+   (an EGL image of the GBM buffer itself, EGL_NATIVE_PIXMAP_KHR: Mesa's platform_drm.c takes a gbm_bo,
-+   no copy; one image and texture per buffer, kept), and a GLES 2 context of SDL's own draws it once,
-+   turned, onto the surface of the CRTC's mode (egl_surface, gs), nearest at one texel a pixel; the
-+   swap chosen above (atomic fenced or double-buffered, or legacy) then shows that surface as it
-+   shows any window's, with the turn's context current: the fenced swap's fence follows the turn's
-+   draw, and its wait for the page flip goes to the turn's context, the one that draws into the
-+   buffers it shows. The program's buffer is given back one frame later, after the draw that read it.
-+   One textured draw a frame is the whole cost. If the context, a program or an image cannot be made
-+   the turn is given up (logged once) and nothing more is shown. PaperPlane's SDL2 patch 0009 turns
-+   ports the same way (with its 0008's scaled display); the mouse cursor, on its own plane, is not
-+   turned here (PaperPlane's PPSSPP never shows it). */
++/* PaperPlane: a panel mounted a quarter turn. The program draws into its own surface at the swapped
++   size; each swap imports its front GBM buffer as an EGL image (no copy) and SDL's own GLES 2 context
++   draws it turned onto the CRTC's surface, which the chosen upstream swap then shows. If anything
++   can't be made the turn is given up and nothing is shown, rather than a sideways picture. The cursor
++   isn't turned: PPSSPP never shows it. */
 +#ifndef EGL_NATIVE_PIXMAP_KHR
 +#define EGL_NATIVE_PIXMAP_KHR 0x30B0
 +#endif
@@ -433,7 +415,7 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +        GLuint texture;
 +    } image[KMSDRM_TURN_IMAGES];
 +    int next_image;
-+    struct gbm_bo *held; /* the program's buffer the last draw read: given back at the next */
++    struct gbm_bo *held; /* released only after the next draw, which no longer reads it */
 +    int view[4];
 +    void *(EGLAPIENTRY *CreateImage)(EGLDisplay, EGLContext, EGLenum, EGLClientBuffer, const EGLint *);
 +    EGLBoolean (EGLAPIENTRY *DestroyImage)(EGLDisplay, void *);
@@ -445,8 +427,7 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    PFNGLDRAWARRAYSPROC DrawArrays;
 +} KMSDRM_Turn;
 +
-+/* t's axes are the quad's turned, a and b (SDL_kmsdrmturn.h KMSDRM_TurnAxes); t.y = 0 is the
-+   picture's top row, a GBM buffer's first. */
++/* Axes from KMSDRM_TurnAxes */
 +static const char turn_vertex[] =
 +    "attribute vec2 p;\n"
 +    "uniform vec2 a;\n"
@@ -483,11 +464,10 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +        windata->screen_gs = NULL;
 +    }
 +    if (windata->turn_state > 0) {
-+        windata->turn_state = 0; /* made again with the next surfaces */
++        windata->turn_state = 0;
 +    }
 +}
 +
-+/* With tn->context current on egl_surface: the program and the GL entry points. */
 +static bool KMSDRM_GLES_TurnInitGL(KMSDRM_Turn *tn, int turn)
 +{
 +    ROT180_PROC(PFNGLCREATESHADERPROC, CreateShader);
@@ -549,8 +529,7 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    return true;
 +}
 +
-+/* The turn's context and program, at the first swap of the surfaces. true when on; false given up
-+   (logged). The program's context is current again either way. */
++/* Leaves the program's context current either way. */
 +static bool KMSDRM_GLES_TurnInit(SDL_VideoDevice *_this, SDL_WindowData *windata, SDL_DisplayData *dispdata)
 +{
 +    EGLDisplay display = _this->egl_data->egl_display;
@@ -572,7 +551,6 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +        why = "no EGL images";
 +        goto fail;
 +    }
-+    /* the whole W x H screen, turned onto the CRTC's mode (H x W) */
 +    KMSDRM_TurnViewport(dispdata->turn, dispdata->mode.vdisplay, dispdata->mode.hdisplay, 0, 0, dispdata->mode.vdisplay,
 +                        dispdata->mode.hdisplay, tn->view);
 +    _this->egl_data->eglBindAPI(EGL_OPENGL_ES_API);
@@ -605,7 +583,6 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    return false;
 +}
 +
-+/* The program's buffer's image and texture, made the first time it is seen. 0 when it cannot be. */
 +static GLuint KMSDRM_GLES_TurnTexture(SDL_VideoDevice *_this, KMSDRM_Turn *tn, struct gbm_bo *bo)
 +{
 +    int i, k;
@@ -616,7 +593,7 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    }
 +    k = tn->next_image;
 +    tn->next_image = (k + 1) % KMSDRM_TURN_IMAGES;
-+    if (tn->image[k].image) { /* more buffers than places: the oldest goes (not seen with Mesa's GBM) */
++    if (tn->image[k].image) { /* more buffers than slots: drop the oldest */
 +        tn->DestroyImage(_this->egl_data->egl_display, tn->image[k].image);
 +        tn->image[k].image = NULL;
 +        tn->image[k].bo = NULL;
@@ -639,8 +616,7 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    return tn->image[k].texture;
 +}
 +
-+/* One frame on a turned display (above): the program's frame swapped and drawn turned, then shown by
-+   the chosen swap with the turn's context current; the program's context current again after it. */
++/* The upstream swap runs with the turn's context current, so its fence and flip wait follow the turn's draw. */
 +static bool KMSDRM_GLES_TurnSwap(SDL_VideoDevice *_this, SDL_Window *window, SDL_WindowData *windata,
 +                                 SDL_DisplayData *dispdata)
 +{
@@ -650,8 +626,7 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    GLuint texture;
 +    bool swapped;
 +
-+    /* Surfaces made again first (the swaps below would do it with the turn's context current); the
-+       program's frame drawn into the old ones is not shown, as with any swap that makes them again. */
++    /* Remake dirty surfaces here; the swaps below would do it with the wrong context current. */
 +    if (windata->egl_surface_dirty && !KMSDRM_CreateSurfaces(_this, window)) {
 +        return false;
 +    }
@@ -659,6 +634,7 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +        return windata->swap_window(_this, window); /* switched away to another VT: as that swap does */
 +    }
 +    if (!windata->turn_state && !KMSDRM_GLES_TurnInit(_this, windata, dispdata)) {
++        SDL_Delay(10); /* don't spin when there's nothing to show, as SDL does while VT-switched */
 +        return SDL_SetError("KMSDRM: the panel's turn could not start");
 +    }
 +    tn = (KMSDRM_Turn *)windata->turn_data;
@@ -683,7 +659,11 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    SDL_EGL_MakeCurrent(_this, windata->screen_surface, SDL_GL_GetCurrentContext());
 +    if (!swapped) {
 +        KMSDRM_gbm_surface_release_buffer(windata->screen_gs, bo);
-+        return texture ? false : SDL_SetError("KMSDRM: the panel's turn: no EGL image");
++        if (texture) {
++            return false;
++        }
++        SDL_Delay(10); /* don't spin when there's nothing to show, as SDL does while VT-switched */
++        return SDL_SetError("KMSDRM: the panel's turn: no EGL image");
 +    }
 +    if (tn->held) {
 +        KMSDRM_gbm_surface_release_buffer(windata->screen_gs, tn->held);
@@ -695,7 +675,7 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
  bool KMSDRM_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window * window)
  {
      SDL_WindowData *windata = (SDL_WindowData *) window->internal;
-@@ -520,9 +1001,33 @@
+@@ -520,9 +988,36 @@
              windata->swap_window = KMSDRM_GLES_SwapWindowLegacy;
          }
      }
@@ -704,9 +684,12 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +        /* PaperPlane: the picture turned 180 degrees when asked (above), at the
 +           display mode's size, which is the surface's. */
 +        SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
-+        if (dispdata->turn) { /* PaperPlane: a panel mounted a quarter turn (above) */
-+            return windata->turn_state >= 0 ? KMSDRM_GLES_TurnSwap(_this, window, windata, dispdata)
-+                                            : SDL_SetError("KMSDRM: the panel's turn was given up");
++        if (dispdata->turn) { /* PaperPlane */
++            if (windata->turn_state >= 0) {
++                return KMSDRM_GLES_TurnSwap(_this, window, windata, dispdata);
++            }
++            SDL_Delay(10); /* don't spin when there's nothing to show, as SDL does while VT-switched */
++            return SDL_SetError("KMSDRM: the panel's turn was given up");
 +        }
 +        bool turned = !windata->egl_surface_dirty &&
 +                      KMSDRM_GLES_Rot180Draw(_this, windata, dispdata->mode.hdisplay, dispdata->mode.vdisplay);
@@ -724,7 +707,7 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
  }
  
 -SDL_EGL_MakeCurrent_impl(KMSDRM)
-+/* PaperPlane: as SDL_EGL_MakeCurrent_impl, on the program's surface (above). */
++/* PaperPlane: as SDL_EGL_MakeCurrent_impl, on the program's own surface when turned */
 +bool KMSDRM_GLES_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLContext context)
 +{
 +    return SDL_EGL_MakeCurrent(_this, window ? KMSDRM_ProgramSurface(window->internal) : EGL_NO_SURFACE, context);
@@ -733,29 +716,24 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
  #endif // SDL_VIDEO_DRIVER_KMSDRM
 --- a/src/video/kmsdrm/SDL_kmsdrmopengles.h
 +++ b/src/video/kmsdrm/SDL_kmsdrmopengles.h
-@@ -38,5 +38,10 @@
+@@ -38,5 +38,9 @@
  extern SDL_GLContext KMSDRM_GLES_CreateContext(SDL_VideoDevice *_this, SDL_Window *window);
  extern bool KMSDRM_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window);
  extern bool KMSDRM_GLES_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLContext context);
 +/* PaperPlane: frees the 180-degree turn's context, if any (SDL_kmsdrmopengles.c). */
 +extern void KMSDRM_GLES_Rot180Destroy(SDL_VideoDevice *_this, SDL_WindowData *windata);
-+/* PaperPlane: frees a quarter turn's context and objects and the program's own surface, if any
-+   (SDL_kmsdrmopengles.c); with no context current, before gs is destroyed. */
++/* PaperPlane: call with no context current, before gs is destroyed. */
 +extern void KMSDRM_GLES_TurnDestroy(SDL_VideoDevice *_this, SDL_WindowData *windata);
  
  #endif // SDL_kmsdrmopengles_h_
 --- a/src/video/kmsdrm/SDL_kmsdrmvideo.c
 +++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c
-@@ -1102,6 +1102,44 @@
+@@ -1102,6 +1102,40 @@
      return orientation;
  }
  
-+/* PaperPlane: the turn of a panel mounted a quarter turn (SDL_kmsdrmturn.h): for a portrait mode,
-+   the connector's "panel orientation" property (Linux drm_connector.c; an immutable enum, read with
-+   no master), the value's name; 0 for a landscape or square mode, which reads nothing, and when the
-+   property is not there or cannot be read. (KMSDRM_CrtcGetOrientation above, for the display's
-+   property, reads the connector property of the CRTC's id and the first name of the enum, never
-+   the value: not used for this.) */
++/* PaperPlane: only a portrait mode reads "panel orientation". KMSDRM_CrtcGetOrientation can't be used:
++   it looks the property up by the CRTC's id and returns the enum's first name, not the value's. */
 +static int KMSDRM_PanelTurn(int fd, const drmModeConnector *conn, const drmModeModeInfo *mode)
 +{
 +    drmModeObjectPropertiesPtr props;
@@ -791,47 +769,47 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
  /* Gets a DRM connector, builds an SDL_Display with it, and adds it to the
     list of SDL Displays in _this->displays[]  */
  static void KMSDRM_AddDisplay(SDL_VideoDevice *_this, drmModeConnector *conn, drmModeRes *resources)
-@@ -1268,6 +1306,9 @@
+@@ -1268,6 +1302,9 @@
          goto cleanup;
      }
  
-+    // PaperPlane: a panel mounted a quarter turn (SDL_DisplayData turn).
++    // PaperPlane
 +    dispdata->turn = KMSDRM_PanelTurn(viddata->drm_fd, conn, &dispdata->mode);
 +
      // Store the connector and crtc for this display.
      dispdata->connector.connector = conn;
      dispdata->crtc.crtc = crtc;
-@@ -1329,8 +1370,9 @@
+@@ -1329,8 +1366,9 @@
      modedata->mode_index = mode_index;
  
      display.internal = dispdata;
 -    display.desktop_mode.w = dispdata->mode.hdisplay;
 -    display.desktop_mode.h = dispdata->mode.vdisplay;
-+    // PaperPlane: on a turned display, the mode with its sides swapped (SDL_DisplayData turn).
++    // PaperPlane: sides swapped when turned
 +    display.desktop_mode.w = dispdata->turn ? dispdata->mode.vdisplay : dispdata->mode.hdisplay;
 +    display.desktop_mode.h = dispdata->turn ? dispdata->mode.hdisplay : dispdata->mode.vdisplay;
      CalculateRefreshRate(&dispdata->mode, &display.desktop_mode.refresh_rate_numerator, &display.desktop_mode.refresh_rate_denominator);
      display.desktop_mode.format = SDL_PIXELFORMAT_ARGB8888;
      display.desktop_mode.internal = modedata;
-@@ -1721,6 +1763,12 @@
+@@ -1721,6 +1759,12 @@
  
      SDL_EGL_MakeCurrent(_this, EGL_NO_SURFACE, EGL_NO_CONTEXT);
  
 +    /* PaperPlane: the 180-degree turn's context goes with the surface (made
 +       again at the next swap). */
 +    KMSDRM_GLES_Rot180Destroy(_this, windata);
-+    /* PaperPlane: and a quarter turn's, with the program's own surface. */
++    /* PaperPlane: and the quarter turn's, with the program's own surface. */
 +    KMSDRM_GLES_TurnDestroy(_this, windata);
 +
      if (windata->egl_surface != EGL_NO_SURFACE) {
          SDL_EGL_DestroySurface(_this, windata->egl_surface);
          windata->egl_surface = EGL_NO_SURFACE;
-@@ -1770,7 +1818,46 @@
+@@ -1770,7 +1814,43 @@
         or SetWindowFullscreen, send a fake event for now since the actual
         recreation is deferred */
      KMSDRM_GetModeToSet(window, &mode);
 -    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, mode.hdisplay, mode.vdisplay);
-+    // PaperPlane: on a turned display, the mode with its sides swapped (SDL_DisplayData turn).
++    // PaperPlane: sides swapped when turned
 +    if (SDL_GetDisplayDriverDataForWindow(window)->turn) {
 +        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, mode.vdisplay, mode.hdisplay);
 +    } else {
@@ -839,11 +817,8 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    }
 +}
 +
-+/* PaperPlane: the surfaces of a window on a turned display (SDL_DisplayData turn), gs at the CRTC's
-+   mode made: the program's own surface (screen_gs, screen_surface), the mode with its sides swapped,
-+   with SDL's surface attributes, and the surface on gs, returned, with none of them (an sRGB surface
-+   would encode the picture a second time), which only SDL's turn draws into (SDL_kmsdrmopengles.c).
-+   EGL_NO_SURFACE when one cannot be made (nothing of them is left). */
++/* PaperPlane: the CRTC's surface gets none of SDL's attributes: an sRGB surface would encode the picture
++   a second time. */
 +static EGLSurface KMSDRM_TurnSurfaces(SDL_VideoDevice *_this, SDL_Window *window, uint32_t fmt, uint32_t flags)
 +{
 +    SDL_VideoData *viddata = _this->internal;
@@ -874,18 +849,18 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
  }
  
  /* This determines the size of the fb, which comes from the GBM surface
-@@ -1858,7 +1945,9 @@
+@@ -1858,7 +1938,9 @@
             but we need an EGL surface NOW, or GL won't be able to render into any surface
             and we won't see the first frame. */
          SDL_EGL_SetRequiredVisualId(_this, surface_fmt);
 -        windata->egl_surface = SDL_EGL_CreateSurface(_this, window, (NativeWindowType)windata->gs);
-+        /* PaperPlane: on a turned display, the program's own surface too (KMSDRM_TurnSurfaces). */
++        /* PaperPlane */
 +        windata->egl_surface = dispdata->turn ? KMSDRM_TurnSurfaces(_this, window, surface_fmt, surface_flags)
 +                                              : SDL_EGL_CreateSurface(_this, window, (NativeWindowType)windata->gs);
          if (windata->egl_surface == EGL_NO_SURFACE) {
              SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: SDL_EGL_CreateSurface(GBM_FORMAT_%s) failed: %s", gbm_formats[i].name, SDL_GetError());
              KMSDRM_gbm_surface_destroy(windata->gs);
-@@ -1869,7 +1958,7 @@
+@@ -1869,7 +1951,7 @@
          /* Current context passing to EGL is now done here. If something fails,
             go back to delayed SDL_EGL_MakeCurrent() call in SwapWindow. */
          egl_context = (EGLContext)SDL_GL_GetCurrentContext();
@@ -894,12 +869,12 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
          if (!result) {
              SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: SDL_EGL_MakeCurrent with GBM_FORMAT_%s failed: %s", gbm_formats[i].name, SDL_GetError());
          }
-@@ -1883,7 +1972,12 @@
+@@ -1883,7 +1965,12 @@
  
          result = true;
  
 -        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, dispdata->mode.hdisplay, dispdata->mode.vdisplay);
-+        // PaperPlane: on a turned display, the mode with its sides swapped (SDL_DisplayData turn).
++        // PaperPlane: sides swapped when turned
 +        if (dispdata->turn) {
 +            SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, dispdata->mode.vdisplay, dispdata->mode.hdisplay);
 +        } else {
@@ -908,13 +883,27 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
  
          break;
      }
-@@ -2001,8 +2095,9 @@
+@@ -1994,15 +2081,22 @@
+     int i;
+ 
+     for (i = 0; i < conn->count_modes; i++) {
+-        SDL_DisplayModeData *modedata = SDL_calloc(1, sizeof(SDL_DisplayModeData));
++        SDL_DisplayModeData *modedata;
++
++        // PaperPlane: a turned display offers only portrait modes, sides swapped below.
++        if (!KMSDRM_TurnModeOffered(dispdata->turn, conn->modes[i].hdisplay, conn->modes[i].vdisplay)) {
++            continue;
++        }
++        modedata = SDL_calloc(1, sizeof(SDL_DisplayModeData));
+ 
+         if (modedata) {
+             modedata->mode_index = i;
          }
  
          SDL_zero(mode);
 -        mode.w = conn->modes[i].hdisplay;
 -        mode.h = conn->modes[i].vdisplay;
-+        // PaperPlane: on a turned display, each with its sides swapped (SDL_DisplayData turn).
++        // PaperPlane: sides swapped when turned
 +        mode.w = dispdata->turn ? conn->modes[i].vdisplay : conn->modes[i].hdisplay;
 +        mode.h = dispdata->turn ? conn->modes[i].hdisplay : conn->modes[i].vdisplay;
          CalculateRefreshRate(&conn->modes[i], &mode.refresh_rate_numerator, &mode.refresh_rate_denominator);
@@ -930,21 +919,18 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
  
  #ifndef DRM_FORMAT_MOD_INVALID
  #define DRM_FORMAT_MOD_INVALID 0x00ffffffffffffffULL
-@@ -156,6 +157,13 @@
+@@ -156,6 +157,10 @@
      EGLSyncKHR gpu_fence;
  
      bool default_cursor_init;
 +
-+    /* PaperPlane: a panel mounted a quarter turn (SDL_kmsdrmturn.h; KMSDRM_AddDisplay): 90 or 270
-+       when the CRTC's mode is portrait and the connector's "panel orientation" says so, else 0.
-+       Turned, the drm modes here stay the connector's (the CRTC's), and programs see each of them
-+       with its sides swapped: the display's modes, the window's size and its surface
-+       (SDL_WindowData screen_gs). */
++    /* PaperPlane: 90 or 270 for a quarter-turned panel. The drm modes stay the connector's; programs
++       see them with their sides swapped. */
 +    int turn;
  };
  
  struct SDL_WindowData
-@@ -179,8 +187,25 @@
+@@ -179,8 +184,22 @@
  
      /* This dictates what approach we'll use for SwapBuffers. */
      bool (*swap_window)(SDL_VideoDevice *_this, SDL_Window *window);
@@ -953,17 +939,14 @@ SDL_kmsdrmturn.h is SDL2's 0009's, and rasterises the turned draw with it.
 +    int rot180;
 +    void *rot180_data;
 +
-+    /* PaperPlane: on a turned display (SDL_DisplayData turn) gs and egl_surface are the CRTC's mode's,
-+       drawn by SDL's turn alone, and the program draws into its own surface at the screen's size,
-+       screen_gs and screen_surface (KMSDRM_ProgramSurface; SDL_kmsdrmopengles.c). turn_state: 0 not
-+       started, 1 on, -1 given up; turn_data its context and objects. */
++    /* PaperPlane: when turned, gs/egl_surface are the CRTC's and only SDL's turn draws there; the program
++       gets screen_gs/screen_surface. turn_state: 0 not started, 1 on, -1 given up. */
 +    struct gbm_surface *screen_gs;
 +    EGLSurface screen_surface;
 +    int turn_state;
 +    void *turn_data;
  };
  
-+/* PaperPlane: the surface the program draws into (SDL_WindowData screen_surface). */
 +#define KMSDRM_ProgramSurface(windata) \
 +    ((windata)->screen_surface != EGL_NO_SURFACE ? (windata)->screen_surface : (windata)->egl_surface)
 +
