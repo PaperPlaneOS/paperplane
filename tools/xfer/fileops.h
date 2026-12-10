@@ -1,4 +1,5 @@
-/* PaperPlane: file operations on GAMES, and the rules for its paths. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane: file operations on GAMES, and the rules for its paths.
  *
  * Shared by the menu's Files screen and PaperPlane's file transfer server (ppxferd). PaperPlane owns this file; the
  * menu keeps a byte-identical copy (its src/features/fileops.pin), and a test on each side fails if they drift.

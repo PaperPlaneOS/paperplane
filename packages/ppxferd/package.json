@@ -3,7 +3,7 @@
   "format": 1,
   "name": "ppxferd",
   "version": "1",
-  "licence": "GPL-2.0-only",
+  "licence": "GPL-3.0-or-later",
   "build": {
     "sdk": "musl",
     "script": "packages/ppxferd/build.sh",

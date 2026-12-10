@@ -7,12 +7,15 @@
    "section": "PaperPlane",
    "name": "PaperPlane",
    "version": null,
-   "licence": "GPL-2.0-only",
+   "licence": "GPL-3.0-or-later; /usr/sbin/ppbootctl GPL-2.0-only",
    "url": "https://github.com/PaperPlaneOS/paperplane",
    "where": "the system's own programs and scripts",
    "texts": [
     {
      "repo": "LICENSE"
+    },
+    {
+     "repo": "LICENSES/GPL-2.0-only.txt"
     }
    ]
   },

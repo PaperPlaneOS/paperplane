@@ -1,5 +1,5 @@
-/* PaperPlane: file operations on GAMES (fileops.h). Written for PaperPlane. GPL-2.0-only, see
- * LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane: file operations on GAMES (fileops.h). Written for PaperPlane. */
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>

@@ -3,7 +3,7 @@
   "format": 1,
   "name": "dropbear",
   "version": "2025.89",
-  "licence": "MIT (LICENSE), with parts under other permissive terms listed there (LibTomCrypt, LibTomMath, parts of OpenSSH and PuTTY; THIRD_PARTY.md); localoptions.h GPL-2.0-only (PaperPlane's)",
+  "licence": "MIT (LICENSE), with parts under other permissive terms listed there (LibTomCrypt, LibTomMath, parts of OpenSSH and PuTTY; THIRD_PARTY.md); localoptions.h MIT (PaperPlane's, under Dropbear's licence)",
   "source": {
     "name": "dropbear",
     "version": "2025.89",

@@ -3,7 +3,7 @@
   "format": 1,
   "name": "wpa-supplicant",
   "version": "2.12",
-  "licence": "BSD-3-Clause (wpa_supplicant's COPYING); libnl LGPL-2.1 (linked in statically); wpa_supplicant.config GPL-2.0-only (PaperPlane's)",
+  "licence": "BSD-3-Clause (wpa_supplicant's COPYING); libnl LGPL-2.1 (linked in statically); wpa_supplicant.config BSD-3-Clause (PaperPlane's, under wpa_supplicant's licence)",
   "sources": [
     {
       "name": "wpa_supplicant",

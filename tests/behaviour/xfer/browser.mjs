@@ -1,5 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The page in a real browser (tests/behaviour/test_xfer.py class Browser): headless Chrome driven over its
-// DevTools protocol, through tests/behaviour/xfer/host_proxy.py. GPL-2.0-only, see LICENSE.
+// DevTools protocol, through tests/behaviour/xfer/host_proxy.py.
 //   node browser.mjs PORT USER PASS DIR    (CHROME: the browser's path)
 // ONE_MB: one.gba's size in MiB (3). TOKEN: open the QR code's address (/?k=TOKEN) first, as a
 // phone that scanned it: no password is ever asked for, and the token leaves the address bar.

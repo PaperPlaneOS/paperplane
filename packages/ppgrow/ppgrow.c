@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* ppgrow: makes the GAMES partition on the first boot (system/lib/paperplane/gamessetup.sh).
- * PaperPlane, GPL-2.0-only (see LICENSE). Written here; no code taken from elsewhere.
+ * Written here; no code taken from elsewhere.
  *
  * The image has BOOT (p1), SYSTEM-A (p2) and SYSTEM-B (p4, an MBR entry whose sectors the image
  * does not write). The first boot adds p3 after SYSTEM-B, to the end of the card, and formats it

@@ -1,5 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """A PUT of N MiB to ppxferd with Digest, as fast as the socket takes it or at a set rate, for
-host measurements. GPL-2.0-only, see LICENSE. Standard library only.
+host measurements. Standard library only.
 
     python3 -I bench_put.py IP USER PASS MIB [KIB_PER_S]
 

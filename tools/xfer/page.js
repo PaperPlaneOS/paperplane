@@ -1,4 +1,5 @@
-/* PaperPlane file transfer page (ppxferd). GPL-2.0-only, see LICENSE.
+// SPDX-License-Identifier: GPL-3.0-or-later
+/* PaperPlane file transfer page (ppxferd).
  * Lists a folder (GET <folder>/?pp=ls), and uploads (PUT), makes folders (MKCOL), renames
  * (MOVE), deletes (DELETE) through the same WebDAV the server offers. One upload at a time. */
 "use strict";

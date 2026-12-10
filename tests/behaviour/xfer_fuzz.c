@@ -1,4 +1,5 @@
-/* A bounded fuzz run of ppxferd's request handling (tests/behaviour/test_xfer.py, class Fuzz). GPL-2.0-only.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* A bounded fuzz run of ppxferd's request handling (tests/behaviour/test_xfer.py, class Fuzz).
  *
  *   xfer_fuzz ROOT SECONDS SEED
  *

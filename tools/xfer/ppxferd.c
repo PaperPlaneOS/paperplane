@@ -1,4 +1,5 @@
-/* ppxferd: the Wi-Fi file transfer server. PaperPlane, GPL-2.0-only (see LICENSE). Written here; no code taken
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* ppxferd: the Wi-Fi file transfer server. Written here; no code taken
  * from elsewhere.
  *
  *   ppxferd --root DIR --bind IPV4 [--port N] --user NAME --pass-file FILE --status FILE

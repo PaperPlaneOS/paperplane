@@ -321,9 +321,17 @@ class Committed(unittest.TestCase):
                     self.fail(f"{path}: address {found}")
 
     def test_required_files(self):
-        for name in ("README.md", "LICENSE", "THIRD_PARTY.md", "prebuilt/README.md"):
+        for name in ("README.md", "LICENSE", "LICENSES/GPL-2.0-only.txt", "LICENSES/GPL-2.0-or-later.txt",
+                     "THIRD_PARTY.md", "prebuilt/README.md"):
             self.assertIn(name, self.paths)
-        self.assertIn("Version 2, June 1991", index_text("LICENSE"))
+        # LICENSE is the FSF's GPL-3.0 text (the project's own code); LICENSES/ holds the GPL-2.0 text for the kernel
+        # and U-Boot parts. Both byte for byte as the FSF publishes them.
+        texts = index_blobs(["LICENSE", "LICENSES/GPL-2.0-only.txt", "LICENSES/GPL-2.0-or-later.txt"])
+        self.assertEqual(hashlib.sha256(texts["LICENSE"]).hexdigest(),
+                         "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986")
+        for name in ("LICENSES/GPL-2.0-only.txt", "LICENSES/GPL-2.0-or-later.txt"):
+            self.assertEqual(hashlib.sha256(texts[name]).hexdigest(),
+                             "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643", name)
 
     def test_ignore_rules(self):
         for name in ("work/x", "dist/x.img", "tools/__pycache__/x.pyc", ".DS_Store"):

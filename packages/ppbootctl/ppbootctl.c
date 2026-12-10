@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 /* ppbootctl: reads and writes the boot control record (ppbc.h) on the card.
- * PaperPlane, GPL-2.0-only (see LICENSE). Written here; no code taken from elsewhere.
+ * GPL-2.0-only, as ppbc.h, which it shares with U-Boot's ppslot command. Written here; no code taken from elsewhere.
  *
  * Commands (DEV: the card's whole-disk device, default /dev/mmcblk0; SLOT: 2 or 4):
  *

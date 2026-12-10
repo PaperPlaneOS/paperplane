@@ -1,7 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* ppupdate: checks, downloads and installs a signed system update. Install writes the update from a
  * file on GAMES into the other system partition, then sets that partition's trial start in the boot
  * control record (through ppbootctl).
- * PaperPlane, GPL-2.0-only (see LICENSE). Written here; Monocypher (Ed25519 verify) and zstd
+ * Written here; Monocypher (Ed25519 verify) and zstd
  * (decompression) are linked in unchanged (THIRD_PARTY.md).
  *
  * Commands (stdout: exactly the lines below; messages on stderr):

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""tests/behaviour/test_xfer.py class Browser. GPL-2.0-only, see LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""tests/behaviour/test_xfer.py class Browser.
 
 A local proxy for a browser test: forwards 127.0.0.1:LPORT to 127.0.0.1:UPORT and rewrites Host, Origin and
 Destination to the device's address. Requests with Content-Length bodies only. --no-preemptive sends Authorization

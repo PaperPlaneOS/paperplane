@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* ppsntp: one SNTP query (RFC 4330 client rules), and optionally a step of the system clock.
- * PaperPlane, GPL-2.0-only (see LICENSE). Written here; no code taken from elsewhere.
+ * Written here; no code taken from elsewhere.
  *
  *   ppsntp [-s] [-t TOTAL_MS] [-w TRY_MS] [-p PORT] [-x FILE] SERVER...
  *

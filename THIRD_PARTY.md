@@ -1,8 +1,10 @@
 # Third-party components
 
-PaperPlane is licensed under GPL-2.0-only; see `LICENSE`. Third-party components keep their own licences. Each
-package recipe (`packages/*/package.json`), kernel recipe (`chips/*/kernel/kernels.json`) and patch (`Origin:` line)
-names its source and licence; committed binaries are listed in `prebuilt/PREBUILT.json`.
+PaperPlane is licensed under GPL-3.0-or-later; see `LICENSE`. Its kernel patches, device trees and U-Boot changes, and
+`ppbootctl`, keep their GPL-2.0 terms (`LICENSES/`); patches and build configurations for other projects follow those
+projects' licences. Third-party components keep their own licences. Each package recipe (`packages/*/package.json`),
+kernel recipe (`chips/*/kernel/kernels.json`) and patch (`Origin:` line) names its source and licence; committed
+binaries are listed in `prebuilt/PREBUILT.json`.
 
 Every image carries the notices in its system: `/usr/share/doc/paperplane/LICENSES` (made by `tools/licences.py` from
 `manifest/licences.json`: each component's licence and notice texts, copied from its pinned source) and each Debian

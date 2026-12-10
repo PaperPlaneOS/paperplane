@@ -1,4 +1,5 @@
-"""tests/behaviour/test_xfer.py class WebKit. GPL-2.0-only, see LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""tests/behaviour/test_xfer.py class WebKit.
 
 The page in Playwright's WebKit, on the server container's network: log in after a 401 (as Safari), list GAMES,
 upload one file and record the progress bar's width at every frame. Prints the widths and PASS or FAIL lines.

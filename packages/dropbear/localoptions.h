@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: MIT */
 /* PaperPlane's Dropbear options (packages/dropbear/build.sh). Everything not here is Dropbear's
- * default_options.h. GPL-2.0-only for this file; Dropbear itself is MIT (THIRD_PARTY.md). */
+ * default_options.h. Under Dropbear's licence (its LICENSE file; THIRD_PARTY.md). */
 
 /* One process per connection, forked from the listener, no re-exec of /proc/self/exe: every
  * process stays "dropbear" by name, which ppssh's stop looks for. */

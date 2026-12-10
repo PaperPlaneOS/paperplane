@@ -152,7 +152,7 @@ mark, pp_slot, after the choice.
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * PaperPlane's boot control record: which system partition starts, and the trial of a new one.
-+ * PaperPlane, GPL-2.0-only (see LICENSE). Written here; no code taken from elsewhere.
++ * GPL-2.0-only, as the U-Boot command that includes it. Written here; no code taken from elsewhere.
 + *
 + * One header for both readers and writers: U-Boot's ppslot command (copied into the U-Boot source
 + * by the loader builds) and the Linux tool ppbootctl. No library calls; the includer provides

@@ -3,7 +3,7 @@
   "format": 1,
   "name": "ppupdate",
   "version": "1",
-  "licence": "GPL-2.0-only; Monocypher BSD-2-Clause (LICENCE.md, its CC0-1.0 alternative not used); zstd BSD-3-Clause (LICENSE, its GPL-2.0 alternative not used)",
+  "licence": "GPL-3.0-or-later; Monocypher BSD-2-Clause (LICENCE.md, its CC0-1.0 alternative not used); zstd BSD-3-Clause (LICENSE, its GPL-2.0 alternative not used)",
   "sources": [
     {
       "name": "monocypher",

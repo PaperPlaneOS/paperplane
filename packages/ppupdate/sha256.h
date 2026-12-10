@@ -1,7 +1,7 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * SHA-256 (FIPS 180-4), for ppupdate's payload and system hashes.
- * PaperPlane, GPL-2.0-only (see LICENSE). Written here from the standard; no code taken from elsewhere.
+ * Written here from the standard; no code taken from elsewhere.
  * Host-tested against the standard's examples and Python's hashlib (tests/unit/test_ppupdate.py).
  */
 #ifndef PP_SHA256_H
