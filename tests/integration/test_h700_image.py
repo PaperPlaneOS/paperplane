@@ -4946,6 +4946,8 @@ def stand_in_ports_build() -> dict:
     for lib in ("SDL2-2.0", "SDL2_image-2.0", "SDL2_ttf-2.0", "SDL2_mixer-2.0"):
         tree[f"{LIBDIR}/lib{lib}.so.0.1.0"] = elf_so(f"lib{lib}.so.0", needed=["libc.so.6"], defines=[(lib.replace("-", "_"), None)])
         tree[f"{LIBDIR}/lib{lib}.so.0"] = ("link", f"lib{lib}.so.0.1.0")
+    tree[f"{LIBDIR}/ports/libudev.so.1"] = elf_so("libudev.so.1", needed=["libc.so.6"], versions=["LIBUDEV_183"],
+                                                  defines=[("udev_new", "LIBUDEV_183")])
     return tree
 
 
@@ -5072,6 +5074,15 @@ class PortsImage(unittest.TestCase):
         self.assertEqual(libs["/usr/bin/curl"]["libraries"]["libcurl.so.4"], f"/{LIBDIR}/libcurl.so.4.8.0",
                          "curl is checked as a consumer")
 
+    def test_ports_only_libudev(self):
+        # libudev-zero's libudev.so.1 is staged in the Ports-only folder and loads there; that folder is not on the
+        # loader's default path, so libudev.so.1 found the default way (bluetoothd's) is never this one.
+        only = "/" + ports_lib.PORTS_ONLY_LIB_DIR + "/libudev.so.1"
+        self.assertEqual(self.manifest["ports"]["staged"]["files"][only]["from"], "build")
+        self.assertIn(only, self.manifest["root"]["libraries"]["consumers"])
+        self.assertNotIn(ports_lib.PORTS_ONLY_LIB_DIR, games_lib.GAMES_SEARCH_PATH)
+        self.assertEqual(ports_lib.PORTS_ONLY_LIB_DIR, LIBDIR + "/ports")  # the menu's ports.c names this folder
+
     def test_modules(self):
         base = f"/lib/modules/{GAMES_UNAME}/"
         mods = sorted(p[len(base):] for p in self.img["tree"] if p.startswith(base) and p.endswith(".ko"))
@@ -5102,6 +5113,15 @@ class PortsImage(unittest.TestCase):
         with open(os.path.join(extra, "usr", "lib", "python3.13", "x.py"), "w") as fh:
             fh.write("#")
         self.refused(r"ports build: usr/lib/python3\.13/x\.py is not in", ports_build_dir=extra)
+        no_udev = os.path.join(self.tmpdir.name, "ports-no-udev")
+        shutil.copytree(self.ports.ports_build_dir, no_udev, symlinks=True)
+        os.unlink(os.path.join(no_udev, *ports_lib.PORTS_ONLY_LIB_DIR.split("/"), "libudev.so.1"))
+        tree = {k: v for k, v in self.ports.ports_build_tree.items() if not k.endswith("/ports/libudev.so.1")}
+        manifest = os.path.join(self.tmpdir.name, "ports-no-udev.json")
+        with open(manifest, "w") as fh:
+            json.dump(mesa_manifest(tree), fh)
+        self.refused(r"ports build: usr/lib/aarch64-linux-gnu/ports/libudev\.so\.1 is missing",
+                     ports_pins=self.ports.ports_pins(build={"manifest": manifest, "default_dir": no_udev}))
         missing_sym = os.path.join(self.tmpdir.name, "ports-sym")
         shutil.copytree(self.ports.ports_libs_dir, missing_sym, symlinks=True)
         blob = elf_so("_ctypes.cpython-313-aarch64-linux-gnu.so", needed=["libc.so.6"], needs=[("PyNone", None, None, False)])

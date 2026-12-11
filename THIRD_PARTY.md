@@ -72,6 +72,7 @@ The U-Boot in every image is built from the U-Boot 2026.01 source archive pinned
 | libjpeg-turbo | IJG AND BSD-3-Clause AND Zlib | https://libjpeg-turbo.org |
 | FluidSynth | LGPL-2.1-or-later | https://www.fluidsynth.org |
 | FFmpeg 4.3 | LGPL-2.1-or-later | https://ffmpeg.org |
+| libudev-zero 1.0.5 (`libudev.so.1` in `/usr/lib/aarch64-linux-gnu/ports`, for Ports only) | ISC | https://github.com/illiliti/libudev-zero |
 | Debian 13 binary packages: glibc, GCC runtime, libglvnd, ALSA, BlueZ, D-Bus, GLib, Python, OpenSSL, curl (the program, ppupdate's downloader, and libcurl) and others; lists in `packages/debian-sets/` | As stated in each package's `copyright` file | https://snapshot.debian.org |
 
 ## Build tools

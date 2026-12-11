@@ -1,0 +1,17 @@
+{
+  "comment": "libudev-zero for the Ports set: a libudev.so.1 that needs no udev daemon (every device initialized, the ID_INPUT_* properties read from the device's capabilities in sysfs). Installed only in the Ports library folder /usr/lib/aarch64-linux-gnu/ports, which the menu puts first on a port's LD_LIBRARY_PATH: libinput in PortMaster's Weston runtime then finds the input devices, while bluetoothd and everything outside a port keep systemd's libudev.so.1 (packages/debian-sets/bt-libs.json). Built by tools/build_ports.sh (the Ports build) with its Makefile and its libudev.sym symbol versions, which reads its source pin here; the build's record is manifest/ports-build.json.",
+  "format": 1,
+  "name": "libudev-zero",
+  "version": "1.0.5",
+  "licence": "ISC (LICENSE)",
+  "source": {
+    "name": "libudev-zero",
+    "version": "1.0.5",
+    "file": "libudev-zero-1.0.5.tar.gz",
+    "url": "https://codeload.github.com/illiliti/libudev-zero/tar.gz/refs/tags/1.0.5",
+    "sha256": "bf4372f79ddbe6b0e266a3d2994ffac7018a7edf4f87632aecb5176565d96138",
+    "tree": "b9e0372f5bbaddd6839c0633a4ed5976d15e6be1",
+    "commit": "7a6eee2db11f2eb0f7fd065ae9597fcd270e6734",
+    "sha256_published_by": "none: the tag's archive, which GitHub makes on request; its files are the git tree of the tag's commit (tree), and the SHA-256 recorded at the first download"
+  }
+}

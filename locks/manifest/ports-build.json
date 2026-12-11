@@ -30,6 +30,12 @@
      "mode": "0o644"
     },
     {
+     "path": "usr/lib/aarch64-linux-gnu/ports/libudev.so.1",
+     "size": 67928,
+     "sha256": "6b6d2e913967c46e7aba763c1610af60667217495245f3fcfe6ef1c4e7a897fc",
+     "mode": "0o644"
+    },
+    {
      "path": "usr/lib/python3.13/__pycache__/__future__.cpython-313.pyc",
      "size": 4722,
      "sha256": "c8d8725567c4371ce0eaebe62dabf2168adb47ef8d934b2bd224002a827c254e",
@@ -3042,7 +3048,7 @@
      "target": "libSDL2_ttf-2.0.so.0.2400.0"
     }
    ],
-   "bytes": 12318683
+   "bytes": 12386611
   }
  }
 }

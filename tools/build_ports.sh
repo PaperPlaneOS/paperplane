@@ -12,12 +12,17 @@
 #      (as ROCKNIX's SDL2) and GLES via PaperPlane's Mesa, ALSA, evdev joysticks; no X11, Wayland, PulseAudio, PipeWire,
 #      D-Bus, libudev or HIDAPI, none of which the root has. packages/sdl2/patches/*.patch apply in order; each file
 #      says why. The others use only their built-in decoders, so they need nothing beyond SDL2 and the C library.
-#   2. The .pyc files of the root's Python standard library (the root is read-only on the device), compiled by the
+#   2. libudev-zero (packages/libudev-zero/package.json): a libudev.so.1 that needs no udev daemon, with libudev's
+#      symbol versions, in the Ports-only library folder (PORTS_ONLY_LIB_DIR below; the menu puts it first on a port's
+#      LD_LIBRARY_PATH). libinput, in PortMaster's Weston runtime, takes only input devices udev has initialized and
+#      tagged (ID_INPUT_*); with no udev daemon on the device, systemd's libudev.so.1 reports none.
+#   3. The .pyc files of the root's Python standard library (the root is read-only on the device), compiled by the
 #      root's own python3.13 in a chroot, with unchecked-hash .pyc and PYTHONHASHSEED=0.
 #
-# Sources: SDL2's tarball is checked against the SHA-256 GitHub's release API gives; the others' SHA-256 is the one
-# recorded at the first download. Everything is unpacked and built only inside the containers (--rm, --network none,
-# name pp-ports-*); nothing else is touched. Build path, time, TZ and locale are fixed.
+# Sources: SDL2's tarball is checked against the SHA-256 GitHub's release API gives; libudev-zero's against the git
+# tree of its tag; the others' SHA-256 is the one recorded at the first download. Everything is unpacked and built
+# only inside the containers (--rm, --network none, name pp-ports-*); nothing else is touched. Build path, time, TZ
+# and locale are fixed.
 #
 # Output (OUT_ROOT, default work/ports-build/aarch64): a/ and b/ (the two builds), then install/ and MANIFEST.
 # Environment: JOBS (default 12), OUT_ROOT, SRC_DIR (default work/src/sdl2-h700), MESA_INSTALL (default
@@ -41,23 +46,34 @@ PORTS_LIBS="${PORTS_LIBS:-$ROOT/work/h700-ports-libs/root}"
 MANIFEST="${MANIFEST:-$ROOT/manifest/ports-build.json}"
 PATCH_DIR="${PATCH_DIR:-$ROOT/packages/sdl2/patches}"
 
-# Pins: each recipe's source (packages/<package>/package.json): name version url sha256. The tarball unpacks to
+# Pins: each recipe's source (packages/<package>/package.json): name version url sha256 file tree (file: the
+# source's "file", else the URL's last part; tree: its git tree pin, "-" when it has none). The tarball unpacks to
 # <name>-<version>.
 SOURCES=()
-for pkg in sdl2 sdl2-image sdl2-ttf sdl2-mixer; do
+for pkg in sdl2 sdl2-image sdl2-ttf sdl2-mixer libudev-zero; do
   SOURCES+=("$(python3 -I -c 'import json,sys
 s=json.load(open(sys.argv[1]))["source"]
-print(s["name"], s["version"], s["url"], s["sha256"])' "$ROOT/packages/$pkg/package.json")")
+print(s["name"], s["version"], s["url"], s["sha256"], s.get("file", s["url"].rsplit("/", 1)[1]), s.get("tree", "-"))' \
+    "$ROOT/packages/$pkg/package.json")")
 done
 src_dir() { local name version _rest; read -r name version _rest <<< "${SOURCES[$1]}"; echo "$name-$version"; }
 SOURCE_DATE_EPOCH=1794441600
 CPU_FLAGS="-O2 -mcpu=cortex-a53"
+# The Ports-only library folder (image/ports.py PORTS_ONLY_LIB_DIR): not on the loader's default path.
+PORTS_ONLY_LIB_DIR=usr/lib/aarch64-linux-gnu/ports
 
 sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
-# fetch <url> <file> <sha256>: <file> holds the pinned bytes, from the download cache (tools/fetch.py: PP_DL,
-# the network only for a file the cache lacks, never with PP_OFFLINE=1).
-fetch() { python3 -I "$ROOT/tools/fetch.py" get --url "$1" --out "$2" --sha256 "$3"; }
+# fetch <url> <file> <sha256> <tree>: <file> holds the pinned bytes, from the download cache (tools/fetch.py: PP_DL,
+# the network only for a file the cache lacks, never with PP_OFFLINE=1); with a tree ("-": none), an archive whose
+# files are that git tree.
+fetch() {
+  if [ "$4" = - ]; then
+    python3 -I "$ROOT/tools/fetch.py" get --url "$1" --out "$2" --sha256 "$3"
+  else
+    python3 -I "$ROOT/tools/fetch.py" get --tree "$4" --url "$1" --out "$2" --sha256 "$3"
+  fi
+}
 
 # The build environment: the glibc SDK with the Ports build's packages (sdk/glibc, set ports), made offline from the
 # download cache by tools/sdk.py when missing.
@@ -74,8 +90,8 @@ for need in "$MESA_INSTALL/usr/include/gbm.h" "$GAMES_LIBS/usr/lib/aarch64-linux
 done
 ls "$PATCH_DIR"/*.patch > /dev/null 2>&1 || { echo "no patches in $PATCH_DIR" >&2; exit 1; }
 for entry in "${SOURCES[@]}"; do
-  read -r name version url sum <<< "$entry"
-  fetch "$url" "$SRC_DIR/$(basename "$url")" "$sum"
+  read -r name version url sum file tree <<< "$entry"
+  fetch "$url" "$SRC_DIR/$file" "$sum" "$tree"
 done
 ensure_image
 
@@ -134,6 +150,16 @@ for so in /stage/$lib/libSDL2*.so.*; do
   chmod 0644 "/out/install/$lib/$(basename "$so")"
   ln -s "$(basename "$so")" "/out/install/$lib/$soname"
 done
+# libudev-zero: the Makefile builds the shared library alone; libudev.sym gives it the symbol versions of libudev
+# (LIBUDEV_183 and later), which programs linked against systemd libudev ask for. The file is its soname, so no link.
+cd "/build/$UDEV_DIR"
+make libudev.so.1 PREFIX=/usr CC=gcc "CFLAGS=$CFLAGS" "LDFLAGS=-Wl,--version-script,libudev.sym" \
+  > /out/logs/udev-make.txt 2>&1
+readelf -VW libudev.so.1 | grep -q "Name: LIBUDEV_183" || { echo "libudev.so.1 has no LIBUDEV_183 version"; exit 1; }
+mkdir -p "/out/install/$PORTS_ONLY_LIB_DIR"
+cp libudev.so.1 "/out/install/$PORTS_ONLY_LIB_DIR/libudev.so.1"
+strip --strip-unneeded "/out/install/$PORTS_ONLY_LIB_DIR/libudev.so.1"
+chmod 0644 "/out/install/$PORTS_ONLY_LIB_DIR/libudev.so.1"
 # The .pyc files: the root s own Python, in a root of the two library trees only.
 mkdir -p /r
 cp -a /games/. /r/
@@ -152,7 +178,7 @@ find . \( -type f -o -type l \) | sort | while read -r f; do
   if [ -L "$f" ]; then echo "link ${f#./} -> $(readlink "$f")"; else echo "file ${f#./} $(stat -c %a "$f") $(stat -c %s "$f") $(sha256sum "$f" | cut -d" " -f1)"; fi
 done > /out/files.txt
 echo "install: $(grep -c "^file" /out/files.txt) files, $(grep -c "^link" /out/files.txt) links"
-for so in /out/install/usr/lib/aarch64-linux-gnu/libSDL2*.so.*; do
+for so in /out/install/usr/lib/aarch64-linux-gnu/libSDL2*.so.* "/out/install/$PORTS_ONLY_LIB_DIR/libudev.so.1"; do
   [ -L "$so" ] || echo "$(basename "$so"): $(readelf -dW "$so" | sed -n "s/.*(NEEDED).*\[\(.*\)\]/\1/p" | tr "\n" " ")"
 done
 dpkg-query -W -f "\${Package} \${Version}\n" > /out/packages.txt'
@@ -173,7 +199,8 @@ build_one() {
     -v "$SRC_DIR:/src:ro" -v "$MESA_INSTALL:/mesa:ro" -v "$GAMES_LIBS:/games:ro" -v "$PORTS_LIBS:/ports:ro" \
     -v "$PATCH_DIR:/patches:ro" -v "$OUT_ROOT/$label:/out" -e JOBS="$JOBS" -e CPU_FLAGS="$CPU_FLAGS" -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
     -e MIXER_OPTS="$MIXER_OPTS" -e SDL2_DIR="$(src_dir 0)" -e IMAGE_DIR="$(src_dir 1)" -e TTF_DIR="$(src_dir 2)" \
-    -e MIXER_DIR="$(src_dir 3)" "$IMAGE" bash -c "$INNER" | tee "$OUT_ROOT/$label/build.txt"
+    -e MIXER_DIR="$(src_dir 3)" -e UDEV_DIR="$(src_dir 4)" -e PORTS_ONLY_LIB_DIR="$PORTS_ONLY_LIB_DIR" "$IMAGE" \
+    bash -c "$INNER" | tee "$OUT_ROOT/$label/build.txt"
   CURRENT=""
 }
 
@@ -216,11 +243,13 @@ if identical != "true":
     differ = sorted(a ^ b)[:40]
 record = {
     "note": "The Ports build tree of every aarch64 device with Ports (tools/build_ports.sh): SDL2 (desktop OpenGL and OpenGL ES) and "
-            "its three satellite libraries built against PaperPlane's Mesa with built-in decoders only, and Python's .pyc files for the Ports library tree "
-            "(packages/debian-sets/ports-libs.json). Staged by image/ports.py when the "
+            "its three satellite libraries built against PaperPlane's Mesa with built-in decoders only, libudev-zero's "
+            "libudev.so.1 in the Ports-only library folder (usr/lib/aarch64-linux-gnu/ports), and Python's .pyc files "
+            "for the Ports library tree (packages/debian-sets/ports-libs.json). Staged by image/ports.py when the "
             "frontend asks for Ports. Written by the script from the build "
             "on the host.",
-    "sources": [{"name": n, "version": v, "url": u, "sha256": s} for n, v, u, s in sources],
+    "sources": [dict({"name": n, "version": v, "url": u, "sha256": s}, **({"tree": t} if t != "-" else {}))
+                for n, v, u, s, _file, t in sources],
     "sdl2_patches": patches,
     "container": image,
     "container_debs": {"sets": ["sdk/glibc/base.json", "sdk/glibc/sets/ports.json"],

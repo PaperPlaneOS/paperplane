@@ -46,6 +46,13 @@ LOAD_RULES = {"programs": PORTS_PROGRAMS, "dynload": PORTS_PYTHON_DYNLOAD, "pyth
 # Where the Ports trees may put files: the programs, Python's folder and the library folder.
 PORTS_TREE_PREFIXES = (PORTS_PYTHON_DIR, GAMES_LIB_DIR + "/")
 PORTS_SDL_LIBS = ("libSDL2-2.0.so.0", "libSDL2_image-2.0.so.0", "libSDL2_ttf-2.0.so.0", "libSDL2_mixer-2.0.so.0")
+# The Ports-only library folder (the build tree's; tools/build_ports.sh): the menu puts it first on every port's
+# LD_LIBRARY_PATH, and it is not on the loader's default path, so programs started outside a port never load from it.
+# It holds libudev-zero's libudev.so.1: libinput (PortMaster's Weston runtime) takes only input devices udev has
+# initialized and tagged, and with no udev daemon on the device systemd's libudev.so.1, which bluetoothd uses from the
+# library folder, reports none.
+PORTS_ONLY_LIB_DIR = GAMES_LIB_DIR + "/ports"
+PORTS_ONLY_LIBS = ("libudev.so.1",)
 PORTS_ROMS_LINK = ("roms", "/mnt/games/Roms")
 PORTS_CERT_LINK = ("usr/lib/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt")
 # BusyBox applets PortMaster's scripts and ports call by name (from control.txt, funcs.txt,
@@ -190,6 +197,9 @@ def load_ports(libs_dir, build_dir, ports_pins: dict, extra_dir=None, where: str
     for lib in PORTS_SDL_LIBS:
         if f"{GAMES_LIB_DIR}/{lib}" not in built["files"]:
             raise BuildError(f"ports build: {GAMES_LIB_DIR}/{lib} is missing ({ports_pins['build']['manifest']})")
+    for lib in PORTS_ONLY_LIBS:
+        if f"{PORTS_ONLY_LIB_DIR}/{lib}" not in built["files"]:
+            raise BuildError(f"ports build: {PORTS_ONLY_LIB_DIR}/{lib} is missing ({ports_pins['build']['manifest']})")
     for prog in PORTS_PROGRAMS:
         if prog not in libs["files"]:
             raise BuildError(f"ports libs: {prog} is missing ({ports_pins['libs']['manifest']})")

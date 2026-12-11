@@ -485,6 +485,21 @@
    ]
   },
   {
+   "section": "Games",
+   "name": "libudev-zero",
+   "version": "1.0.5",
+   "licence": "ISC",
+   "url": "https://github.com/illiliti/libudev-zero",
+   "where": "/usr/lib/aarch64-linux-gnu/ports/libudev.so.1",
+   "texts": [
+    {
+     "archive": "libudev-zero-1.0.5.tar.gz",
+     "archive_sha256": "bf4372f79ddbe6b0e266a3d2994ffac7018a7edf4f87632aecb5176565d96138",
+     "path": "libudev-zero-1.0.5/LICENSE"
+    }
+   ]
+  },
+  {
    "section": "RetroArch and cores",
    "name": "RetroArch",
    "version": "1.22.2",

@@ -151,13 +151,14 @@ class SourcePins(unittest.TestCase):
         self.assertEqual(loader["sources"]["tf-a"], "packages/tf-a/package.json")
 
     def test_sdl2(self):
-        # The Ports build reads the four recipes' source pins (one source of truth); its record took the same.
+        # The Ports build reads the five recipes' source pins (one source of truth); its record took the same.
         script = read("tools/build_ports.sh")
         self.assertEqual([h for h in re.findall(r"\b[0-9a-f]{64}\b", script) if not h.startswith("a72b4433")], [],
                          "the archives' pins are the recipes', not the script's")
-        self.assertIn("for pkg in sdl2 sdl2-image sdl2-ttf sdl2-mixer; do", script)
+        self.assertIn("for pkg in sdl2 sdl2-image sdl2-ttf sdl2-mixer libudev-zero; do", script)
         built = load("manifest/ports-build.json")
-        pins = [load(f"packages/{p}/package.json")["source"] for p in ("sdl2", "sdl2-image", "sdl2-ttf", "sdl2-mixer")]
+        pins = [load(f"packages/{p}/package.json")["source"]
+                for p in ("sdl2", "sdl2-image", "sdl2-ttf", "sdl2-mixer", "libudev-zero")]
         self.assertEqual([(s["name"], s["version"], s["url"], s["sha256"]) for s in built["sources"]],
                          [(s["name"], s["version"], s["url"], s["sha256"]) for s in pins])
         # The build's record names the patch files it took, with their bytes' hashes.
