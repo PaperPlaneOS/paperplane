@@ -56,7 +56,7 @@ From the SoC's timer start at power-on (boot ROM included) to the menu's first f
 | Anbernic RG40XXV | Allwinner H700 | In testing |
 | Anbernic RG35XXSP | Allwinner H700 | In testing |
 | Anbernic RG28XX | Allwinner H700 | In testing |
-| Anbernic RG35XX | Allwinner H700 | In testing |
+| Anbernic RG35XX Plus | Allwinner H700 | In testing |
 | Anbernic RG35XXH | Allwinner H700 | In testing |
 | Anbernic RG CubeXX | Allwinner H700 | In testing |
 | Miyoo Flip | Rockchip RK3566 | In testing |
