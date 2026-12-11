@@ -22,7 +22,8 @@ _inside = common.inside
 # ----------------------------------------------------------------- Ports ---
 # PortMaster's needs: when the frontend asks for Ports (frontend.json "ports": true) and games are on, the root gets
 # the Ports userland. PortMaster itself and every port live on GAMES (Roms/PORTS), never in the image.
-#   - Debian's bash, Python 3.13, pgrep, pkill, taskset and curl with their libraries (--ports-libs DIR);
+#   - Debian's bash, Python 3.13, pgrep, pkill, taskset, curl and dbus-run-session with their libraries, and the
+#     session bus configuration (--ports-libs DIR);
 #   - SDL2, SDL2_image, SDL2_ttf and SDL2_mixer built against PaperPlane's Mesa, and Python's .pyc files
 #     (--ports-build DIR);
 #   - libraries ports need that no Debian package has in that form (--ports-extra DIR, the manifest's ports.extra);
@@ -36,14 +37,20 @@ PORTS_PYTHON = "usr/bin/python3.13"
 # pgrep and pkill (Debian's procps; pkill is its link to pgrep): PortMaster's GUI runs pgrep -f and pkill -f at
 # start, and its funcs.txt pkill -f; the root's BusyBox has neither. taskset (Debian's util-linux): PortMaster's
 # tasksetter, which some ports source, looks for it first. curl (Debian's, with the set's libcurl and OpenSSL):
-# ppupdate's downloader for the online update check, run only when the user asks for it.
-PORTS_PROGRAMS = ("usr/bin/bash", PORTS_PYTHON, "usr/bin/pgrep", "usr/bin/pkill", "usr/bin/taskset", "usr/bin/curl")
+# ppupdate's downloader for the online update check, run only when the user asks for it. dbus-run-session (Debian's
+# dbus-daemon package): PortMaster's Weston runtime runs some ports under it; it starts a session bus of the port's own
+# with the root's dbus-daemon (Bluetooth's), which reads PORTS_DATA_FILES' session.conf.
+PORTS_PROGRAMS = ("usr/bin/bash", PORTS_PYTHON, "usr/bin/pgrep", "usr/bin/pkill", "usr/bin/taskset", "usr/bin/curl",
+                  "usr/bin/dbus-run-session")
+# The session bus configuration, at dbus-daemon's built-in path for --session. The root has no D-Bus service files, so
+# the session bus activates nothing; Bluetooth's system bus has its own configuration (/etc/ppbt/dbus.conf).
+PORTS_DATA_FILES = ("usr/share/dbus-1/session.conf",)
 PORTS_PYTHON_DIR = "usr/lib/python3.13/"
 PORTS_PYTHON_DYNLOAD = PORTS_PYTHON_DIR + "lib-dynload/"
 # What the games root's load check (games.check_games_root, its ports) takes from the Ports userland: the programs and
 # Python's compiled modules may be dynamic and must load; a compiled module loads into Python.
 LOAD_RULES = {"programs": PORTS_PROGRAMS, "dynload": PORTS_PYTHON_DYNLOAD, "python": PORTS_PYTHON}
-# Where the Ports trees may put files: the programs, Python's folder and the library folder.
+# Where the Ports trees may put files: the programs, the data files, Python's folder and the library folder.
 PORTS_TREE_PREFIXES = (PORTS_PYTHON_DIR, GAMES_LIB_DIR + "/")
 PORTS_SDL_LIBS = ("libSDL2-2.0.so.0", "libSDL2_image-2.0.so.0", "libSDL2_ttf-2.0.so.0", "libSDL2_mixer-2.0.so.0")
 # The Ports-only library folder (the build tree's; tools/build_ports.sh): the menu puts it first on every port's
@@ -138,7 +145,7 @@ def load_ports_pins(pins: dict, where: str = PINS) -> dict:
 def load_ports_tree(tree_dir: str, rel: str, what: str) -> dict:
     """One Ports tree checked whole against its manifest: the libs manifest's packages' files (as
     load_games_libs reads them) or the build manifest's install.files and install.links. Every path must be
-    a Ports program or inside PORTS_TREE_PREFIXES; modes at most 0755. Returns {files, manifest,
+    a Ports program, a Ports data file or inside PORTS_TREE_PREFIXES; modes at most 0755. Returns {files, manifest,
     manifest_sha256, dir}."""
     record, digest = read_json(rel, what)
     files, links, modes = {}, {}, {}
@@ -170,8 +177,9 @@ def load_ports_tree(tree_dir: str, rel: str, what: str) -> dict:
             raise BuildError(f"{what}: {rel}: {path} has mode {oct(mode)}")
     out = {p: ({"link": t["link"]} if "link" in t else {"data": t["data"], "mode": modes[p]}) for p, t in tree.items()}
     for path in out:
-        if not (path in PORTS_PROGRAMS or path.startswith(PORTS_TREE_PREFIXES)):
-            raise BuildError(f"{what}: {path} is outside the Ports paths {PORTS_PROGRAMS + PORTS_TREE_PREFIXES}")
+        if not (path in PORTS_PROGRAMS or path in PORTS_DATA_FILES or path.startswith(PORTS_TREE_PREFIXES)):
+            raise BuildError(f"{what}: {path} is outside the Ports paths "
+                             f"{PORTS_PROGRAMS + PORTS_DATA_FILES + PORTS_TREE_PREFIXES}")
     return {"files": out, "manifest": rel, "manifest_sha256": digest, "dir": tree_dir}
 
 

@@ -4934,6 +4934,9 @@ def stand_in_ports_libs() -> dict:
                                       ("curl_easy_init", "libcurl.so.4", None, False)]),
         f"{LIBDIR}/libcurl.so.4.8.0": elf_so("libcurl.so.4", needed=["libc.so.6"], defines=[("curl_easy_init", None)]),
         f"{LIBDIR}/libcurl.so.4": ("link", "libcurl.so.4.8.0"),
+        "usr/bin/dbus-run-session": elf_so(None, needed=["libc.so.6"], interp=INTERP, e_type=2,
+                                           needs=[("puts", "libc.so.6", "GLIBC_2.17", False)]),
+        "usr/share/dbus-1/session.conf": b"<busconfig><type>session</type></busconfig>\n",
         # What the Ports links lead to (PORTS_LIB_LINKS; libEGL.so.1 is the games stand-in's).
         f"{LIBDIR}/libopenal.so.1": elf_so("libopenal.so.1", needed=["libc.so.6"]),
         f"{LIBDIR}/libGLESv2.so.2": elf_so("libGLESv2.so.2", needed=["libc.so.6"]),
@@ -4967,7 +4970,8 @@ class PortsInputs(GamesInputs):
         with open(self.ports_libs_manifest, "w") as fh:
             m = libs_manifest(dict(self.ports_libs_tree, **{"lib/ld-linux-aarch64.so.1": ("link", "x")}),
                               {"usr/bin/bash": "0o755", "usr/bin/python3.13": "0o755", "usr/bin/pgrep": "0o755",
-                               "usr/bin/taskset": "0o755", "usr/bin/curl": "0o755"})
+                               "usr/bin/taskset": "0o755", "usr/bin/curl": "0o755",
+                               "usr/bin/dbus-run-session": "0o755"})
             m.pop("added_links")
             json.dump(m, fh)
         self.ports_build_dir = os.path.join(tmp, "ports-build")
@@ -5071,6 +5075,7 @@ class PortsImage(unittest.TestCase):
         self.assertEqual(libs["/" + DYNLOAD]["scope"][0], "/usr/bin/python3.13")
         self.assertIn("/usr/bin/pgrep", libs, "pgrep is checked as a consumer")
         self.assertIn("/usr/bin/taskset", libs, "taskset is checked as a consumer")
+        self.assertIn("/usr/bin/dbus-run-session", libs, "dbus-run-session is checked as a consumer")
         self.assertEqual(libs["/usr/bin/curl"]["libraries"]["libcurl.so.4"], f"/{LIBDIR}/libcurl.so.4.8.0",
                          "curl is checked as a consumer")
 
@@ -5132,7 +5137,8 @@ class PortsImage(unittest.TestCase):
         with open(manifest, "w") as fh:
             m = libs_manifest(dict(tree, **{"lib/ld-linux-aarch64.so.1": ("link", "x")}),
                               {"usr/bin/bash": "0o755", "usr/bin/python3.13": "0o755", "usr/bin/pgrep": "0o755",
-                               "usr/bin/taskset": "0o755", "usr/bin/curl": "0o755"})
+                               "usr/bin/taskset": "0o755", "usr/bin/curl": "0o755",
+                               "usr/bin/dbus-run-session": "0o755"})
             m.pop("added_links")
             json.dump(m, fh)
         self.refused(r"symbols not defined in its libraries: PyNone",

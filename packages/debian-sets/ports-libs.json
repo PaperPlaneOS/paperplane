@@ -16354,6 +16354,169 @@
       "taken_bytes": 395416
     },
     {
+      "name": "dbus-daemon",
+      "version": "1.16.2-2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "usr/bin/dbus-run-session (in dbus-daemon in Debian 13, not dbus-bin): PortMaster's Weston runtime (westonwrap.sh) runs some ports under it (Switchfin: dbus-run-session -- Switchfin). It starts a session bus of the port's own with the root's /usr/bin/dbus-daemon (the same package, taken by Bluetooth's set, packages/debian-sets/bt-libs.json) and stops it when the port ends.",
+      "take": [
+        "usr/bin/dbus-run-session"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation"
+        },
+        {
+          "glob": "*",
+          "reason": "dbus-daemon itself (Bluetooth's set has it), its tmpfiles.d entry and manual pages: only dbus-run-session is needed here"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/d/dbus/dbus-daemon_1.16.2-2_arm64.deb",
+      "sha256": "74650cdf706f6a782f9bb486237c210454a39ebf840e3260492e557013931739",
+      "size": 151508,
+      "source": "dbus",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/bin/dbus-run-session",
+          "size": 67744,
+          "sha256": "ddfeea4ff237bfd27bad18d43af81d4ea18493e3d73cc6d01faa79252a7681a3",
+          "mode": "0o755"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/bin/dbus-daemon",
+          "reason": "dbus-daemon itself (Bluetooth's set has it), its tmpfiles.d entry and manual pages: only dbus-run-session is needed here",
+          "size": 264680
+        },
+        {
+          "path": "usr/lib/tmpfiles.d/dbus.conf",
+          "reason": "dbus-daemon itself (Bluetooth's set has it), its tmpfiles.d entry and manual pages: only dbus-run-session is needed here",
+          "size": 365
+        },
+        {
+          "path": "usr/share/doc/dbus-daemon/AUTHORS.gz",
+          "reason": "documentation",
+          "size": 5030
+        },
+        {
+          "path": "usr/share/doc/dbus-daemon/NEWS.gz",
+          "reason": "documentation",
+          "size": 24770
+        },
+        {
+          "path": "usr/share/doc/dbus-daemon/README.gz",
+          "reason": "documentation",
+          "size": 2993
+        },
+        {
+          "path": "usr/share/doc/dbus-daemon/changelog.Debian.gz",
+          "reason": "documentation",
+          "size": 8988
+        },
+        {
+          "path": "usr/share/doc/dbus-daemon/copyright",
+          "reason": "documentation",
+          "size": 20076
+        },
+        {
+          "path": "usr/share/man/man1/dbus-daemon.1.gz",
+          "reason": "dbus-daemon itself (Bluetooth's set has it), its tmpfiles.d entry and manual pages: only dbus-run-session is needed here",
+          "size": 15564
+        },
+        {
+          "path": "usr/share/man/man1/dbus-run-session.1.gz",
+          "reason": "dbus-daemon itself (Bluetooth's set has it), its tmpfiles.d entry and manual pages: only dbus-run-session is needed here",
+          "size": 1738
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/dbus-daemon/copyright",
+        "size": 20076,
+        "sha256": "f5fd0bfcceb21f4c23a517368abcbfe8a4c1cfb3b521757b50fae4898840fe35"
+      },
+      "taken_bytes": 67744
+    },
+    {
+      "name": "dbus-session-bus-common",
+      "version": "1.16.2-2",
+      "architecture": "all",
+      "suite": "trixie",
+      "why": "usr/share/dbus-1/session.conf: the configuration dbus-daemon --session reads (its built-in path in the root's dbus-daemon 1.16.2). The root has no D-Bus service files, so the session bus activates nothing; Bluetooth's system bus keeps its own configuration (/etc/ppbt/dbus.conf).",
+      "take": [
+        "usr/share/dbus-1/session.conf"
+      ],
+      "leave_out": [
+        {
+          "glob": "usr/share/doc/*",
+          "reason": "documentation"
+        },
+        {
+          "glob": "usr/share/lintian/*",
+          "reason": "Debian packaging check data"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/d/dbus/dbus-session-bus-common_1.16.2-2_all.deb",
+      "sha256": "98bd27836c7170839ed9c84b00daad9ed7155bd3d42e3f0ec3faf497aafa5f5f",
+      "size": 52264,
+      "source": "dbus",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/share/dbus-1/session.conf",
+          "size": 3561,
+          "sha256": "206f009ddcf909422f3651c687b4623a5780fb7486c6d650e5332f57c00d6be1",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/dbus-session-bus-common/AUTHORS.gz",
+          "reason": "documentation",
+          "size": 5030
+        },
+        {
+          "path": "usr/share/doc/dbus-session-bus-common/NEWS.gz",
+          "reason": "documentation",
+          "size": 24770
+        },
+        {
+          "path": "usr/share/doc/dbus-session-bus-common/README.gz",
+          "reason": "documentation",
+          "size": 2993
+        },
+        {
+          "path": "usr/share/doc/dbus-session-bus-common/changelog.Debian.gz",
+          "reason": "documentation",
+          "size": 8991
+        },
+        {
+          "path": "usr/share/doc/dbus-session-bus-common/copyright",
+          "reason": "documentation",
+          "size": 20076
+        },
+        {
+          "path": "usr/share/lintian/overrides/dbus-session-bus-common",
+          "reason": "Debian packaging check data",
+          "size": 218
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/dbus-session-bus-common/copyright",
+        "size": 20076,
+        "sha256": "f5fd0bfcceb21f4c23a517368abcbfe8a4c1cfb3b521757b50fae4898840fe35"
+      },
+      "taken_bytes": 3561
+    },
+    {
       "name": "libgles1",
       "version": "1.7.0-1+b2",
       "architecture": "arm64",
@@ -16947,10 +17110,10 @@
   },
   "tree": {
     "path": "work/h700-ports-libs/root",
-    "files": 664,
+    "files": 666,
     "links": 125,
-    "bytes": 108516264,
-    "listing_sha256": "c271b343301c5b7d28ccedb13a8eb8234ca81935af8c62c8ec40e8f2f65f5c73"
+    "bytes": 108587569,
+    "listing_sha256": "3575a7a49a744cb6569c6ed2251fcd8174b971006c3621ab1e5cc219c2bf6352"
   },
   "second_run": {
     "path": "work/h700-ports-libs/rebuild",

@@ -440,7 +440,7 @@
     }
   },
   "ports": {
-    "comment": "PortMaster: what the builder stages when the frontend asks for Ports, the same trees and links as the H700's (chips/h700/chip.json ports; image/ports.py): Debian's bash, Python and tools, the SDL2 build, the extra port libraries and the loop and squashfs modules, which the menu loads before the first port.",
+    "comment": "PortMaster: the same trees and links as the H700's (chips/h700/chip.json ports; image/ports.py), with GL from the root's Mesa and glvnd and the loop and squashfs modules, which the menu loads before the first port.",
     "libs": {
       "manifest": "packages/debian-sets/ports-libs.json",
       "default_dir": "work/h700-ports-libs/root"
