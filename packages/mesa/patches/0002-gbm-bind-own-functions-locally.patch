@@ -1,0 +1,38 @@
+Origin: ours (PaperPlane).
+PaperPlane: libgbm binds calls between its own exported functions locally (-Bsymbolic-functions).
+
+Against Mesa 26.2.4 (src/gbm/meson.build); applied by tools/build_mesa.sh from the source root
+(-p1), exactly: no offset, no fuzz.
+
+What: libgbm is linked with -Wl,-Bsymbolic-functions, so a call from one exported gbm_* function
+to another is a direct branch inside the library instead of a call through the PLT. In Mesa
+26.2.4 these are gbm_bo_get_stride -> gbm_bo_get_stride_for_plane, gbm_bo_create_with_modifiers
+-> gbm_bo_create_with_modifiers2 and gbm_surface_create_with_modifiers ->
+gbm_surface_create_with_modifiers2. libgbm exports functions only, so only these calls change;
+the exported symbols and their versions stay the same, and a program or preloaded library that
+defines a gbm_* function still overrides it for every caller outside libgbm.
+
+Why: a preloaded GL wrapper may define one of these functions in terms of the other. PortMaster's
+Westonpack GL layer (libcrusty.so, LD_PRELOAD) defines gbm_bo_get_stride_for_plane as a tail
+call to gbm_bo_get_stride; with libgbm's own call going through the PLT, the two resolve to each
+other and the caller spins in an endless tail-call loop. Mesa links libEGL the same way
+(ld_args_bsymbolic, src/egl/meson.build).
+
+Origin: this project (PaperPlane). Licence: MIT, as the file it changes.
+
+diff -ruN a/src/gbm/meson.build b/src/gbm/meson.build
+--- a/src/gbm/meson.build
++++ b/src/gbm/meson.build
+@@ -26,7 +26,11 @@
+   files_gbm,
+   include_directories : incs_gbm,
+   c_args : [args_gbm],
+-  link_args : [ld_args_gc_sections],
++  # Calls from one exported gbm_* function to another (gbm_bo_get_stride to
++  # gbm_bo_get_stride_for_plane, among others) bind inside the library, not
++  # through the PLT: a preloaded library that interposes one of them and
++  # implements it by calling the other would otherwise loop endlessly.
++  link_args : [ld_args_gc_sections, '-Wl,-Bsymbolic-functions'],
+   link_with : [libloader],
+   dependencies : [dep_libdrm, idep_xmlconfig],
+   gnu_symbol_visibility : 'hidden',

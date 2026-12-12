@@ -30,6 +30,13 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "0002-gbm-bind-own-functions-locally.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
     }
   ]
 }

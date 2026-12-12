@@ -125,6 +125,11 @@
       "file": "packages/mesa/patches/0001-panfrost-keepmap.patch",
       "sha256": "38f1cf6e7fbbf209277880fbf9f209d77aa56f46b2873cc769d17bd96f0c49ff",
       "applied": "exactly (no offset, no fuzz), before stage 1; logs/patches.txt"
+    },
+    {
+      "file": "packages/mesa/patches/0002-gbm-bind-own-functions-locally.patch",
+      "sha256": "f51e2581833915d8be9ec85d31118838dd03a04c82fd8c195910532e5b3bf589",
+      "applied": "exactly (no offset, no fuzz), before stage 1; logs/patches.txt"
     }
   ],
   "host_tools_sha256": [
@@ -144,9 +149,9 @@
     "shader_cache": "built in and on by default (zlib); directory $MESA_SHADER_CACHE_DIR, else $XDG_CACHE_HOME/mesa_shader_cache, else $HOME/.cache/...; MESA_SHADER_CACHE_DISABLE=true turns it off"
   },
   "build_seconds": {
-    "stage1": 20,
-    "stage2": 28,
-    "total": 49
+    "stage1": 22,
+    "stage2": 31,
+    "total": 54
   },
   "built_twice_identical": true,
   "second_build": {
