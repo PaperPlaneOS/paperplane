@@ -1,5 +1,5 @@
 {
-  "note": "Shared libraries for the RG SP's games (Mesa, RetroArch, the libretro cores): pinned Debian trixie packages, fetched and unpacked by tools/fetch_debian_set.sh into work/h700-libs/ (not in git). Hand-written: snapshot, packages (name, version, why, take, leave_out), not_taken, added_links. Written by the script: url, sha256, size, source, index, index_check, files, left_out, copyright, taken_bytes, tree, second_run, check.",
+  "note": "Shared libraries for the RG SP's games (Mesa, RetroArch, the libretro cores): pinned Debian trixie packages, fetched and unpacked by tools/fetch_debian_set.sh into work/h700-libs/ (not in git). Hand-written: snapshot, packages (name, version, why, take, leave_out), not_taken, added_links. Written by the script: url, sha256, size, source, index, index_check, files, left_out, copyright, taken_bytes, tree, second_run, check, smoke.",
   "snapshot": {
     "base": "https://snapshot.debian.org/archive",
     "date": "20261101T000000Z",
@@ -2484,16 +2484,31 @@
     "differences": []
   },
   "check": {
-    "method": "In the container, a root made only of work/h700-libs/root plus Mesa's runtime files (usr/lib/aarch64-linux-gnu of its install, no pkgconfig) and the consumers; each consumer traced by /lib/ld-linux-aarch64.so.1 run inside that root (chroot) with LD_TRACE_LOADED_OBJECTS=1 LD_WARN=yes LD_BIND_NOW=yes (what ldd -r does): every DT_NEEDED found, every needed symbol version provided, every symbol bound. No /etc/ld.so.cache: the loader's default path, as on the device.",
+    "method": "In the container, a root made only of work/h700-libs/root plus glvnd's run-time set (work/h700-glvnd/root), Mesa's runtime files and its glvnd vendor file (usr/lib/aarch64-linux-gnu of its install, no pkgconfig) and the consumers; each consumer traced by /lib/ld-linux-aarch64.so.1 run inside that root (chroot) with LD_TRACE_LOADED_OBJECTS=1 LD_WARN=yes LD_BIND_NOW=yes (what ldd -r does): every DT_NEEDED found, every needed symbol version provided, every symbol bound. No /etc/ld.so.cache: the loader's default path, as on the device.",
     "consumers": {
+      "glvnd": "work/h700-glvnd/root",
       "mesa": "work/mesa-build/h700/install",
       "cores": "paperplane-menu/out/h700-cores",
       "retroarch": "paperplane-menu/out/h700-retroarch/retroarch (the H700 ship build)",
-      "v4-retroarch": "paperplane-menu/out/retroarch/retroarch (the V4's ship build; its libmali name cannot resolve here)"
+      "v4-retroarch": "paperplane-menu/out/retroarch/retroarch (the V4's ship build)"
     },
     "summary": {
+      "glvnd": {
+        "objects": 3,
+        "all_resolved": true,
+        "missing": [],
+        "version_errors": [],
+        "undefined": [],
+        "libraries_used": [
+          "libGLdispatch.so.0",
+          "libc.so.6"
+        ],
+        "imports_of_note": [
+          "dlopen"
+        ]
+      },
       "mesa": {
-        "objects": 5,
+        "objects": 4,
         "all_resolved": true,
         "missing": [],
         "version_errors": [],
@@ -2514,22 +2529,24 @@
         ]
       },
       "cores": {
-        "objects": 12,
+        "objects": 16,
         "all_resolved": true,
         "missing": [],
         "version_errors": [],
         "undefined": [],
         "libraries_used": [
+          "libEGL.so.1",
+          "libGLESv2.so.2",
+          "libGLdispatch.so.0",
           "libc.so.6",
-          "libdl.so.2",
           "libgcc_s.so.1",
           "libm.so.6",
-          "libpthread.so.0",
-          "librt.so.1",
+          "libmvec.so.1",
           "libstdc++.so.6"
         ],
         "imports_of_note": [
           "dlopen",
+          "getaddrinfo",
           "gethostbyname",
           "newlocale",
           "setlocale"
@@ -2544,16 +2561,15 @@
         "libraries_used": [
           "libEGL.so.1",
           "libGLESv2.so.2",
+          "libGLdispatch.so.0",
           "libasound.so.2",
           "libc.so.6",
           "libdrm.so.2",
-          "libgallium-26.2.4.so",
           "libgbm.so.1",
           "libgcc_s.so.1",
           "libm.so.6",
           "libmvec.so.1",
-          "libstdc++.so.6",
-          "libz.so.1"
+          "libstdc++.so.6"
         ],
         "imports_of_note": [
           "dlopen",
@@ -2563,27 +2579,22 @@
       },
       "v4-retroarch": {
         "objects": 1,
-        "all_resolved": false,
-        "missing": [
-          "libmali-bifrost-g31-rxp0-gbm.so"
-        ],
+        "all_resolved": true,
+        "missing": [],
         "version_errors": [],
         "undefined": [],
         "libraries_used": [
           "libEGL.so.1",
           "libGLESv2.so.2",
+          "libGLdispatch.so.0",
           "libasound.so.2",
           "libc.so.6",
-          "libdl.so.2",
           "libdrm.so.2",
-          "libgallium-26.2.4.so",
           "libgbm.so.1",
           "libgcc_s.so.1",
           "libm.so.6",
-          "libpthread.so.0",
-          "librt.so.1",
-          "libstdc++.so.6",
-          "libz.so.1"
+          "libmvec.so.1",
+          "libstdc++.so.6"
         ],
         "imports_of_note": [
           "dlopen",
@@ -2594,13 +2605,22 @@
     },
     "per_object": [
       {
-        "group": "mesa",
-        "path": "/usr/lib/aarch64-linux-gnu/libEGL.so.1.0.0",
+        "group": "glvnd",
+        "path": "/usr/lib/aarch64-linux-gnu/libEGL.so.1.1.0",
         "needed": [
-          "libgallium-26.2.4.so",
-          "libgbm.so.1",
-          "libdrm.so.2",
-          "libm.so.6",
+          "libGLdispatch.so.0",
+          "libc.so.6",
+          "ld-linux-aarch64.so.1"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "glvnd",
+        "path": "/usr/lib/aarch64-linux-gnu/libGLESv2.so.2.1.0",
+        "needed": [
+          "libGLdispatch.so.0",
           "libc.so.6"
         ],
         "missing": [],
@@ -2608,10 +2628,25 @@
         "undefined": []
       },
       {
-        "group": "mesa",
-        "path": "/usr/lib/aarch64-linux-gnu/libGLESv2.so.2.0.0",
+        "group": "glvnd",
+        "path": "/usr/lib/aarch64-linux-gnu/libGLdispatch.so.0.0.0",
         "needed": [
-          "libgallium-26.2.4.so"
+          "libc.so.6",
+          "ld-linux-aarch64.so.1"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "mesa",
+        "path": "/usr/lib/aarch64-linux-gnu/libEGL_mesa.so.0.0.0",
+        "needed": [
+          "libgallium-26.2.4.so",
+          "libgbm.so.1",
+          "libdrm.so.2",
+          "libm.so.6",
+          "libc.so.6"
         ],
         "missing": [],
         "version_errors": [],
@@ -2683,11 +2718,25 @@
       },
       {
         "group": "cores",
+        "path": "/cores/flycastvl_libretro.so",
+        "needed": [
+          "libGLESv2.so.2",
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libmvec.so.1",
+          "libgcc_s.so.1",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
         "path": "/cores/gambatte_libretro.so",
         "needed": [
           "libstdc++.so.6",
           "libm.so.6",
-          "libgcc_s.so.1",
           "libc.so.6"
         ],
         "missing": [],
@@ -2698,7 +2747,6 @@
         "group": "cores",
         "path": "/cores/gpsp_libretro.so",
         "needed": [
-          "libm.so.6",
           "libc.so.6"
         ],
         "missing": [],
@@ -2709,10 +2757,7 @@
         "group": "cores",
         "path": "/cores/mednafen_pce_fast_libretro.so",
         "needed": [
-          "librt.so.1",
-          "libstdc++.so.6",
           "libm.so.6",
-          "libgcc_s.so.1",
           "libc.so.6"
         ],
         "missing": [],
@@ -2734,7 +2779,21 @@
         "path": "/cores/mgba_libretro.so",
         "needed": [
           "libm.so.6",
-          "libpthread.so.0",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/parallel_n64_libretro.so",
+        "needed": [
+          "libGLESv2.so.2",
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libmvec.so.1",
+          "libgcc_s.so.1",
           "libc.so.6"
         ],
         "missing": [],
@@ -2745,9 +2804,6 @@
         "group": "cores",
         "path": "/cores/pcsx_rearmed_libretro.so",
         "needed": [
-          "libpthread.so.0",
-          "libm.so.6",
-          "libdl.so.2",
           "libc.so.6"
         ],
         "missing": [],
@@ -2769,7 +2825,31 @@
         "group": "cores",
         "path": "/cores/pokemini_libretro.so",
         "needed": [
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/potator_libretro.so",
+        "needed": [
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/ppsspp_libretro.so",
+        "needed": [
+          "libGLESv2.so.2",
+          "libEGL.so.1",
+          "libstdc++.so.6",
           "libm.so.6",
+          "libgcc_s.so.1",
           "libc.so.6"
         ],
         "missing": [],
@@ -2822,32 +2902,28 @@
         "group": "v4-retroarch",
         "path": "/v4/retroarch",
         "needed": [
-          "librt.so.1",
           "libasound.so.2",
-          "libpthread.so.0",
-          "libmali-bifrost-g31-rxp0-gbm.so",
+          "libgbm.so.1",
           "libdrm.so.2",
           "libGLESv2.so.2",
           "libEGL.so.1",
-          "libdl.so.2",
           "libstdc++.so.6",
           "libm.so.6",
+          "libmvec.so.1",
           "libgcc_s.so.1",
           "libc.so.6"
         ],
-        "missing": [
-          "libmali-bifrost-g31-rxp0-gbm.so"
-        ],
+        "missing": [],
         "version_errors": [],
         "undefined": []
       }
     ]
   },
   "smoke": {
-    "method": "In the container, the check's root (the tree, Mesa's runtime files, the H700 RetroArch, the 12 cores, nothing else) plus /dev/null, /dev/zero, /dev/urandom, generated test programs and the V4's retroarch.cfg; RetroArch started inside it (chroot) with the null video, audio and joypad drivers, stopped by SIGTERM. Then the alsa driver with and without usr/share/alsa.",
+    "method": "In the container, the check's root (the tree, glvnd's run-time set, Mesa's runtime files, the H700 RetroArch, the H700 cores, nothing else) plus /dev/null, /dev/zero, /dev/urandom, generated test programs and the H700's retroarch.cfg; RetroArch started inside it (chroot) with the null video, audio and joypad drivers, stopped by SIGTERM. Then the alsa driver with and without usr/share/alsa.",
     "result": "SMOKE-OK",
     "lines": [
-      "--version rc=0: PP_TIMING ra_main 2745 | RetroArch - Frontend for libretro | Version: 1.22.2 Nov 20 2025 | Compiler: GCC (14.2.0) 64-bit",
+      "--version rc=0: PP_TIMING ra_main 596540 | RetroArch - Frontend for libretro | Version: 1.22.2 Nov 20 2025 | Compiler: GCC (14.2.0) 64-bit",
       "--features rc=0:",
       "ok   gpsp_libretro.so test.gba rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   gambatte_libretro.so test.gb rc=0 early_exit=False ra_main=1 ra_first_frame=1",
@@ -2858,6 +2934,7 @@
       "ok   mednafen_pce_fast_libretro.so test.pce rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   race_libretro.so test.ngp rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   mednafen_wswan_libretro.so test.wsc rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   potator_libretro.so test.sv rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   pokemini_libretro.so test.min rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   fake08_libretro.so test.p8 rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   mgba_libretro.so test.gba rc=0 early_exit=False ra_main=1 ra_first_frame=1",

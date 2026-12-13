@@ -20,10 +20,10 @@
 # input.
 #
 # Environment: OUT_ROOT, MESA_INSTALL, GLVND_TREE, CORES_DIR, H700_RETROARCH, MENU_REPO (check, smoke; default
-# PAPERPLANE_MENU, else ../paperplane-menu), V4_RETROARCH (check only, optional). LIBS_MANIFEST (pin and all only):
-# another set of the same form, with its OUT_ROOT: packages/debian-sets/games-glvnd.json (work/h700-glvnd),
-# ports-libs.json (work/h700-ports-libs), gl-build-debs.json (work/gl-build-debs) or packages/mesa/build-debs.json
-# (work/mesa-build-debs); unset, the games set.
+# PAPERPLANE_MENU, else ../paperplane-menu), V4_RETROARCH (check only, optional), H700_RA_CFG (smoke only).
+# LIBS_MANIFEST (pin and all only): another set of the same form, with its OUT_ROOT:
+# packages/debian-sets/games-glvnd.json (work/h700-glvnd), ports-libs.json (work/h700-ports-libs), gl-build-debs.json
+# (work/gl-build-debs) or packages/mesa/build-debs.json (work/mesa-build-debs); unset, the games set.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -46,6 +46,8 @@ CORES_DIR="${CORES_DIR:-$MENU_REPO/out/h700-cores}"
 GLVND_TREE="${GLVND_TREE:-$ROOT/work/h700-glvnd}"
 H700_RETROARCH="${H700_RETROARCH:-$MENU_REPO/out/h700-retroarch/retroarch}"
 V4_RETROARCH="${V4_RETROARCH:-$MENU_REPO/out/retroarch/retroarch}"
+# The H700's retroarch.cfg as the menu renders it from its template (scripts/render_frontend.py).
+H700_RA_CFG="${H700_RA_CFG:-$MENU_REPO/out/frontend-files/h700/overlay/frontend/paperplane/retroarch.cfg}"
 
 # The container: the glibc SDK with the games set (sdk/glibc, set games: Mesa's; sqv and the keyrings), made offline
 # by tools/sdk.py when missing; its base image and snapshot.
@@ -543,8 +545,7 @@ def cmd_check():
                   "path, as on the device.",
         "consumers": {"glvnd": "work/h700-glvnd/root", "mesa": "work/mesa-build/h700/install", "cores": "paperplane-menu/out/h700-cores",
                       "retroarch": "paperplane-menu/out/h700-retroarch/retroarch (the H700 ship build)",
-                      "v4-retroarch": "paperplane-menu/out/retroarch/retroarch (the V4's ship build; its "
-                                      "libmali name cannot resolve here)"},
+                      "v4-retroarch": "paperplane-menu/out/retroarch/retroarch (the V4's ship build)"},
         "summary": summary,
         "per_object": [{k: r[k] for k in ("group", "path", "needed", "missing", "version_errors", "undefined")}
                        for r in results],
@@ -645,8 +646,8 @@ def cmd_smoke():
     print("\n".join(out))
     m["smoke"] = {
         "method": "In the container, the check's root (the tree, glvnd's run-time set, Mesa's runtime files, the H700 RetroArch, the "
-                  "12 cores, nothing else) plus /dev/null, /dev/zero, /dev/urandom, generated test programs and "
-                  "the V4's retroarch.cfg; RetroArch started inside it (chroot) with the null video, audio and "
+                  "H700 cores, nothing else) plus /dev/null, /dev/zero, /dev/urandom, generated test programs and "
+                  "the H700's retroarch.cfg; RetroArch started inside it (chroot) with the null video, audio and "
                   "joypad drivers, stopped by SIGTERM. Then the alsa driver with and without usr/share/alsa.",
         "result": "SMOKE-OK" if ok else "SMOKE-FAILED",
         "lines": [l for l in out if l.startswith(("ok", "FAIL", "--version", "--features", "ALSA", "SMOKE"))],
@@ -708,10 +709,11 @@ case "$WHAT" in
     if [ "$WHAT" = check ]; then
       [ -f "$V4_RETROARCH" ] && EXTRA=(-v "$V4_RETROARCH:/v4/retroarch:ro")
     else
+      [ -f "$H700_RA_CFG" ] || { echo "missing $H700_RA_CFG" >&2; exit 1; }
       # Test programs written from scratch by the menu repository's generator (no game data).
       rm -rf "$OUT/smoke/roms"
       python3 -I "$MENU_REPO/tests/make_test_roms.py" "$OUT/smoke/roms" >/dev/null
-      EXTRA=(-v "$OUT/smoke/roms:/roms:ro" -v "$MENU_REPO/frontend/overlay/frontend/paperplane/retroarch.cfg:/cfg/retroarch.cfg:ro")
+      EXTRA=(-v "$OUT/smoke/roms:/roms:ro" -v "$H700_RA_CFG:/cfg/retroarch.cfg:ro")
     fi
     mkdir -p "$OUT/$WHAT"
     CURRENT="pp-h700-libs-$WHAT-$$"
