@@ -751,6 +751,21 @@
   },
   {
    "section": "RetroArch and cores",
+   "name": "Potator",
+   "version": null,
+   "licence": "Unlicense",
+   "url": "https://github.com/libretro/potator",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "potator-227c5f6f3ce74d32e9002ce24c1420288559a860.tar.gz",
+     "archive_sha256": "8ce34084e6eaaa380b4c726d0632c0482393f3d23df2cac11eb6bad6952a8f21",
+     "path": "potator-227c5f6f3ce74d32e9002ce24c1420288559a860/LICENSE"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
    "name": "ParaLLEl N64",
    "version": null,
    "licence": "GPL-2.0 and others",

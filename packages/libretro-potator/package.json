@@ -1,0 +1,40 @@
+{
+  "comment": "Potator (Watara Supervision), a libretro core of the custom menu (potator_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-potator:rk3326, libretro-potator:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core. Expected outputs: packages/libretro/pins.json and its lock.",
+  "format": 1,
+  "name": "libretro-potator",
+  "version": "227c5f6f3ce7",
+  "licence": "Unlicense (LICENSE)",
+  "source": {
+    "name": "potator",
+    "repo": "https://github.com/libretro/potator",
+    "commit": "227c5f6f3ce74d32e9002ce24c1420288559a860",
+    "file": "potator-227c5f6f3ce74d32e9002ce24c1420288559a860.tar.gz",
+    "url": "https://codeload.github.com/libretro/potator/tar.gz/227c5f6f3ce74d32e9002ce24c1420288559a860",
+    "sha256": "8ce34084e6eaaa380b4c726d0632c0482393f3d23df2cac11eb6bad6952a8f21",
+    "licence": "Unlicense (LICENSE)"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-potator/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "potator_libretro.so"
+    ]
+  }
+}

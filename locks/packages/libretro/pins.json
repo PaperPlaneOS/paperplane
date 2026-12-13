@@ -124,6 +124,16 @@
      "bytes": 1189408
     }
    },
+   "libretro-potator": {
+    "rk3326": {
+     "sha256": "40cda66021b78eead14aa571bb6bd111a10f5ea35d90f685da13a477d2944c12",
+     "bytes": 78936
+    },
+    "h700": {
+     "sha256": "c4fddb1838bb5985fff81ff330dfe483839bc04c55ebbf4aa5a13d0e58771859",
+     "bytes": 78936
+    }
+   },
    "libretro-parallel-n64": {
     "rk3326": {
      "sha256": "690bf8c14c9e007a42d45c9fe81befc98aaffc46041b5a740f85f6f546ec6db1",

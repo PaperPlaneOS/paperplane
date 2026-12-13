@@ -249,6 +249,25 @@
     }
    }
   },
+  "libretro-potator": {
+   "file": "potator_libretro.so",
+   "rk3326": {
+    "package": "libretro-potator",
+    "chip": "rk3326",
+    "output": "potator_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-potator",
+    "chip": "h700",
+    "output": "potator_libretro.so",
+    "needed": [
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "GLIBC": "GLIBC_2.17"
+    }
+   }
+  },
   "libretro-parallel-n64": {
    "file": "parallel_n64_libretro.so",
    "rk3326": {
