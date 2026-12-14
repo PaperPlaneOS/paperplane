@@ -1067,7 +1067,9 @@ kill() {
         self.assertIn("modules=usbcore", out)
         self.assertIn("interface=absent", out)
         self.assertEqual(self.ppwifi("shutdown").returncode, 0)
-        self.assertRegex(self.log(), r"shutdown start state=(starting|stopping) modules=usbcore[^\n]* insmod_rmmod=\d+ lock=held:\d+")
+        # The insmods and rmmods running then, one or more (under load usbcore's can still be ending beside dwc2's).
+        self.assertRegex(self.log(), r"shutdown start state=(starting|stopping) modules=usbcore[^\n]* insmod_rmmod=\d+(?: \d+)* "
+                                     r"lock=held:\d+")
         self.assertRegex(self.log(), r"off done ms=\d+ src=shutdown wait_ms=\d+")
         self.assert_fully_off()
 
@@ -1097,10 +1099,10 @@ kill() {
         # cut short: a budget of 60 s here.
         self.assertEqual(self.ppwifi("shutdown", env=dict(env, PPWIFI_SHUTDOWN_BUDGET="600")).returncode, 0, self.log())
         # The host's clock only catches a hang.
-        self.assertLess(time.time() - t0, 120)
+        self.assertLess(time.time() - t0, 120)  # hang guard: far past the steps it waits for
         log = self.log()
         self.assertIn("boot saved=on", log)
-        self.assertRegex(log, r"shutdown start state=starting modules=usbcore[^\n]* insmod_rmmod=\d+ lock=held:\d+")
+        self.assertRegex(log, r"shutdown start state=starting modules=usbcore[^\n]* insmod_rmmod=\d+(?: \d+)* lock=held:\d+")
         self.assertRegex(log, r"lock seized from=\d+")
         self.assertRegex(log, r"off done ms=\d+ src=shutdown wait_ms=\d+ ")
         self.assertIn("shutdown ms=", log)

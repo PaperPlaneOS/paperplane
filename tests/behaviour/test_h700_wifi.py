@@ -459,7 +459,10 @@ case $CASE in
         if host_off_wanted; then echo wanted; else echo not_wanted; fi
         ;;
     keep)
-        # The stand-in udhcpc writes "release" on TERM, as udhcpc -R sends its release at exit (dhcpc.c ret0).
+        # The stand-in udhcpc writes "release" on TERM, as udhcpc -R sends its release at exit (dhcpc.c ret0), and
+        # marks itself up once its trap is set (up_wait: until then, at most 10 s; a new script's first start on macOS
+        # can take over a second, where a fixed 0.2 s let the TERM come before the trap).
+        up_wait() { i=0; while [ ! -e "$FAKE/up" ] && [ $i -lt 1000 ]; do sleep 0.01; i=$((i + 1)); done; }
         # A person's off (want off, source user), a power-off (no word) and a suspend:
         # KILL, no release; so too an off whose request a newer 'on' replaced meanwhile. The restart of a Wi-Fi
         # wanted on (user-restart: this job's own request is 'on', as when reconcile finds wpa_supplicant gone):
@@ -480,18 +483,18 @@ case $CASE in
             esac
             read_want; MY_GEN=$WANT_GEN
             if [ "$src" = user-newer ]; then sleep 0.1; write_want on user; fi
-            rm -f "$FAKE/released"
+            rm -f "$FAKE/released" "$FAKE/up"
             "$FAKE/bin/udhcpc" & pid=$!
-            sleep 0.2
+            up_wait
             s=${src%-word}; s=${s%-newer}; s=${s%-restart}
             MY_SRC=$s dhcp_keep; sleep 0.2; alive "$pid" && echo "$src: running after dhcp_keep"
             MY_SRC=$s stop_named "$T_STOP_HELPERS" udhcpc
             alive "$pid" || echo "$src: stopped seen=$STOP_SEEN killed=${STOP_KILLED:--}"
             echo "$src: $(cat "$FAKE/released" 2>/dev/null || echo 'no release')"
         done
-        rm -f "$FAKE/released"
+        rm -f "$FAKE/released" "$FAKE/up"
         "$FAKE/bin/udhcpc" & pid=$!
-        sleep 0.2
+        up_wait
         MY_SRC=suspend dhcp_keep; sleep 0.2; alive "$pid" || echo "suspend: gone"
         echo "suspend: $(cat "$FAKE/released" 2>/dev/null || echo 'no release')"
         ;;
@@ -519,7 +522,7 @@ class S2Hunks(unittest.TestCase):
         common.stage_device_facts(root, FACTS)
         for name, text in (("wpa_cli", S2_WPA_CLI), ("udhcpc-stand-in", S2_UDHCPC), ("ksh", S2_KSH),
                            ("releaser", "#!/bin/sh\ntrap 'echo release >\"$FAKE/released\"; exit 0' TERM\n"
-                                        "while :; do sleep 0.05; done\n")):
+                                        ": >\"$FAKE/up\"\nwhile :; do sleep 0.05; done\n")):
             path = os.path.join(fake, "bin", name)
             with open(path, "w") as fh:
                 fh.write(text)
