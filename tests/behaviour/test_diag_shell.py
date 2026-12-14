@@ -5390,6 +5390,8 @@ fresh
 $BB/sh /x/lib/boot.sh >/dev/null 2>&1 </dev/null &
 BOOT=$!
 wait_for "frontend ran"
+# Its two sleeps start after that line: until both are there (60 s at most).
+n=0; while [ "$(ps | grep -c "[s]leep 888")" -lt 2 ] && [ $n -lt 600 ]; do $BB/sleep 0.1; n=$((n + 1)); done
 echo "RUNNING $(ps | grep -c "[s]leep 888")"
 PID=$(cat /x/root/run/paperplane/frontend.pid)
 echo "SID_MATCHES $(cut -d" " -f6 /proc/$PID/stat) $PID"
