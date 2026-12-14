@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
 sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 import lifeline  # noqa: E402  (a container that ends with this process)
+import container_exec  # noqa: E402  (files and scripts into a container, no stdin)
 XFER = os.path.join(ROOT, "tools", "xfer")
 PINS = locks.read(ROOT, "chips/rk3326/chip.json")
 FILEOPS = ("fileops.c", "fileops.h")
@@ -149,8 +150,7 @@ class Box:
         """/t/NAME holds TEXT, written in the container: the running container read a host-side rewrite late (a
         token file rewritten for the next session read as before, "start failed: bad token file", under the suites'
         load)."""
-        r = subprocess.run(["docker", "exec", "-i", self.name, "sh", "-c", 'cat >"$1.new" && mv -f "$1.new" "$1"', "sh",
-                            "/t/" + name], input=text, capture_output=True, text=True, timeout=120)
+        r = container_exec.put(self.name, "sh", "/t/" + name, text, timeout=120)
         assert r.returncode == 0, r.stderr
 
     def start(self, extra=""):
@@ -1301,9 +1301,7 @@ class Service(unittest.TestCase):
     # Files the scripts read, once a case runs, are written and removed in the container (a removed driver folder was
     # still there for the running case under the suites' load: "restore skipped why=no_driver" missing).
     def put(self, rel, text=""):
-        r = subprocess.run(["docker", "exec", "-i", self.container, "/t/bb/sh", "-c",
-                            'mkdir -p "${1%/*}" && cat >"$1.new" && mv -f "$1.new" "$1"', "sh", f"{self.case}/root/{rel}"],
-                           input=text, capture_output=True, text=True, timeout=60)
+        r = container_exec.put(self.container, "/t/bb/sh", f"{self.case}/root/{rel}", text)
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def drop(self, rel):

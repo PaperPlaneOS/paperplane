@@ -27,6 +27,7 @@ import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
 sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 import needs  # noqa: E402  (a missing build output: a skip, or a failure in CI)
 import lifeline  # noqa: E402  (a container that ends with this process)
+import container_exec  # noqa: E402  (files and scripts into a container, no stdin)
 BT_LIBS = os.path.join(ROOT, "work", "h700-bt-libs", "root")
 SYSROOT = os.path.join(ROOT, "work", "ppbt-agent", "sysroot", "root")
 AGENT = os.path.join(ROOT, "work", "ppbt-agent", "out", "ppbt-agent")
@@ -480,8 +481,7 @@ class Scenario(unittest.TestCase):
              "-v", f"{AGENT}:/agent:ro", "-v", f"{BUSYBOX}:/bb:ro", "-v", f"{conf_dir}:/conf:ro", "-v", f"{out}:/out",
              games_image()], "bash")
         try:
-            proc = subprocess.run(["docker", "exec", "-i", container, "bash", "-s"], input=script, capture_output=True,
-                                  text=True, timeout=300)
+            proc = container_exec.run_script(container, "bash", script, timeout=300)
         finally:
             lifeline.stop(life, container)
         cls.runs[name] = out

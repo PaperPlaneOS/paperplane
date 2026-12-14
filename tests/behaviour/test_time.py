@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
 sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 import lifeline  # noqa: E402  (a container that ends with this process)
+import container_exec  # noqa: E402  (files and scripts into a container, no stdin)
 SYSTEM = os.path.join(ROOT, "system")
 PINS = locks.read(ROOT, "chips/rk3326/chip.json")
 # The plain Debian 10 image the tests run the static BusyBox in (a test environment, local, never pulled here).
@@ -501,9 +502,7 @@ class Pptime(unittest.TestCase):
 
     def put(self, path, text=""):
         """PATH (on the host) holds TEXT, written in the container."""
-        r = subprocess.run(["docker", "exec", "-i", self.container, "/t/bb/sh", "-c",
-                            'mkdir -p "${1%/*}" && cat >"$1.new" && mv -f "$1.new" "$1"', "sh", self.cpath(path)],
-                           input=text, capture_output=True, text=True, timeout=60)
+        r = container_exec.put(self.container, "/t/bb/sh", self.cpath(path), text)
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def drop(self, *paths):

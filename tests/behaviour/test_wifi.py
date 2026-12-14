@@ -42,6 +42,7 @@ builder = load("image.boot.rockchip", "image/boot/rockchip.py")
 sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 import scratch_data  # noqa: E402  (the device data)
 import lifeline  # noqa: E402  (a container that ends with this process)
+import container_exec  # noqa: E402  (files and scripts into a container, no stdin)
 common = sys.modules["image.common"]
 games = sys.modules["image.games"]
 wireless_lib = sys.modules["image.wireless"]
@@ -624,10 +625,7 @@ class PpwifiStateMachine(unittest.TestCase):
 
     def put(self, path, text="", append=False):
         """PATH (a host path under self.host) holds TEXT (or gets it at its end), written in the container."""
-        script = ('mkdir -p "${1%/*}" && cat >>"$1"' if append else
-                  'mkdir -p "${1%/*}" && cat >"$1.new" && mv -f "$1.new" "$1"')
-        r = subprocess.run(["docker", "exec", "-i", self.container, "/t/bb/sh", "-c", script, "sh", self.cpath(path)],
-                           input=text.encode(), capture_output=True, timeout=60)
+        r = container_exec.put(self.container, "/t/bb/sh", self.cpath(path), text, append=append)
         assert r.returncode == 0, (path, r.stderr)
 
     def append(self, path, text):
