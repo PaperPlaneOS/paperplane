@@ -376,6 +376,7 @@
    ],
    "tier": "fast",
    "unittest": true,
+   "alone": true,
    "lock": "loop",
    "limit": 300
   },

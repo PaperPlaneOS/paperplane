@@ -19,7 +19,8 @@ once. A job with "shards": N runs as N processes that share out its test classes
 suites.json: {"prepare": [step...], "jobs": [job...]}, optional "j" and "out". A step or job has "name" and "argv" (run
 from the repository's root), and optionally "env" ({repo}, {base} and {out} expand), "tier" (fast, full or manual),
 "layer", "unittest", "shards", "fast_shards", "full_only", "exclude", "lock" (jobs with the same lock never run at
-once), "alone" (runs with no other job: the timing tests) and "slots" (how many of -j it takes).
+once), "alone" (runs with no other job: the timing tests, and a test that needs the Docker VM's kernel to itself, as
+test_update_fat's case that no other container's sync(2) may flush) and "slots" (how many of -j it takes).
 
 A step or job may also have "limit" (seconds: a few times its usual time; past it the job is ended as TIMEOUT,
 with its processes and its Docker containers), "needs" and "uses" (names of "inputs"). "inputs" (top level):
