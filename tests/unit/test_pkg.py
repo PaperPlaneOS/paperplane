@@ -220,6 +220,39 @@ class Keys(unittest.TestCase):
         with self.assertRaisesRegex(pkg.PkgError, "names a repository path"):
             pkg.key("x", self.root)
 
+    def test_finder_files_are_never_inputs(self):
+        """A .DS_Store (locks.HOST_FILES: Finder's, and only that name) in a pinned tree or an input folder changes no
+        listing, key or check; any other extra file still does. The menu's checks of the glvnd trees run the same
+        listing (pkg.py listing)."""
+        os.makedirs(os.path.join(self.root, "work", "set", "root", "usr"))
+        os.makedirs(os.path.join(self.root, "work", "set", "copyright"))
+        self.write("work/set/root/usr/a", "a")
+        self.write("work/set/copyright/a", "c")
+        os.makedirs(os.path.join(self.root, "packages", "set"))
+        listing = pkg.tree_listing(os.path.join(self.root, "work", "set"))
+        self.write("packages/set/pins.json", json.dumps({"tree": {"path": "work/set/root", "listing_sha256": listing}}))
+        self.recipe["build"]["inputs"] = ["packages/x"]
+        self.recipe["build"]["deps"] = [{"from": "packages/set/pins.json", "key": "tree", "as": "set"}]
+        self.save()
+        key = pkg.key("x", self.root)
+        for rel in ("work/set/.DS_Store", "work/set/root/.DS_Store", "work/set/root/usr/.DS_Store",
+                    "work/set/copyright/.DS_Store", "packages/x/.DS_Store"):
+            self.write(rel, "Finder")
+        self.assertEqual(pkg.tree_listing(os.path.join(self.root, "work", "set")), listing)
+        self.assertEqual(pkg.key("x", self.root), key)
+        pkg.check_deps(pkg.load("x", self.root), self.root)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(pkg.main(["listing", os.path.join(self.root, "work", "set")]), 0)
+        self.assertEqual(out.getvalue(), listing + "\n")
+        for rel in ("work/set/root/usr/._a", "work/set/root/usr/DS_Store", "work/set/copyright/.DS_Store.bak"):
+            with self.subTest(extra=rel):
+                self.write(rel, "x")
+                with self.assertRaisesRegex(pkg.PkgError, "not the pinned tree"):
+                    pkg.check_deps(pkg.load("x", self.root), self.root)
+                os.unlink(os.path.join(self.root, rel))
+        self.write("packages/x/notes.txt", "x")
+        self.assertNotEqual(pkg.key("x", self.root), key)
+
 
 class FrontendPackages(unittest.TestCase):
     """RetroArch and the libretro cores as PaperPlane's packages: numbered patches with their origin, one recipe per
@@ -342,6 +375,16 @@ class Locks(unittest.TestCase):
                 mock.patch("sys.stdout", new_callable=io.StringIO) as out:
             self.assertEqual(pkg.main(["check"]), 1)
         self.assertIn("locks: locks/chips/rk3326/chip.json: no file_transfer.binaries.ppxferd.sha256", out.getvalue())
+
+    def test_a_finder_file_in_locks_is_not_a_lock(self):
+        """A .DS_Store in locks/ is the host's (locks.HOST_FILES): not a stray lock. Any other stray file is."""
+        for rel in ("locks/.DS_Store", "locks/chips/.DS_Store"):
+            with open(os.path.join(self.root, rel), "w") as fh:
+                fh.write("Finder")
+        self.assertEqual(locks.check(self.root), [])
+        with open(os.path.join(self.root, "locks", "chips", "notes.json"), "w") as fh:
+            fh.write("{}")
+        self.assertEqual(locks.check(self.root), ["locks/chips/notes.json: the lock of no pins file SPEC names"])
 
     def test_a_lost_lock_is_refused(self):
         os.unlink(os.path.join(self.root, locks.lock_path(self.REL)))

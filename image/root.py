@@ -116,7 +116,7 @@ def folder_sha256(root: str) -> str:
     for base, dirs, names in os.walk(root):
         dirs.sort()
         for name in sorted(names):
-            if name == ".DS_Store":
+            if name in common.locks.HOST_FILES:
                 continue
             full = os.path.join(base, name)
             lines.append(f"{common.sha256_file(full)}  {os.path.relpath(full, root)}")

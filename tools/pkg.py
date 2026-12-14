@@ -12,6 +12,8 @@
   python3 -I tools/pkg.py list                  every package with a build: name, key, whether it is cached
   python3 -I tools/pkg.py file PKG PATH         a file of a package without a build (packages/linux-firmware), by
                                                 its upstream path: its entry in the download cache
+  python3 -I tools/pkg.py listing DIR           a Debian set tree's listing SHA-256 (tree_listing; the menu checks
+                                                PaperPlane's glvnd trees with it)
 
 PKG is a package's name, or NAME:CHIP for a package built per chip (its recipe's build.chips: retroarch:h700).
 
@@ -161,13 +163,15 @@ def sources(recipe: dict, root: str = ROOT) -> list:
 
 def tree_listing(top: str) -> str:
     """The SHA-256 of a Debian set tree's listing (its root/ and copyright/ under top), as tools/fetch_debian_set.sh
-    records it (listing_sha256): every file's path, mode, size, SHA-256 and time, every link's target."""
+    records it (listing_sha256): every file's path, mode, size, SHA-256 and time, every link's target. The host's
+    own files (locks.HOST_FILES) are not part of a tree. The menu's checks of the same trees run this too (listing)."""
     out = []
     for base, dirs, files in os.walk(top):
         if base == top:
             dirs[:] = [d for d in dirs if d in ("root", "copyright")]
             files = []
         dirs.sort()
+        files = [f for f in files if f not in lockfiles.HOST_FILES]
         for name in sorted(files + [d for d in dirs if os.path.islink(os.path.join(base, d))]):
             full = os.path.join(base, name)
             st = os.lstat(full)
@@ -236,7 +240,7 @@ def input_files(recipe: dict, root: str = ROOT) -> list:
             for dp, dn, fn in os.walk(path):
                 dn.sort()
                 for n in fn:
-                    if n != ".DS_Store":
+                    if n not in lockfiles.HOST_FILES:
                         files.add(os.path.relpath(os.path.join(dp, n), root))
         elif os.path.isfile(path):
             files.add(rel)
@@ -575,8 +579,15 @@ def main(argv=None):
     f = sub.add_parser("file")
     f.add_argument("package")
     f.add_argument("path")
+    t = sub.add_parser("listing")
+    t.add_argument("dir")
     args = ap.parse_args(argv)
     try:
+        if args.cmd == "listing":
+            if not os.path.isdir(args.dir):
+                raise PkgError(f"{args.dir}: not a folder")
+            print(tree_listing(args.dir))
+            return 0
         if args.cmd == "file":
             print(source_file(args.package, args.path))
             return 0

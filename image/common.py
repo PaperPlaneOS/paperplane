@@ -1112,7 +1112,7 @@ def overlay_files(overlay: str) -> list:
     for base, dirs, files in os.walk(overlay):
         dirs.sort()
         for name in sorted(files):
-            if name == ".DS_Store":
+            if name in locks.HOST_FILES:
                 continue
             path = os.path.join(base, name)
             found.append((os.path.relpath(path, overlay), os.stat(path).st_mode & 0o777))

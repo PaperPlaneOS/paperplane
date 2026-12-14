@@ -171,7 +171,7 @@ def read_json(rel: str, what: str, repo_root: str = None) -> tuple:
 
 
 def read_tree(root: str, what: str) -> dict:
-    """A folder as {rel: {"data", "mode"} or {"link"}}, links not followed; .DS_Store skipped; any
+    """A folder as {rel: {"data", "mode"} or {"link"}}, links not followed; the host's own files (locks.HOST_FILES) skipped; any
     other kind of file refused."""
     if not os.path.isdir(root):
         raise BuildError(f"{what}: {root} is not a folder")
@@ -181,7 +181,7 @@ def read_tree(root: str, what: str) -> dict:
         for name in sorted(dirs + names):
             full = os.path.join(base, name)
             rel = os.path.relpath(full, root).replace(os.sep, "/")
-            if name == ".DS_Store":
+            if name in common.locks.HOST_FILES:
                 continue
             if os.path.islink(full):
                 found[rel] = {"link": os.readlink(full)}

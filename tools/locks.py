@@ -19,6 +19,9 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOCKS_DIR = "locks"
 FORMAT = 1
+# The files a host's file manager leaves in a folder it shows (Finder's .DS_Store). Never a build input: every check
+# that walks a pinned or hashed folder (here, tools/pkg.py, image/) skips these names, and only these.
+HOST_FILES = frozenset({".DS_Store"})
 
 _CHIP = [
     ("kernel", "pins"), ("kernel", "config_sha256"),
@@ -271,6 +274,8 @@ def check(root: str = ROOT) -> list:
     for dp, dn, fn in os.walk(os.path.join(root, LOCKS_DIR)):
         dn.sort()
         for n in sorted(fn):
+            if n in HOST_FILES:
+                continue
             lrel = os.path.relpath(os.path.join(dp, n), root)
             if lrel[len(LOCKS_DIR) + 1:] not in SPEC:
                 bad.append(f"{lrel}: the lock of no pins file SPEC names")
