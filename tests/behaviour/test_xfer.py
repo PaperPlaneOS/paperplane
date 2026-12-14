@@ -620,7 +620,7 @@ class Behaviour(unittest.TestCase):
         # the right password from that address waits too
         self.assertEqual(Client(self.box, auth="basic").request("GET", "/")[0], 429)
         self.box.sh("sleep 0")  # the block is 30 s: later tests use the same address
-        time.sleep(31)
+        time.sleep(31)  # bound: waits out the server's 30 s block, which began before this
         self.assertEqual(Client(self.box, auth="basic").request("GET", "/Roms/game.zip")[0], 200)
 
     def test_header_limits(self):

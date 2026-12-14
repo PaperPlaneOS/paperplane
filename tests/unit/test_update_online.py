@@ -289,7 +289,7 @@ class Online(tp.Card):
         self.assertEqual(proc.returncode, -signal.SIGTERM, err)
         self.assertNotIn("done", out)
         size = os.path.getsize(self.partial)
-        time.sleep(0.6)
+        time.sleep(0.6)  # window: a download that went on would grow the file in this time
         self.assertEqual(os.path.getsize(self.partial), size, "the download went on after ppupdate ended")
         self.assertLess(size, len(self.update))
         self.server.httpd.rate = 0

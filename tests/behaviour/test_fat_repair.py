@@ -291,7 +291,7 @@ class OnLoopDevices(unittest.TestCase):
         rec = self.text(case, "fat_repair")
         self.assertRegex(rec, r"^name=GAMES device=\S+ result=stopped rc=137 ms=\d+ limit_s=1 ")
         # Stopped by the script's own 1 s limit (rc=137 above), long before the stand-in's 1000 s; a hang guard only.
-        self.assertLess(int(self.text(case, "ms")), 120000)
+        self.assertLess(int(self.text(case, "ms")), 120000)  # hang guard: the script's own 1 s limit kills it (rc=137)
         self.assertEqual(self.text(case, "left"), "", "nothing left running")
         self.assertEqual(self.text(case, "out"), "rc=0\n", "the start goes on")
         self.assertIn("fat-repair-GAMES-stopped", self.text(case, "failure"))

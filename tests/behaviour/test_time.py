@@ -172,9 +172,9 @@ class Ppsntp(unittest.TestCase):
         delay_ms = int(r["delay_ms"])
         self.assertGreaterEqual(delay_ms, 0)
         err_ms = delay_ms / 2 + 1  # + 1: whole milliseconds
-        self.assertLessEqual(abs(int(r["offset_ms"]) - offset_s * 1000), err_ms, r)
+        self.assertLessEqual(abs(int(r["offset_ms"]) - offset_s * 1000), err_ms, r)  # bound: NTP's arithmetic, the offset within half the delay
         step = self.stepped_to()
-        self.assertGreaterEqual(step, before + offset_s - err_ms / 1000 - 0.01)
+        self.assertGreaterEqual(step, before + offset_s - err_ms / 1000 - 0.01)  # bound: NTP's arithmetic, the step between the run's start and end
         self.assertLessEqual(step, after + offset_s + err_ms / 1000 + 0.01)
 
     def test_offset_and_step(self):
@@ -708,7 +708,7 @@ class Pptime(unittest.TestCase):
         self.assertNotIn("ppsntp", self.cmds())
         # On again, not connected: saved, no sync.
         self.pptime("auto", "on")
-        time.sleep(0.5)
+        time.sleep(0.5)  # window: a sync while not connected would start in this time
         self.assertEqual(self.status()["auto"], "1")
         self.assertNotIn("ppsntp", self.cmds())
         self.assertIn(" auto on", self.log())
@@ -727,12 +727,12 @@ class Pptime(unittest.TestCase):
     def test_no_sntp_client_means_nothing_happens(self):
         self.drop(os.path.join(self.root, "usr/sbin/ppsntp"))
         self.assertEqual(self.pptime("sync", "lease").returncode, 0)
-        time.sleep(0.5)
+        time.sleep(0.5)  # window: a sync would be logged in this time
         self.assertEqual(self.log(), "")
         self.assertEqual(self.status()["available"], "0")
         self.connected()
         self.assertEqual(self.pptime("auto", "on").returncode, 0)
-        time.sleep(0.5)
+        time.sleep(0.5)  # window: a sync would be logged in this time
         self.assertNotIn(" sync ", self.log())
 
     def test_not_during_a_sleep_or_power_off(self):
@@ -769,7 +769,7 @@ class Pptime(unittest.TestCase):
         self.pptime("sync", "now", env={"PPTIME_T_SNTP_KILL": "1"})
         # The kill is the script's own (timeout -s KILL after 1 s: rc=137 below); the host's clock only catches a hang.
         line = self.wait_lines(1, timeout=30)[0]
-        self.assertLess(time.time() - t, 30)
+        self.assertLess(time.time() - t, 30)  # hang guard: the script's own 1 s KILL ends it
         self.assertIn("sync result=killed why=now", line)
         self.assertIn("rc=137", line)
         self.assertEqual(self.status()["busy"], "0")
@@ -782,7 +782,7 @@ class Pptime(unittest.TestCase):
         self.pptime("sync", "now")
         self.fake("sntp_go", "")
         self.wait_lines(1)
-        time.sleep(1.5)
+        time.sleep(1.5)  # window: a second query would start in this time
         self.assertEqual(self.cmds().count("ppsntp "), 1)
 
     def test_a_stale_lock_is_broken(self):
@@ -814,7 +814,7 @@ class Pptime(unittest.TestCase):
         self.put(os.path.join(self.root, "run/ppwifi/state"), "on\n")
         r = self.sh(f"{self.case}/lib/ppwifi-dhcp.sh renew", env)
         self.assertEqual(r.returncode, 0, r.stderr)
-        time.sleep(0.5)
+        time.sleep(0.5)  # window: a sync started by renew would show in this time
         self.assertNotIn("ppsntp", self.cmds())
         # bound returns while the query is still held (sntp_hold): it never waits for the sync.
         self.fake("sntp_hold", "")

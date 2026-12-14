@@ -274,6 +274,17 @@
    "limit": 120
   },
   {
+   "name": "test_wallclock_check",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_wallclock_check.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 60
+  },
+  {
    "name": "test_fetch",
    "argv": [
     "python3",

@@ -949,7 +949,7 @@ kill() {
         t0 = time.time()
         r = self.sh(f". {self.case}/lib/ppwifi; alive() {{ return 0; }}; "
                     "run_bounded 5 /t/bb/sleep 30; echo rc=$? left=$LEFT timed_out=$TIMED_OUT", src)
-        self.assertLess(time.time() - t0, 30, "back before the task it left could end")
+        self.assertLess(time.time() - t0, 30, "back before the task it left could end")  # bound: the 30 s task it leaves running
         self.assertRegex(r.stdout, r"rc=125 left=\d+ timed_out=1", r.stderr)
         r = self.sh(f". {self.case}/lib/ppwifi; run_bounded 5 /t/bb/sleep 30; echo rc=$? timed_out=$TIMED_OUT", src)
         self.assertIn("rc=124 timed_out=1", r.stdout)
@@ -1497,7 +1497,7 @@ mkdir() {
         self.assertIn("killed=wpa_cli ", line)
         self.assertGreaterEqual(int(re.search(r"helpers_ms=(\d+)", line).group(1)), 900)
         # Bounded by T_STOP_HELPERS, in ppwifi's own looks (stop_named); the host's clock only catches a hang.
-        self.assertLess(took, 30)
+        self.assertLess(took, 30)  # hang guard: bounded by T_STOP_HELPERS in ppwifi's own looks
 
     def test_off_gives_wpa_supplicant_0_3_s_then_kills_it(self):
         # The device's case (runs 2 to 4): wpa_supplicant outlives TERM. The default T_STOP.

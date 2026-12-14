@@ -2160,7 +2160,7 @@ class TestBootGate(unittest.TestCase):
         for why in ("settled", "wifi", "first-input"):
             with open(os.path.join(fx.run, "log.fifo"), "w") as fh:
                 fh.write(why + "\n")
-        time.sleep(0.5)
+        time.sleep(0.5)  # window: a second mount would come in this time
         self.assertEqual(sum(c.startswith("mount -t vfat") for c in fx.commands()), 1)
         self.assertFalse(os.path.exists(self.logs))
 
@@ -2342,7 +2342,7 @@ class FailureRecord(unittest.TestCase):
         os.mkdir(os.path.join(fx.run, "logger.started"))
         fx.spawn("logger.sh")
         wait_until(lambda: os.path.exists(os.path.join(fx.run, "sdtune.done")), "the cache step")
-        time.sleep(0.2)
+        time.sleep(0.2)  # window: a plain daemon that wrote logs would have begun in this time
         self.assertFalse(os.path.exists(self.logs))
         result = fx.source_and_run("record_failure frontend-failed")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -3426,7 +3426,7 @@ esac""")
                              or c == f"mount -o remount,ro {fx.root}/" for c in fx.commands()))
         self.assertIn("busybox reboot -f", fx.commands())
         # Bounded by the script's own steps (PAPERPLANE_GUARD_STEPS): back before the hung remount (30 s) could end.
-        self.assertLess(took, 30, "the check did not wait for the hung remount")
+        self.assertLess(took, 30, "the check did not wait for the hung remount")  # bound: the hung remount's 30 s, which the check must not wait for
 
 
 PPWIFI_STUB = r'''
@@ -4044,7 +4044,7 @@ class RebootTest(unittest.TestCase):
         pad = os.open(os.path.join(fx.root, "dev/input/event2"), os.O_RDWR)
         self.addCleanup(os.close, pad)
         os.write(pad, event_bytes(1, 0, 3, 0, 1200) + event_bytes(1, 0, 0, 0, 0) + event_bytes(1, 0, 1, 305, 0))
-        time.sleep(1.5)
+        time.sleep(1.5)  # window: a stop by the stick or the release would come in this time
         self.assertIsNone(proc.poll(), "a stick or a release does not stop it")
         pwr = os.open(os.path.join(fx.root, "dev/input/event0"), os.O_RDWR)
         self.addCleanup(os.close, pwr)
@@ -4716,7 +4716,7 @@ class MenuWithoutFacts(MenuCase):
         self.see("  DIAGNOSTIC IMAGE  ")
         self.see("NOT FOUND")
         self.assertNotIn("A10 MINI V4", self.fx.read("dev/tty1"))
-        time.sleep(0.3)
+        time.sleep(0.3)  # window: an error or an exit would come in this time
         self.assertIsNone(self.proc.poll())
         self.assertEqual(self.fx.read("run/paperplane/menu.err"), "")
 
@@ -4864,7 +4864,7 @@ class Menu(MenuCase):
         wait_until(lambda: self.fx.exists("run/paperplane/menu_first_draw"), "first draw mark")
         self.assertFalse(self.fx.exists("run/paperplane/first_input"))
         self.key(305, 0)  # a release does not count
-        time.sleep(0.2)
+        time.sleep(0.2)  # window: a release that counted would mark it in this time
         self.assertFalse(self.fx.exists("run/paperplane/first_input"))
         self.key(545, 1)
         wait_until(lambda: self.fx.exists("run/paperplane/first_input"), "first input mark")
