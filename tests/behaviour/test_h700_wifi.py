@@ -521,8 +521,14 @@ class S2Hunks(unittest.TestCase):
         # The RG SP's facts (the three switches on), as its builder writes them.
         common.stage_device_facts(root, FACTS)
         for name, text in (("wpa_cli", S2_WPA_CLI), ("udhcpc-stand-in", S2_UDHCPC), ("ksh", S2_KSH),
+                           # One sleep, started before the up mark, waited for (a trapped TERM ends the wait): a sleep
+                           # forked every 0.05 s was, for a moment after each fork, a second process named udhcpc,
+                           # and stop_named could take it for one (seen=udhcpc,sleep).
                            ("releaser", "#!/bin/sh\ntrap 'echo release >\"$FAKE/released\"; exit 0' TERM\n"
-                                        ": >\"$FAKE/up\"\nwhile :; do sleep 0.05; done\n")):
+                                        "sleep 1000 & s=$!\ni=0\n"
+                                        "while [ -d /proc/$s ] && [ \"$(cat /proc/$s/comm 2>/dev/null)\" != sleep ] && "
+                                        "[ $i -lt 1000 ]; do i=$((i + 1)); done\n"
+                                        ": >\"$FAKE/up\"\nwait $s\n")):
             path = os.path.join(fake, "bin", name)
             with open(path, "w") as fh:
                 fh.write(text)
