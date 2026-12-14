@@ -291,9 +291,11 @@ class Sampler(unittest.TestCase):
             lines = [l for l in fh.read().splitlines() if not l.startswith("#")]
         self.assertGreaterEqual(len(lines), 3)
         last = words(lines[-1])
-        self.assertGreaterEqual(int(last["proc"]), 80)
-        self.assertTrue(last["threads"].startswith("retroarch:"), last["threads"])
+        # The spinning stand-in's share of a core is what the host leaves it (73 % in a full run, 100 % alone): more
+        # than the sampler's own, which sleeps between its looks, is what shows the sampler measured it.
         self.assertIn("self", last)
+        self.assertGreater(int(last["proc"]), int(last["self"]), last)
+        self.assertTrue(last["threads"].startswith("retroarch:"), last["threads"])
         self.assertIn("retroarch", self.report("s.txt"))
 
 @unittest.skipUnless(have_docker(), "needs Docker")
