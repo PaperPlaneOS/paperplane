@@ -34,6 +34,12 @@ skip), or stops the run too with PP_TEST_NEED_BUILDS=1.
   --fail-fast      the first failed or timed-out step or job stops the run: the running ones are ended (STOPPED),
                    the rest not started, and the failed one's log tail is printed
   --limit-scale F  every "limit" times F (0: no limits), for a slow or busy host
+  --repeat N       the run N times in a row (each round's logs in <out>/round-K), stopping at the first failed round:
+                   a tier that passes once can still hold a race
+  --recheck        after a failed run, each failed or timed-out job again by itself; one that passes then is reported
+                   FLAKY (summary.txt, progress.txt and a banner): it failed under the run's load and not alone, so
+                   a race or a time limit is in it or in the code it tests. The run's exit status stays 1: a rerun that
+                   passes is not a result.
 
 Each step's and job's result line is printed as it ends and appended to <out>/progress.txt (a watcher can tail it).
 
@@ -540,6 +546,11 @@ def main(argv):
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--fail-fast", action="store_true", help="the first failed or timed-out step or job stops the run")
     ap.add_argument("--limit-scale", type=float, default=1.0, help="every job's time limit times this (0: no limits)")
+    ap.add_argument("--repeat", type=int, default=1, metavar="N",
+                    help="the selected tier N times in a row, each round's logs in <out>/round-K; the first failed "
+                         "round stops it")
+    ap.add_argument("--recheck", action="store_true",
+                    help="after a failed run, each failed job again by itself: one that passes then is FLAKY")
     pf = ap.add_mutually_exclusive_group()
     pf.add_argument("--preflight", action="store_true", help="only check the built inputs the selected jobs read")
     pf.add_argument("--no-preflight", action="store_true", help="do not check them")
@@ -564,28 +575,88 @@ def main(argv):
         if args.preflight:
             print(f"run_suites: preflight OK ({len(steps)} steps, {len(items)} jobs)")
             return 0
+    if args.list:
+        for st in steps:
+            print(f"prepare {st['name']}")
+        for j in make_jobs(items, repo, out, args.tier):
+            print(f"{j.item.get('tier', 'full'):6} {layer_of(j.item) or '-':11} {j.name}")
+        return 0
     os.makedirs(out, exist_ok=True)
     times_path = os.path.join(out, "times.json")
+    rounds = max(1, args.repeat)
+    for k in range(rounds):
+        # --repeat: each round's logs in a folder of its own; the times (the order, the shards' split) shared.
+        rout = out if rounds == 1 else os.path.join(out, f"round-{k + 1}")
+        os.makedirs(rout, exist_ok=True)
+        if rounds > 1:
+            print(f"run_suites: --repeat: round {k + 1} of {rounds} ({rout})", flush=True)
+        rc, jobs, stop = run_round(args, repo, rout, steps, items, times_path)
+        if rc:
+            if args.recheck and stop in (None, "--fail-fast"):
+                recheck(jobs, repo, rout, times_path)
+            if rounds > 1:
+                print(f"run_suites: --repeat: round {k + 1} of {rounds} FAILED: the run stops here", flush=True)
+            return rc
+    if rounds > 1:
+        print(f"run_suites: --repeat: {rounds} of {rounds} rounds ALL OK", flush=True)
+    return 0
+
+
+def make_jobs(items, repo, out, tier):
+    """The jobs of the selected items: one, or one per shard."""
+    jobs = []
+    for item in items:
+        # "fast_shards": the fast tier's count; "full_only": classes the fast tier leaves out (run as a shard of 1).
+        n = item.get("fast_shards", item.get("shards", 1)) if tier == "fast" else item.get("shards", 1)
+        skip = ",".join(item.get("exclude", []) + (item.get("full_only", []) if tier == "fast" else []))
+        if n > 1 or skip:
+            jobs += [Job(item, repo, out, (k, n), skip) for k in range(n)]
+        else:
+            jobs.append(Job(item, repo, out))
+    return jobs
+
+
+def recheck(jobs, repo, out, times_path):
+    """--recheck: each job that failed or timed out in the run, again by itself (nothing else running), its log in
+    <out>/recheck/. One that passes now is FLAKY: it fails under the run's load and not alone, a race or a time limit
+    in it or in the code it tests; the run stays FAILED, and the cause is to be found."""
+    failed = [j for j in jobs if j.secs is not None and j.failed() and j.ended_as != "STOPPED"]
+    if not failed:
+        return
+    rdir = os.path.join(out, "recheck")
+    os.makedirs(rdir, exist_ok=True)
+    flaky, lines = [], []
+    for j in failed:
+        again = Job(j.item, repo, rdir, j.shard, j.skip)
+        again.limit = j.limit
+        print(f"run_suites: --recheck: {j.name} again, by itself", flush=True)
+        again.run(times_path if os.path.exists(times_path) else "")
+        if again.failed():
+            lines.append(f"recheck {again.line()}: failed again alone")
+        else:
+            flaky.append(j.name)
+            lines.append(f"recheck {again.line()}: FLAKY")
+    banner = []
+    if flaky:
+        banner = ["", "=" * 78,
+                  f"FLAKY: {', '.join(flaky)}: failed in the run, passed alone.",
+                  "A race or a time limit in the test or the code it tests: find the cause; a rerun that passes is",
+                  "not a result.", "=" * 78]
+    with open(os.path.join(out, "summary.txt"), "a") as fh:
+        fh.write("\n".join(lines + [f"FLAKY {n}" for n in flaky]) + "\n")
+    with open(os.path.join(out, "progress.txt"), "a") as fh:
+        fh.write("\n".join(lines + banner[1:]) + "\n")
+    print("\n".join(lines + banner), flush=True)
+
+
+def run_round(args, repo, out, steps, items, times_path):
+    """One run of the selected steps and jobs, logs in out. (exit status, the jobs, why it stopped early or None)."""
     try:
         with open(times_path) as fh:
             last = json.load(fh)
     except (OSError, ValueError):
         last = {}
-    jobs = []
-    for item in items:
-        # "fast_shards": the fast tier's count; "full_only": classes the fast tier leaves out (run as a shard of 1).
-        n = item.get("fast_shards", item.get("shards", 1)) if args.tier == "fast" else item.get("shards", 1)
-        skip = ",".join(item.get("exclude", []) + (item.get("full_only", []) if args.tier == "fast" else []))
-        if n > 1 or skip:
-            jobs += [Job(item, repo, out, (k, n), skip) for k in range(n)]
-        else:
-            jobs.append(Job(item, repo, out))
-    if args.list:
-        for s in steps:
-            print(f"prepare {s['name']}")
-        for j in jobs:
-            print(f"{j.item.get('tier', 'full'):6} {layer_of(j.item) or '-':11} {j.name}")
-        return 0
+    jobs = make_jobs(items, repo, out, args.tier)
     prepared = [Job(s, repo, out) for s in steps]
     for job in prepared + jobs:
         if job.item.get("limit") and args.limit_scale > 0:
@@ -727,7 +798,7 @@ def main(argv):
                     new["tests"][mod] = merged
         with open(times_path, "w") as fh:
             json.dump(new, fh, indent=1, sort_keys=True)
-    return 1 if failed else 0
+    return (1 if failed else 0), jobs, state["stop"]
 
 
 if __name__ == "__main__":

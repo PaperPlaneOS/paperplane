@@ -332,6 +332,68 @@ class Preflight(unittest.TestCase):
         self.assertIn("run_suites: a: no input 'nothing' in \"inputs\"", r.stderr)
 
 
+# A job that fails the first N times it runs in the repository (a count in a file of its own), then passes: as a
+# race does under load, without one.
+def fails_first(name, n):
+    return job(name, f'c=$(cat {name}.count 2>/dev/null || echo 0); echo $((c + 1)) >{name}.count; '
+                     f'if [ "$c" -lt {n} ]; then echo {name}-failed; exit 1; fi; echo OK')
+
+
+class Recheck(unittest.TestCase):
+    def setUp(self):
+        self.repo = make_repo({"j": 3, "out": "out", "jobs": [fails_first("racy", 1), job("broken", "exit 4"),
+                                                               job("fine", "echo OK")]})
+
+    def tearDown(self):
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def test_a_job_that_passes_alone_is_flaky_and_the_run_still_fails(self):
+        r, _ = run(self.repo, "--recheck")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"recheck racy rc=0 \d+s OK: FLAKY\n")
+        self.assertRegex(r.stdout, r"recheck broken rc=4 \d+s \S*: failed again alone\n")
+        self.assertIn("FLAKY: racy: failed in the run, passed alone.", r.stdout)
+        self.assertNotIn("recheck fine", r.stdout)
+        with open(os.path.join(self.repo, "out", "fast", "summary.txt")) as fh:
+            summary = fh.read()
+        self.assertIn("\nFLAKY racy\n", summary)
+        self.assertNotIn("FLAKY broken", summary)
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "out", "fast", "recheck", "racy.log")))
+        with open(os.path.join(self.repo, "out", "fast", "progress.txt")) as fh:
+            self.assertIn("FLAKY: racy", fh.read())
+
+    def test_without_it_nothing_runs_again(self):
+        r, _ = run(self.repo)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("recheck", r.stdout)
+        with open(os.path.join(self.repo, "racy.count")) as fh:
+            self.assertEqual(fh.read().strip(), "1")
+
+
+class Repeat(unittest.TestCase):
+    def tearDown(self):
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def test_every_round_passes(self):
+        self.repo = make_repo({"j": 2, "out": "out", "jobs": [job("a", "echo OK"), job("b", "echo OK")]})
+        r, _ = run(self.repo, "--repeat", "3")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("run_suites: --repeat: 3 of 3 rounds ALL OK", r.stdout)
+        for k in (1, 2, 3):
+            with open(os.path.join(self.repo, "out", "fast", f"round-{k}", "summary.txt")) as fh:
+                self.assertTrue(fh.read().rstrip().endswith("ALL OK"))
+
+    def test_the_first_failed_round_stops_it(self):
+        self.repo = make_repo({"j": 2, "out": "out", "jobs": [job("a", "echo OK"), job(
+            "second", 'c=$(cat n 2>/dev/null || echo 0); echo $((c + 1)) >n; [ "$c" -ne 1 ] || exit 1; echo OK')]})
+        r, _ = run(self.repo, "--repeat", "4")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("run_suites: --repeat: round 2 of 4 FAILED: the run stops here", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "out", "fast", "round-3")))
+        with open(os.path.join(self.repo, "n")) as fh:
+            self.assertEqual(fh.read().strip(), "2")
+
+
 class ThisRepository(unittest.TestCase):
     """PaperPlane's own tests/suites.json."""
 
