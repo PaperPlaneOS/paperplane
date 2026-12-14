@@ -5,12 +5,14 @@
 // ONE_MB: one.gba's size in MiB (3). TOKEN: open the QR code's address (/?k=TOKEN) first, as a
 // phone that scanned it: no password is ever asked for, and the token leaves the address bar.
 import { spawn } from "node:child_process";
-import { writeFileSync, mkdtempSync } from "node:fs";
+import { writeFileSync, mkdtempSync, readFileSync } from "node:fs";
 const [port, user, pass, dir] = process.argv.slice(2);
 const base = `http://127.0.0.1:${port}`;
 const prof = mkdtempSync(dir + "/prof-");
+// Its DevTools port: one Chrome picks for itself (written in its profile), never a fixed one, where a Chrome of the
+// run before, still ending, answered instead and the run waited on it to its limit.
 const chrome = spawn(process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  ["--headless=new", "--remote-debugging-port=9333", `--user-data-dir=${prof}`, "--no-first-run",
+  ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${prof}`, "--no-first-run",
    "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws, id = 0;
@@ -20,9 +22,14 @@ const token = process.env.TOKEN || "";
 let authAsked = 0;
 // The waits below end as soon as the browser or the page answers; their limits only catch a hang (Chrome's start and
 // a 24 MB upload took over 10 s and 15 s on a loaded host).
+let devtools = "";
+for (let i = 0; i < 600 && !devtools; i++) {
+  try { devtools = readFileSync(prof + "/DevToolsActivePort", "utf8").split("\n")[0].trim(); } catch {}
+  if (!devtools) await sleep(200);
+}
 for (let i = 0; i < 600; i++) {
   try {
-    const list = await (await fetch("http://127.0.0.1:9333/json/list")).json();
+    const list = await (await fetch(`http://127.0.0.1:${devtools}/json/list`)).json();
     const pg = list.find((t) => t.type === "page");
     if (pg) { ws = new WebSocket(pg.webSocketDebuggerUrl); break; }
   } catch {}
@@ -163,5 +170,6 @@ check(problems.length === 0, "no console errors or CSP violations: " + JSON.stri
 if (token) check(authAsked === 0, "no password asked for in the whole visit: " + authAsked);
 await send("Page.captureScreenshot", { format: "png" }).then((r) => writeFileSync(dir + "/page.png", Buffer.from(r.data, "base64")));
 ws.close(); chrome.kill();
+await new Promise((r) => { chrome.on("exit", r); setTimeout(r, 30000); }); // its end, before the next run's Chrome
 console.log(results.filter((r) => r.startsWith("FAIL")).length ? "SOME FAILED" : "ALL PASSED");
 process.exit(0);
