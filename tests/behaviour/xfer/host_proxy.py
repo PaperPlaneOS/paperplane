@@ -41,7 +41,8 @@ def pipe(src, dst, last=None):
 def client(c):
     u = socket.create_connection(("127.0.0.1", UPORT))
     last = []  # this connection's requests, (method, path)
-    threading.Thread(target=pipe, args=(u, c, last), daemon=True).start()
+    answers = threading.Thread(target=pipe, args=(u, c, last), daemon=True)
+    answers.start()
     buf = b""
     try:
         while True:
@@ -88,7 +89,11 @@ def client(c):
                 buf = buf[n:]
                 length -= n
     except OSError:
-        pass
+        # The device closed while the browser was still sending: a refused request's body still coming when the
+        # server's drain time ended. Once its answer is passed on, the browser's connection is closed, which resets
+        # it as a direct connection would; left open and no longer read, the browser's send would wait forever.
+        answers.join(10)
+        c.close()
 
 
 s = socket.socket()
