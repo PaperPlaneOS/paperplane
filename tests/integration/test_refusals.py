@@ -8,10 +8,13 @@ change freely; losing a class of refusal fails here. The finer refusals of each 
 
 Run with: python3 -I tests/integration/test_refusals.py. Host only, standard library only.
 """
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,6 +24,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from image import common, testkit  # noqa: E402
 from image.boot import extlinux  # noqa: E402
+import build_image  # noqa: E402  (tools/build_image.py: the frontend's check before the build)
 
 BuildError = common.BuildError
 
@@ -142,6 +146,69 @@ class Kits(Tmp):
                 testkit.load_kit(self.kit(bad), device)
         with self.assertRaises(BuildError):
             testkit.load_kit(self.kit(good), "no-such-device")
+
+
+class StaleFrontend(Tmp):
+    """A frontend folder its checkout does not call current (scripts/frontend.sh verify) is refused before any image
+    work; a current one passes, and a folder outside such a checkout is taken as it is. A stand-in checkout's verify
+    fails while a file named stale is in it, printing its line as the menu's does."""
+    VERIFY = """#!/bin/sh
+[ "$1" = verify ] || exit 2
+echo "$PAPERPLANE_BASE" > verified-with
+if [ -e stale ]; then
+	echo "buildstamp: $2/release/f.zip: stale (pp-menu changed): pack it again: PLATFORM=h700 sh scripts/frontend.sh build none" >&2
+	exit 1
+fi
+echo "buildstamp: $2: current"
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.top = os.path.join(self.tmp, "menu")
+        self.write("menu/scripts/frontend.sh", self.VERIFY)
+        self.folder = os.path.dirname(self.write("menu/out/frontend-x/frontend.json", "{}"))
+        self.write("menu/README", "a tracked file\n")
+        for argv in (["init", "-q"], ["add", "README", "scripts"],
+                     ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"]):
+            subprocess.run(["git", "-C", self.top] + argv, check=True, capture_output=True)
+
+    def test_a_stale_folder_is_refused_before_the_build(self):
+        build_image.check_frontend(self.folder, ROOT)
+        with open(os.path.join(self.top, "verified-with")) as fh:
+            self.assertEqual(fh.read().strip(), ROOT)
+        self.write("menu/stale", "")
+        with self.assertRaisesRegex(BuildError, r"not current(.|\n)*release/f\.zip: stale \(pp-menu changed\): pack it "
+                                                r"again: PLATFORM=h700 sh scripts/frontend\.sh build none"):
+            build_image.check_frontend(self.folder, ROOT)
+        # The command line: refused (exit 2) with the check's line, nothing written.
+        out = os.path.join(self.tmp, "never")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = build_image.main(["--device", "rg-sp", "--frontend", self.folder, "--out", out,
+                                     "--work-dir", os.path.join(self.tmp, "never-work")])
+        self.assertEqual(code, 2)
+        self.assertIn("Build refused: the frontend in", err.getvalue())
+        self.assertIn("stale (pp-menu changed)", err.getvalue())
+        self.assertFalse(os.path.exists(out) or os.path.exists(os.path.join(self.tmp, "never-work")))
+
+    def test_a_folder_outside_a_frontend_checkout_is_taken_as_it_is(self):
+        self.write("menu/stale", "")
+        os.unlink(os.path.join(self.top, "scripts", "frontend.sh"))
+        build_image.check_frontend(self.folder, ROOT)  # a checkout without the entry point
+        elsewhere = os.path.dirname(self.write("elsewhere/frontend.json", "{}"))
+        build_image.check_frontend(elsewhere, ROOT)
+        self.assertIsNone(build_image.built_from(ROOT, elsewhere)["frontend"])
+
+    def test_built_from_names_both_commits(self):
+        head = subprocess.run(["git", "-C", self.top, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        found = build_image.built_from(ROOT, self.folder)
+        self.assertEqual(found["frontend"]["commit"], head)
+        self.assertTrue(found["frontend"]["clean"])
+        self.assertRegex(found["paperplane"]["commit"], r"^[0-9a-f]{40}$")
+        self.write("menu/out/scratch", "ignored by nothing, untracked")
+        self.assertTrue(build_image.built_from(ROOT, self.folder)["frontend"]["clean"])
+        self.write("menu/README", "changed\n")
+        self.assertFalse(build_image.built_from(ROOT, self.folder)["frontend"]["clean"])
 
 
 if __name__ == "__main__":

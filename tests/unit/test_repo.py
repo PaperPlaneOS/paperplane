@@ -447,8 +447,10 @@ class MakeImage(unittest.TestCase):
             out = os.path.join(tmp, "images")
             result = self.run_script("paperplane", "--frontend", folder, "--out", out)
             self.assertEqual(result.returncode, 1)
+            # tools/build_image.py runs the checkout's verify and refuses with its lines.
             self.assertIn(f"verify {folder}: out/device-h700/pp-media is stale", result.stderr)
-            self.assertIn(f"Stopped: the frontend in {folder} is not current", result.stderr)
+            self.assertIn(f"Build refused: the frontend in {folder} is not current", result.stderr)
+            self.assertIn("Stopped: the image builder refused", result.stderr)
             self.assertEqual(os.listdir(out), [])
 
     def test_device_is_a10mini_v4_r36s_rg_sp_or_rg34xx(self):

@@ -497,9 +497,10 @@ def manifest_part(*, applets, bb, bb_boot, boot_control_report, bt_report, code,
                   games_pins, games_report, games_staged, libraries_report, libs_dir, mesa_dir, mformat, mke2fs,
                   mod_trees, netapps_report, network_report, overlay_hashes, pins, pins_file, ports, ports_pins, ports_staged,
                   ports_build_dir, ports_extra_dir, ports_libs_dir, release_report, replaced, room, startup_report,
-                  system, update_report, version, warnings, wireless_report, **_):
+                  system, update_report, version, warnings, wireless_report, built_from=None, **_):
     """The root's part of the image manifest: the frontend, the games root, Ports, the GAMES skeleton, the root's files
-    and checks, BusyBox, the start-up path, name lookup and TLS, ext4, the inputs and tools."""
+    and checks, BusyBox, the start-up path, name lookup and TLS, ext4, the inputs and tools, and the commits the build
+    came from (built_from: tools/build_image.py's; not in the image, which stays a function of its inputs)."""
     return {
         "frontend": frontend and {
             "name": frontend["name"],
@@ -577,6 +578,7 @@ def manifest_part(*, applets, bb, bb_boot, boot_control_report, bt_report, code,
         "tools": {"mke2fs": common.tool_version([mke2fs, "-V"]), "mtools": common.tool_version([mformat, "--version"]),
                   "python": sys.version.split()[0]},
         "warnings": warnings,
+        "built_from": built_from,
         "reproducibility": "Timestamps, UUID, hash seed, volume serial and disk signature are fixed. "
                            "tests/test_diag_image.py and tests/test_h700_image.py build twice and compare.",
     }
@@ -613,6 +615,11 @@ def summary_lines(manifest: dict) -> list:
                  f"{', '.join(rel['update_keys']['trusted']) or 'none'}")
     bbb = manifest["busybox_boot"]
     lines.append(f"Start-up: /bin/busybox-boot {bbb['sha256'][:12]} ({bbb['variant']}, {bbb['bytes']} bytes)")
+    src = manifest.get("built_from") or {}
+    said = [f"{who} {c['commit'][:12]}{'' if c['clean'] else '-dirty'}{' (' + c['branch'] + ')' if c['branch'] else ''}"
+            for who, c in (("PaperPlane", src.get("paperplane")), ("frontend", src.get("frontend"))) if c]
+    if said:
+        lines.append(f"Commits:  {', '.join(said)}")
     rm = manifest["root"]["room"]
     lines.append(f"Root:     about {rm['blocks_needed_estimate']} of {rm['blocks_total']} blocks, {rm['inodes_needed']} "
                  f"of {rm['inodes_free_for_files']} inodes; free after mke2fs {rm['after_mke2fs']['free_blocks']} "

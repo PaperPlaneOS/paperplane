@@ -1371,7 +1371,7 @@ def check_written(*, image_sha, **_):
 
 def build(out_dir: str, work_dir: str, frontend_dir: str = None, boot_extra_dir: str = None, sdtune: bool = True,
           testlog: str = None, kernel_dir: str = None, libs_dir: str = None, mesa_dir: str = None,
-          kit_dir: str = None, dev_version: int = None, update_url: str = None) -> dict:
+          kit_dir: str = None, dev_version: int = None, update_url: str = None, built_from: dict = None) -> dict:
     """frontend_dir: an external frontend; without one the image has the text menu only, and no libraries.
     boot_extra_dir: a folder with a boot-extra.json, test files for BOOT (testkit.load_boot_extra).
     sdtune: the extlinux files pass the SD tuning cache's word (BOOT's sdtune.bin, read by the boot command) to the
@@ -1382,7 +1382,8 @@ def build(out_dir: str, work_dir: str, frontend_dir: str = None, boot_extra_dir:
     Mesa's install tree when not at the pins' default_dir (a frontend image only). kit_dir: a test kit
     (testkit.load_kit), in place of testlog and boot_extra_dir. dev_version: a test kit image's development version
     0000.00.<dev_version> (release.load_version; default 1); update_url: its update base URL
-    (release.load_update_url; default release.json's)."""
+    (release.load_update_url; default release.json's). built_from: the commits the build came from
+    (tools/build_image.py), recorded in the manifest only."""
     # One sequence for every device (image/pipeline.py) with this module's steps (above) and its LAYOUT.
     return pipeline.build(sys.modules[__name__], locals())
 
@@ -1396,12 +1397,12 @@ def default_out(device: str) -> str:
 
 
 def cli_build(out_dir: str, work_dir: str, frontend_dir: str = None, kit_dir: str = None,
-              dev_version: int = None, update_url: str = None) -> dict:
+              dev_version: int = None, update_url: str = None, built_from: dict = None) -> dict:
     """tools/build_image.py's build (the one CLI for every device): the device's image with a frontend or the text
     menu's, and with a test kit its test image (dev_version: its development version's N; update_url: its update base
     URL). Everything else from the device's data and pins."""
     return build(out_dir, work_dir, frontend_dir, kit_dir=kit_dir, dev_version=dev_version,
-                 update_url=update_url)
+                 update_url=update_url, built_from=built_from)
 
 
 def summary_lines(manifest: dict) -> list:

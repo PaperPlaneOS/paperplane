@@ -10,12 +10,18 @@ data, pins and default.json, never from the command line. A plain image takes ma
 update URL; a test image the development version 0000.00.N (--dev-version N, default 1) and release.json's update URL
 or --update-url's (image/release.py). tools/make_image.sh runs it. Exit codes: 0 built, 2 refused (and argument
 errors).
+
+A --frontend folder inside a git checkout that has the frontend entry point (scripts/frontend.sh) is checked first with
+that checkout's `frontend.sh verify FOLDER`: a folder that is not current is refused, with the check's lines, before any
+image work. A folder outside any checkout is taken as it is (docs/guides/frontends.md). The manifest's built_from names
+the commits the build came from: this checkout's and the frontend checkout's (recorded beside the image, not in it).
 """
 
 import argparse
 import importlib
 import json
 import os
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the repository: image/
@@ -79,16 +85,81 @@ def select(device: str):
     return module
 
 
+# The frontend's entry point in its checkout (docs/guides/frontends.md, "The entry point").
+FRONTEND_ENTRY = os.path.join("scripts", "frontend.sh")
+
+
+def git(repo: str, *args) -> str:
+    """A git command's output in repo, stripped; None when it fails (no git, not a checkout)."""
+    try:
+        r = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    except OSError:
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def frontend_folder(frontend_dir: str) -> str:
+    """The folder that holds frontend.json: frontend_dir, or its frontend/ (common.load_frontend's rule)."""
+    folder = os.path.abspath(frontend_dir)
+    if not os.path.exists(os.path.join(folder, "frontend.json")) and \
+            os.path.exists(os.path.join(folder, "frontend", "frontend.json")):
+        folder = os.path.join(folder, "frontend")
+    return folder
+
+
+def frontend_checkout(frontend_dir: str) -> str:
+    """The checkout that packed the frontend folder: the git top-level above it when that has FRONTEND_ENTRY; None
+    for a folder outside such a checkout."""
+    top = git(frontend_folder(frontend_dir), "rev-parse", "--show-toplevel")
+    return top if top and os.path.isfile(os.path.join(top, FRONTEND_ENTRY)) else None
+
+
+def check_frontend(frontend_dir: str, root: str) -> None:
+    """Refuses a frontend folder its checkout does not call current: `frontend.sh verify FOLDER` there (with
+    PAPERPLANE_BASE this checkout, as tools/make_image.sh runs it), its lines in the refusal."""
+    top = frontend_checkout(frontend_dir)
+    if top is None:
+        return
+    folder = frontend_folder(frontend_dir)
+    env = dict(os.environ, PAPERPLANE_BASE=root)
+    r = subprocess.run(["sh", FRONTEND_ENTRY, "verify", folder], cwd=top, env=env, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL)
+    if r.returncode != 0:
+        lines = [line for line in (r.stderr + r.stdout).splitlines() if line.strip()]
+        raise common.BuildError(f"the frontend in {folder} is not current ({top}: sh {FRONTEND_ENTRY} verify):\n  "
+                                + "\n  ".join(lines or [f"exit {r.returncode}"]))
+
+
+def commit_of(repo: str) -> dict:
+    """{commit, branch, clean} of a checkout (clean: no change to a tracked file); None outside git."""
+    commit = git(repo, "rev-parse", "HEAD")
+    if commit is None:
+        return None
+    status = git(repo, "status", "--porcelain", "--untracked-files=no")
+    return {"commit": commit, "branch": git(repo, "symbolic-ref", "--quiet", "--short", "HEAD"),
+            "clean": status == ""}
+
+
+def built_from(root: str, frontend_dir: str = None) -> dict:
+    """The manifest's built_from: this checkout's commit and the frontend checkout's (None without one)."""
+    top = frontend_checkout(frontend_dir) if frontend_dir else None
+    return {"paperplane": commit_of(root), "frontend": commit_of(top) if top else None}
+
+
 def run(device: str, out_dir: str = None, work_dir: str = None, frontend_dir: str = None, kit_dir: str = None,
         dev_version: int = None, update_url: str = None) -> int:
     """Builds the device's image (the boot module's cli_build with the device's own pins, select) and prints the
-    build's summary (pipeline.summary); the exit code. A device without its own pins is refused here."""
+    build's summary (pipeline.summary); the exit code. A device without its own pins is refused here, and a frontend
+    folder its checkout does not call current (check_frontend) before any image work."""
     try:
         module = select(device)
         root = os.path.dirname(DEVICES_DIR)
+        if frontend_dir:
+            check_frontend(frontend_dir, root)
         out_dir = out_dir or os.path.join(root, module.default_out(device))
         work_dir = work_dir or os.path.join(root, module.DEFAULT_WORK)
-        manifest = module.cli_build(out_dir, work_dir, frontend_dir, kit_dir, dev_version, update_url)
+        manifest = module.cli_build(out_dir, work_dir, frontend_dir, kit_dir, dev_version, update_url,
+                                    built_from=built_from(root, frontend_dir))
     except common.BuildError as exc:
         print(f"Build refused: {exc}", file=sys.stderr)
         return 2

@@ -17,8 +17,8 @@
 #
 # Before the image is built, the frontend's own check says the folder is current (scripts/frontend.sh verify FOLDER:
 # for the menu, its zip packed from what its checkout gives now, every program it packs built from that checkout's
-# commit). That runs for the folder just built, and for --frontend DIR when DIR is inside a checkout with a
-# scripts/frontend.sh; a folder outside any checkout is taken as it is.
+# commit). That runs here for the folder just built, and in tools/build_image.py for any --frontend folder inside a
+# checkout with a scripts/frontend.sh; a folder outside any checkout is taken as it is.
 #   diag        no frontend: the text menu only
 #
 # --rebuild (paperplane, without --frontend): quick (the default) the parts of the frontend that change; full
@@ -182,12 +182,6 @@ if [ -n "$REPO" ]; then
 	FRONTEND=$(sed -n 's/^FRONTEND_DIR=//p' "$WORK/frontend.log" | tail -n 1)
 	[ -f "$FRONTEND/frontend.json" ] || stop "the $KIND frontend named no frontend folder"
 	(cd "$REPO" && menu verify "$FRONTEND") || stop "the $KIND frontend is not current"
-elif [ -n "$FRONTEND" ]; then
-	# A folder inside a frontend's checkout: that checkout says whether the folder is current.
-	TOP=$(git -C "$FRONTEND" rev-parse --show-toplevel 2>/dev/null || true)
-	if [ -n "$TOP" ] && [ -f "$TOP/$ENTRY" ]; then
-		(cd "$TOP" && sh "$ENTRY" verify "$FRONTEND") || stop "the frontend in $FRONTEND is not current"
-	fi
 fi
 
 # build WORK_DIR OUT_DIR: one run of the builder; sets IMAGE to the image it wrote.
