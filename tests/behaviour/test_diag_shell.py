@@ -4250,10 +4250,19 @@ class RebootTest(unittest.TestCase):
         self.assertEqual(out.strip(), "273080 9 12500 3080 []")
 
 
+# The stand-in sleep of ServicesTimer.clock: /proc/uptime on by the time asked, whole by rename, and back at once.
+FAKE_SLEEP = f"""#!{DASH}
+f="$PAPERPLANE_ROOT/proc/uptime"
+/usr/bin/awk -v a="$1" '{{ printf "%.2f %s\\n", $1 + a, $2 }}' "$f" >"$f.tmp" && mv -f "$f.tmp" "$f"
+"""
+
+
 class ServicesTimer(unittest.TestCase):
     """boot.sh's services timer under dash, from its own functions (the main part of boot.sh left
-    out), with a /proc/uptime that runs and stand-ins for ppwifi, reboottest and the logger. Each
-    stand-in logs the uptime it ran at. The real Wi-Fi start is tested in test_wifi.py."""
+    out), with a /proc/uptime that moves only at the timer's own sleeps (a stand-in sleep moves it on by the time
+    asked, at once), and stand-ins for ppwifi, reboottest and the logger. Each stand-in logs the uptime it ran at.
+    The times are the script's arithmetic, whatever the host's load. The real Wi-Fi start is tested in
+    test_wifi.py."""
 
     def setUp(self):
         fx = Fixture(DASH)
@@ -4274,14 +4283,20 @@ class ServicesTimer(unittest.TestCase):
         self.fx = fx
         self.clock_state = None
 
-    # How far the stand-in clock runs ahead of the time it is written at. The kernel's uptime is never behind when
-    # read; a file rewritten every few ms is, by up to the writer's gap, and under load (other suites at once) by
-    # more: the readers then saw 0.01 s less than had passed (7.49 for >= 7.5, 10.86 for >= 10.87).
-    # Ahead by LEAD, a reader sees less only when the writer is held up longer than that. The limits stay as they are.
+    def clock(self, start):
+        """/proc/uptime at START, moved on only by the stand-in sleep (in the stubs, first on PATH): each sleep adds the
+        time it is asked for and returns at once."""
+        self.fx.write("proc/uptime", f"{start:.2f} 1.00\n")
+        self.fx.write_exec(os.path.join(self.fx.stubs, "sleep"), FAKE_SLEEP)
+
+    # How far the running clock (running_clock) runs ahead of the time it is written at. The kernel's uptime is never
+    # behind when read; a file rewritten every few ms is, by up to the writer's gap, and under load by more. Ahead by
+    # LEAD, a reader sees less only when the writer is held up longer than that.
     LEAD = 0.02
 
-    def clock(self, start):
-        """A /proc/uptime that runs, 0.01 s per 0.01 s, never behind (LEAD)."""
+    def running_clock(self, start):
+        """A /proc/uptime that runs on the host's clock, 0.01 s per 0.01 s, never behind (LEAD): for ShutdownWorstCase,
+        whose stand-ins wait at once (their sleeps overlap)."""
         state = {"run": True}
         fx = self.fx
 
@@ -4422,7 +4437,9 @@ class ServicesTimer(unittest.TestCase):
         # Exit 0: the test decided (a Wi-Fi-off cycle): nothing loads at all.
         self.run_timer(self.SHORT)
         cmds = self.cmds()
-        self.assertEqual([c for c in cmds if c != "logger.sh start"], ["reboottest early", "reboottest boot"])
+        # "early" runs in the background: its line can come at the uptime of "boot" (the clock moves at once).
+        self.assertEqual(sorted(c for c in cmds if c != "logger.sh start"), ["reboottest boot", "reboottest early"])
+        self.assertLessEqual(self.at("reboottest early")[0], self.at("reboottest boot")[0])
         self.assertEqual(cmds.count("logger.sh start"), 1)
         self.assertTrue(self.fx.exists("run/paperplane/wifi_deferred"))
         self.assertTrue(self.fx.exists("run/paperplane/t_wifi_timer"))
@@ -4433,7 +4450,8 @@ class ServicesTimer(unittest.TestCase):
         self.clock(5.00)
         self.run_timer(self.SHORT, FAKE_RT_RC="1")
         cmds = self.cmds()
-        self.assertEqual([c for c in cmds if c != "logger.sh start"], ["reboottest early", "reboottest boot", "ppwifi boot"])
+        self.assertEqual([c for c in cmds if c not in ("logger.sh start", "reboottest early")], ["reboottest boot", "ppwifi boot"])
+        self.assertLessEqual(self.at("reboottest early")[0], self.at("reboottest boot")[0])
         self.assertEqual(cmds.count("logger.sh start"), 1)
         wifi, = self.at("ppwifi boot")
         self.assertGreaterEqual(wifi, self.marker("t_settled"), "at the settled timer, as before")
@@ -5891,6 +5909,23 @@ exit 0
 
 
 
+def warm(fx, *more):
+    """Runs each stand-in in the fixture's stubs (and the paths in more) once, all at once, with nothing to act on, so
+    that the timed run never pays macOS's check of a newly written program at its first start (0.1 s to over 1 s
+    each, exec_cache.py): a few of those in a row took 1.5 s on a quiet host. Each is ended after 3 s at most (some
+    sleep). os.path.join keeps an absolute path in more as it is."""
+    env = {"PATH": "/usr/bin:/bin", "PAPERPLANE_TEST_LOG": "/dev/null", "PAPERPLANE_ROOT": os.path.join(fx.dir, "warm")}
+    procs = [subprocess.Popen([os.path.join(fx.stubs, n)], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, start_new_session=True)
+             for n in sorted(os.listdir(fx.stubs)) + list(more)]
+    for p in procs:
+        try:
+            p.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+
+
 class ShutdownWorstCase(unittest.TestCase):
     """The power-off's worst case: shutdown.sh with every step before GAMES's unmount at its limit
     (a game that ignores SIGTERM: 5 s and the KILL; the file transfer's 1.25 s and SSH's 1.1 s stops), and the radios'
@@ -5909,7 +5944,7 @@ class ShutdownWorstCase(unittest.TestCase):
     LEAD = ServicesTimer.LEAD
 
     def clock(self, start):
-        ServicesTimer.clock(self, start)
+        ServicesTimer.running_clock(self, start)
 
     def test_games_unmounts_before_the_watchdog_with_every_step_at_its_limit(self):
         fx = self.fx = self.fixture()
@@ -5930,6 +5965,9 @@ class ShutdownWorstCase(unittest.TestCase):
                                  f'{up}; echo "{name} end at=$u" >>"$PAPERPLANE_TEST_LOG"; exit 1')
         fx.write_exec(os.path.join(fx.stubs, "umount"), f"#!{DASH}\n{up}\n"
                       'echo "umount $* at=$u" >>"$PAPERPLANE_TEST_LOG"\n')
+        # Every sleep logged too, so a wait between two steps shows in the commands' order.
+        fx.write_exec(os.path.join(fx.stubs, "sleep"), f'#!{DASH}\necho "sleep $*" >>"$PAPERPLANE_TEST_LOG"\nexec /bin/sleep "$@"\n')
+        warm(fx, *(os.path.join(fx.lib, n) for n in ("ppxfer", "ppssh", "ppbt", "ppwifi")))
         self.clock(100.0)
         self.session(fx, self.STUBBORN, game="retroarch")
         r = fx.call([os.path.join(fx.lib, "shutdown.sh"), "poweroff"],
@@ -5961,17 +5999,16 @@ class ShutdownWorstCase(unittest.TestCase):
             want = {max(10, rule(int((11.0 - start + d) * 10))) for d in (-0.1, 0.0, 0.1)}
             self.assertIn(budget, want, report)
         self.assertEqual(bt_budget, 10, report)
-        # At once: no stand-in runs between Wi-Fi's stop and GAMES's sync and unmount, and no fixed wait (under 1 s: the
-        # few process starts between take up to 0.62 s on a busy host, where 0.3 s failed).
+        # At once: nothing runs between Wi-Fi's stop and GAMES's sync and unmount, no stand-in and no sleep (each logged:
+        # the commands' order, not the host's clock, which a busy host stretches).
         i = cmds.index(next(c for c in cmds if c.startswith("ppwifi end")))
         self.assertEqual([cmds[i + 1], cmds[i + 2].rsplit(" at=", 1)[0]], ["sync", f"umount {fx.root}/mnt/games"], report)
-        self.assertLess(t_games - wifi_end, 1.0, report)
-        self.assertLess(t_games, 15.0, report)
+        self.assertLess(t_games, 15.0, report)  # timing: the watchdog, the device's limit
         self.assertEqual(fx.read("run/paperplane/bt_stop"), "rc=1 budget_tenths=10\n")
         self.assertIn("pp_shutdown: game partition unmount: clean", kmsg)
         self.assertIn("busybox poweroff -f", cmds, report)
         if os.environ.get("PP_TEST_REPORT"):
-            print("\n" + report.split("\n")[0], file=sys.stderr)
+            print("\n" + (report if os.environ["PP_TEST_REPORT"] == "all" else report.split("\n")[0]), file=sys.stderr)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

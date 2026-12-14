@@ -321,7 +321,6 @@
    "shards": 6,
    "split": "tests",
    "exclude": [
-    "ServicesTimer",
     "ShutdownWorstCase"
    ],
    "limit": 210,
@@ -346,7 +345,6 @@
     "python3",
     "-I",
     "tests/behaviour/test_diag_shell.py",
-    "ServicesTimer",
     "ShutdownWorstCase"
    ],
    "tier": "full",
