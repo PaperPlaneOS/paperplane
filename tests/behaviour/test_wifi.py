@@ -2465,17 +2465,6 @@ exit 0
                 " -I <case>/root/run/ppwifi/wpa_hint.conf" in cmds and "wpa_cli set initial_freq_list 0" in cmds,
                 cmds.count("TERM udhcpc"))
 
-    def test_switches_off_give_the_v4_s_commands(self):
-        """All three 0 (the V4): a release at every off (udhcpc TERM), no address asked (no -r), a full scan (no -I, no
-        initial_freq_list), no channels or addrs file on GAMES."""
-        self.set_facts(on=())
-        got = self.switch_round()
-        self.assertEqual(self.switches_seen(got), (False, False, False, 4))
-        self.assertEqual([g.split(":")[0] for g in got["games"]], ["enabled", "wpa_supplicant.conf"])
-        self.assertEqual(sorted(os.listdir(os.path.join(self.root, "run/ppwifi"))),
-                         sorted(n for n in os.listdir(os.path.join(self.root, "run/ppwifi"))
-                                if n not in ("addrs", "chan_on", "dhcp_ask", "wpa_hint.conf", "chan_miss")))
-
     def test_switches_on_give_the_rg_sp_s_commands(self):
         """All three on (the RG SP's facts): the lease kept at every off (no TERM), the address asked, the saved channel
         first; the channels and addrs files on GAMES; no udhcpc left."""
@@ -2487,12 +2476,18 @@ exit 0
         self.assertEqual(self.pids("udhcpc"), [])
 
     def test_no_facts_file_is_all_off(self):
-        """No /etc/paperplane-device: all three off, as the V4 does, even with the three names set to 1 in the
+        """No /etc/paperplane-device: all three off, even with the three names set to 1 in the
         environment (a kernel command-line word would put them there): ppwifi clears them before reading the facts."""
         self.set_facts(absent=True)
         env = {key: "1" for key in SWITCHES}
         self.env.update(env)
-        self.assertEqual(self.switches_seen(self.switch_round(env)), (False, False, False, 4))
+        got = self.switch_round(env)
+        # All three off: a release at every off (udhcpc TERM), no address asked (no -r), a full scan (no -I, no
+        # initial_freq_list), no channels or addrs file on GAMES and none of the switches' files in run/ppwifi.
+        self.assertEqual(self.switches_seen(got), (False, False, False, 4))
+        self.assertEqual([g.split(":")[0] for g in got["games"]], ["enabled", "wpa_supplicant.conf"])
+        self.assertFalse({"addrs", "chan_on", "dhcp_ask", "wpa_hint.conf", "chan_miss"}
+                         & set(os.listdir(os.path.join(self.root, "run/ppwifi"))))
 
     def test_each_switch_alone(self):
         """Each switch acts alone: its own lines and files, none of the other two's."""
