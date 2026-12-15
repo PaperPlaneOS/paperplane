@@ -71,6 +71,10 @@ class Stage(unittest.TestCase):
         self.assertEqual(links[f"/{LIB}/libGLESv2.so"]["target"], "libGLESv2.so.2")
         self.assertEqual(links[f"/{LIB}/libGLESv1_CM.so"]["target"], "libGLESv1_CM.so.1")
         self.assertFalse([t for t in links.values() if "/ml/" in t["target"]])
+        # SDL2 by its unversioned name, which SoLoud (Apotris's sound) opens: without it Apotris crashes on a game's start.
+        self.assertEqual(links[f"/{LIB}/libSDL2.so"]["target"], "libSDL2-2.0.so.0")
+        with open(os.path.join(self.stage, LIB, "libSDL2.so"), "rb") as fh:
+            self.assertEqual(fh.read(), b"libSDL2-2.0.so.0")
         self.assertEqual(links["/bin/bash"]["target"], "/usr/bin/bash")
         self.assertEqual(links["/roms"]["target"], "/mnt/games/Roms")
         self.assertEqual(links["/usr/bin/awk"]["target"], "/bin/busybox")

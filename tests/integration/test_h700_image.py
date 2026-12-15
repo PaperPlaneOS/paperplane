@@ -5054,6 +5054,8 @@ class PortsImage(unittest.TestCase):
         # The unversioned names ports open, and glibc where PortMaster's device_info looks for it.
         for rel, target in ports_lib.PORTS_LIB_LINKS.items():
             self.assertEqual(self.link("/" + rel), target, rel)
+        # SoLoud (Apotris's sound) opens SDL2 as libSDL2.so: without it Apotris crashes on a game's start.
+        self.assertEqual(self.link("/usr/lib/aarch64-linux-gnu/libSDL2.so"), "libSDL2-2.0.so.0")
         self.assertEqual(self.link("/usr/lib/libc.so.6"), "aarch64-linux-gnu/libc.so.6")
         self.assertEqual(self.node("/etc/os-release")[1], b'NAME="PaperPlane"\nID=paperplane\nPRETTY_NAME="PaperPlane"\n')
         for name in ("awk", "sed", "env", "tee", "unzip"):

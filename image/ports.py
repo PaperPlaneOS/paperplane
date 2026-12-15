@@ -72,9 +72,13 @@ PORTS_APPLETS = ("awk", "base64", "bunzip2", "bzcat", "cmp", "cut", "df", "diff"
                  "seq", "sha1sum", "sha256sum", "sort", "stat", "strings", "tac", "tar", "tee", "test", "time",
                  "true", "uniq", "unxz", "unzip", "usleep", "wc", "which", "whoami", "xargs", "xz", "xzcat", "yes",
                  "zcat")
+# libSDL2.so: SoLoud's SDL2 back-end (Apotris's sound) opens SDL with dlopen("libSDL2.so"); without it SoLoud has no
+# audio device, and Apotris crashes in SoLoud's stopVoice_internal when it stops its menu music to start a
+# game.
 PORTS_LIB_LINKS = {GAMES_LIB_DIR + "/libopenal.so": "libopenal.so.1", GAMES_LIB_DIR + "/libEGL.so": "libEGL.so.1",
                    GAMES_LIB_DIR + "/libGLESv2.so": "libGLESv2.so.2",
                    GAMES_LIB_DIR + "/libGLESv1_CM.so": "libGLESv1_CM.so.1",
+                   GAMES_LIB_DIR + "/libSDL2.so": "libSDL2-2.0.so.0",
                    "usr/lib/libc.so.6": "aarch64-linux-gnu/libc.so.6"}
 PORTS_OS_RELEASE = "NAME=\"PaperPlane\"\nID=paperplane\nPRETTY_NAME=\"PaperPlane\"\n"
 # The device's gamepad for SDL: its mapping, one line in SDL's gamecontrollerdb form, made from the device data
