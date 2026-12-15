@@ -36,6 +36,14 @@ STAGED = tempfile.mkdtemp(prefix="pp-rgsp-staged-")
 atexit.register(shutil.rmtree, STAGED, True)
 LIB = os.path.join(STAGED, "lib", "paperplane")
 FACTS = os.path.join(STAGED, "etc", "paperplane-device")
+# A sync that does nothing, first on the scripts' PATH: the host's sync(8) flushes every disk of this computer, which
+# under the suites' load took seconds a test. Where the syncs' place matters, a test has its own stand-in.
+NOSYNC = os.path.join(STAGED, "nosync")
+os.makedirs(NOSYNC)
+with open(os.path.join(NOSYNC, "sync"), "w") as fh:
+    fh.write("#!/bin/sh\nexit 0\n")
+os.chmod(os.path.join(NOSYNC, "sync"), 0o755)
+HOST_PATH = NOSYNC + ":/bin:/usr/bin"
 DOCKER_IMAGE = "debian:trixie-slim"
 
 
@@ -211,7 +219,7 @@ class StampLines(unittest.TestCase):
         return "".join(f"<6>pp_start: {n}\n" for n in INIT_STAMPS + BOOT_STAMPS)
 
     def run_dash(self, root, word, files, scratch=None):
-        env = {"PATH": "/bin:/usr/bin", "PAPERPLANE_ROOT": root, "T": scratch or root}
+        env = {"PATH": HOST_PATH, "PAPERPLANE_ROOT": root, "T": scratch or root}
         if word is not None:
             env["pp_testlog"] = word
         return subprocess.run(["/bin/dash", "-c", STAMP_SCRIPT, "stamps"] + files, env=env, capture_output=True,
@@ -304,8 +312,8 @@ class LoggerParts(unittest.TestCase):
             self.write(f"sys/class/power_supply/{name}/{key}", value + "\n")
 
     def run_part(self, why, *cmd, shell="/bin/dash"):
-        env = {"PAPERPLANE_ROOT": self.root, "PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": "/bin:/usr/bin",
-               "PATH": "/bin:/usr/bin"}
+        env = {"PAPERPLANE_ROOT": self.root, "PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": HOST_PATH,
+               "PATH": HOST_PATH}
         r = subprocess.run([shell, "-c", LOGGER_PART, "part", why] + list(cmd), env=env, capture_output=True,
                            text=True, timeout=30, stdin=subprocess.DEVNULL)
         self.assertEqual(r.stderr, "")
@@ -393,7 +401,7 @@ class LoggerParts(unittest.TestCase):
         self.assertEqual(self.run_part("settled", "led_lines").stdout, "no entries in /sys/class/leds\n")
         self.assertEqual(self.run_part("settled", "power_supply_lines").stdout,
                          "no entries in /sys/class/power_supply\n")
-        env = {"PAPERPLANE_ROOT": self.root, "PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": "/bin:/usr/bin", "PATH": "/bin:/usr/bin"}
+        env = {"PAPERPLANE_ROOT": self.root, "PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": HOST_PATH, "PATH": HOST_PATH}
         r = subprocess.run(["/bin/dash", "-c", LOGGER_PART, "part", "settled", "backlight_lines"], env=env,
                            capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
         self.assertEqual((r.returncode, r.stdout), (1, "now: no entries in /sys/class/backlight\n"),
@@ -706,7 +714,7 @@ class SoakEntries(unittest.TestCase):
             for i, (drawn, setup) in enumerate([(1, 1)] + [(1, 0)] * 32 + [(0, 0)]):
                 r = subprocess.run(["/bin/dash", os.path.join(LIB, "sequence.sh"), "step", d, "small2-lz4",
                                     str(drawn), str(setup)], capture_output=True, text=True, timeout=30,
-                                   env={"PATH": "/bin:/usr/bin", "PAPERPLANE_PATH": "/bin:/usr/bin", "PAPERPLANE_LIB": LIB,
+                                   env={"PATH": HOST_PATH, "PAPERPLANE_PATH": HOST_PATH, "PAPERPLANE_LIB": LIB,
                                         "PAPERPLANE_DEVICE_FACTS": FACTS})
                 self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
                 outs.append(r.stdout.strip())
@@ -756,7 +764,7 @@ class RestartsCount(unittest.TestCase):
                     fh.write(text)
             run = os.path.join(root, "run", "paperplane")
             os.makedirs(os.path.join(root, "proc"))
-            env = {"PAPERPLANE_ROOT": root, "PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": "/bin:/usr/bin", "PATH": "/bin:/usr/bin",
+            env = {"PAPERPLANE_ROOT": root, "PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": HOST_PATH, "PATH": HOST_PATH,
                    "BOOT_MNT_TEST": boot}
             ran, lines = [], []
             for n in range(1, 18):
@@ -823,7 +831,7 @@ class RestartsCount(unittest.TestCase):
                     fh.write(text)
             run = os.path.join(root, "run", "paperplane")
             os.makedirs(os.path.join(root, "proc"))
-            env = {"PAPERPLANE_ROOT": root, "PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": "/bin:/usr/bin", "PATH": "/bin:/usr/bin",
+            env = {"PAPERPLANE_ROOT": root, "PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": HOST_PATH, "PATH": HOST_PATH,
                    "BOOT_MNT_TEST": boot}
             ran, lines = [], []
             for n in range(1, 10):
@@ -988,7 +996,7 @@ class SleepRecord(unittest.TestCase):
 
     def run_part(self, why, *cmd, shell="/bin/dash"):
         env = {"PAPERPLANE_ROOT": self.root, "PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_BUSYBOX": os.path.join(self.root, "stubs", "busybox"),
-               "PAPERPLANE_PATH": os.path.join(self.root, "stubs") + ":/bin:/usr/bin", "PATH": "/bin:/usr/bin",
+               "PAPERPLANE_PATH": os.path.join(self.root, "stubs") + ":" + HOST_PATH, "PATH": HOST_PATH,
                "FAKE_DEVMEM_LOG": self.devmem_log}
         r = subprocess.run([shell, "-c", SLEEP_PART, "part", why] + list(cmd), env=env, capture_output=True,
                            text=True, timeout=30, stdin=subprocess.DEVNULL)
@@ -1075,8 +1083,8 @@ class SleepRecord(unittest.TestCase):
                 'section() { printf "%s\\n" "$1"; }; sleep_sections')
         for shell in ("/bin/dash", "/bin/bash"):
             r = subprocess.run([shell, "-c", code], capture_output=True, text=True, timeout=30,
-                               env={"PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": "/bin:/usr/bin",
-                                    "PATH": "/bin:/usr/bin", "PPWIFI_DEVICE_CONF": FACTS})
+                               env={"PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": HOST_PATH,
+                                    "PATH": HOST_PATH, "PPWIFI_DEVICE_CONF": FACTS})
             self.assertEqual((r.returncode, r.stderr), (0, ""))
             self.assertEqual(r.stdout.splitlines(), [
                 "sleep state (/sys/power, wakeup sources, interrupts; read only)",
@@ -1241,7 +1249,7 @@ class TestLogSwitch(unittest.TestCase):
         for case, cmdline in self.CASES:
             root = self.root(case, cmdline)
             env = {"PAPERPLANE_ROOT": root, "PAPERPLANE_LIB": self.lib, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_BUSYBOX": os.path.join(root, "stubs", "busybox"),
-                   "PAPERPLANE_PATH": os.path.join(root, "stubs") + ":/bin:/usr/bin", "PATH": "/bin:/usr/bin"}
+                   "PAPERPLANE_PATH": os.path.join(root, "stubs") + ":" + HOST_PATH, "PATH": HOST_PATH}
             r = subprocess.run(["/bin/dash", "-c", TESTLOG_SCRIPT, "t", "settled"], env=env, capture_output=True,
                                text=True, timeout=60, stdin=subprocess.DEVNULL)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -1484,7 +1492,7 @@ class TestBootOnly(unittest.TestCase):
             os.makedirs(os.path.join(root, "proc"))
             with open(os.path.join(root, "proc", "cmdline"), "w") as fh:
                 fh.write(BOOTONLY_CASES["plain"] + "\n")
-            env = {"PAPERPLANE_ROOT": root, "PAPERPLANE_LIB": lib, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": "/bin:/usr/bin", "PATH": "/bin:/usr/bin"}
+            env = {"PAPERPLANE_ROOT": root, "PAPERPLANE_LIB": lib, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": HOST_PATH, "PATH": HOST_PATH}
             r = subprocess.run(["/bin/dash", "-c", '. "$PAPERPLANE_LIB/common.sh"; start_logger_once; wait; '
                                 'record_on && echo on || echo off; record_failure frontend-failed; wait; '
                                 'record_on && echo on || echo off; testlog_on && echo word || echo no-word'],
@@ -1509,7 +1517,7 @@ class TestBootOnly(unittest.TestCase):
                 os.makedirs(os.path.join(root, "proc"))
                 with open(os.path.join(root, "proc", "cmdline"), "w") as fh:
                     fh.write(BOOTONLY_CASES[case] + "\n")
-                env = {"PAPERPLANE_ROOT": root, "PAPERPLANE_LIB": lib, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": "/bin:/usr/bin", "PATH": "/bin:/usr/bin"}
+                env = {"PAPERPLANE_ROOT": root, "PAPERPLANE_LIB": lib, "PAPERPLANE_DEVICE_FACTS": FACTS, "PAPERPLANE_PATH": HOST_PATH, "PATH": HOST_PATH}
                 r = subprocess.run(["/bin/dash", "-c", '. "$PAPERPLANE_LIB/common.sh"; start_logger_once; start_logger_once; '
                                     'wait; if testlog_on; then echo on; else echo off; fi; '
                                     'if sequence_card; then echo card; else echo plain; fi'],

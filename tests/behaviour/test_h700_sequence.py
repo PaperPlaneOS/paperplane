@@ -70,7 +70,17 @@ def stage_lib() -> None:
 stage_lib()
 
 
-def script_env(path="/bin:/usr/bin", **extra) -> dict:
+# A sync that does nothing, first on the scripts' PATH: the host's sync(8) flushes every disk of this computer, which
+# under the suites' load took seconds a boot; the syncs' place between the writes is test_syncs_come_between_the_writes'.
+NOSYNC = os.path.join(STAGED, "nosync")
+os.makedirs(NOSYNC)
+with open(os.path.join(NOSYNC, "sync"), "w") as fh:
+    fh.write("#!/bin/sh\nexit 0\n")
+os.chmod(os.path.join(NOSYNC, "sync"), 0o755)
+HOST_PATH = NOSYNC + ":/bin:/usr/bin"
+
+
+def script_env(path=HOST_PATH, **extra) -> dict:
     """sequence.sh sources common.sh (its PATH from PAPERPLANE_PATH) and reads the RG SP's facts."""
     env = {"PATH": path, "PAPERPLANE_PATH": path, "PAPERPLANE_LIB": LIB, "PAPERPLANE_DEVICE_FACTS": FACTS}
     env.update(extra)
@@ -136,7 +146,7 @@ class Card:
     def step(self, drawn=1, setup=0, entry=None, stop=None, env=None):
         entry = self.entry() if entry is None else entry
         self.ran.append(entry)
-        environ = script_env((env or {}).get("PATH", "/bin:/usr/bin"))
+        environ = script_env((env or {}).get("PATH", HOST_PATH))
         if stop:
             environ["PAPERPLANE_SEQ_STOP"] = stop
         environ.update(env or {})
