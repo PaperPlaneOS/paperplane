@@ -14,9 +14,11 @@ read: each case shows which files every step read, the words APPEND got, and wha
 
 Also checks the two patches are the same, and that their new files are packages/ppbootctl's.
 
-Host and Docker; standard library only. Writes only its scratch folder (removed afterwards); no bytecode.
+Host and Docker; standard library only. Writes its scratch folder (removed afterwards) and the sandbox build, kept by
+content in work/test-cache/uboot-slots/ (built only when that is missing: about 15 s); no bytecode.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -152,7 +154,9 @@ CASES = {
     "tries_used": (ZERO + record(good=2, trial=4, tries=0), {"slots": ["a"], "bc": "pp_bc=fallback", "after": None}),
 }
 
-INNER = r"""
+# The sandbox build: U-Boot proper from the pinned archive with the ppslot patch. Kept in work/ by the hash of what
+# makes it (BUILD_KEY: the archive's pin, the patch, this script, the SDK image), so a later run only runs the cases.
+BUILD = r"""
 set -euo pipefail
 cd /build
 tar -xzf "/src/$UBOOT_FILE"
@@ -165,6 +169,14 @@ scripts/config -d CONFIG_SDL -d CONFIG_CMD_UPL -d CONFIG_UNIT_TEST -d CONFIG_LTO
 make olddefconfig >/dev/null
 grep -qx CONFIG_CMD_PPSLOT=y .config
 make NO_SDL=1 -j12 u-boot u-boot.dtb >/dev/null 2>/build/make.err || { tail -40 /build/make.err; exit 1; }
+mkdir /cache/new.$$
+cp u-boot u-boot.dtb /cache/new.$$/
+mv /cache/new.$$ /cache/sandbox
+"""
+
+CASES_SCRIPT = r"""
+set -euo pipefail
+cd /cache/sandbox
 for c in $CASES; do
   for b in h700 rk3326; do
     cp /work/disk.img /build/disk.img
@@ -218,18 +230,26 @@ class SlotBoot(unittest.TestCase):
                        check=True, capture_output=True)
         image = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "sdk.py"), "image", "glibc",
                                 "loader"], check=True, capture_output=True, text=True).stdout.strip()
-        name = f"pp-uboot-slots-{os.getpid()}"
-        try:
-            run = subprocess.run(
-                ["docker", "run", "--rm", "-i", "--name", name, "--pull=never", "--platform", "linux/arm64",
-                 "--network", "none", "--tmpfs", "/build:rw,exec,size=3g", "-v", f"{src_dir}:/src:ro",
-                 "-v", f"{patch_dir}:/patch:ro", "-v", f"{work}:/work", "-e", f"UBOOT_FILE={recipe['saved_as']}",
-                 "-e", f"UBOOT_DIR={recipe['unpacks_to']}", "-e", "CASES=" + " ".join(CASES), "-e", "LC_ALL=C.UTF-8",
-                 "-e", "TZ=UTC", image, "bash", "-s"], input=INNER, capture_output=True, text=True, timeout=900)
-        finally:
-            subprocess.run(["docker", "stop", "-t", "0", name], capture_output=True)
-        if run.returncode:
-            raise AssertionError(f"sandbox build or run failed: {run.stdout[-3000:]} {run.stderr[-3000:]}")
+        with open(os.path.join(ROOT, H700_PATCH)) as fh:
+            patch = fh.read()
+        key = hashlib.sha256("\0".join([recipe["sha256"], patch, BUILD, image]).encode()).hexdigest()[:16]
+        cache = os.path.join(ROOT, "work", "test-cache", "uboot-slots", key)
+        os.makedirs(cache, exist_ok=True)
+        steps = [] if os.path.exists(os.path.join(cache, "sandbox", "u-boot")) else [("build", BUILD)]
+        for what, script in steps + [("cases", CASES_SCRIPT)]:
+            name = f"pp-uboot-slots-{os.getpid()}-{what}"
+            try:
+                run = subprocess.run(
+                    ["docker", "run", "--rm", "-i", "--name", name, "--pull=never", "--platform", "linux/arm64",
+                     "--network", "none", "--tmpfs", "/build:rw,exec,size=3g", "-v", f"{src_dir}:/src:ro",
+                     "-v", f"{patch_dir}:/patch:ro", "-v", f"{work}:/work", "-v", f"{cache}:/cache",
+                     "-e", f"UBOOT_FILE={recipe['saved_as']}", "-e", f"UBOOT_DIR={recipe['unpacks_to']}",
+                     "-e", "CASES=" + " ".join(CASES), "-e", "LC_ALL=C.UTF-8", "-e", "TZ=UTC", image, "bash", "-s"],
+                    input=script, capture_output=True, text=True, timeout=900)
+            finally:
+                subprocess.run(["docker", "stop", "-t", "0", name], capture_output=True)
+            if run.returncode:
+                raise AssertionError(f"sandbox {what} failed: {run.stdout[-3000:]} {run.stderr[-3000:]}")
         cls.work = work
 
     @classmethod

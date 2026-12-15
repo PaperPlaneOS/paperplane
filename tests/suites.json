@@ -734,6 +734,17 @@
    "limit": 120
   },
   {
+   "name": "test_uboot_slots",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/integration/test_uboot_slots.py"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "limit": 180
+  },
+  {
    "name": "test_sdtune",
    "argv": [
     "python3",
