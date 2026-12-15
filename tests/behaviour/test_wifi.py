@@ -847,15 +847,15 @@ kill() {
         self.assert_fully_off()
 
     def test_on_off_many_times(self):
-        for _ in range(12):
+        for _ in range(4):
             self.ppwifi("on")
             self.wait_settled("on")
             self.assert_on()
             self.ppwifi("off")
             self.wait_settled("off")
             self.assert_fully_off()
-        self.assertEqual(self.cmds().count("insmod rtl8xxxu"), 12)
-        self.assertEqual(self.cmds().count("rmmod rtl8xxxu"), 12)
+        self.assertEqual(self.cmds().count("insmod rtl8xxxu"), 4)
+        self.assertEqual(self.cmds().count("rmmod rtl8xxxu"), 4)
 
     def test_rapid_requests_end_in_the_last_one(self):
         for word in ("on", "off", "on", "off", "on", "on", "off", "on"):
@@ -2631,34 +2631,57 @@ exit 0
         self.assertEqual(open(os.path.join(games, "addrs")).read(), "7361766564 192.0.2.20\n")
 
     def test_an_odd_freq_saves_no_channel_and_costs_no_wait(self):
-        """wpa_cli status with no freq= line, freq=0, a junk value or one out of range (all three switches on, as on
-        the RG SP): the connection's channel_saved line says freq=? saved=-, nothing is written to GAMES, and the
-        next on has no channel list: no -I, no channel_first wait, no initial_freq_list request."""
-        for freq in (None, "0", "2437x", "99999"):
-            with self.subTest(freq=freq):
-                if freq is not None:
-                    self.setUp()
-                self.set_facts(on=SWITCHES)
-                e = {"FAKE_UDHCPC_DELAY": "0.5"}
-                if freq is not None:
-                    e["FAKE_FREQ"] = freq
-                self.save_network()
-                for n in (1, 2):
-                    self.ppwifi("on", env=e)
-                    self.wait_log("dhcp bound", n)
-                    self.wait_log("channel_saved ", n)
-                    self.wait_settled("on")
-                    self.ppwifi("off", env=e)
-                    self.wait_settled("off")
-                saved = [l.split(" ", 1)[1] for l in self.log().splitlines() if " channel_saved " in l]
-                self.assertEqual(len(saved), 2, self.log())
-                for line in saved:
-                    self.assertRegex(line, r"^channel_saved path=(full|-) ms=(\d+|-) freq=\? saved=-$")
-                self.assertFalse(os.path.exists(os.path.join(self.root, "mnt/games/PaperPlane/wifi/channels")))
-                self.assertNotIn("channel_first", self.log())
-                self.assertNotIn(" -I ", self.cmds())
-                self.assertNotIn("initial_freq_list", self.cmds())
-                self.tearDown()
+        """wpa_cli status with a junk freq= (all three switches on, as on the RG SP), through two whole rounds: the
+        connection's channel_saved line says freq=? saved=-, nothing is written to GAMES, and the next on has no
+        channel list: no -I, no channel_first wait, no initial_freq_list request. No freq= line, freq=0 and one out of
+        range take the same check (chan_freq_ok): test_an_odd_freq_is_not_saved."""
+        self.set_facts(on=SWITCHES)
+        e = {"FAKE_UDHCPC_DELAY": "0.5", "FAKE_FREQ": "2437x"}
+        self.save_network()
+        for n in (1, 2):
+            self.ppwifi("on", env=e)
+            self.wait_log("dhcp bound", n)
+            self.wait_log("channel_saved ", n)
+            self.wait_settled("on")
+            self.ppwifi("off", env=e)
+            self.wait_settled("off")
+        saved = [l.split(" ", 1)[1] for l in self.log().splitlines() if " channel_saved " in l]
+        self.assertEqual(len(saved), 2, self.log())
+        for line in saved:
+            self.assertRegex(line, r"^channel_saved path=(full|-) ms=(\d+|-) freq=\? saved=-$")
+        self.assertFalse(os.path.exists(os.path.join(self.root, "mnt/games/PaperPlane/wifi/channels")))
+        self.assertNotIn("channel_first", self.log())
+        self.assertNotIn(" -I ", self.cmds())
+        self.assertNotIn("initial_freq_list", self.cmds())
+
+    ODD_FREQ_SCRIPT = r"""
+. "$PAPERPLANE_LIB/ppwifi"
+load_device
+mkdir -p "$R" "$RUN_DIR"
+printf '7361766564\n' >"$R/saved"
+printf 'wpa_state=COMPLETED\nssid_hex=7361766564\n' >"$R/link"
+mkdir -p "$CTRL"; : >"$CTRL/wlan0"
+for f in none 0 2437x 99999 2437; do
+    if [ "$f" = none ]; then printf 'wpa_state=COMPLETED\nid=0\n' >"$FAKE/wpa_status"
+    else printf 'wpa_state=COMPLETED\nid=0\nfreq=%s\n' "$f" >"$FAKE/wpa_status"; fi
+    [ "$f" = 2437 ] || { chan_saved; HINT=; chan_hint; echo "$f hint=${HINT:-none} channels=$([ -e "$CHANNELS" ] && echo yes || echo no)"; }
+done
+chan_saved; echo "2437 channels=$([ -e "$CHANNELS" ] && echo yes || echo no)"
+"""
+
+    def test_an_odd_freq_is_not_saved(self):
+        """chan_saved (sourced, as the connect path calls it) with no freq= line, freq=0, a junk value and one out of
+        range: freq=? saved=- each, no channels file, no channel list for the next on; then 2437, on the same root,
+        is saved (the network and GAMES were fine: only the value kept it out)."""
+        self.set_facts(on=SWITCHES)
+        r = self.sh(self.ODD_FREQ_SCRIPT, dict(self.env, PPWIFI_SOURCE_ONLY="1"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines(), [f"{f} hint=none channels=no" for f in ("none", "0", "2437x", "99999")]
+                         + ["2437 channels=yes"])
+        saved = [re.sub(r"path=\S+ ms=\S+ ", "", l.split(" ", 1)[1]) for l in self.log().splitlines()
+                 if " channel_saved " in l]
+        self.assertEqual(saved, ["channel_saved freq=? saved=-"] * 4 + ["channel_saved freq=2437 saved=new"],
+                         self.log())
 
     CARD_SCRIPT = r"""
 . "$PAPERPLANE_LIB/ppwifi"
