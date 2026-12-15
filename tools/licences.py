@@ -78,6 +78,9 @@ def _members(archive: str, sha256: str, paths: set) -> dict:
             for member in tar:
                 if member.name in wanted and member.isfile():
                     out[member.name] = tar.extractfile(member).read()
+                    # Done at the last one wanted: the rest of a kernel or Mesa archive is seconds of decompression.
+                    if len(out) - (None in out) == len(wanted):
+                        break
         for name in sorted(wanted - set(out)):
             raise SystemExit(f"{archive}: no file {name}")
     return out

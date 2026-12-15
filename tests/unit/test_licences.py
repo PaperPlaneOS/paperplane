@@ -41,6 +41,8 @@ class NoticesFile(unittest.TestCase):
         cls.archives = {t["archive_sha256"]: t["archive"] for c in cls.doc["components"] for t in c["texts"]
                         if "archive" in t}
         cls.cached = {s for s in cls.archives if os.path.isfile(fetch.entry_path(s))}
+        # Every cached archive read once (seconds of decompression), for both checks below.
+        cls.texts = tool.gather(cls.doc, only=cls.cached)
 
     def test_every_source_is_still_pinned(self):
         pinned = {e["sha256"] for e in fetch.catalogue()}
@@ -59,8 +61,7 @@ class NoticesFile(unittest.TestCase):
     def test_texts_from_cached_sources_are_in_the_file(self):
         if not self.cached:
             self.skipTest("no source of manifest/licences.json is in the download cache")
-        texts = tool.gather(self.doc, only=self.cached)
-        for (ci, ti), data in sorted(texts.items()):
+        for (ci, ti), data in sorted(self.texts.items()):
             text = self.doc["components"][ci]["texts"][ti]
             with self.subTest(component=self.doc["components"][ci]["name"], text=tool.label(text)):
                 self.assertTrue(data in self.file, "not in the notices file byte for byte")
@@ -69,7 +70,8 @@ class NoticesFile(unittest.TestCase):
         missing = sorted(n for s, n in self.archives.items() if s not in self.cached)
         if missing:
             self.skipTest(f"not in the download cache: {', '.join(missing[:5])}")
-        self.assertEqual(tool.render(self.doc, tool.gather(self.doc)), self.file)
+        # With every archive cached, gather(only=cached) reads what gather(doc) reads.
+        self.assertEqual(tool.render(self.doc, self.texts), self.file)
 
     def test_on_every_root_as_data(self):
         # A file of system/, staged on every root; data, so not executable.
