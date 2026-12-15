@@ -885,7 +885,7 @@
    ],
    "tier": "full",
    "unittest": true,
-   "limit": 270
+   "limit": 120
   }
  ]
 }

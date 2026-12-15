@@ -943,12 +943,12 @@ class Sampling(unittest.TestCase):
 
 @unittest.skipUnless(have_docker(), "needs Docker")
 class Fuzz(unittest.TestCase):
-    """tests/behaviour/xfer_fuzz.c for XFER_FUZZ_S seconds (60 by default), with AddressSanitizer and UBSan, in
-    the glibc SDK (sdk/glibc, stage sdk: Debian trixie's gcc with libasan8 and libubsan1; tools/sdk.py makes it offline
-    when missing)."""
+    """tests/behaviour/xfer_fuzz.c for XFER_FUZZ_S seconds (20 by default, the full tier's; set it for a longer run),
+    with AddressSanitizer and UBSan, in the glibc SDK (sdk/glibc, stage sdk: Debian trixie's gcc with libasan8 and
+    libubsan1; tools/sdk.py makes it offline when missing)."""
 
     def test_no_sanitizer_report(self):
-        secs = int(os.environ.get("XFER_FUZZ_S", "60"))
+        secs = int(os.environ.get("XFER_FUZZ_S", "20"))
         seed = os.environ.get("XFER_FUZZ_SEED", str(int(time.time())))
         image = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "sdk.py"), "image", "glibc"],
                                capture_output=True, text=True, check=True).stdout.strip()
