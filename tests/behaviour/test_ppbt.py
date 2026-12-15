@@ -214,6 +214,7 @@ step home; $T/busybox killall -USR2 bluetoothd; wait_for connected=1; snap s7a; 
 step sleep; P suspend; echo rc=$? >$OUT/suspend.rc; snap s8a; $T/busybox ps -o comm >$OUT/s8a/ps.txt; cp $R/proc/modules $OUT/s8a/modules
 cp $R/mnt/games/PaperPlane/bluetooth/enabled $OUT/s8a/enabled 2>/dev/null
 P resume; wait_for bt=on; snap s8; cp $R/mnt/games/PaperPlane/bluetooth/enabled $OUT/s8/enabled 2>/dev/null
+cp $R/mnt/games/PaperPlane/bluetooth/pairings.tar $OUT/kept.tar
 step forget; P forget $(dev_id "Pro Controller"); wait_for op_state=ok; wait_log "save paired=0"; snap s10
 step "off unbinds"; P off; wait_for bt=off; wait_log "off done" 3; snap s11
 [ -e $R/sys/bus/platform/devices/4021000.mmc/driver ] && echo bound >$OUT/s11/host || echo unbound >$OUT/s11/host
@@ -509,7 +510,17 @@ class Scenario(unittest.TestCase):
         return name.encode().hex()
 
     def test_full_flow(self):
+        """The whole flow, then two checks of the same run (one run of FULL, not one per check: with the class's tests
+        split between shards each would run it again)."""
         out = self.run_scenario("full", FULL)
+        with self.subTest("the flow"):
+            self.full_flow(out)
+        with self.subTest("the tar holds only the pairing"):
+            self.tar_holds_only_the_pairing(out)
+        with self.subTest("no address anywhere"):
+            self.no_address_anywhere_and_no_other_names_in_the_log(out)
+
+    def full_flow(self, out):
         steps = self.read(out, "steps")
         self.assertNotIn("TIMEOUT", steps, steps + self.read(out, "bt.log"))
         self.assertEqual(self.read(out, "finished").strip(), "done")
@@ -609,10 +620,8 @@ class Scenario(unittest.TestCase):
         self.assertEqual(self.read(out, "s11/host").strip(), "unbound")
         self.assertIn("host_unbind rc=0 unbound=yes", log)
 
-    def test_tar_holds_only_the_pairing(self):
-        out = self.run_scenario("tar", FULL.replace("step forget;", "cp $R/mnt/games/PaperPlane/bluetooth/pairings.tar "
-                                                    "$OUT/kept.tar; step forget;"))
-        self.assertNotIn("TIMEOUT", self.read(out, "steps"))
+    def tar_holds_only_the_pairing(self, out):
+        """The pairings tar as it was before the forget (kept.tar): that device's files only."""
         names = subprocess.run(["tar", "-tf", os.path.join(out, "kept.tar")], capture_output=True, text=True).stdout.split()
         self.assertEqual(sorted(n.rstrip("/") for n in names),
                          sorted(["0A:00:00:00:00:01/settings", "0A:00:00:00:00:01/0A:1B:2C:3D:4E:01",
@@ -664,8 +673,7 @@ class Scenario(unittest.TestCase):
             self.assertGreaterEqual(at, 0, f"{word} not in order:\n{log}")
         self.assertEqual(log.count("save paired=1"), 2, log)
 
-    def test_no_address_anywhere_and_no_other_names_in_the_log(self):
-        out = self.run_scenario("full", FULL)
+    def no_address_anywhere_and_no_other_names_in_the_log(self, out):
         texts = []
         for base, _dirs, names in os.walk(out):
             for name in names:
