@@ -201,11 +201,13 @@ plain=no; $B/wget -q -T 5 -O /dev/null http://127.0.0.1:8384/rest/system/ping 2>
 say "web good=$good bad=$bad noauth_rest=$($B/wget -q -T 5 -O /dev/null --no-check-certificate https://127.0.0.1:8384/rest/system/status 2>/dev/null && echo yes || echo no)"
 ID=$("$L/ppsync" rest /rest/system/status | sed -n 's/.*"myID": "\([A-Z0-9-]*\)".*/\1/p')
 say "dbfiles $(ls $G/PaperPlane/sync/db/index-v2 2>/dev/null | grep -c '\.db$')"
-# ---- a computer: a second Syncthing on tmpfs, paired over loopback, sharing Saves
+# ---- a computer: a second Syncthing on tmpfs, paired over loopback, sharing Saves. It dials every second, not every
+# 60 s, so a forgotten or restarted device is asked again within seconds (the device's own settings are as shipped).
 mkdir -p /tmp/pc/c /tmp/pc/d /tmp/pc/Saves $G/Saves
 HOME=/tmp /p/syncthing generate --config=/tmp/pc/c --data=/tmp/pc/d --no-port-probing >/dev/null 2>&1
 sed -i -e 's|<address>127.0.0.1:8384</address>|<address>127.0.0.1:8385</address>|' -e 's|<listenAddress>default</listenAddress>|<listenAddress>tcp://127.0.0.1:22001</listenAddress>|' \
     -e 's|<globalAnnounceEnabled>true|<globalAnnounceEnabled>false|' -e 's|<relaysEnabled>true|<relaysEnabled>false|' \
+    -e 's|<reconnectionIntervalS>[0-9]*<|<reconnectionIntervalS>1<|' \
     -e 's|\(<device id="[A-Z0-9-][A-Z0-9-]*"\) name="[^"]*"|\1 name="MacBook"|' /tmp/pc/c/config.xml
 STMONITORED=1 STGUIAPIKEY=pc HOME=/tmp /p/syncthing serve --config=/tmp/pc/c --data=/tmp/pc/d --no-browser --no-restart --no-upgrade >/tmp/pc.log 2>&1 &
 PC=$!
