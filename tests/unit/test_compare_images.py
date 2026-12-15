@@ -273,15 +273,7 @@ class SmallImages(unittest.TestCase):
         self.assertIn("note: listed but the same: loader\n", r.stdout)
         self.assertNotIn("listed but the same: root:/etc/", r.stdout)
 
-    def test_build_id_across_the_rename(self):
-        """build-id covers /etc/paperplane-build-id and its old name, so a baseline from before the rename compares."""
-        root = dict(BASE_SPEC["root"])
-        del root["etc/paperplane-build-id"]
-        root["etc/a10diag-build-id"] = b"p1-00000000\n"
-        old = self.image("old-name", root=root)
-        r = self.run_tool(old, self.base, "--expect", self.expect("rename", ["build-id"]))
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertNotIn("listed but the same", r.stdout)
+    def test_build_id_listed_but_the_same(self):
         r = self.run_tool(self.base, self.image("twin-id"), "--expect", self.expect("same-id", ["build-id"]))
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("note: listed but the same: root:/etc/paperplane-build-id\n", r.stdout)

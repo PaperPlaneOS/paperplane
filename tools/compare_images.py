@@ -8,7 +8,7 @@ each partition's added, removed and changed paths (FAT and ext2/3/4 as files, an
 after the last partition.
 
 --expect FILE says what MAY differ, one item a line ("#" starts a comment):
-    build-id          the root's /etc/paperplane-build-id (or its older name, /etc/a10diag-build-id)
+    build-id          the root's /etc/paperplane-build-id
     disk-signature    MBR bytes 440-443 (the builders derive them from the build id)
     loader            the range before the first partition
     /lib/paperplane/x a root path (the same as root:/lib/paperplane/x); shell patterns allowed (*, ?, [])
@@ -35,8 +35,8 @@ SECTOR = 512
 CHUNK = 1024 * 1024
 TOOL_VERSION = "1"
 SIGNATURE = (440, 444)
-# The build id file; the second name is the file's older name (older baselines).
-BUILD_ID_PATHS = ("/etc/paperplane-build-id", "/etc/a10diag-build-id")
+# The build id file.
+BUILD_ID_PATH = "/etc/paperplane-build-id"
 WORDS = ("build-id", "disk-signature", "loader")
 
 
@@ -302,7 +302,7 @@ def judge(report: dict, expect: dict) -> dict:
     """Splits every difference into allowed and not expected; names listed items that did not differ."""
     words, patterns = expect["words"], expect["paths"]
     if "build-id" in words:
-        patterns = patterns + [("root", path) for path in BUILD_ID_PATHS]
+        patterns = patterns + [("root", BUILD_ID_PATH)]
     used = set()
     unexpected = []
 
@@ -350,7 +350,7 @@ def judge(report: dict, expect: dict) -> dict:
     listed = len(expect["paths"])
     unused = [f"{space}:{pattern}" for i, (space, pattern) in enumerate(patterns[:listed]) if i not in used]
     if "build-id" in words and not used & set(range(listed, len(patterns))):
-        unused.append(f"root:{BUILD_ID_PATHS[0]}")
+        unused.append(f"root:{BUILD_ID_PATH}")
     if "disk-signature" in words and "disk signature" not in report["mbr"]["regions"]:
         unused.append("disk-signature")
     if "loader" in words and report["loader_range"]["equal"]:
