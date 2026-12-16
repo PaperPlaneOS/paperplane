@@ -337,9 +337,15 @@ def load_inputs(*, bluetooth_on, device_dir, device_facts, frontend, frontend_di
         if bt_in and not any("bt" in t["sets"] for t in mod_trees.values()):
             raise BuildError(f"{bluetooth_where}: bluetooth: no kernel of this card has a Bluetooth module set "
                              f"({pins_file} bluetooth.modules)")
+        # No kernel of the card with the loopback card (a test image's kernels): no Bluetooth audio at all, as a kernel
+        # without a Bluetooth set has no Bluetooth; refused only when a test kit asks for its measurement.
         if bt_audio and not any(btaudio_lib.PINS_KEY in t["sets"] for t in mod_trees.values()):
-            raise BuildError(f"{bluetooth_where}: bluetooth audio: no kernel of this card has the loopback card "
-                             f"({pins_file} {btaudio_lib.PINS_KEY}.modules)")
+            if bt_audio["kit_test"]:
+                raise BuildError(f"{kit['where']}: {btaudio_lib.KIT_KEY}: no kernel of this card has the loopback card "
+                                 f"({pins_file} {btaudio_lib.PINS_KEY}.modules)")
+            bt_audio = None
+            debian_copyrights = licences_lib.load_debian_copyrights(
+                licences_lib.debian_sets(games_in, bt_in, ports, repo_root))
     wifi_parameters = wireless_lib.check_wifi_module_parameters(wireless["record"], mod_trees) if wireless else None
     # Frontend programs that stay static with games on (the menu's pp-media).
     frontend_static = check_frontend_static_list(pins.get("frontend_static"), f"{pins_file}: frontend_static")
