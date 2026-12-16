@@ -915,9 +915,10 @@ class Script(unittest.TestCase):
                     continue
                 with open(os.path.join(base, name), "rb") as fh:
                     calls[rel] = [l.strip() for l in fh.read().splitlines() if b"ppbt" in l and not l.strip().startswith(b"#")]
+        # The Bluetooth audio test (btaudiotest: scan, pair, connect) is only on its kit's image (test_btaudio.py).
         self.assertEqual({k: v for k, v in calls.items() if v and k not in
                           ("lib/paperplane/ppwifi", "lib/paperplane/boot.sh", "lib/paperplane/shutdown.sh",
-                           "lib/paperplane/boot-record.sh")}, {})
+                           "lib/paperplane/boot-record.sh", "lib/paperplane/btaudiotest")}, {})
         # The record reads ppbt's files (its stop, and its own log lines on a test boot) and runs nothing of it.
         self.assertEqual(calls["lib/paperplane/boot-record.sh"],
                          [b"""if [ -r "$PAPERPLANE_ROOT/etc/ppbt/device.conf" ]; then"""])

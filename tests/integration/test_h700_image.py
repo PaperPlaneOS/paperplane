@@ -757,8 +757,9 @@ class BuiltImage(unittest.TestCase):
 
     def test_root_holds_system_with_the_overlay(self):
         overlay = {rel for rel, _m in v4.overlay_files(OVERLAY)}
-        # A frontend image: no text menu, no reboot, soak or slot test.
-        absent = v4.TEXT_MENU_FILES + v4.REBOOT_TEST_FILES + v4.SOAK_TEST_FILES + v4.SLOT_TEST_FILES
+        # A frontend image: no text menu, no reboot, soak, slot or Bluetooth audio test.
+        absent = (v4.TEXT_MENU_FILES + v4.REBOOT_TEST_FILES + v4.SOAK_TEST_FILES + v4.SLOT_TEST_FILES
+                  + v4.BT_AUDIO_TEST_FILES)
         for rel in absent:
             self.assertNotIn("/" + rel, self.tree)
         for rel, _mode in v4.overlay_files(SYSTEM):
