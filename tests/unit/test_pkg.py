@@ -24,7 +24,10 @@ import pkg  # noqa: E402
 BUILT = {"ppsntp": ["ppsntp"], "ppgrow": ["ppgrow"], "ppbootctl": ["ppbootctl"], "ppupdate": ["ppupdate"],
          "ppxferd": ["ppxferd"], "dropbear": ["dropbear", "dbclient-test"],
          "openssh-sftp": ["sftp-server"], "dosfstools": ["fsck.fat"], "busybox": ["busybox-boot", ".config"],
-         "wpa-supplicant": ["wpa_supplicant", "wpa_cli"]}
+         "wpa-supplicant": ["wpa_supplicant", "wpa_cli"],
+         "bluez-alsa": ["bluealsad", "bluealsactl", "libasound_module_pcm_bluealsa.so",
+                        "libasound_module_ctl_bluealsa.so", "LICENSE", "toolchain.txt"],
+         "ppbt-audio": ["ppbt-audio", "toolchain.txt"]}
 # Every package built per chip (build.chips: rk3326 and h700), the frontends': RetroArch and the libretro
 # cores, which the custom menu packs from the build cache (its scripts/stage_packages.py).
 CORES = {"libretro-gpsp": "gpsp_libretro.so", "libretro-gambatte": "gambatte_libretro.so",

@@ -1,0 +1,41 @@
+{
+  "comment": "BlueALSA (bluez-alsa), the Bluetooth audio service of the H700 images' Bluetooth audio test (tests/kits/btaudio-rg-sp): bluealsad (A2DP source, SBC only; no HFP, HSP, ASHA, MIDI, oFono or UPower), bluealsactl, the ALSA PCM and control plugins and the licence (LICENSE, staged as /usr/share/doc/bluez-alsa/LICENSE). tools/pkg.py builds it from the release tag's archive (build.sh in the glibc SDK, set btaudio: autoreconf, configure, make); the image builder takes it from the build cache (image/btaudio.py). Expected hashes: chips/h700/chip.json bt_audio.binaries (the lock's).",
+  "format": 1,
+  "name": "bluez-alsa",
+  "version": "5.0.0",
+  "licence": "MIT (LICENSE)",
+  "sources": [
+    {
+      "name": "bluez-alsa",
+      "repo": "https://github.com/arkq/bluez-alsa",
+      "tag": "v5.0.0",
+      "commit": "1935d6dcb8975f2d7a51aaafe61538d157224623",
+      "file": "bluez-alsa-5.0.0.tar.gz",
+      "url": "https://codeload.github.com/arkq/bluez-alsa/tar.gz/refs/tags/v5.0.0",
+      "sha256": "e1249cbebd24925c977814f62adab71f2ebd771e28e6a4ac58bb1ac97ce3beb5",
+      "tree": "dc3316194349a7e60e71ef6ac0520842d4c499f8",
+      "sha256_published_by": "none: the tag's archive, which GitHub makes on request; its files are the git tree of the tag's commit (tree), and the SHA-256 recorded at the first download",
+      "licence": "MIT (LICENSE)"
+    }
+  ],
+  "build": {
+    "sdk": "glibc",
+    "set": "btaudio",
+    "script": "packages/bluez-alsa/build.sh",
+    "shell": "bash",
+    "inputs": [],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1794441600",
+      "LC_ALL": "C.UTF-8",
+      "TZ": "UTC"
+    },
+    "outputs": [
+      "bluealsad",
+      "bluealsactl",
+      "libasound_module_pcm_bluealsa.so",
+      "libasound_module_ctl_bluealsa.so",
+      "LICENSE",
+      "toolchain.txt"
+    ]
+  }
+}

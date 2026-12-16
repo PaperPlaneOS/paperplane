@@ -1,0 +1,15 @@
+{
+  "comment": "ppbt-audio, PaperPlane's Bluetooth audio relay: copies the loopback sound card's capture (snd-aloop) to the Bluetooth audio device connected last through BlueALSA's ALSA plugin, and lists the audio devices BlueZ knows (find). Source in this folder. tools/pkg.py builds it (build.sh in the glibc SDK, set btaudio), linked against the shipped libasound.so.2 and libdbus-1.so.3; the image builder takes it from the build cache (image/btaudio.py). Expected hash: chips/h700/chip.json bt_audio.binaries.ppbt-audio (the lock's).",
+  "format": 1,
+  "name": "ppbt-audio",
+  "version": "1",
+  "licence": "GPL-3.0-or-later",
+  "build": {
+    "sdk": "glibc",
+    "set": "btaudio",
+    "script": "packages/ppbt-audio/build.sh",
+    "shell": "bash",
+    "inputs": ["packages/ppbt-audio/ppbt-audio.c"],
+    "outputs": ["ppbt-audio", "toolchain.txt"]
+  }
+}

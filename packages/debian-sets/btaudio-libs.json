@@ -1,0 +1,539 @@
+{
+  "note": "Bluetooth audio for the H700 images' Bluetooth audio test (tests/kits/btaudio-rg-sp): the libraries BlueALSA's bluealsad, bluealsactl and ALSA plugins and ppbt-audio (packages/bluez-alsa, packages/ppbt-audio) need beyond the Bluetooth set (packages/debian-sets/bt-libs.json: libglib, libdbus, libselinux, libpcre2) and the games set (packages/debian-sets/games-libs.json: libc6, libasound2, zlib1g), as pinned Debian trixie packages at the games set's snapshot. Fetched, checked against Debian's signed index and unpacked by tools/fetch_debian_set.sh (LIBS_MANIFEST=packages/debian-sets/btaudio-libs.json OUT_ROOT=work/h700-btaudio-libs) into work/h700-btaudio-libs/root (not in git); image/btaudio.py stages that tree, checked file by file against this manifest, only in an image whose test kit has \"bt_audio_test\": true. A file the Ports set (packages/debian-sets/ports-libs.json) also has is the same package at the same snapshot, so the same bytes: staged once. Licences: THIRD_PARTY.md.",
+  "snapshot": {
+    "base": "https://snapshot.debian.org/archive",
+    "date": "20261101T000000Z",
+    "container": "the glibc SDK, set games (sdk/glibc: base debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2, the same snapshot); keyrings from its debian-archive-keyring",
+    "suites": [
+      {
+        "archive": "debian",
+        "suite": "trixie",
+        "component": "main",
+        "keyrings": [
+          "debian-archive-trixie-automatic.pgp",
+          "debian-archive-trixie-stable.pgp"
+        ],
+        "signing_fingerprints": [
+          "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+          "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+        ]
+      },
+      {
+        "archive": "debian-security",
+        "suite": "trixie-security",
+        "component": "main",
+        "keyrings": [
+          "debian-archive-trixie-security-automatic.pgp"
+        ],
+        "signing_fingerprints": [
+          "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+        ]
+      }
+    ]
+  },
+  "packages": [
+    {
+      "name": "libglib2.0-0t64",
+      "version": "2.84.4-3~deb13u5",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libgio-2.0.so.0 (GDBus: bluealsad's D-Bus service), libgobject-2.0.so.0 and libgmodule-2.0.so.0 (gio's own needs). libglib-2.0.so.0 itself is in the Bluetooth set (packages/debian-sets/bt-libs.json).",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libgio-2.0.so.0*",
+        "usr/lib/aarch64-linux-gnu/libgobject-2.0.so.0*",
+        "usr/lib/aarch64-linux-gnu/libgmodule-2.0.so.0*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb",
+      "sha256": "d446f0ea85fb9dc411219ce861e59e5eabe1981c796918771a7d2aa97cc72481",
+      "size": 1428508,
+      "source": "glib2.0",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgio-2.0.so.0",
+          "link": "libgio-2.0.so.0.8400.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgio-2.0.so.0.8400.4",
+          "size": 2231760,
+          "sha256": "9d86f5b4be765956f050fc52a948c2c3fd47064a495f6bcdd44738c726bc6a77",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgmodule-2.0.so.0",
+          "link": "libgmodule-2.0.so.0.8400.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgmodule-2.0.so.0.8400.4",
+          "size": 67672,
+          "sha256": "81469dcde80a41b2277563912d428ecbdd006694aa60d6d801d4b233a117cd08",
+          "mode": "0o644"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgobject-2.0.so.0",
+          "link": "libgobject-2.0.so.0.8400.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgobject-2.0.so.0.8400.4",
+          "size": 462784,
+          "sha256": "1e0f94a31513dc217b17aa995af65d19f938ef023648c8f22ccacb3f7d4def2f",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/glib-2.0/gio-launch-desktop",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 67760
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/glib-2.0/gio-querymodules",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 67760
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/glib-2.0/glib-compile-schemas",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 67992
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libglib-2.0.so.0",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "link": "libglib-2.0.so.0.8400.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libglib-2.0.so.0.8400.4",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 1511048
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgthread-2.0.so.0",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "link": "libgthread-2.0.so.0.8400.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libgthread-2.0.so.0.8400.4",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 67600
+        },
+        {
+          "path": "usr/share/doc/libglib2.0-0t64/NEWS.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 251743
+        },
+        {
+          "path": "usr/share/doc/libglib2.0-0t64/README.Debian",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 1703
+        },
+        {
+          "path": "usr/share/doc/libglib2.0-0t64/README.md",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 3248
+        },
+        {
+          "path": "usr/share/doc/libglib2.0-0t64/changelog.Debian.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 38724
+        },
+        {
+          "path": "usr/share/doc/libglib2.0-0t64/copyright",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 55072
+        },
+        {
+          "path": "usr/share/lintian/overrides/libglib2.0-0t64",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 520
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libglib2.0-0t64/copyright",
+        "size": 55072,
+        "sha256": "b9fe78c8a0720c051c9ac8e8c6f25663b54f228e501d24fc0ba89c66cec7f7c1"
+      },
+      "taken_bytes": 2762216
+    },
+    {
+      "name": "libmount1",
+      "version": "2.41.5-0+deb13u1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libmount.so.1: needed by libgio-2.0.so.0.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libmount.so.1*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/u/util-linux/libmount1_2.41.5-0+deb13u1_arm64.deb",
+      "sha256": "14e2d555459f3c0b1442bb49dd2d266ea202a003198c86f65508a1dbfaa18732",
+      "size": 200668,
+      "source": "util-linux",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libmount.so.1",
+          "link": "libmount.so.1.1.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libmount.so.1.1.0",
+          "size": 592688,
+          "sha256": "8ae95c5bf1823240c271243dc8f69a7a6f5788bf478e1953b1bc8297acee3538",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libmount1/NEWS.Debian.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 465
+        },
+        {
+          "path": "usr/share/doc/libmount1/changelog.Debian.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 13776
+        },
+        {
+          "path": "usr/share/doc/libmount1/changelog.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 113
+        },
+        {
+          "path": "usr/share/doc/libmount1/copyright",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 30341
+        },
+        {
+          "path": "usr/share/lintian/overrides/libmount1",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 90
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libmount1/copyright",
+        "size": 30341,
+        "sha256": "56b67e2eb8bac5a15d91e261d558d73f1f029113cced229753138194997366b6"
+      },
+      "taken_bytes": 592688
+    },
+    {
+      "name": "libblkid1",
+      "version": "2.41.5-0+deb13u1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libblkid.so.1: needed by libmount.so.1.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libblkid.so.1*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb",
+      "sha256": "d7d122b4c7a0a8ae6135a1687c9c4ce80a88f9e498c01998f634dd32caab9016",
+      "size": 166472,
+      "source": "util-linux",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libblkid.so.1",
+          "link": "libblkid.so.1.1.0"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libblkid.so.1.1.0",
+          "size": 461856,
+          "sha256": "d7c45dbfe33b6d0067a9a1fa7f73f4401bb662bc9efdb31ca8ce52f0ace33741",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libblkid1/NEWS.Debian.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 465
+        },
+        {
+          "path": "usr/share/doc/libblkid1/changelog.Debian.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 13776
+        },
+        {
+          "path": "usr/share/doc/libblkid1/changelog.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 113
+        },
+        {
+          "path": "usr/share/doc/libblkid1/copyright",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 30341
+        },
+        {
+          "path": "usr/share/lintian/overrides/libblkid1",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 90
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libblkid1/copyright",
+        "size": 30341,
+        "sha256": "56b67e2eb8bac5a15d91e261d558d73f1f029113cced229753138194997366b6"
+      },
+      "taken_bytes": 461856
+    },
+    {
+      "name": "libffi8",
+      "version": "3.4.8-2",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libffi.so.8: needed by libgobject-2.0.so.0.",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libffi.so.8*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb",
+      "sha256": "d84a783b818f2386627604e64b793eb4ac5bb9ea1ba321a194a1c9c82fe09a01",
+      "size": 21260,
+      "source": "libffi",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libffi.so.8",
+          "link": "libffi.so.8.1.4"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libffi.so.8.1.4",
+          "size": 68088,
+          "sha256": "f0527ef7efeaf85fc2f5855d68fddb63bf7b3b90f1228c6b49fb6020b0dca490",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libffi8/changelog.Debian.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 1745
+        },
+        {
+          "path": "usr/share/doc/libffi8/copyright",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 10164
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libffi8/copyright",
+        "size": 10164,
+        "sha256": "25ee86cfccc2b7eb9a156a127f1e1b38c46c231f516ff201912223eaf62ee186"
+      },
+      "taken_bytes": 68088
+    },
+    {
+      "name": "libsbc1",
+      "version": "2.1-1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libsbc.so.1: the SBC encoder of bluealsad (A2DP's mandatory codec).",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libsbc.so.1*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/s/sbc/libsbc1_2.1-1_arm64.deb",
+      "sha256": "5fad812e85c434c4e9dfdc3c48e457fe78fe30dbd5949fd0edac25914e1760af",
+      "size": 26596,
+      "source": "sbc",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libsbc.so.1",
+          "link": "libsbc.so.1.3.1"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libsbc.so.1.3.1",
+          "size": 67512,
+          "sha256": "26c22531c1d2f298babcd3b28534201ebfa6879f0edb7ce09e192aa3fed162c5",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libsbc1/README",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 430
+        },
+        {
+          "path": "usr/share/doc/libsbc1/changelog.Debian.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 886
+        },
+        {
+          "path": "usr/share/doc/libsbc1/changelog.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 303
+        },
+        {
+          "path": "usr/share/doc/libsbc1/copyright",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 3153
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libsbc1/copyright",
+        "size": 3153,
+        "sha256": "4f4c04c0d33ef253794ac8713d46a8a94eb761bbc4f8028957ac861429b49ce9"
+      },
+      "taken_bytes": 67512
+    },
+    {
+      "name": "libbluetooth3",
+      "version": "5.82-1.1",
+      "architecture": "arm64",
+      "suite": "trixie",
+      "why": "libbluetooth.so.3: BlueZ's library (addresses, HCI), needed by bluealsad and bluealsactl; the same BlueZ version as bluetoothd (packages/debian-sets/bt-libs.json).",
+      "take": [
+        "usr/lib/aarch64-linux-gnu/libbluetooth.so.3*"
+      ],
+      "leave_out": [
+        {
+          "glob": "*",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)"
+        }
+      ],
+      "url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/pool/main/b/bluez/libbluetooth3_5.82-1.1_arm64.deb",
+      "sha256": "67395cec3551163c302889cf2eeea12a11de6c069aff8e7a1b9348770a24e180",
+      "size": 103028,
+      "source": "bluez",
+      "index_check": {
+        "signed_index": "SHA256, Size and Filename equal the pin",
+        "other_versions_in_index": []
+      },
+      "files": [
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libbluetooth.so.3",
+          "link": "libbluetooth.so.3.19.15"
+        },
+        {
+          "path": "usr/lib/aarch64-linux-gnu/libbluetooth.so.3.19.15",
+          "size": 264120,
+          "sha256": "b2a402417924f5112d71e2f2a8f0bc49a2abc24d58f13ad8c2e04cdc8047d703",
+          "mode": "0o644"
+        }
+      ],
+      "left_out": [
+        {
+          "path": "usr/share/doc/libbluetooth3/README.Debian.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 1656
+        },
+        {
+          "path": "usr/share/doc/libbluetooth3/changelog.Debian.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 4070
+        },
+        {
+          "path": "usr/share/doc/libbluetooth3/changelog.gz",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 27010
+        },
+        {
+          "path": "usr/share/doc/libbluetooth3/copyright",
+          "reason": "not needed by bluealsad, bluealsactl, the BlueALSA plugins or ppbt-audio (documentation, other tools and libraries)",
+          "size": 26928
+        }
+      ],
+      "copyright": {
+        "from": "usr/share/doc/libbluetooth3/copyright",
+        "size": 26928,
+        "sha256": "5cb3e78d7038febfad32f119464f42ec8af9d9c090780ada59e2a62155a820ef"
+      },
+      "taken_bytes": 264120
+    }
+  ],
+  "not_taken": [
+    {
+      "name": "libc6, libasound2t64, zlib1g",
+      "why": "In the games set (packages/debian-sets/games-libs.json) at the paths the loader searches; not taken twice."
+    },
+    {
+      "name": "libglib2.0-0t64's libglib-2.0.so.0, libdbus-1-3, libselinux1, libpcre2-8-0",
+      "why": "In the Bluetooth set (packages/debian-sets/bt-libs.json); an image with this set always has that one (image/btaudio.py)."
+    }
+  ],
+  "added_links": [],
+  "index": {
+    "trixie": {
+      "inrelease_url": "https://snapshot.debian.org/archive/debian/20261101T000000Z/dists/trixie/InRelease",
+      "inrelease_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "release_date": "Sat, 12 Sep 2026 07:55:41 UTC",
+      "release_version": "13.7",
+      "signers": [
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "packages_xz": {
+        "sha256": "be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd",
+        "size": 9614192
+      }
+    },
+    "trixie-security": {
+      "inrelease_url": "https://snapshot.debian.org/archive/debian-security/20261101T000000Z/dists/trixie-security/InRelease",
+      "inrelease_sha256": "cb4c3601d733578e1fc7c70a6601e65dd0f3b8bb1d11c9d0ed0d2221c37ac596",
+      "release_date": "Sat, 31 Oct 2026 22:26:51 UTC",
+      "release_version": "13",
+      "signers": [
+        "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+      ],
+      "packages_xz": {
+        "sha256": "7aa308c3cab9191e2c44a101ada1479dcee617fbe1511255afce9a34dd53e607",
+        "size": 292048
+      }
+    }
+  },
+  "tree": {
+    "path": "work/h700-btaudio-libs/root",
+    "files": 8,
+    "links": 8,
+    "bytes": 4216480,
+    "listing_sha256": "69f3b9ea99b0cd1594321c987230139cc5e777e4f220cc17169c7a9661008fb3"
+  },
+  "second_run": {
+    "path": "work/h700-btaudio-libs/rebuild",
+    "identical": true,
+    "differences": []
+  }
+}
