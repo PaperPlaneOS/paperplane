@@ -320,6 +320,21 @@
    ]
   },
   {
+   "section": "System",
+   "name": "BlueALSA",
+   "version": "5.0.0",
+   "licence": "MIT",
+   "url": "https://github.com/arkq/bluez-alsa",
+   "where": "/usr/bin/bluealsad and its ALSA plugin (the H700 with Bluetooth)",
+   "texts": [
+    {
+     "archive": "bluez-alsa-5.0.0.tar.gz",
+     "archive_sha256": "e1249cbebd24925c977814f62adab71f2ebd771e28e6a4ac58bb1ac97ce3beb5",
+     "path": "bluez-alsa-5.0.0/LICENSE"
+    }
+   ]
+  },
+  {
    "section": "Games",
    "name": "Mesa",
    "version": "26.2.4",
