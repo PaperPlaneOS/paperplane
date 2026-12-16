@@ -41,6 +41,7 @@
                  "properties": {"bus": {"enum": ["usb", "sdio"], "description": "The bus of every device's Wi-Fi chip on this chip: a device's wireless section on another bus is refused (image/wireless.py load_record)."}},
                  "description": "The Wi-Fi pins: the bus, module sets, tools, the CA bundle (the chip itself: device_defaults.wireless)."},
     "bluetooth": {"type": "object"},
+    "bt_audio": {"type": "object"},
     "time_sync": {"type": "object"},
     "file_transfer": {"type": "object"},
     "ssh": {"type": "object"},

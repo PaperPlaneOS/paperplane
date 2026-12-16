@@ -164,11 +164,12 @@ def _is_bool(value) -> bool:
 
 KIT_FILE = "kit.json"
 KIT_KEYS = {"format", "name", "comment", "devices", "entries", "text_menu", "reboot_test", "soak_test", "readme",
-            "kernels", "device_trees", "wireless", "bluetooth", "u_boot_variant", "sequence", "slot_test"}
+            "kernels", "device_trees", "wireless", "bluetooth", "u_boot_variant", "sequence", "slot_test",
+            "bt_audio_test"}
 # What only an H700 kit gives (its boot sequence of extlinux entries, or with "sequence": false one entry in the
 # system's /boot as the plain image has it); a kit for the RK3326 is one entry of test words and, beside kit.json, the
 # test files for BOOT (BOOT_EXTRA_SPEC).
-KIT_H700_KEYS = {"readme", "kernels", "device_trees", "wireless", "bluetooth", "sequence"}
+KIT_H700_KEYS = {"readme", "kernels", "device_trees", "wireless", "bluetooth", "sequence", "bt_audio_test"}
 
 
 def load_kit(kit_dir: str, device: str) -> dict:
@@ -178,7 +179,7 @@ def load_kit(kit_dir: str, device: str) -> dict:
     common.root_extras), the RK3326's
     "u_boot_variant" (kit_u_boot_variant), and the H700's "readme" (the
     card's README.txt), "kernels", "device_trees" (default: the device's default pair), "wireless", "bluetooth"
-    (default: as the plain image)}. Refused: no kit.json, not JSON, another format, a key it does not know, a device
+    (default: as the plain image), "bt_audio_test" (the Bluetooth audio test's files and hooks: image/btaudio.py)}. Refused: no kit.json, not JSON, another format, a key it does not know, a device
     the kit does not name. Returns {"dir", "where", "spec", "sha256", "name"}; the family reads the rest (kit_entries,
     kit_test_words)."""
     where = os.path.join(kit_dir, KIT_FILE)
@@ -202,7 +203,7 @@ def load_kit(kit_dir: str, device: str) -> dict:
         raise BuildError(f"{where}: the kit is for {', '.join(devices)}, not {device}")
     if not (isinstance(spec.get("entries"), list) and spec["entries"]):
         raise BuildError(f"{where}: entries must be a non-empty list")
-    for key in ("text_menu", "reboot_test", "soak_test", "slot_test"):
+    for key in ("text_menu", "reboot_test", "soak_test", "slot_test", "bt_audio_test"):
         if key in spec and not isinstance(spec[key], bool):
             raise BuildError(f"{where}: {key} must be true or false")
     if "sequence" in spec and spec["sequence"] is not False:

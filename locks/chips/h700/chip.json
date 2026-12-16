@@ -160,6 +160,35 @@
      "bytes": 198176
     }
    }
+  },
+  "bt_audio": {
+   "modules": {
+    "h1": {
+     "kernel/sound/drivers/snd-aloop.ko": "73424858d48eb4c9bd21e349dee02a79d084c0cc8470dc6ee472a2ef90e3837d"
+    }
+   },
+   "binaries": {
+    "bluealsad": {
+     "sha256": "4641b8363b2b285165212d12e121b0434fd40cfdf190abff80add97666a92502",
+     "bytes": 199256
+    },
+    "bluealsactl": {
+     "sha256": "8d664de7640d04a7fb16b3b5dc45627361972ca8185ed60563352a4007d98038",
+     "bytes": 67584
+    },
+    "pcm_plugin": {
+     "sha256": "8d44d61e0044f011dd5fbbf7fbb0d12040ee5c3850bb3f36e18d698047b3b635",
+     "bytes": 132880
+    },
+    "ppbt-audio": {
+     "sha256": "60e455aee09087d478ab4cf607dd36be04e2e20b19b0e03dafc16083d69e2abc",
+     "bytes": 67400
+    },
+    "licence": {
+     "sha256": "47a67fe6b44d4aff90c837ebce38814bf89fdf5efd6bc6c9c078f960c35f61b8",
+     "bytes": 1085
+    }
+   }
   }
  }
 }

@@ -1149,11 +1149,15 @@ SOAK_TEST_FILES = ("lib/paperplane/soaktest",)
 # The slot test (slottest: the boot control record's trial starts and fallbacks, run by boot.sh) in a test kit that
 # asks for it ("slot_test": true), on either chip.
 SLOT_TEST_FILES = ("lib/paperplane/slottest",)
+# The Bluetooth audio test (btaudiotest, with its programs and hooks: image/btaudio.py) in an H700 test kit that asks
+# for it ("bt_audio_test": true).
+BT_AUDIO_TEST_FILES = ("lib/paperplane/btaudiotest",)
 
 
 def root_extras(frontend, kit, facts: dict, where: str) -> dict:
-    """{"text_menu", "reboot_test", "soak_test", "slot_test"}: which of system/'s optional parts this image carries.
-    The slot test: a kit's "slot_test": true. The text
+    """{"text_menu", "reboot_test", "soak_test", "slot_test", "bt_audio_test"}: which of system/'s optional parts this
+    image carries. The slot test: a kit's "slot_test": true. The Bluetooth audio test: a kit's "bt_audio_test": true,
+    with a frontend and pp_testlog=1 on every entry (it runs only on a test boot). The text
     menu: an image without a frontend (the diagnostic image), or a test kit's "text_menu": true; the reboot test: a
     kit's "reboot_test": true, on a device with the capability reboot_test, with the text menu; the soak test: a kit's
     "soak_test": true, on a device with the capability reboot_test (unattended restarts), with a frontend, a test boot
@@ -1176,8 +1180,18 @@ def root_extras(frontend, kit, facts: dict, where: str) -> dict:
     if facts.get("PP_CAP_TEXT_MENU") == "1" and not text_menu:
         raise BuildError(f"{where}: capabilities.text_menu (F+Start opens the text menu), but this image has no text "
                          "menu: only the diagnostic image and a test kit with text_menu carry it")
-    return {"text_menu": text_menu, "reboot_test": reboot_test, "soak_test": soak_test,
-            "slot_test": spec.get("slot_test") is True}
+    bt_audio_test = spec.get("bt_audio_test") is True
+    entries = [e for e in spec.get("entries") or [] if isinstance(e, dict)]
+    if bt_audio_test and (frontend is None or not entries or
+                          not all("pp_testlog=1" in (e.get("args") or []) for e in entries)):
+        raise BuildError(f"{kit['where']}: bt_audio_test needs a frontend and pp_testlog=1 on every entry (the test runs "
+                         "only on a test boot)")
+    extras = {"text_menu": text_menu, "reboot_test": reboot_test, "soak_test": soak_test,
+              "slot_test": spec.get("slot_test") is True}
+    # Named only when asked for, so every other image's identity (its build id) stays as it was.
+    if bt_audio_test:
+        extras["bt_audio_test"] = True
+    return extras
 
 
 # The soak test's two calls, which only an image with the soak test carries (add_soak_hooks): boot.sh's services timer
@@ -1239,7 +1253,8 @@ def root_skip(extras: dict) -> tuple:
     """system/'s files this image leaves out (root_extras)."""
     return ((() if extras["text_menu"] else TEXT_MENU_FILES) + (() if extras["reboot_test"] else REBOOT_TEST_FILES)
             + (() if extras.get("soak_test") else SOAK_TEST_FILES)
-            + (() if extras.get("slot_test") else SLOT_TEST_FILES))
+            + (() if extras.get("slot_test") else SLOT_TEST_FILES)
+            + (() if extras.get("bt_audio_test") else BT_AUDIO_TEST_FILES))
 
 
 def stage_rootfs(stage: str, overlay: str, busybox: bytes, build_id: str, skip=()) -> None:

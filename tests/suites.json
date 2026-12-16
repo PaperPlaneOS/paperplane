@@ -65,6 +65,12 @@
    ],
    "build": "LIBS_MANIFEST=$PWD/packages/debian-sets/bt-libs.json OUT_ROOT=$PWD/work/h700-bt-libs tools/fetch_debian_set.sh"
   },
+  "btaudio-libs": {
+   "paths": [
+    "work/h700-btaudio-libs/root"
+   ],
+   "build": "LIBS_MANIFEST=$PWD/packages/debian-sets/btaudio-libs.json OUT_ROOT=$PWD/work/h700-btaudio-libs tools/fetch_debian_set.sh"
+  },
   "ppbt-agent": {
    "paths": [
     "work/ppbt-agent/sysroot/root",
@@ -345,6 +351,17 @@
     "python3",
     "-I",
     "tests/behaviour/test_soak.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
+   "name": "test_btaudio",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_btaudio.py"
    ],
    "tier": "fast",
    "unittest": true,

@@ -368,7 +368,7 @@ def module_closure(top: str, deps: dict, archive: str) -> set:
 
 
 def load_module_tree(kernel_dir: str, build: str, item: dict, kernels: dict, gpu: bool, wifi, bt=None,
-                     ports=None, where: str = PINS, netapps=None) -> dict:
+                     ports=None, where: str = PINS, netapps=None, bt_audio=None) -> dict:
     """One /lib/modules/<uname_r>/ tree for the kernels of one build, from that build's pinned archive, checked
     against the kernels' banner and vermagic. Each module set must be exactly the dependency closure (modules.dep) of
     what loads. gpu: the GPU set (item's files: the closure of the module the menu loads; with sets, each named set's
@@ -410,7 +410,7 @@ def load_module_tree(kernel_dir: str, build: str, item: dict, kernels: dict, gpu
                 raise BuildError(f"modules: {rel} is pinned twice for {build}, with different hashes")
             pinned[rel] = sha
     named = item.get("sets", {}) if gpu else {}
-    for rel, sha in [*(ports or {}).items(), *(netapps or {}).items(),
+    for rel, sha in [*(ports or {}).items(), *(netapps or {}).items(), *(bt_audio or {}).items(),
                      *((r, h) for one in named.values() for r, h in one["files"].items())]:
         if pinned.get(rel, sha) != sha:
             raise BuildError(f"modules: {rel} is pinned twice for {build}, with different hashes")
@@ -527,6 +527,15 @@ def load_module_tree(kernel_dir: str, build: str, item: dict, kernels: dict, gpu
                              f"netapps.modules.{build} pins {sorted(netapps)}")
         sets["netapps"] = {"load": sorted(os.path.basename(r)[:-3] for r in netapps), "files": sorted(closure)}
         staged |= closure
+    if bt_audio is not None:
+        closure = set()
+        for rel in bt_audio:
+            closure |= module_closure(rel, deps, item["archive"])
+        if closure != set(bt_audio):
+            raise BuildError(f"modules: the Bluetooth audio test's modules need {sorted(closure)} by {MODULES_DEP}, "
+                             f"{where} bt_audio.modules.{build} pins {sorted(bt_audio)}")
+        sets["bt_audio"] = {"load": sorted(os.path.basename(r)[:-3] for r in bt_audio), "files": sorted(closure)}
+        staged |= closure
     by_name = {os.path.basename(m)[:-3].replace("-", "_"): m for m in deps}
     for name, one in sorted(named.items()):
         tops = []
@@ -550,14 +559,16 @@ def load_module_tree(kernel_dir: str, build: str, item: dict, kernels: dict, gpu
 
 
 def load_module_trees(kernel_dir: str, kernels: dict, games: dict, pins: dict, gpu: bool, wifi, bt=None,
-                      ports=None, where: str = PINS, netapps=None) -> dict:
+                      ports=None, where: str = PINS, netapps=None, bt_audio=None) -> dict:
     """{uname_r: tree} for every kernel of the image (module_builds_for), each from its own build's
     archive (load_module_tree); wifi: None, or {"order": [...], "modules": {build: {path: sha256}}}.
     A kernel whose build has no Wi-Fi pins, when Wi-Fi is on, is refused. bt: the same form for Bluetooth; a kernel
     whose build has no Bluetooth pins gets none (a test image's fallback kernel): ppbt says unavailable under it.
     ports: None, or {build: {path: sha256}} (manifest ports.modules); a kernel whose build has no Ports pins, when
     Ports are on, is refused. netapps: None, or {build: {path: sha256}} (the pins' netapps.modules); a kernel whose
-    build has none gets no TUN driver, and Tailscale says why it cannot start under it (ppts: no_tun)."""
+    build has none gets no TUN driver, and Tailscale says why it cannot start under it (ppts: no_tun). bt_audio: None,
+    or {build: {path: sha256}} (the pins' bt_audio.modules, only for the Bluetooth audio test's image); a kernel whose
+    build has none gets no loopback card."""
     chosen = module_builds_for(kernels, games, pins, where)
     trees = {}
     for build in sorted(set(chosen.values())):
@@ -578,7 +589,8 @@ def load_module_trees(kernel_dir: str, kernels: dict, games: dict, pins: dict, g
                              "ports.modules: loop and squashfs of another kernel would not load")
         tree = load_module_tree(kernel_dir, build, item, of_build, gpu, wifi_set, bt_set,
                                 ports[build] if ports is not None else None, where,
-                                netapps.get(build) if netapps is not None else None)
+                                netapps.get(build) if netapps is not None else None,
+                                bt_audio.get(build) if bt_audio is not None else None)
         tree["kernels"] = sorted(of_build)
         trees[tree["uname_r"]] = tree
     return trees

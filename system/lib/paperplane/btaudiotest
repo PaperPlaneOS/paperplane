@@ -1,0 +1,411 @@
+#!/bin/sh
+# btaudiotest: the Bluetooth audio test of a test kit's image (a kit with "bt_audio_test": true). Called only by
+# ppbt's hooks in that image (image/btaudio.py), on a test boot (pp_testlog=1):
+#
+#   btaudiotest service        before ppbt starts its agent: BlueALSA's service (bluealsad, A2DP source, SBC), so its
+#                              endpoint is there before a device connects; returns at once
+#   btaudiotest run src=SRC    after Bluetooth is on (its own session): pairs the first audio device found when none
+#                              is paired, connects the paired one, loads snd-aloop, starts the relay (ppbt-audio) and
+#                              routes the games' sound to it while the device's sound stream is there; then one
+#                              measurement line every TICK_S until stopped
+#   btaudiotest stop src=SRC   from ppbt's off (a person's off, a sleep, a power-off), before the agent stops: the
+#                              relay, the service and the run end, bounded (about 1 s)
+#
+# Routing: while the stream is there, $HOME/.asoundrc of the frontend (run/user/0) points the mixer pp_mix at the
+# loopback card, so each game started from then on (RetroArch, PPSSPP: their ALSA default) plays to the loopback and
+# the relay copies it to the headphones. Without the stream, or after a person's off, the file goes, so the next game
+# plays on the speaker; a running game keeps the output it opened. The menu's own sounds and previews and the Ports
+# (their HOME is on GAMES) stay on the speaker.
+#
+# Log: run/paperplane/btaudio.log, "<uptime ms> <event> key=value..." (the test boot's record has it). Bluetooth
+# addresses are masked (xx:xx:xx:xx:xx:xx); device names only in hex. The Wi-Fi band is in wifi.log (channel_saved).
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+
+PPBT=${BTAUDIO_PPBT:-$LIB/ppbt}
+BT_R=${PPBT_RUN:-$PAPERPLANE_ROOT/run/ppbt}
+R=${BTAUDIO_RUN:-$PAPERPLANE_ROOT/run/ppbt-audio}
+LOG=$RUN_DIR/btaudio.log
+BLUEALSAD=${BTAUDIO_BLUEALSAD:-$PAPERPLANE_ROOT/usr/bin/bluealsad}
+BLUEALSACTL=${BTAUDIO_BLUEALSACTL:-$PAPERPLANE_ROOT/usr/bin/bluealsactl}
+RELAY=${BTAUDIO_RELAY:-$PAPERPLANE_ROOT/usr/sbin/ppbt-audio}
+PLUGIN=$PAPERPLANE_ROOT/usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_bluealsa.so
+# The frontend's HOME (boot.sh run_frontend_once): alsa-lib reads its .asoundrc after /etc/asound.conf.
+ASOUNDRC=${BTAUDIO_ASOUNDRC:-$PAPERPLANE_ROOT/run/user/0/.asoundrc}
+ASOUNDRC_TEXT='pcm.!pp_mix { type dmix ipc_key 7291 slave { pcm "hw:CARD=Loopback,DEV=0" rate 44100 period_size 512 buffer_size 8192 } }'
+DBUS_SOCKET=$PAPERPLANE_ROOT/run/dbus/system_bus_socket
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$DBUS_SOCKET"
+# The service's settings: A2DP source only, SBC, 44.1 kHz (the mixer's rate, so nothing resamples), half volume at a
+# device's first connection (its own volume control takes over when it has one).
+BLUEALSAD_ARGS="-p a2dp-source -c sbc --a2dp-force-audio-cd --initial-volume=50"
+TICK_S=10
+# How long a run looks for an audio device in pairing mode, and how often it asks a paired one to connect.
+PAIR_WINDOW_S=120
+CONNECT_EVERY_S=30
+CONNECT_TRIES=3
+
+now_ms() {
+    local s i f
+    s=
+    read -r s _ <"$PROC/uptime" 2>/dev/null || :
+    i=${s%%.*}
+    f=${s#*.}
+    f=${f#0}
+    is_uint "$i" || i=0
+    is_uint "$f" || f=0
+    NOW_MS=$(( i * 1000 + f * 10 ))
+}
+
+alog() {
+    now_ms
+    printf '%s %s\n' "$NOW_MS" "$*" >>"$LOG" 2>/dev/null
+}
+
+# Bluetooth addresses in any form (aa:bb:..., AA_BB_..., dev_AA_BB_...) become xx.
+mask() {
+    "$BUSYBOX" sed -E 's/([0-9A-Fa-f]{2}[:_]){5}[0-9A-Fa-f]{2}/xx:xx:xx:xx:xx:xx/g'
+}
+
+# pid_alive PID [NAME]: the process is there (and, where /proc shows its name, has NAME, so a pid used again by
+# another process is not taken for it).
+pid_alive() {
+    is_uint "$1" && kill -0 "$1" 2>/dev/null || return 1
+    [ -n "${2:-}" ] && [ -r "$PROC/$1/comm" ] || return 0
+    read_first_line "$PROC/$1/comm"
+    [ "$LINE" = "$2" ]
+}
+
+# read_pid NAME: PID from R/NAME.pid when that process is still there, else empty.
+read_pid() {
+    local comm
+    case $1 in
+        run) comm=btaudiotest ;;
+        relay) comm=ppbt-audio ;;
+        *) comm=$1 ;;
+    esac
+    read_first_line "$R/$1.pid"
+    PID=$LINE
+    pid_alive "$PID" "$comm" || PID=
+}
+
+# stop_pid NAME: TERM, up to 1 s, then KILL.
+stop_pid() {
+    local n
+    read_pid "$1"
+    [ -n "$PID" ] || { rm -f "$R/$1.pid"; return 0; }
+    kill -TERM "$PID" 2>/dev/null
+    n=0
+    while pid_alive "$PID" && [ "$n" -lt 20 ]; do sleep 0.05; n=$(( n + 1 )); done
+    pid_alive "$PID" && { kill -KILL "$PID" 2>/dev/null; STOP_KILLED="$STOP_KILLED $1"; }
+    rm -f "$R/$1.pid"
+}
+
+# proc_cost PID: CPU_MS (user and system time since its start) and RSS_KB of a process, empty when it is gone.
+proc_cost() {
+    local pid line k v
+    pid=$1
+    CPU_MS=; RSS_KB=
+    pid_alive "$pid" || return 0
+    IFS= read -r line <"$PROC/$pid/stat" 2>/dev/null || return 0
+    # After the name: state, then 10 fields, then utime and stime in clock ticks of 10 ms.
+    set -- ${line##*) }
+    [ "$#" -ge 13 ] || return 0
+    shift 11
+    is_uint "$1" && is_uint "$2" && CPU_MS=$(( ($1 + $2) * 10 ))
+    while IFS=' ' read -r k v _; do
+        [ "$k" = VmRSS: ] && { RSS_KB=$v; break; }
+    done <"$PROC/$pid/status" 2>/dev/null
+}
+
+# The audio devices BlueZ knows: "paired=0|1 connected=0|1 name_hex=<hex>" lines (ppbt-audio find).
+find_audio() {
+    AUDIO=$("$RELAY" find 2>>"$RUN_DIR/btaudio.err")
+}
+
+# id_for NAME_HEX PAIRED: the agent's id of the listed device with that name (run/ppbt/devices), or empty.
+id_for() {
+    local line w id paired name
+    ID=
+    while IFS= read -r line; do
+        id=; paired=; name=
+        for w in $line; do
+            case $w in
+                id=*) id=${w#id=} ;;
+                paired=*) paired=${w#paired=} ;;
+                name_hex=*) name=${w#name_hex=} ;;
+            esac
+        done
+        if [ "$name" = "$1" ] && [ "$paired" = "$2" ]; then ID=$id; return 0; fi
+    done <"$BT_R/devices" 2>/dev/null
+    return 1
+}
+
+# op_wait LIMIT_S: until the agent's operation is no longer running. Sets OP_LINE.
+op_wait() {
+    local n
+    n=0
+    while [ "$n" -lt $(( $1 * 2 )) ]; do
+        read_first_line "$BT_R/op_status"
+        case $LINE in *state=running*) ;; *) break ;; esac
+        sleep 0.5
+        n=$(( n + 1 ))
+    done
+    OP_LINE=$LINE
+}
+
+bt_on() {
+    read_first_line "$BT_R/state"
+    [ "$LINE" = on ]
+}
+
+# The stream: BlueALSA has an A2DP playback PCM (a connected device's sound stream).
+pcm_there() {
+    PCMS=$("$BLUEALSACTL" list-pcms 2>/dev/null)
+    case $PCMS in *a2dpsrc/sink*) return 0 ;; esac
+    return 1
+}
+
+route_on() {
+    [ -e "$ASOUNDRC" ] && return 0
+    mkdir -p "${ASOUNDRC%/*}" 2>/dev/null
+    # The games' mixer (asound.conf's pp_mix, as dmix there) on the loopback card, whose capture the relay reads; its
+    # own IPC key, so a game still on the speaker's mixer keeps it.
+    printf '%s\n' "$ASOUNDRC_TEXT" >"$ASOUNDRC.tmp" && mv -f "$ASOUNDRC.tmp" "$ASOUNDRC"
+    alog "route to=bluetooth"
+}
+
+route_off() {
+    [ -e "$ASOUNDRC" ] || return 0
+    rm -f "$ASOUNDRC" "$ASOUNDRC.tmp"
+    alog "route to=device why=$1"
+}
+
+aloop_load() {
+    local t0 rel rc
+    while read -r m _; do [ "$m" = snd_aloop ] && return 0; done <"$PROC/modules" 2>/dev/null
+    read_first_line "$PROC/sys/kernel/osrelease"
+    rel=$LINE
+    now_ms; t0=$NOW_MS
+    insmod "$PAPERPLANE_ROOT/lib/modules/$rel/kernel/sound/drivers/snd-aloop.ko" pcm_substreams=1 \
+        2>>"$RUN_DIR/btaudio.err"
+    rc=$?
+    now_ms
+    alog "aloop load rc=$rc ms=$(( NOW_MS - t0 ))"
+    return $rc
+}
+
+relay_start() {
+    read_pid relay
+    [ -n "$PID" ] && return 0
+    "$RELAY" relay "$PLUGIN" </dev/null >>"$LOG" 2>>"$RUN_DIR/btaudio.err" &
+    printf '%s\n' "$!" >"$R/relay.pid"
+    renice 0 -p $! >/dev/null 2>&1
+    alog "relay started pid=$!"
+}
+
+# is_paired NAME_HEX: find_audio's last list has a paired audio device of that name.
+is_paired() {
+    local n
+    for n in $(printf '%s\n' "$AUDIO" | "$BUSYBOX" sed -n 's/^paired=1 connected=[01] name_hex=//p'); do
+        [ "$n" = "$1" ] && return 0
+    done
+    return 1
+}
+
+# pair_first: the first audio device found that is not paired, by a scan of up to PAIR_WINDOW_S.
+pair_first() {
+    local t0 name tried
+    tried=
+    now_ms; t0=$NOW_MS
+    alog "pair look window_s=$PAIR_WINDOW_S"
+    "$PPBT" scan "$PAIR_WINDOW_S" >/dev/null 2>&1
+    while :; do
+        bt_on || { alog "pair stopped why=bt_off"; return 1; }
+        find_audio
+        for name in $(printf '%s\n' "$AUDIO" | "$BUSYBOX" sed -n 's/^paired=0 connected=[01] name_hex=//p'); do
+            # One try per device and run.
+            case " $tried " in *" $name "*) continue ;; esac
+            id_for "$name" 0 || continue
+            alog "pair start id=$ID name_hex=$name found_ms=$(( NOW_MS - t0 ))"
+            "$PPBT" pair "$ID" >/dev/null 2>&1
+            sleep 1
+            op_wait 120
+            find_audio
+            now_ms
+            if is_paired "$name"; then
+                alog "pair done id=$ID ms=$(( NOW_MS - t0 )) op=\"$OP_LINE\""
+                return 0
+            fi
+            alog "pair failed id=$ID op=\"$OP_LINE\""
+            tried="$tried $name"
+        done
+        now_ms
+        if [ $(( NOW_MS - t0 )) -ge $(( PAIR_WINDOW_S * 1000 )) ]; then
+            alog "pair none_found ms=$(( NOW_MS - t0 ))"
+            return 1
+        fi
+        sleep 2
+    done
+}
+
+# connect_paired: asks the first paired audio device that is not connected to connect (ppbt connect).
+connect_paired() {
+    local name
+    find_audio
+    name=$(printf '%s\n' "$AUDIO" | "$BUSYBOX" sed -n 's/^paired=1 connected=0 name_hex=//p' | "$BUSYBOX" sed -n 1p)
+    [ -n "$name" ] || return 1
+    id_for "$name" 1 || return 1
+    alog "connect start id=$ID name_hex=$name"
+    "$PPBT" connect "$ID" >/dev/null 2>&1
+    sleep 1
+    op_wait 45
+    alog "connect end id=$ID op=\"$OP_LINE\""
+}
+
+# One measurement line: the service's and the relay's CPU time and memory, the whole CPU's busy share since the
+# last line, memory available, the battery, Wi-Fi's traffic and band, and the stream's state.
+CPU_PREV=
+tick() {
+    local bl rl line total idle mem pct rx tx cap cur volt st d k v i
+    read_pid bluealsad; proc_cost "$PID"; bl="bluealsad_cpu_ms=${CPU_MS:--} bluealsad_rss_kb=${RSS_KB:--}"
+    read_pid relay; proc_cost "$PID"; rl="relay_cpu_ms=${CPU_MS:--} relay_rss_kb=${RSS_KB:--}"
+    line=
+    IFS= read -r line <"$PROC/stat" 2>/dev/null
+    set -- $line
+    [ "$#" -gt 0 ] && shift
+    # user nice system idle iowait irq softirq steal (the guest times are in user already).
+    total=0; i=0
+    for v in "$@"; do
+        [ "$i" -lt 8 ] && is_uint "$v" && total=$(( total + v ))
+        i=$(( i + 1 ))
+    done
+    idle=$(( ${4:-0} + ${5:-0} ))
+    pct=-
+    if [ -n "$CPU_PREV" ]; then
+        set -- $CPU_PREV
+        [ $(( total - $1 )) -gt 0 ] && pct=$(( 100 * ( (total - $1) - (idle - $2) ) / (total - $1) ))
+    fi
+    CPU_PREV="$total $idle"
+    mem=-
+    while IFS=' ' read -r k v _; do [ "$k" = MemAvailable: ] && { mem=$v; break; }; done <"$PROC/meminfo" 2>/dev/null
+    rx=-; tx=-
+    while IFS= read -r line; do
+        case $line in
+            *wlan0:*) set -- ${line#*:}; rx=$1; tx=$9 ;;
+        esac
+    done <"$PROC/net/dev" 2>/dev/null
+    cap=-; cur=-; volt=-
+    for d in "$SYS"/class/power_supply/*; do
+        [ -r "$d/capacity" ] || continue
+        read_first_line "$d/capacity"; cap=$LINE
+        read_first_line "$d/current_now"; cur=$LINE
+        read_first_line "$d/voltage_now"; volt=$LINE
+        break
+    done
+    st=none
+    if pcm_there; then
+        st=$("$BLUEALSACTL" info "$(printf '%s\n' "$PCMS" | "$BUSYBOX" sed -n '/a2dpsrc\/sink/{p;q;}')" 2>/dev/null \
+            | "$BUSYBOX" sed -n -E 's/^(Running|Rate|Selected codec|Delay|Volume|SoftVolume): */\1=/p' \
+            | "$BUSYBOX" tr ' \n' '_ ' | mask)
+    fi
+    alog "tick cpu_pct=$pct $bl $rl mem_avail_kb=$mem battery_pct=$cap current_ua=$cur voltage_uv=$volt wlan_rx=$rx wlan_tx=$tx stream=\"$st\""
+}
+
+# Copies the service's new lines (masked) into the log.
+SVC_SEEN=0
+svc_lines() {
+    local n
+    [ -r "$R/bluealsad.log" ] || return 0
+    n=$("$BUSYBOX" wc -l <"$R/bluealsad.log")
+    set -- $n
+    n=${1:-}
+    is_uint "$n" || return 0
+    [ "$n" -gt "$SVC_SEEN" ] || return 0
+    "$BUSYBOX" sed -n "$(( SVC_SEEN + 1 )),${n}p" "$R/bluealsad.log" | mask | "$BUSYBOX" sed 's/^/bluealsad: /' \
+        | "$BUSYBOX" sed -n 1,40p >>"$LOG"
+    SVC_SEEN=$n
+}
+
+cmd_service() {
+    mkdir -p "$R/lib"
+    read_pid bluealsad
+    [ -n "$PID" ] && return 0
+    now_ms
+    "$BLUEALSAD" $BLUEALSAD_ARGS </dev/null >>"$R/bluealsad.log" 2>&1 &
+    printf '%s\n' "$!" >"$R/bluealsad.pid"
+    renice 0 -p $! >/dev/null 2>&1
+    alog "service started pid=$! args=\"$BLUEALSAD_ARGS\""
+}
+
+cmd_run() {
+    local src t0 had tries next_try n
+    src=${1#src=}
+    mkdir -p "$R"
+    printf '%s\n' "$$" >"$R/run.pid"
+    now_ms; t0=$NOW_MS
+    alog "run start src=$src"
+    find_audio
+    case $AUDIO in
+        *paired=1*) ;;
+        *) pair_first ;;
+    esac
+    aloop_load
+    relay_start
+    had=0; tries=0; next_try=0
+    n=0
+    while bt_on; do
+        now_ms
+        if pcm_there; then
+            if [ "$had" = 0 ]; then
+                alog "stream there ms_since_run=$(( NOW_MS - t0 )) src=$src"
+                had=1; tries=0
+            fi
+            route_on
+        else
+            if [ "$had" = 1 ]; then
+                alog "stream gone"
+                had=0; tries=0
+            fi
+            route_off stream_gone
+            # A paired device that is not connected: asked to connect after a start or a wake, a few times.
+            if [ "$tries" -lt "$CONNECT_TRIES" ] && [ "$NOW_MS" -ge "$next_try" ]; then
+                if connect_paired; then tries=$(( tries + 1 )); else tries=$CONNECT_TRIES; fi
+                now_ms; next_try=$(( NOW_MS + CONNECT_EVERY_S * 1000 ))
+            fi
+        fi
+        if [ $(( n % TICK_S )) = 0 ]; then
+            tick
+            svc_lines
+        fi
+        sleep 1
+        n=$(( n + 1 ))
+    done
+    alog "run end why=bt_off"
+    rm -f "$R/run.pid"
+}
+
+cmd_stop() {
+    local src t0
+    src=${1#src=}
+    [ -d "$R" ] || return 0
+    now_ms; t0=$NOW_MS
+    STOP_KILLED=
+    stop_pid run
+    stop_pid relay
+    stop_pid bluealsad
+    svc_lines
+    # A person's off: the next game plays on the speaker. A sleep keeps the route for the running game; the stream
+    # comes back with Bluetooth after the wake.
+    [ "$src" = user ] && route_off bt_off
+    now_ms
+    alog "stop src=$src ms=$(( NOW_MS - t0 )) killed=${STOP_KILLED# }"
+}
+
+testlog_on || exit 0
+case ${1:-} in
+    service) cmd_service ;;
+    run) cmd_run "${2:-src=?}" ;;
+    stop) cmd_stop "${2:-src=?}" ;;
+    *) echo "usage: btaudiotest service | run src=SRC | stop src=SRC" >&2; exit 2 ;;
+esac

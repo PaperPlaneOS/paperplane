@@ -24,9 +24,9 @@ DOC_DIR = "usr/share/doc"
 PACKAGE_NAME = re.compile(r"[a-z0-9][a-z0-9.+-]*")
 
 
-def debian_sets(games_in, bt_in, ports, repo_root: str) -> list:
+def debian_sets(games_in, bt_in, ports, repo_root: str, bt_audio=None) -> list:
     """(manifest, tree folder) of every Debian set this root takes, in staging order: the games libraries and glvnd,
-    Bluetooth's libraries, the Ports libraries."""
+    Bluetooth's libraries, the Ports libraries, the Bluetooth audio test's libraries."""
     sets = []
     if games_in:
         libs = games_in["libs"]
@@ -37,6 +37,8 @@ def debian_sets(games_in, bt_in, ports, repo_root: str) -> list:
         sets.append((bt_in["libs"]["manifest"], bt_in["libs"]["dir"]))
     if ports:
         sets.append((ports["libs"]["manifest"], ports["libs"]["dir"]))
+    if bt_audio:
+        sets.append((bt_audio["libs"]["manifest"], bt_audio["libs"]["dir"]))
     return sets
 
 

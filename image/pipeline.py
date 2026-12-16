@@ -18,6 +18,7 @@ import stat
 import struct
 import sys
 
+from image import btaudio
 from image import common
 from image import release
 from image import root
@@ -41,7 +42,8 @@ CODE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # the files its own CODE_EXTRA names (the H700's tools/make_panel_h700.py: it reads each panel table's size).
 # tests/test_build_code.py fails if building a device's image imports a repository file that is not in code_paths.
 CODE = ("tools/build_image.py", "tools/elf_deps.py", "tools/fetch.py", "tools/locks.py", "tools/pkg.py",
-        "tools/sdk.py", "image/__init__.py", "image/bluetooth.py", "image/boot/__init__.py", "image/common.py",
+        "tools/sdk.py", "image/__init__.py", "image/bluetooth.py", "image/boot/__init__.py", "image/btaudio.py",
+        "image/common.py",
         "image/devicedata.py", "image/games.py", "image/licences.py", "image/netapps.py", "image/pipeline.py",
         "image/ports.py", "image/release.py", "image/root.py", "image/schema.py", "image/testkit.py",
         "image/wireless.py")
@@ -123,6 +125,8 @@ def build(fam, args: dict) -> dict:
         s["root_extras"]["soak_hooks"] = common.add_soak_hooks(stage)
     if s["root_extras"].get("slot_test"):
         s["root_extras"]["slot_test_hooks"] = common.add_slot_test_hooks(stage)
+    if s["root_extras"].get("bt_audio_test"):
+        s["root_extras"]["bt_audio_test_hooks"] = btaudio.add_hooks(stage)
     run_step(s, root.stage_base)
     run_step(s, fam.root_files)
     run_step(s, root.stage_root)

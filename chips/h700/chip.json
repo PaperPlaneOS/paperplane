@@ -528,6 +528,36 @@
   },
   "modules_evidence": "h1: read from work/kernel-build/h700/h1/modules.tgz; hid-nintendo.ko built with chips/h700/kernel/patches/2015."
  },
+ "bt_audio": {
+  "comment": "The Bluetooth audio test: what image/btaudio.py stages only in an image whose test kit has \"bt_audio_test\": true (with Bluetooth and the games set). libs: the libraries BlueALSA and ppbt-audio need beyond the Bluetooth and games sets, Debian trixie at the games set's snapshot (packages/debian-sets/btaudio-libs.json; tools/fetch_debian_set.sh with LIBS_MANIFEST=packages/debian-sets/btaudio-libs.json OUT_ROOT=work/h700-btaudio-libs). binaries: BlueALSA 5.0.0's bluealsad, bluealsactl, ALSA PCM plugin and licence (packages/bluez-alsa) and the relay ppbt-audio (packages/ppbt-audio), from the build cache (tools/pkg.py); their hashes are the lock's. modules: the loopback sound card (snd-aloop.ko), per kernel build by its name in games.modules, read from that build's archive, no dependencies by its modules.dep; system/lib/paperplane/btaudiotest loads it when Bluetooth is on, on a test boot, never at boot. Chip-wide: every H700 model takes the same files.",
+  "libs": {
+   "manifest": "packages/debian-sets/btaudio-libs.json",
+   "default_dir": "work/h700-btaudio-libs/root"
+  },
+  "binaries": {
+   "bluealsad": {
+    "package": "bluez-alsa",
+    "output": "bluealsad"
+   },
+   "bluealsactl": {
+    "package": "bluez-alsa",
+    "output": "bluealsactl"
+   },
+   "pcm_plugin": {
+    "package": "bluez-alsa",
+    "output": "libasound_module_pcm_bluealsa.so"
+   },
+   "ppbt-audio": {
+    "package": "ppbt-audio",
+    "output": "ppbt-audio"
+   },
+   "licence": {
+    "package": "bluez-alsa",
+    "output": "LICENSE"
+   }
+  },
+  "modules_evidence": "h1: snd-aloop.ko read from work/kernel-build/h700/h1/modules.tgz, with no dependencies."
+ },
  "netapps": {
   "comment": "Tailscale and Syncthing: the upstream static programs and each kernel build's tun.ko, staged by image/netapps.py on every root with Wi-Fi; ppts loads tun.ko at Tailscale's first start.",
   "binaries": {

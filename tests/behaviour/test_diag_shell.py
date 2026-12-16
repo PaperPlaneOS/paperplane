@@ -167,9 +167,9 @@ class Fixture:
             fh.write(hooks)
 
         for name in os.listdir(os.path.join(SYSTEM, "lib", "paperplane")):
-            # The soak and slot tests are only on their kits' images, where boot.sh starts them on every boot: their
-            # own tests (test_soak.py, test_bootctl.py) install them.
-            if name in (".DS_Store", "soaktest", "slottest"):
+            # The soak, slot and Bluetooth audio tests are only on their kits' images: their own tests (test_soak.py,
+            # test_bootctl.py, test_btaudio.py) install them.
+            if name in (".DS_Store", "soaktest", "slottest", "btaudiotest"):
                 continue
             with open(os.path.join(SYSTEM, "lib", "paperplane", name)) as fh:
                 self.install_script(name, fh.read())
@@ -2085,9 +2085,10 @@ class TestBootGate(unittest.TestCase):
         # Also boot-record.sh, the logger's record code (sourced by logger.sh for a record only), and ppwifi, one file
         # for both devices: dhcp_ask_start counts the discovers on a test boot, behind the device's
         # PP_WIFI_ASK_ADDRESS. And the network services (netapps.sh, ppsync, ppts), which start only after Wi-Fi has a
-        # lease: their probe, their programs' logs and Tailscale's login link on GAMES, on a test boot.
-        self.assertEqual(askers, ["boot-record.sh", "common.sh", "logger.sh", "netapps.sh", "ppsync", "ppts", "ppwifi",
-                                  "shutdown.sh"])
+        # lease: their probe, their programs' logs and Tailscale's login link on GAMES, on a test boot. And the
+        # Bluetooth audio test (btaudiotest, on its kit's image only), which runs only on a test boot.
+        self.assertEqual(askers, ["boot-record.sh", "btaudiotest", "common.sh", "logger.sh", "netapps.sh", "ppsync",
+                                  "ppts", "ppwifi", "shutdown.sh"])
 
     def test_a_plain_boot_writes_no_record_and_reads_no_slot(self):
         for shell in SHELLS:
@@ -5123,7 +5124,8 @@ class StaticScriptRules(unittest.TestCase):
     def test_only_boot_ppbt_and_ppwifi_load_modules(self):
         users = [p for p in self.scripts()
                  if any(re.search(r"\binsmod\b", l) for l in self.code_lines(p))]
-        self.assertEqual(sorted(os.path.basename(p) for p in users), ["boot.sh", "ppbt", "ppwifi"])
+        # btaudiotest: the Bluetooth audio test's snd-aloop, from ppbt's hooks on its kit's image only.
+        self.assertEqual(sorted(os.path.basename(p) for p in users), ["boot.sh", "btaudiotest", "ppbt", "ppwifi"])
 
     def test_every_write_target_is_on_tmpfs_sysfs_or_the_game_partition(self):
         # A read-only root makes any other write fail at run time, on the device only.
@@ -5160,6 +5162,13 @@ class StaticScriptRules(unittest.TestCase):
                             ("SOAK_LOG", r"\$BOOT_MNT/logs/soak-log\.txt"),
                             ("RTC", r"\$\{SOAKTEST_RTC:-\$SYS/class/rtc/rtc0\}")):
             self.assertRegex(soaktest, rf"(?m)^{name}={where}$", name)
+        # btaudiotest's own names: its tmpfs folder and log, and the frontend's .asoundrc on tmpfs (its HOME).
+        bta_allowed = re.compile(r'^"?(\$R/|\$LOG"|\$ASOUNDRC\.tmp")')
+        with open(os.path.join(SYSTEM, "lib", "paperplane", "btaudiotest")) as fh:
+            btaudiotest = fh.read()
+        for name, where in (("R", r"\$\{BTAUDIO_RUN:-\$PAPERPLANE_ROOT/run/ppbt-audio\}"), ("LOG", r"\$RUN_DIR/btaudio\.log"),
+                            ("ASOUNDRC", r"\$\{BTAUDIO_ASOUNDRC:-\$PAPERPLANE_ROOT/run/user/0/\.asoundrc\}")):
+            self.assertRegex(btaudiotest, rf"(?m)^{name}={where}$", name)
         # slottest's own names: its notes on tmpfs, its two files in BOOT's logs/ (mounted by it under the logger's
         # lock).
         slot_allowed = re.compile(r'^"?(\$NOTES"|\$STATE\.tmp"|\$LOG")')
@@ -5267,6 +5276,8 @@ class StaticScriptRules(unittest.TestCase):
                     if os.path.basename(path) == "soaktest" and soak_allowed.match(target):
                         continue
                     if os.path.basename(path) == "slottest" and slot_allowed.match(target):
+                        continue
+                    if os.path.basename(path) == "btaudiotest" and bta_allowed.match(target):
                         continue
                     # system/'s sequence.sh (the RG SP's test images; the V4 never runs it) writes only its state
                     # file in the folder the logger passes, under $BOOT_MNT

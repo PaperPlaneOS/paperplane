@@ -688,13 +688,16 @@ class Ext4Root(ImageCase):
             self.assertEqual(self.fs.inode(ino)["acl"], 0, path)
 
     def test_scripts_match_system_byte_for_byte_and_modes(self):
-        # The diagnostic image: system/ with the text menu, without the reboot, soak and slot tests (a test kit's).
-        for rel in common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES + common.SLOT_TEST_FILES:
+        # The diagnostic image: system/ with the text menu, without the reboot, soak, slot and Bluetooth audio tests
+        # (a test kit's).
+        kit_only = (common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES + common.SLOT_TEST_FILES
+                    + common.BT_AUDIO_TEST_FILES)
+        for rel in kit_only:
             self.assertNotIn("/" + rel, self.tree)
         for rel in common.TEXT_MENU_FILES:
             self.assertIn("/" + rel, self.tree)
         for rel, _mode in common.overlay_files(SYSTEM):
-            if rel in common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES + common.SLOT_TEST_FILES:
+            if rel in kit_only:
                 continue
             path = "/" + rel
             with open(os.path.join(SYSTEM, rel), "rb") as fh:
@@ -2054,11 +2057,11 @@ class RootExtras(unittest.TestCase):
                          dict(none, slot_test=True))
         self.assertEqual(common.root_skip(none), ("lib/paperplane/menu.sh", "lib/paperplane/inputd.sh",
                                                   "lib/paperplane/reboottest", "lib/paperplane/soaktest",
-                                                  "lib/paperplane/slottest"))
+                                                  "lib/paperplane/slottest", "lib/paperplane/btaudiotest"))
         self.assertEqual(common.root_skip({"text_menu": True, "reboot_test": True, "soak_test": True,
-                                           "slot_test": True}), ())
+                                           "slot_test": True, "bt_audio_test": True}), ())
         for rel in (common.TEXT_MENU_FILES + common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES
-                    + common.SLOT_TEST_FILES):
+                    + common.SLOT_TEST_FILES + common.BT_AUDIO_TEST_FILES):
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "system", rel)), rel)
 
     def test_refusals(self):
