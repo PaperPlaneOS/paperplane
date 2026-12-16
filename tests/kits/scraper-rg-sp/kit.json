@@ -1,0 +1,56 @@
+{
+ "format": 1,
+ "name": "scraper-rg-sp",
+ "comment": "The RG SP scraper test image: the default pair with a setup boot, test boots 2 to 4 and the plain entry last.",
+ "devices": [
+  "rg-sp"
+ ],
+ "entries": [
+  {
+   "name": "setup",
+   "args": [
+    "pp_testlog=1"
+   ],
+   "boots": 1
+  },
+  {
+   "name": "test",
+   "args": [
+    "pp_testlog=1"
+   ],
+   "boots": 3
+  },
+  {
+   "name": "plain",
+   "args": [],
+   "boots": 1
+  }
+ ],
+ "readme": [
+  "PaperPlane scraper test image for the RG SP",
+  "",
+  "@BOOTS@ boots. Use a spare card and your own ScreenScraper",
+  "account. The first boot sets up the card and takes longer.",
+  "",
+  "Boot 1: power on, wait for the menu. From a computer, copy",
+  "about 10 GBA and 10 Mega Drive games you own (one or two as",
+  ".zip) to Roms/GBA and Roms/MD. Power off.",
+  "Boot 2: Wi-Fi on, connect. Settings, Apps, Scraper.",
+  "Account: sign in. Systems: GBA and Mega Drive only. Start.",
+  "Watch for a minute, then B: the icon and count show top",
+  "right. Open GBA: covers come within a minute. Start a game,",
+  "play a minute, back: the count goes on. Tap Power to sleep,",
+  "wait a minute, tap Power: it goes on. Wait for Scraping",
+  "done. Power off from the menu.",
+  "Boot 3: Settings, General, Language: Espanol. Scraper:",
+  "Overwrite On, Screenshot On, Video On. Start. While it runs,",
+  "power off from the menu.",
+  "Boot 4: Scraper: Start says Resume. Press it, wait for the",
+  "end. Language back to English, Overwrite Off. Power off.",
+  "Boot 5 and later: the plain image. Bring back BOOT/logs,",
+  "GAMES/PaperPlane/logs, GAMES/PaperPlane/scraper and the",
+  "gamelist.xml of Roms/GBA and Roms/MD, with your notes and a",
+  "photo of a game list. Never send PaperPlane/accounts: it",
+  "holds your password."
+ ]
+}
