@@ -41,6 +41,14 @@ a=$1; shift
 case $a in sed|tr|wc|grep) exec "$a" "$@" ;; esac
 exit 1
 '''
+# bluetoothd's lines: one of each kind the copy keeps or leaves out (a name, a signal strength, an adapter debug line
+# that is not a disconnection).
+BLUEZ_LOG = ("bluetoothd[9]: Device dev_AA_BB_CC_DD_EE_FF connected\n"
+             "bluetoothd[9]: src/adapter.c:dev_disconnected() Device AA:BB:CC:DD:EE:FF disconnected, reason 3\n"
+             "bluetoothd[9]: src/adapter.c:device_found_callback() hci0 addr 11:22:33:44:55:66, rssi -60 flags 0x0000\n"
+             "bluetoothd[9]: src/adapter.c:start_discovery() sender :1.4\n"
+             "bluetoothd[9]: src/device.c:device_set_name() Name: Neighbour Phone\n"
+             "bluetoothd[9]: profiles/audio/avdtp.c:avdtp_ref() 0x1234: ref=2\n")
 
 
 class Fixture:
@@ -63,7 +71,7 @@ class Fixture:
         fx.write("run/ppbt-audio/volume", "10\n")
         fx.write("run/paperplane/bt.log", "100 on done ms=3000 src=user\n"
                  "200 agent audio there id=d5 ms=900\n200 agent scan start s=30\n")
-        fx.write("run/ppbt/bluetoothd.log", "bluetoothd[9]: Device dev_AA_BB_CC_DD_EE_FF connected\n")
+        fx.write("run/ppbt/bluetoothd.log", BLUEZ_LOG)
         bins = os.path.join(fx.dir, "bins")
         os.makedirs(bins)
         self.bins = bins
@@ -115,13 +123,54 @@ class Script(unittest.TestCase):
         self.assertIn("agent audio there id=d5", log)
         self.assertNotIn("scan start", log)  # only the audio-related agent lines
         self.assertIn("Device dev_xx:xx:xx:xx:xx:xx connected", log)
+        self.assertIn("dev_disconnected() Device xx:xx:xx:xx:xx:xx disconnected, reason 3", log)
+        self.assertIn("avdtp_ref()", log)
+        for left_out in ("rssi", "Neighbour Phone", "start_discovery"):
+            self.assertNotIn(left_out, log)
         self.assertNotIn("AA_BB", log)
         self.assertNotIn("AA:BB", log)
-        # The stop ends the run (its pid file goes; the loop sees it within a second).
+        # The stop ends the run at once (KILL); lines that came after its last copy are copied by the off's flush.
+        with open(os.path.join(t.fx.run, "bt.log"), "a") as fh:
+            fh.write("300 agent disconnected id=d5 kind=audio bearer=classic\n300 agent stop\n")
         self.assertEqual(t.call("stop", "src=suspend").returncode, 0)
-        proc.wait(timeout=10)  # hang guard: the run ends within its next second
+        proc.wait(timeout=10)  # hang guard: a KILL ends it at once
         self.assertIn("stop src=suspend", t.log())
-        self.assertIn("run end", t.log())
+        self.assertNotIn("agent disconnected", t.log())
+        self.assertEqual(t.call("flush").returncode, 0)
+        log = t.log()
+        self.assertIn("300 agent disconnected id=d5", log)
+        self.assertEqual(log.count("agent audio there id=d5"), 1)  # read once, from where the run had read
+        self.assertIn("run end", log)
+        self.assertEqual(t.call("flush").returncode, 0)  # once a stop
+        self.assertEqual(t.log().count("run end"), 1)
+
+    def test_the_services_memory_and_mappings(self):
+        t = Fixture(self)
+        sleeper = subprocess.Popen(["sleep", "60"])  # a live pid for the script's kill -0
+        self.addCleanup(sleeper.wait)
+        self.addCleanup(sleeper.kill)
+        pid = str(sleeper.pid)
+        t.fx.write("run/ppbt-audio/bluealsad.pid", pid + "\n")
+        os.makedirs(os.path.join(t.fx.root, "proc", pid))
+        t.fx.write(f"proc/{pid}/stat", f"{pid} (bluealsad) S 1 1 1 0 -1 0 0 0 0 0 30 20 0 0 20 0 1 0 100\n")
+        t.fx.write(f"proc/{pid}/status", "Name:\tbluealsad\nVmRSS:\t    2468 kB\n")
+        t.fx.write(f"proc/{pid}/comm", "bluealsad\n")
+        t.fx.write(f"proc/{pid}/maps",
+                   "aaaab000-aaaac000 r-xp 00000000 b3:02 12 /usr/bin/bluealsad\n"
+                   "aaaad000-aaaae000 rw-p 00001000 b3:02 12 /usr/bin/bluealsad\n"
+                   "ffff9000-ffffa000 r-xp 00002000 b3:02 40 /usr/lib/aarch64-linux-gnu/libglib-2.0.so.0.8400.4\n"
+                   "ffffb000-ffffc000 rw-p 00000000 00:00 0 \n")
+        proc = t.spawn_run()
+        t.wait_log("tick ")
+        tick = [l for l in t.log().splitlines() if " tick " in l][0]
+        self.assertIn("bluealsad_cpu_ms=500 bluealsad_rss_kb=2468 ", tick)  # the status file's tab after the key
+        t.call("stop", "src=user")
+        proc.wait(timeout=10)  # hang guard
+        self.assertEqual(t.call("maps").returncode, 0)
+        maps = [l.split(" ", 1)[1] for l in t.log().splitlines() if " maps " in l or " bluealsad maps " in l]
+        self.assertEqual(maps, [f"bluealsad maps pid={pid} comm=bluealsad",
+                                "maps aaaab000-aaaac000 00000000 /usr/bin/bluealsad",
+                                "maps ffff9000-ffffa000 00002000 /usr/lib/aarch64-linux-gnu/libglib-2.0.so.0.8400.4"])
 
     def test_a_later_run_replaces_the_one_before(self):
         t = Fixture(self)
@@ -147,7 +196,7 @@ class Image(unittest.TestCase):
         with self.assertRaisesRegex(common.BuildError, "needs /lib/paperplane/btaudiolog"):
             btaudio.add_hooks(stage)
         shutil.copy(os.path.join(SYSTEM, "lib", "paperplane", "btaudiolog"), os.path.join(stage, "lib", "paperplane"))
-        self.assertEqual(btaudio.add_hooks(stage), ["/lib/paperplane/ppbt"] * 3 + ["/lib/paperplane/boot-record.sh"])
+        self.assertEqual(btaudio.add_hooks(stage), ["/lib/paperplane/ppbt"] * 6 + ["/lib/paperplane/boot-record.sh"])
         out = {}
         for rel in ("lib/paperplane/ppbt", "lib/paperplane/boot-record.sh"):
             with open(os.path.join(stage, *rel.split("/"))) as fh:
@@ -168,7 +217,21 @@ class Image(unittest.TestCase):
         stats = ppbt.index("testlog_on && export PPBT_AUDIO_STATS_MS=10000")
         self.assertLess(ppbt.index("relay_start() {"), stats)
         self.assertLess(stats, ppbt.index('"$RELAY" relay "$PLUGIN"'))
-        self.assertIn("section 'bluetooth audio measurement, last 256 KiB'", files["lib/paperplane/boot-record.sh"])
+        # The flush once the off has stopped the processes; the mappings at each start of the service; bluetoothd
+        # through btaudiolog (its debug lines).
+        flush = ppbt.index('"$LIB/btaudiolog" flush')
+        self.assertLess(ppbt.index('stop_named 5 dbus-daemon', do_off), flush)
+        self.assertLess(flush, ppbt.index("    wait_save\n", do_off))
+        maps = ppbt.index('"$LIB/btaudiolog" maps')
+        self.assertLess(ppbt.index("service_start() {"), maps)
+        self.assertLess(ppbt.index('>"$AR/bluealsad.pid"'), maps)
+        wrap = ppbt.index("BLUETOOTHD=$LIB/btaudiolog;")
+        self.assertLess(wrap, ppbt.index('"$BLUETOOTHD" -n -f'))
+        self.assertLess(ppbt.index("do_on() {"), wrap)
+        record = files["lib/paperplane/boot-record.sh"]
+        for title in ("bluetooth audio measurement, last 256 KiB", "bluetooth errors (ppbt.err), last 8 KiB",
+                      "bluetooth log (ppbt lines), last 200"):
+            self.assertIn(f"section '{title}'", record)
 
     def test_the_pins_name_every_program(self):
         pin = {"package": "bluez-alsa", "output": "x", "sha256": "0" * 64, "bytes": 1}
@@ -243,7 +306,7 @@ class Image(unittest.TestCase):
             kit()
 
     def test_the_test_image_kit(self):
-        kit = testkit.load_kit(os.path.join(ds.ROOT, "tests", "kits", "btaudio2-rg-sp"), "rg-sp")
+        kit = testkit.load_kit(os.path.join(ds.ROOT, "tests", "kits", "btaudio3-rg-sp"), "rg-sp")
         self.assertTrue(kit["spec"]["bt_audio_test"])
         self.assertTrue(common.root_extras({"name": "menu"}, kit, {}, "rg-sp")["bt_audio_test"])
 

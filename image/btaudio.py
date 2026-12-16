@@ -44,9 +44,11 @@ KIT_PROGRAMS = ("usr/bin/bluealsactl",)
 TEST_FILES = ("lib/paperplane/btaudiolog",)
 
 # The measurement's hooks, inserted only into a test kit's image (common.add_hooks), each still gated by a test boot:
-#  - ppbt: the measurement starts after each "on" and stops first in each off; the relay writes a counters line every
+#  - ppbt: the measurement starts after each "on", stops first in each off and copies its last lines once the off has
+#    stopped the processes; BlueALSA's service's mappings are logged at each of its starts; bluetoothd runs with its
+#    debug lines for links and audio (btaudiolog in its place, which runs it); the relay writes a counters line every
 #    10 s while it streams;
-#  - the boot record: the measurement's log.
+#  - the boot record: the measurement's log, ppbt's errors and ppbt's lines of bt.log, the last 200.
 HOOKS = (
     ("lib/paperplane/ppbt", "after",
      "    blog \"on done ms=$(( NOW_MS - t0 )) src=$MY_SRC host=$HOST_STEP radio=${RADIO:-loaded} "
@@ -58,6 +60,16 @@ HOOKS = (
     ("lib/paperplane/ppbt", "before",
      "    PPBT_AUDIO_RUN=$AR \"$RELAY\" relay \"$PLUGIN\" </dev/null >>\"$AUDIO_LOG\" 2>>\"$ERR\" &\n",
      "    testlog_on && export PPBT_AUDIO_STATS_MS=10000\n"),
+    ("lib/paperplane/ppbt", "after",
+     "    rm -f \"$R/agent.fifo\" \"$R/agent.pid\" \"$R/adapter\" \"$DBUS_SOCKET\"\n",
+     "    testlog_on && \"$LIB/btaudiolog\" flush </dev/null >/dev/null 2>>\"$RUN_DIR/btaudio.err\"\n"),
+    ("lib/paperplane/ppbt", "after",
+     "    printf '%s\\n' \"$!\" >\"$AR/bluealsad.pid\"\n",
+     "    testlog_on && setsid \"$LIB/btaudiolog\" maps </dev/null >/dev/null 2>>\"$RUN_DIR/btaudio.err\" &\n"),
+    ("lib/paperplane/ppbt", "before",
+     "        \"$BLUETOOTHD\" -n -f \"$BT_CONF\" --noplugin=\"$NOPLUGIN\" </dev/null >>\"$R/bluetoothd.log\" 2>&1 &\n",
+     "        testlog_on && [ -z \"${BTAUDIO_BLUETOOTHD:-}\" ] && { BTAUDIO_BLUETOOTHD=$BLUETOOTHD; "
+     "export BTAUDIO_BLUETOOTHD; BLUETOOTHD=$LIB/btaudiolog; }\n"),
 )
 # The boot record's section for the measurement's log (lib/paperplane/boot-record.sh), beside the soak test's.
 RECORD_HOOK = (
@@ -65,7 +77,12 @@ RECORD_HOOK = (
      "    [ -e \"$RUN_DIR/btaudio.log\" ] && section 'bluetooth audio measurement, last 256 KiB' tail -c 262144 "
      "\"$RUN_DIR/btaudio.log\"\n"
      "    [ -s \"$RUN_DIR/btaudio.err\" ] && section 'bluetooth audio measurement errors, last 8 KiB' tail -c 8192 "
-     "\"$RUN_DIR/btaudio.err\"\n"),
+     "\"$RUN_DIR/btaudio.err\"\n"
+     "    [ -s \"$RUN_DIR/ppbt.err\" ] && section 'bluetooth errors (ppbt.err), last 8 KiB' tail -c 8192 "
+     "\"$RUN_DIR/ppbt.err\"\n"
+     "    bt_lines_200() { grep -E '^[0-9]+ (on|off|suspend|resume|host_bind|host_unbind|radio|restore|save|choice|lock|"
+     "job|audio) ' \"$RUN_DIR/bt.log\" | tail -n 200; }\n"
+     "    [ -e \"$RUN_DIR/bt.log\" ] && section 'bluetooth log (ppbt lines), last 200' bt_lines_200\n"),
 )
 
 

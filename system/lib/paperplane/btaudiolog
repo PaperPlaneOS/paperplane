@@ -3,12 +3,19 @@
 # ppbt's hooks in that image (image/btaudio.py), on a test boot (pp_testlog=1):
 #
 #   btaudiolog run src=SRC    after Bluetooth is on (its own session): one measurement line every TICK_S, and the new
-#                             lines of the agent and of bluetoothd, until Bluetooth is off or a later run starts
-#   btaudiolog stop src=SRC   from ppbt's off (a person's off, a sleep, a power-off): the run ends, bounded (about 1 s)
+#                             lines of the agent, of bluetoothd and of BlueALSA's service, until Bluetooth is off or a
+#                             later run starts
+#   btaudiolog stop src=SRC   from ppbt's off (a person's off, a sleep, a power-off), first: the run ends at once (KILL)
+#   btaudiolog flush          from the same off once its processes are stopped: the lines the run had not copied yet
+#   btaudiolog maps           after ppbt starts BlueALSA's service: its executable mappings (/proc/PID/maps), once
+#                             its libraries are loaded, so a crash's addresses can be read back to a library
+#   btaudiolog -n ARGS...     in place of bluetoothd (ppbt's hook on a test boot): bluetoothd with ARGS and its debug
+#                             lines for links and audio (DEBUG_FILES)
 #
 # Log: run/paperplane/btaudio.log, "<uptime ms> <event> key=value..." (the test boot's record has it). Bluetooth
-# addresses are masked (xx:xx:xx:xx:xx:xx). The relay's own lines are in run/paperplane/bt-audio.log (the record's
-# relay section); the Wi-Fi band is in wifi.log (channel_saved).
+# addresses are masked (xx:xx:xx:xx:xx:xx); bluetoothd's lines that name a device, report a signal strength, or are
+# its adapter's debug lines other than a disconnection (with its reason) are left out. The relay's own lines are in
+# run/paperplane/bt-audio.log (the record's relay section); the Wi-Fi band is in wifi.log (channel_saved).
 
 LIB=${PAPERPLANE_LIB:-/lib/paperplane}
 . "$LIB/common.sh"
@@ -20,6 +27,9 @@ BTLOG=$RUN_DIR/bt.log
 BLUEALSACTL=${BTAUDIO_BLUEALSACTL:-$PAPERPLANE_ROOT/usr/bin/bluealsactl}
 export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$PAPERPLANE_ROOT/run/dbus/system_bus_socket"
 TICK_S=${BTAUDIO_TICK_S:-10}
+# bluetoothd's debug lines (its --debug: source files, as glob patterns): the links (a disconnection's reason, from the
+# kernel's management event) and A2DP, AVDTP, AVRCP and the media transports.
+DEBUG_FILES='*src/adapter.c:*src/device.c:*profiles/audio/*'
 
 now_ms() {
     local s i f
@@ -62,7 +72,8 @@ proc_cost() {
     [ "$#" -ge 13 ] || return 0
     shift 11
     is_uint "$1" && is_uint "$2" && CPU_MS=$(( ($1 + $2) * 10 ))
-    while IFS=' ' read -r k v _; do
+    # "VmRSS:<tab> 1234 kB": a tab after the key.
+    while IFS=' 	' read -r k v _; do
         [ "$k" = VmRSS: ] && { RSS_KB=$v; break; }
     done <"$PROC/$p/status" 2>/dev/null
 }
@@ -121,20 +132,44 @@ tick() {
     alog "tick cpu_pct=$pct $bl $rl mem_avail_kb=$mem battery_pct=$cap current_ua=$cur voltage_uv=$volt wlan_rx=$rx wlan_tx=$tx audio=$au audio_card=$card level=${LINE:--} stream=\"$st\""
 }
 
-# new_lines FILE SEEN_VAR FILTER PREFIX: the lines of FILE after the first $SEEN_VAR, through grep FILTER, masked,
-# into the log with PREFIX (at most 60 a tick).
+# bluetoothd's lines as copied: none that names a device or reports a signal strength, and of its adapter's debug
+# lines only a disconnection's.
+bluez_lines() {
+    "$BUSYBOX" sed -e '/[Nn]ame/d' -e '/[Rr][Ss][Ss][Ii]/d' -e '/src\/adapter\.c:/{/[Dd]isconnect/!d;}'
+}
+
+# new_lines FILE SEEN_VAR FILTER PREFIX [MAX]: the lines of FILE after the first $SEEN_VAR, through grep FILTER (and
+# bluez_lines for bluetoothd's), masked, into the log with PREFIX (at most MAX, default 200, a call).
 new_lines() {
-    local n seen
+    local n seen max
     [ -r "$1" ] || return 0
+    max=${5:-200}
     n=$("$BUSYBOX" wc -l <"$1")
-    set -- "$1" "$2" "$3" "$4" $n
-    n=${5:-}
+    set -- "$1" "$2" "$3" "$4" "$max" $n
+    n=${6:-}
     is_uint "$n" || return 0
     eval "seen=\${$2:-0}"
     [ "$n" -gt "$seen" ] || { [ "$n" -lt "$seen" ] && eval "$2=0"; return 0; }
-    "$BUSYBOX" sed -n "$(( seen + 1 )),${n}p" "$1" | "$BUSYBOX" grep -E "$3" | mask | "$BUSYBOX" sed "s/^/$4/" \
-        | "$BUSYBOX" sed -n 1,60p >>"$LOG"
+    if [ "$4" = 'bluetoothd: ' ]; then
+        "$BUSYBOX" sed -n "$(( seen + 1 )),${n}p" "$1" | "$BUSYBOX" grep -E "$3" | bluez_lines | mask \
+            | "$BUSYBOX" sed "s/^/$4/" | "$BUSYBOX" sed -n "1,${5}p" >>"$LOG"
+    else
+        "$BUSYBOX" sed -n "$(( seen + 1 )),${n}p" "$1" | "$BUSYBOX" grep -E "$3" | mask | "$BUSYBOX" sed "s/^/$4/" \
+            | "$BUSYBOX" sed -n "1,${5}p" >>"$LOG"
+    fi
     eval "$2=$n"
+}
+
+AGENT_LINES=' agent (audio|reconnect|connect|pair|service|endpoint|run __audio|connected|disconnected)'
+
+# copy_lines: the new lines of the agent, bluetoothd and BlueALSA's service; how far each was read is kept in
+# run/ppbt-audio/log.seen for the off's flush and the next run (the three files grow through a boot).
+copy_lines() {
+    new_lines "$BTLOG" AGENT_SEEN "$AGENT_LINES" ''
+    new_lines "$BT_R/bluetoothd.log" BLUEZ_SEEN '.' 'bluetoothd: '
+    new_lines "$BT_R/bluealsad.log" SVC_SEEN '.' 'bluealsad: '
+    printf '%s %s %s\n' "${AGENT_SEEN:-0}" "${BLUEZ_SEEN:-0}" "${SVC_SEEN:-0}" >"$AR/log.seen.tmp" 2>/dev/null &&
+        mv -f "$AR/log.seen.tmp" "$AR/log.seen"
 }
 
 cmd_run() {
@@ -143,6 +178,7 @@ cmd_run() {
     mkdir -p "$AR"
     printf '%s\n' "$$" >"$AR/log.pid"
     alog "run start src=$src"
+    seen_read
     n=0
     while :; do
         read_first_line "$AR/log.pid"
@@ -151,9 +187,7 @@ cmd_run() {
         [ "$LINE" = on ] || break
         if [ $(( n % TICK_S )) = 0 ]; then
             tick
-            new_lines "$BTLOG" AGENT_SEEN ' agent (audio|reconnect|connect|pair|service|run __audio|connected|disconnected)' ''
-            new_lines "$BT_R/bluetoothd.log" BLUEZ_SEEN '.' 'bluetoothd: '
-            new_lines "$BT_R/bluealsad.log" SVC_SEEN '.' 'bluealsad: '
+            copy_lines
         fi
         sleep 1
         n=$(( n + 1 ))
@@ -161,21 +195,58 @@ cmd_run() {
     alog "run end"
 }
 
+seen_read() {
+    local a b c
+    a=; b=; c=
+    [ -e "$AR/log.seen" ] && read -r a b c _ 2>/dev/null <"$AR/log.seen"
+    AGENT_SEEN=${a:-0}; BLUEZ_SEEN=${b:-0}; SVC_SEEN=${c:-0}
+}
+
+# The run ends at once: a measurement must not lengthen the off it is part of. The off's flush copies its last lines.
 cmd_stop() {
-    local n
     pid_of log
-    alog "stop src=${1#src=}"
     rm -f "$AR/log.pid"
-    [ -n "$PID" ] || return 0
+    if [ -n "$PID" ]; then
+        kill -KILL "$PID" 2>/dev/null
+        : >"$AR/log.flush"
+    fi
+    alog "stop src=${1#src=}"
+}
+
+# After the off's processes are stopped: the lines after the run's last copy (their stop's too).
+cmd_flush() {
+    [ -e "$AR/log.flush" ] || return 0
+    rm -f "$AR/log.flush"
+    seen_read
+    copy_lines
+    alog "run end"
+}
+
+# The service's executable mappings, once its libraries are there (up to 2 s after its start).
+cmd_maps() {
+    local n comm line
+    read_first_line "$AR/bluealsad.pid"; PID=$LINE
+    is_uint "$PID" || return 0
     n=0
-    while kill -0 "$PID" 2>/dev/null && [ "$n" -lt 20 ]; do sleep 0.05; n=$(( n + 1 )); done
-    kill -0 "$PID" 2>/dev/null && kill -KILL "$PID" 2>/dev/null
-    return 0
+    while [ "$n" -lt 20 ]; do
+        read_first_line "$PROC/$PID/comm"; comm=$LINE
+        [ "$comm" = bluealsad ] && "$BUSYBOX" grep -q 'libglib' "$PROC/$PID/maps" 2>/dev/null && break
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    alog "bluealsad maps pid=$PID comm=${comm:--}"
+    while IFS= read -r line; do
+        set -- $line
+        case $2 in *x*) [ -n "${6:-}" ] && alog "maps $1 $3 $6" ;; esac
+    done <"$PROC/$PID/maps" 2>/dev/null
 }
 
 testlog_on || exit 0
 case ${1:-} in
     run) cmd_run "${2:-src=?}" ;;
     stop) cmd_stop "${2:-src=?}" ;;
-    *) echo "usage: btaudiolog run src=SRC | stop src=SRC" >&2; exit 2 ;;
+    flush) cmd_flush ;;
+    maps) cmd_maps ;;
+    -n) exec "$BTAUDIO_BLUETOOTHD" --debug="$DEBUG_FILES" "$@" ;;
+    *) echo "usage: btaudiolog run src=SRC | stop src=SRC | flush | maps | -n BLUETOOTHD_ARGS..." >&2; exit 2 ;;
 esac
