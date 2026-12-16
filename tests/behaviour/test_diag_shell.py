@@ -1056,9 +1056,17 @@ MASK_CASES = (
      "[    1.5] pp_sdtune: scan bad_ms=0 slow_bad=0 short=0 phases=12"),
     ("console=ttyS2 pp_sdtune= quiet", "console=ttyS2 pp_sdtune= quiet"),
     ("x_pp_sdtune=5a5a", "x_pp_sdtune=5a5a"),
+    # A ScreenScraper request (the menu's scraper never logs one): its account details, the developer's ID too.
+    ("GET /api2/jeuInfos.php?devid=FakeDevId&devpassword=FakeDevPw&softname=PaperPlane-1.0&output=json&ssid=FakeUser"
+     "&sspassword=Fake%40Pw1&crc=1A2B3C4D",
+     "GET /api2/jeuInfos.php?devid=set&devpassword=set&softname=PaperPlane-1.0&output=json&ssid=set"
+     "&sspassword=set&crc=1A2B3C4D"),
+    ("sspassword=FakePw2 kept", "sspassword=set kept"),
+    ("mydevid=x sspassword= devid=&ssid=", "mydevid=x sspassword= devid=&ssid="),
 )
 MASK_SECRETS = ("Fake Cafe", "Bob", "46616b65", "0a:1b:2c", "02:00:00", "10-22-33", "192.0.2", "198.51.100",
-                "203.0.113", "fe80", "2001", "5453505078", "1d00ffee", "fa6e5e71")
+                "203.0.113", "fe80", "2001", "5453505078", "1d00ffee", "fa6e5e71", "FakeDev", "FakeUser", "Fake%40Pw1",
+                "FakePw2")
 
 
 # boot-record.sh mask_sync: Syncthing's warnings and errors as Syncthing writes them (time, level, message, then the

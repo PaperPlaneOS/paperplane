@@ -826,8 +826,10 @@ rotate_logs() {
 # an escaped one), any other MAC address <mac>, any other IPv4 address <ip> (also one a full stop ends) and IPv6
 # address <ip>, each twice (two addresses one character apart). The RK3326 kernel's pp_sdtune= word (the SD tuning
 # cache: it holds the card's CID, with its serial number) becomes pp_sdtune=set, in /proc/cmdline, the kernel's
-# "Kernel command line:" line and pstore alike; the kernel and the loader still get the whole word. A value that is
-# not a name or an address (none, -, empty) stays. One sed over the record on tmpfs (BusyBox's, by its path: the root
+# "Kernel command line:" line and pstore alike; the kernel and the loader still get the whole word. A ScreenScraper
+# request's account details (the menu's scraper never logs one; a second line of defence) become set: its
+# sspassword=, devpassword= and devid= values and a query's ?ssid= or &ssid=. A value that is not a name or an address
+# (none, -, empty) stays. One sed over the record on tmpfs (BusyBox's, by its path: the root
 # links no sed). The menu masks its kernel log on GAMES by the same rules (its src/features/net_mask.c).
 mask_net() {
     local v4 v6 h
@@ -837,6 +839,8 @@ mask_net() {
     "$BUSYBOX" sed -E \
         -e 's/^(ssid|bssid)=.+/\1=set/' \
         -e 's/(^|[^A-Za-z0-9_])pp_sdtune=[^[:space:]]+/\1pp_sdtune=set/g' \
+        -e 's/(^|[^A-Za-z0-9_])(sspassword|devpassword|devid)=[^[:space:]&]+/\1\2=set/g' \
+        -e 's/([?&])ssid=[^[:space:]&]+/\1ssid=set/g' \
         -e 's/(^|[^A-Za-z0-9_])((connect_)?ssid_hex|bssid|ip|router|dns|addr|gateway|serverid|server_ip)=[0-9A-Fa-f][^[:space:],;]*/\1\2=set/g' \
         -e "s/SSID ?=? ?'.*'/SSID '<ssid>'/g" \
         -e 's/ssid=".*"/ssid="<ssid>"/g' \
