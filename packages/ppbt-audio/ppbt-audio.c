@@ -13,25 +13,35 @@
  * the capture is read period by period. Otherwise the capture is stopped and nothing wakes it: no timer, no retry. The
  * Bluetooth PCM is opened non-blocking when both are true and closed when its PCM goes, on a write error (it opens
  * again with the next PCM or the next start of playback) or after IDLE_CLOSE_MS with nothing playing (so BlueALSA can
- * suspend the stream while the screen is off; short gaps, such as a game's start, keep it open).
+ * suspend the stream while the screen is off; short gaps, such as a game's start, keep it open). When playback stops
+ * the Bluetooth PCM is dropped (BlueALSA's plugin ends its IO thread) and prepared again at the next start.
  *
  * Both sides run at 44100 Hz, S16_LE, two channels: the loopback is paced by the kernel's timer and BlueALSA's encoder
- * by the system clock, so nothing resamples. A block that does not fit the Bluetooth PCM is dropped, and while that
- * PCM holds more than the target a block is dropped too (trimmed): a backlog left by a stall on the Bluetooth side
- * would otherwise stay for good as added latency.
+ * by the system clock, so nothing resamples. Each start of the Bluetooth PCM (a stream's start, a new PCM while one
+ * plays, after an underrun) is preceded by PREFILL_PERIODS periods of silence: the plugin's IO thread takes a period
+ * as soon as it is written, so with one period queued each period's write races the next take. A block that does not
+ * fit the Bluetooth PCM is dropped, and while that PCM holds more than the target a block is dropped too (trimmed): a
+ * backlog left by a stall on the Bluetooth side would otherwise stay for good as added latency.
  *
  * Volume: the level 0-20 is the first line of DIR/volume (DIR: PPBT_AUDIO_RUN), which the frontend writes. It goes to
  * BlueALSA's PCM as Volume 0-127 (level 0 also mutes) on both channels: native (AVRCP absolute volume, the device's
- * own amplifier) when BlueZ's transport for the device has a Volume property, else BlueALSA's software volume. A
- * change the device makes itself (its buttons, native volume) is written back to DIR/volume as a level, so the
- * frontend's next step starts from it.
+ * own amplifier) when BlueZ's transport for the device has a Volume property, else BlueALSA's software volume. The
+ * transport gets its Volume once AVRCP is up, a little after the PCM appears, so the first level waits for that
+ * Volume or for the first sound, whichever comes first (software only if the sound comes first). Nothing is sent for a
+ * device whose transport has gone (its PCM is being removed). A change the device makes itself (its buttons, native
+ * volume) is written back to DIR/volume as a level, so the frontend's next step starts from it; a report equal to a
+ * value the relay sent within ECHO_MS is the device confirming that value, not a change of its own.
+ *
+ * TERM and INT end it. They are taken by a handler on the main thread (never blocked there): BlueALSA's plugin runs
+ * an IO thread that blocks every signal and waits in sigwait() while its stream is paused, which takes a signal that
+ * is pending for the whole process.
  *
  * Lines on stdout, one per event: "<uptime ms> relay <event> key=value...", never a name or an address. Environment:
  * PPBT_AUDIO_RUN (DIR), PPBT_AUDIO_CAPTURE (default hw:CARD=Loopback,DEV=1,SUBDEV=0), PPBT_AUDIO_CTL (the loopback's
- * control device, default hw:CARD=Loopback; empty: something always plays), PPBT_AUDIO_PCM (an ALSA PCM name used
- * instead of the plugin's), PPBT_AUDIO_BUFFER_MS (the Bluetooth PCM's buffer, default 100), PPBT_AUDIO_TARGET_MS (its
- * fill above which blocks are trimmed, default 40), PPBT_AUDIO_STATS_MS (a counters line that often while streaming;
- * default 0: none), DBUS_SYSTEM_BUS_ADDRESS. */
+ * control device, default hw:CARD=Loopback; empty: something always plays; "-": nothing plays), PPBT_AUDIO_PCM (an
+ * ALSA PCM name used instead of the plugin's), PPBT_AUDIO_BUFFER_MS (the Bluetooth PCM's buffer, default 100),
+ * PPBT_AUDIO_TARGET_MS (its fill above which blocks are trimmed, default 40), PPBT_AUDIO_STATS_MS (a counters line
+ * that often while streaming; default 0: none), PPBT_AUDIO_ECHO_MS (ECHO_MS), DBUS_SYSTEM_BUS_ADDRESS. */
 #define _GNU_SOURCE
 #include <alsa/asoundlib.h>
 #include <dbus/dbus.h>
@@ -46,7 +56,6 @@
 #include <string.h>
 #include <sys/inotify.h>
 #include <sys/resource.h>
-#include <sys/signalfd.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -55,6 +64,9 @@
 #define PERIOD_FRAMES 512
 #define CAPTURE_BUFFER_FRAMES 4096
 #define IDLE_CLOSE_MS 5000
+#define PREFILL_PERIODS 2
+#define ECHO_MS 1000
+#define ECHO_KEEP 4
 #define LEVEL_MAX 20
 #define A2DP_VOLUME_MAX 127
 #define MAX_PCMS 8
@@ -121,7 +133,8 @@ struct pcm {
     int soft;         /* its SoftVolume, -1 not known */
 };
 
-/* A BlueZ A2DP transport: which device, and whether it carries a volume (AVRCP absolute volume). */
+/* A BlueZ A2DP transport: which device, and whether it carries a volume (AVRCP absolute volume). Gone, its device's
+ * PCM is on its way out: no volume is sent to it. */
 struct transport {
     char path[PATH_BYTES], device[PATH_BYTES];
     int has_volume;
@@ -134,7 +147,7 @@ static struct {
     snd_ctl_elem_value_t *active_val;
     DBusConnection *bus;
     const char *dir, *pcm_name;
-    int ino, sfd;
+    int ino, sig_pipe[2];
     struct pcm pcms[MAX_PCMS];
     int npcm;
     struct transport tps[MAX_TRANSPORTS];
@@ -145,11 +158,13 @@ static struct {
     int level;               /* the frontend's level, -1 before any */
     int sent_byte, sent_soft;
     int echo_wait;           /* a volume was sent; BlueALSA has not reported it back yet */
+    struct { int byte; uint64_t at; } sent[ECHO_KEEP];  /* the last values sent, for ECHO_MS */
+    int nsent;
     char sent_path[PATH_BYTES];
     uint64_t idle_since, next_stats;
-    int stats_ms, buffer_ms;
+    int stats_ms, buffer_ms, echo_ms;
     snd_pcm_uframes_t bt_buffer, target;
-    uint64_t in, out, dropped, trimmed;
+    uint64_t in, out, dropped, trimmed, prefilled;
     unsigned underruns, overruns, opens;
 } r;
 
@@ -202,9 +217,9 @@ static int load_conf(const char *plugin) {
 }
 
 static void stats(const char *why) {
-    say("stats in=%llu out=%llu dropped=%llu trimmed=%llu underruns=%u overruns=%u opens=%u cpu_ms=%ld why=%s",
-        (unsigned long long)r.in, (unsigned long long)r.out, (unsigned long long)r.dropped,
-        (unsigned long long)r.trimmed, r.underruns, r.overruns, r.opens, cpu_ms(), why);
+    say("stats in=%llu out=%llu dropped=%llu trimmed=%llu prefilled=%llu underruns=%u overruns=%u opens=%u cpu_ms=%ld "
+        "why=%s", (unsigned long long)r.in, (unsigned long long)r.out, (unsigned long long)r.dropped,
+        (unsigned long long)r.trimmed, (unsigned long long)r.prefilled, r.underruns, r.overruns, r.opens, cpu_ms(), why);
 }
 
 static void bt_close(const char *why) {
@@ -213,6 +228,21 @@ static void bt_close(const char *why) {
     r.bt = NULL;
     say("bt_close why=%s out=%llu dropped=%llu underruns=%u", why, (unsigned long long)r.out,
         (unsigned long long)r.dropped, r.underruns);
+}
+
+/* The Bluetooth PCM prepared (after a drop or an underrun) and PREFILL_PERIODS periods of silence written ahead of
+ * the stream: the first of them starts it (its start threshold is one period). False when it can't be prepared. */
+static int bt_prefill(void) {
+    static const int16_t zeros[PERIOD_FRAMES * CHANNELS];
+    snd_pcm_state_t st = snd_pcm_state(r.bt);
+    if (st != SND_PCM_STATE_PREPARED && st != SND_PCM_STATE_RUNNING && snd_pcm_prepare(r.bt) < 0) return 0;
+    if (snd_pcm_state(r.bt) == SND_PCM_STATE_RUNNING) return 1;
+    for (int i = 0; i < PREFILL_PERIODS; i++) {
+        snd_pcm_sframes_t w = snd_pcm_writei(r.bt, zeros, PERIOD_FRAMES);
+        if (w < 0) break;
+        r.prefilled += (uint64_t)w;
+    }
+    return 1;
 }
 
 static void bt_open(void) {
@@ -232,6 +262,7 @@ static void bt_open(void) {
     r.opens++;
     if (snd_pcm_delay(pcm, &delay) < 0) delay = 0;
     say("bt_open buffer_ms=%lu delay_ms=%ld", (unsigned long)(r.bt_buffer * 1000 / RATE), (long)delay * 1000 / RATE);
+    if (r.streaming) bt_prefill();  /* a new PCM while something plays */
 }
 
 /* Writes n frames to the Bluetooth PCM; what does not fit now is dropped, and the block is trimmed while the PCM
@@ -245,7 +276,7 @@ static void bt_write(const int16_t *buf, snd_pcm_uframes_t n) {
     snd_pcm_sframes_t w = snd_pcm_writei(r.bt, buf, n);
     if (w == -EPIPE) {
         r.underruns++;
-        if (snd_pcm_prepare(r.bt) < 0) {
+        if (!bt_prefill()) {
             r.dropped += n;
             r.bt_failed = 1;
             bt_close("prepare_failed");
@@ -275,12 +306,18 @@ static void capture_start(void) {
         return;
     }
     r.streaming = 1;
+    if (r.bt && !bt_prefill()) {
+        r.bt_failed = 1;
+        bt_close("prepare_failed");
+    }
     say("stream start");
 }
 
 static void capture_stop(const char *why) {
     if (!r.streaming) return;
     snd_pcm_drop(r.cap);
+    /* The plugin's IO thread ends with the drop; the next start prepares the PCM again (bt_prefill). */
+    if (r.bt) snd_pcm_drop(r.bt);
     r.streaming = 0;
     say("stream stop why=%s", why);
     if (r.stats_ms) stats(why);
@@ -361,9 +398,25 @@ static struct pcm *current_pcm(void) {
     return best;
 }
 
+/* The device's transport: 1 with a Volume (native volume), 0 without, -1 none (not there yet, or gone). */
 static int transport_volume(const char *device) {
     for (int i = 0; i < r.ntp; i++)
         if (!strcmp(r.tps[i].device, device)) return r.tps[i].has_volume;
+    return -1;
+}
+
+static void sent_keep(int b) {
+    if (r.nsent == ECHO_KEEP) memmove(r.sent, r.sent + 1, sizeof r.sent[0] * (ECHO_KEEP - 1)), r.nsent--;
+    r.sent[r.nsent].byte = b & 0x7f;
+    r.sent[r.nsent++].at = uptime_ms();
+}
+
+/* A value the relay sent within ECHO_MS: the device's confirmation of it can come that late (AVRCP), after a later
+ * value was sent. */
+static int sent_lately(int b) {
+    uint64_t now = uptime_ms();
+    for (int i = 0; i < r.nsent; i++)
+        if (r.sent[i].byte == (b & 0x7f) && now - r.sent[i].at <= (uint64_t)r.echo_ms) return 1;
     return 0;
 }
 
@@ -390,13 +443,19 @@ static void set_property(const char *path, const char *key, int type, const void
     dbus_message_unref(m);
 }
 
-/* The level to the current PCM, when it, its volume mode or the level changed since the last send. */
+/* The level to the current PCM, when it, its volume mode or the level changed since the last send. The mode: native
+ * once the transport has a Volume; software when the sound starts (the Bluetooth PCM is open) without one, or once
+ * software was sent to this PCM; until then nothing is sent. Nothing either while the transport is not there. */
 static void apply_volume(void) {
     struct pcm *p = current_pcm();
     if (!p || r.level < 0) return;
-    int soft = !transport_volume(p->device);
+    int tv = transport_volume(p->device);
+    if (tv < 0) return;
+    int same = !strcmp(r.sent_path, p->path);
+    if (!tv && !r.bt && !(same && r.sent_soft == 1)) return;
+    int soft = !tv;
     int b = level_to_byte(r.level) | (r.level == 0 ? 0x80 : 0);
-    if (!strcmp(r.sent_path, p->path) && r.sent_byte == b && r.sent_soft == soft) return;
+    if (same && r.sent_byte == b && r.sent_soft == soft) return;
     if (p->soft != soft) {
         /* BlueALSA sets the volume to its top or the device's when the mode changes: the level follows at once. */
         dbus_bool_t v = soft ? TRUE : FALSE;
@@ -410,6 +469,7 @@ static void apply_volume(void) {
     r.sent_byte = b;
     r.sent_soft = soft;
     r.echo_wait = 1;
+    sent_keep(b);
     p->soft = soft;
     say("volume_set level=%d byte=%d mode=%s", r.level, b & 0x7f, soft ? "software" : "native");
 }
@@ -426,7 +486,7 @@ static void volume_reported(struct pcm *p, int b) {
         if ((b & 0x7f) == (r.sent_byte & 0x7f)) r.echo_wait = 0;
         return;
     }
-    if (p->soft != 0 || b == was || (b & 0x7f) == (r.sent_byte & 0x7f)) return;
+    if (p->soft != 0 || b == was || (b & 0x7f) == (r.sent_byte & 0x7f) || sent_lately(b)) return;
     int level = byte_to_level(b);
     r.sent_byte = level_to_byte(level) | (level == 0 ? 0x80 : 0);
     if (level != r.level) {
@@ -529,7 +589,7 @@ static void added(const char *path, DBusMessageIter *ifaces) {
                 snprintf(p.path, sizeof p.path, "%s", path);
                 r.pcms[r.npcm++] = p;
                 r.bt_failed = 0;
-                say("pcm there pcms=%d native=%d", r.npcm, transport_volume(p.device));
+                say("pcm there pcms=%d native=%d", r.npcm, transport_volume(p.device) == 1);
             }
         } else if (!strcmp(iface, TRANSPORT_IFACE) && !tp_by_path(path) && r.ntp < MAX_TRANSPORTS) {
             struct transport tp = {.has_volume = 0};
@@ -559,7 +619,10 @@ static void removed(const char *path, DBusMessageIter *list) {
             }
         } else if (!strcmp(iface, TRANSPORT_IFACE)) {
             struct transport *tp = tp_by_path(path);
-            if (tp) *tp = r.tps[--r.ntp];
+            if (tp) {
+                *tp = r.tps[--r.ntp];
+                say("transport gone");
+            }
         }
         dbus_message_iter_next(list);
     }
@@ -675,8 +738,8 @@ static int ctl_open(void) {
     const char *name = getenv("PPBT_AUDIO_CTL");
     snd_ctl_elem_id_t *id;
     int err;
-    if (name && !*name) {
-        r.active = 1;
+    if (name && (!*name || !strcmp(name, "-"))) {
+        r.active = !*name;
         return 0;
     }
     if ((err = snd_ctl_open(&r.ctl, name ? name : "hw:CARD=Loopback", SND_CTL_NONBLOCK)) < 0) return err;
@@ -692,13 +755,27 @@ static int ctl_open(void) {
     return 0;
 }
 
+static void on_term(int sig) {
+    int e = errno;
+    char c = (char)sig;
+    ssize_t w = write(r.sig_pipe[1], &c, 1);
+    (void)w;
+    errno = e;
+}
+
 static int watch_open(void) {
+    struct sigaction sa;
     sigset_t set;
+    if (pipe2(r.sig_pipe, O_CLOEXEC | O_NONBLOCK) < 0) return -1;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_term;
+    sa.sa_flags = SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGTERM, &sa, NULL) < 0 || sigaction(SIGINT, &sa, NULL) < 0) return -1;
     sigemptyset(&set);
     sigaddset(&set, SIGTERM);
     sigaddset(&set, SIGINT);
-    sigprocmask(SIG_BLOCK, &set, NULL);
-    if ((r.sfd = signalfd(-1, &set, SFD_CLOEXEC | SFD_NONBLOCK)) < 0) return -1;
+    sigprocmask(SIG_UNBLOCK, &set, NULL);
     r.ino = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
     if (r.ino < 0 || inotify_add_watch(r.ino, r.dir, IN_MOVED_TO | IN_CLOSE_WRITE) < 0) return -1;
     return 0;
@@ -756,6 +833,7 @@ static int relay(const char *plugin) {
     r.buffer_ms = env_int("PPBT_AUDIO_BUFFER_MS", 100, 20, 1000);
     r.target = (snd_pcm_uframes_t)RATE * (unsigned)env_int("PPBT_AUDIO_TARGET_MS", 40, 10, 1000) / 1000u;
     r.stats_ms = env_int("PPBT_AUDIO_STATS_MS", 0, 1000, 600000);
+    r.echo_ms = env_int("PPBT_AUDIO_ECHO_MS", ECHO_MS, 100, 600000);
     if (!capture || !*capture) capture = "hw:CARD=Loopback,DEV=1,SUBDEV=0";
     if (!r.pcm_name && (err = load_conf(plugin)) < 0) {
         fprintf(stderr, "ppbt-audio: the plugin's configuration: %s\n", snd_strerror(err));
@@ -786,7 +864,7 @@ static int relay(const char *plugin) {
             say("stop why=bus_lost");
             break;
         }
-        fds[n++] = (struct pollfd){.fd = r.sfd, .events = POLLIN};
+        fds[n++] = (struct pollfd){.fd = r.sig_pipe[0], .events = POLLIN};
         fds[n++] = (struct pollfd){.fd = bus_fd, .events = POLLIN};
         fds[n++] = (struct pollfd){.fd = r.ino, .events = POLLIN};
         if (r.ctl) {
@@ -812,8 +890,8 @@ static int relay(const char *plugin) {
             break;
         }
         if (fds[0].revents & POLLIN) {
-            struct signalfd_siginfo si;
-            if (read(r.sfd, &si, sizeof si) > 0) {
+            char c;
+            if (read(r.sig_pipe[0], &c, 1) > 0) {
                 say("stop why=signal");
                 break;
             }
@@ -839,7 +917,7 @@ static int relay(const char *plugin) {
         }
     }
     if (r.streaming) capture_stop("stop");
-    if (r.stats_ms) stats("stop");
+    else if (r.stats_ms) stats("stop");
     bt_close("stop");
     snd_pcm_close(r.cap);
     if (r.ctl) snd_ctl_close(r.ctl);

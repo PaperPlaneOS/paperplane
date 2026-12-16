@@ -2,7 +2,7 @@
   "comment": "ppbt-audio, PaperPlane's Bluetooth audio relay: copies what programs play on the loopback sound card (snd-aloop) to the last connected Bluetooth audio device through BlueALSA's ALSA plugin, and sets that device's volume from the frontend's level.",
   "format": 1,
   "name": "ppbt-audio",
-  "version": "2",
+  "version": "3",
   "licence": "GPL-3.0-or-later",
   "build": {
     "sdk": "glibc",

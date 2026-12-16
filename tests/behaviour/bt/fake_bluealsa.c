@@ -3,8 +3,11 @@
  * (GetManagedObjects, InterfacesAdded, InterfacesRemoved) and one org.bluealsa.PCM1 object, an A2DP source's sink, with
  * Device, Sequence, Transport, Mode, Channels, Volume and SoftVolume; Properties.Set of Volume and SoftVolume is logged
  * on stderr ("fake-bluealsa: set ...") and reported back with PropertiesChanged, as BlueALSA does.
- * SIGUSR1: the PCM comes (a device's stream); SIGUSR2: it goes; SIGHUP: the device sets its own volume to 100 (native
- * volume only, as BlueALSA reports a device's AVRCP change).
+ * SIGUSR1: the PCM comes (a device's stream); SIGUSR2: it goes (the transport first, then the PCM, as BlueZ and
+ * BlueALSA do); SIGHUP: the device sets its own volume to 100 (native volume only, as BlueALSA reports a device's AVRCP
+ * change); SIGURG: the device's late confirmation of the value set before the last one (reported again, as AVRCP's
+ * answer can come after the next value was sent); SIGWINCH: the transport gets its Volume (AVRCP comes up after the
+ * stream). A Set that comes while the PCM is not there is logged "set_gone".
  * FAKE_BLUEALSA_BLUEZ=1: it also owns org.bluez and has the device's MediaTransport1 there while the PCM is, with a
  * Volume property when FAKE_AVRCP_VOLUME=1 (the device has AVRCP absolute volume). FAKE_BLUEALSA_PCM=1: the PCM is
  * there from the start. */
@@ -16,16 +19,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define DEV "/org/bluez/hci0/dev_0A_1B_2C_3D_4E_0F"
 #define PCM "/org/bluealsa/hci0/dev_0A_1B_2C_3D_4E_0F/a2dpsrc/sink"
 #define TRANSPORT DEV "/sep1/fd0"
 
 static DBusConnection *bus;
-static volatile sig_atomic_t sig_add, sig_remove, sig_hup, quit_flag;
+static volatile sig_atomic_t sig_add, sig_remove, sig_hup, sig_urg, sig_winch, quit_flag;
 static int pcm_there, with_bluez, avrcp_volume, soft;
 static uint32_t seq;
-static uint8_t volume[2] = {96, 96};
+static uint8_t volume[2] = {96, 96}, before[2] = {96, 96};
 
 static void entry(DBusMessageIter *dict, const char *k, int type, const char *sig, const void *v) {
     DBusMessageIter e, var;
@@ -126,6 +130,23 @@ static void changed(const char *key) {
     dbus_message_unref(s);
 }
 
+/* The transport's Volume appears (PropertiesChanged from org.bluez). */
+static void transport_volume_changed(void) {
+    DBusMessageIter it, dict, arr;
+    const char *iface = "org.bluez.MediaTransport1";
+    uint16_t v = 64;
+    DBusMessage *s = dbus_message_new_signal(TRANSPORT, "org.freedesktop.DBus.Properties", "PropertiesChanged");
+    dbus_message_iter_init_append(s, &it);
+    dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &iface);
+    dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "{sv}", &dict);
+    entry(&dict, "Volume", DBUS_TYPE_UINT16, "q", &v);
+    dbus_message_iter_close_container(&it, &dict);
+    dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "s", &arr);
+    dbus_message_iter_close_container(&it, &arr);
+    dbus_connection_send(bus, s, NULL);
+    dbus_message_unref(s);
+}
+
 static void managed(DBusMessage *m, int pcm) {
     DBusMessage *r = dbus_message_new_method_return(m);
     DBusMessageIter it, arr, e;
@@ -153,6 +174,10 @@ static DBusHandlerResult handler(DBusConnection *c, DBusMessage *m, void *data) 
         managed(m, !strcmp(path, "/org/bluealsa"));
         return DBUS_HANDLER_RESULT_HANDLED;
     }
+    if (!strcmp(member, "Set") && !strcmp(path, PCM) && !pcm_there) {
+        fprintf(stderr, "fake-bluealsa: set_gone\n");
+        return DBUS_HANDLER_RESULT_HANDLED;
+    }
     if (!strcmp(member, "Set") && !strcmp(path, PCM) && pcm_there) {
         DBusMessageIter it, var;
         const char *iface, *key;
@@ -178,6 +203,8 @@ static DBusHandlerResult handler(DBusConnection *c, DBusMessage *m, void *data) 
             dbus_message_iter_recurse(&var, &arr);
             dbus_message_iter_get_fixed_array(&arr, &v, &n);
             if (n == 2) {
+                before[0] = volume[0];
+                before[1] = volume[1];
                 volume[0] = v[0];
                 volume[1] = v[1];
             }
@@ -198,16 +225,34 @@ static void on_sig(int s) {
     if (s == SIGUSR1) sig_add = 1;
     else if (s == SIGUSR2) sig_remove = 1;
     else if (s == SIGHUP) sig_hup = 1;
+    else if (s == SIGURG) sig_urg = 1;
+    else if (s == SIGWINCH) sig_winch = 1;
     else quit_flag = 1;
 }
 
+static long long now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* The PCM's removal after its transport's (set_pcm 0): BlueALSA removes it once BlueZ has cleared the transport. */
+static long long pcm_down_at;
+
 static void set_pcm(int up) {
+    if (up && pcm_down_at) return;
     if (pcm_there == up) return;
-    pcm_there = up;
-    if (up) seq++;
-    if (with_bluez) emit(0, up);
-    emit(1, up);
-    fprintf(stderr, "fake-bluealsa: pcm %s\n", up ? "up" : "down");
+    if (!up) {
+        if (with_bluez) emit(0, 0);
+        fprintf(stderr, "fake-bluealsa: transport down\n");
+        pcm_down_at = now_ms() + 100;
+        return;
+    }
+    pcm_there = 1;
+    seq++;
+    if (with_bluez) emit(0, 1);
+    emit(1, 1);
+    fprintf(stderr, "fake-bluealsa: pcm up\n");
 }
 
 int main(void) {
@@ -217,6 +262,8 @@ int main(void) {
     signal(SIGUSR1, on_sig);
     signal(SIGUSR2, on_sig);
     signal(SIGHUP, on_sig);
+    signal(SIGURG, on_sig);
+    signal(SIGWINCH, on_sig);
     signal(SIGTERM, on_sig);
     dbus_error_init(&err);
     bus = dbus_bus_get_private(DBUS_BUS_SYSTEM, &err);
@@ -248,12 +295,35 @@ int main(void) {
         while (dbus_connection_dispatch(bus) == DBUS_DISPATCH_DATA_REMAINS) {}
         if (sig_add) sig_add = 0, set_pcm(1);
         if (sig_remove) sig_remove = 0, set_pcm(0);
+        if (pcm_down_at && now_ms() >= pcm_down_at) {
+            pcm_down_at = 0;
+            pcm_there = 0;
+            emit(1, 0);
+            fprintf(stderr, "fake-bluealsa: pcm down\n");
+        }
         if (sig_hup) {
             sig_hup = 0;
             if (pcm_there && !soft) {
                 volume[0] = volume[1] = 100;
                 changed("Volume");
                 fprintf(stderr, "fake-bluealsa: device volume 100\n");
+            }
+        }
+        if (sig_urg) {
+            sig_urg = 0;
+            if (pcm_there) {
+                volume[0] = before[0];
+                volume[1] = before[1];
+                changed("Volume");
+                fprintf(stderr, "fake-bluealsa: device confirms %d\n", volume[0]);
+            }
+        }
+        if (sig_winch) {
+            sig_winch = 0;
+            if (pcm_there && with_bluez && !avrcp_volume) {
+                avrcp_volume = 1;
+                transport_volume_changed();
+                fprintf(stderr, "fake-bluealsa: transport volume\n");
             }
         }
         dbus_connection_flush(bus);

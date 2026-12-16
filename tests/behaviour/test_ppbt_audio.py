@@ -5,11 +5,16 @@ stand-in BlueALSA (tests/behaviour/bt/fake_bluealsa.c, which also stands in for 
 
 Run with: python3 -I tests/behaviour/test_ppbt_audio.py
 
-ALSA's null PCM stands in for both ends (PPBT_AUDIO_CAPTURE=null, PPBT_AUDIO_PCM=null) and PPBT_AUDIO_CTL is empty
-(something always plays): the container has no sound card, so the loopback card's controls, the real streams and
-BlueALSA's plugin are not shown here. What is shown: the relay opens the Bluetooth side when BlueALSA's PCM comes and
-closes it when it goes, waits without waking while it is gone, sets the volume from the frontend's file in software or
-native mode, and writes the device's own change back. One container per scenario (--rm, --network none).
+ALSA's null PCM stands in for the capture (PPBT_AUDIO_CAPTURE=null) and, in most scenarios, for the Bluetooth side
+(PPBT_AUDIO_PCM=null); PPBT_AUDIO_CTL is empty (something always plays) or "-" (nothing plays): the container has no
+sound card, so the loopback card's controls, the real streams and BlueALSA's plugin are not shown here. One scenario
+plays to a stand-in for BlueALSA's plugin (tests/behaviour/bt/fake_bluealsa_pcm.c), whose IO thread blocks every
+signal and waits in sigwait() as the plugin's does. What is shown: the relay opens the Bluetooth side when BlueALSA's
+PCM comes and closes it when it goes, waits without waking while it is gone, sets the volume from the frontend's file
+in software or native mode (the first level waiting for the transport's Volume while nothing plays), sends nothing to
+a PCM whose transport has gone, writes the device's own change back but not a late confirmation of its own value,
+writes silence ahead of a stream's start, and ends on TERM while the plugin's IO thread runs. One container per
+scenario (--rm, --network none).
 """
 
 import atexit
@@ -55,6 +60,8 @@ gcc -std=gnu11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags alsa dbus-1) -o r
   $(pkg-config --libs alsa dbus-1) || { echo "relay: no build" >$OUT/fatal; exit 1; }
 gcc -std=gnu11 -O1 -Wall -Werror $(pkg-config --cflags dbus-1) -o fake /repo/tests/behaviour/bt/fake_bluealsa.c \
   $(pkg-config --libs dbus-1) || { echo "fake: no build" >$OUT/fatal; exit 1; }
+gcc -std=gnu11 -O1 -Wall -Werror -shared -fPIC -DPIC $(pkg-config --cflags alsa) -o fakepcm.so \
+  /repo/tests/behaviour/bt/fake_bluealsa_pcm.c $(pkg-config --libs alsa) -lpthread || { echo "fakepcm: no build" >$OUT/fatal; exit 1; }
 sed 's|unix:path=/run/dbus/system_bus_socket|unix:path=/t/run/dbus/system_bus_socket|' /repo/system/etc/ppbt/dbus.conf >$T/dbus.conf
 dbus-daemon --config-file=$T/dbus.conf --nofork --nopidfile </dev/null >$OUT/dbus.log 2>&1 &
 n=0; while [ ! -S $T/run/dbus/system_bus_socket ] && [ $n -lt 300 ]; do sleep 0.05; n=$((n + 1)); done
@@ -66,8 +73,10 @@ wait_relay() { wait_in $OUT/relay.log "$@"; }
 wait_fake() { wait_in $OUT/fake.log "$@"; }
 level() { printf '%s\n' "$1" >$AR/volume.tmp && mv -f $AR/volume.tmp $AR/volume; }
 start_fake() { ./fake </dev/null >/dev/null 2>>$OUT/fake.log & FAKE=$!; wait_fake "fake-bluealsa: up"; }
-start_relay() { PPBT_AUDIO_RUN=$AR PPBT_AUDIO_CTL= PPBT_AUDIO_PCM=null PPBT_AUDIO_CAPTURE=null ./relay relay /none \
-  </dev/null >>$OUT/relay.log 2>>$OUT/relay.err & RELAY=$!; wait_relay " relay start "; }
+# A late confirmation is told from a change of the device's own by ECHO_MS: the scenarios' long one only guards
+# against a slow host (the device's is 1 s).
+start_relay() { PPBT_AUDIO_RUN=$AR PPBT_AUDIO_CTL=${CTL-} PPBT_AUDIO_PCM=null PPBT_AUDIO_CAPTURE=null PPBT_AUDIO_ECHO_MS=60000 \
+  ./relay relay /none </dev/null >>$OUT/relay.log 2>>$OUT/relay.err & RELAY=$!; wait_relay " relay start "; }
 switches() { grep voluntary_ctxt_switches /proc/$RELAY/status | grep -v nonvoluntary | tr -dc 0-9; }
 finish() { kill $RELAY 2>/dev/null; wait $RELAY 2>/dev/null; kill $FAKE 2>/dev/null; echo done >$OUT/finished; }
 step() { echo "== $1" >>$OUT/steps; }
@@ -81,7 +90,7 @@ start_fake; start_relay
 step "pcm"; kill -USR1 $FAKE; wait_relay "bt_open "; wait_relay "volume_set level=10 byte=64 mode=software"
 wait_fake "set Volume=64,64 n=2"; wait_relay "stream start"
 step "level 7"; level 7; wait_relay "volume_set level=7 byte=44 mode=software"; wait_fake "set Volume=44,44"
-step "gone"; kill -USR2 $FAKE; wait_relay "bt_close why=pcm_gone"; wait_relay "stream stop why=pcm_gone"
+step "gone"; kill -USR2 $FAKE; wait_relay "transport gone"; wait_relay "bt_close why=pcm_gone"; wait_relay "stream stop why=pcm_gone"
 a=$(switches)
 # window: nothing may wake the relay while the headphones are gone (no timer, no retry, no capture).
 sleep 1
@@ -99,8 +108,37 @@ level 10
 start_fake; start_relay
 step "native"; wait_relay "pcm there pcms=1 native=1"; wait_relay "volume_set level=10 byte=64 mode=native"
 wait_fake "set Volume=64,64"
+step "a late confirmation"; level 12; wait_fake "set Volume=76,76"; level 13; wait_fake "set Volume=83,83"
+kill -URG $FAKE; wait_fake "device confirms 76"; wait_relay "volume_reported byte=76" 2; cat $AR/volume >$OUT/late
 step "the device's own"; kill -HUP $FAKE; wait_relay "volume_from_device level=16"; cat $AR/volume >$OUT/level
-step "level 12"; level 12; wait_relay "volume_set level=12 byte=76 mode=native"
+step "level 12"; level 12; wait_relay "volume_set level=12 byte=76 mode=native" 2
+step "gone"; kill -USR2 $FAKE; wait_relay "transport gone"; wait_relay "pcm gone pcms=0"; wait_fake "pcm down"
+finish
+'''
+
+# AVRCP comes up after the stream (the transport's Volume a little after the PCM) while nothing plays: the first level
+# waits for it and goes native, with no software volume before.
+LATE = r'''
+export FAKE_BLUEALSA_BLUEZ=1 CTL=-
+level 10
+start_fake; start_relay
+step "pcm"; kill -USR1 $FAKE; wait_relay "pcm there pcms=1 native=0"
+step "avrcp"; kill -WINCH $FAKE; wait_fake "transport volume"; wait_relay "transport volume=1"
+wait_relay "volume_set level=10 byte=64 mode=native"; wait_fake "set Volume=64,64"
+finish
+'''
+
+# BlueALSA's plugin (its stand-in): a stream's start writes silence ahead; TERM ends the relay while the plugin's IO
+# thread, which blocks every signal and waits in sigwait(), runs.
+PLUGIN = r'''
+export FAKE_BLUEALSA_BLUEZ=1 FAKE_PCM_LOG=$OUT/pcm.log
+level 10
+start_fake
+PPBT_AUDIO_RUN=$AR PPBT_AUDIO_CTL= PPBT_AUDIO_CAPTURE=null PPBT_AUDIO_STATS_MS=1000 ./relay relay $T/fakepcm.so \
+  </dev/null >>$OUT/relay.log 2>>$OUT/relay.err & RELAY=$!; wait_relay " relay start "
+step "pcm"; kill -USR1 $FAKE; wait_relay "bt_open "; wait_relay "stream start"; wait_in $OUT/pcm.log "start queued="
+step "term"; kill -TERM $RELAY; wait_relay "stop why=signal"; wait $RELAY; echo "rc=$?" >$OUT/relay.rc
+wait_in $OUT/pcm.log "close"
 finish
 '''
 
@@ -154,6 +192,12 @@ class Relay(unittest.TestCase):
         # Gone: closed, nothing streams, and nothing woke the relay in the window.
         a, b = self.read(out, "switches").split()
         self.assertEqual(a, b)
+        # The sound started before any volume was known: software, set once the Bluetooth PCM was open.
+        self.assertLess(log.index("bt_open "), log.index("volume_set "))
+        # Its transport gone first: nothing more sent to the PCM on its way out.
+        gone = log[log.index("transport gone"):log.index("pcm gone")]
+        self.assertNotIn("volume_set", gone)
+        self.assertNotIn("set_gone", fake)
         self.assertEqual(log.count("bt_open "), 2)
         self.assertIn("pcm gone pcms=0", log)
         self.assertNotIn("volume_from_device", log)
@@ -169,8 +213,35 @@ class Relay(unittest.TestCase):
         fake = self.read(out, "fake.log")
         self.assertNotIn("SoftVolume", fake)
         self.assertEqual(self.read(out, "level").strip(), "16")  # 100 of 127, as a level of 20
-        self.assertIn("volume_reported byte=100 level=16 mode=native", self.read(out, "relay.log"))
+        log = self.read(out, "relay.log")
+        self.assertIn("volume_reported byte=100 level=16 mode=native", log)
         self.assertIn("set Volume=76,76", fake)
+        # The headphones' late confirmation of 12 after 13 was sent: not a change of their own.
+        self.assertEqual(self.read(out, "late").strip(), "13")
+        self.assertEqual(log.count("volume_from_device"), 1, log)
+        # The transport gone, the PCM not yet: nothing sent (a native-to-software switch before).
+        self.assertNotIn("set_gone", fake)
+        self.assertNotIn("volume_set", log[log.index("transport gone"):])
+
+    def test_the_first_level_waits_for_the_transports_volume(self):
+        out = self.run_scenario("late", LATE)
+        self.check_steps(out)
+        fake = self.read(out, "fake.log")
+        self.assertNotIn("SoftVolume", fake)
+        self.assertEqual(fake.count("set Volume="), 1, fake)
+        self.assertNotIn("mode=software", self.read(out, "relay.log"))
+
+    def test_silence_ahead_of_the_stream_and_term_while_the_plugin_runs(self):
+        out = self.run_scenario("plugin", PLUGIN)
+        self.check_steps(out)
+        log = self.read(out, "relay.log")
+        self.assertEqual(self.read(out, "relay.rc").strip(), "rc=0")
+        # Two periods of silence written ahead of the one start (the plugin's stand-in never runs dry).
+        stop = [line for line in log.splitlines() if " relay stats " in line and line.endswith("why=stop")]
+        self.assertEqual(len(stop), 1, log)
+        self.assertIn(" prefilled=1024 ", stop[0])
+        pcm = self.read(out, "pcm.log")
+        self.assertEqual(pcm.count("start queued="), 1, pcm)
 
 
 if __name__ == "__main__":
