@@ -215,13 +215,20 @@ is_paired() {
 
 # pair_first: the first audio device found that is not paired, by a scan of up to PAIR_WINDOW_S.
 pair_first() {
-    local t0 name tried
+    local t0 name tried left
     tried=
     now_ms; t0=$NOW_MS
     alog "pair look window_s=$PAIR_WINDOW_S"
-    "$PPBT" scan "$PAIR_WINDOW_S" >/dev/null 2>&1
     while :; do
         bt_on || { alog "pair stopped why=bt_off"; return 1; }
+        # A scan for the rest of the window, again whenever none runs (leaving the menu's Bluetooth screen ends one).
+        now_ms
+        left=$(( PAIR_WINDOW_S - (NOW_MS - t0) / 1000 ))
+        read_first_line "$BT_R/scan_status"
+        case $LINE in
+            scan=running*) ;;
+            *) [ "$left" -ge 5 ] && "$PPBT" scan "$left" >/dev/null 2>&1 ;;
+        esac
         find_audio
         for name in $(printf '%s\n' "$AUDIO" | "$BUSYBOX" sed -n 's/^paired=0 connected=[01] name_hex=//p'); do
             # One try per device and run.
