@@ -5192,15 +5192,16 @@ class StaticScriptRules(unittest.TestCase):
                             ("TEST_DONE", r"\$GAMES_MNT/PaperPlane/wifi-test-done\.txt")):
             self.assertRegex(ppwifi, rf"(?m)^{name}={where}$", name)
         # ppbt's (on every root): its tmpfs folder, lock and log, the lock's pid
-        # (take_lock "$1"), put()'s temporary names, on GAMES only the person's choice through a temporary name, the
-        # kernel's GPIO files under $SYS, and the strings sh -c writes (sysfs and the agent's FIFO, as $1 and $2).
-        bt_allowed = re.compile(r'^"?(\$R/|\$AR/|\$LOG"|\$AUDIO_LOG"|\$ERR"|\$1/pid"|\$1\.tmp\.|\$CHOICE\.tmp"|\$SYS/class/gpio/|'
-                                r'\$1"\'$|\$2"\'$)')
+        # (take_lock "$1"), put()'s temporary names, on GAMES only the person's choice and the last audio device, each
+        # through a temporary name, the kernel's GPIO files under $SYS, and the strings sh -c writes (sysfs and the
+        # agent's FIFO, as $1 and $2).
+        bt_allowed = re.compile(r'^"?(\$R/|\$AR/|\$LOG"|\$AUDIO_LOG"|\$ERR"|\$1/pid"|\$1\.tmp\.|\$CHOICE\.tmp"|'
+                                r'\$LAST_AUDIO\.tmp"|\$SYS/class/gpio/|\$1"\'$|\$2"\'$)')
         with open(os.path.join(SYSTEM, "lib", "paperplane", "ppbt")) as fh:
             ppbt = fh.read()
         for name, where in (("R", r"\$\{PPBT_RUN:-\$PAPERPLANE_ROOT/run/ppbt\}"), ("LOG", r"\$RUN_DIR/bt\.log"),
                             ("ERR", r"\$RUN_DIR/ppbt\.err"), ("GAMES_DIR", r"\$GAMES_MNT/PaperPlane/bluetooth"),
-                            ("CHOICE", r"\$GAMES_DIR/enabled"),
+                            ("CHOICE", r"\$GAMES_DIR/enabled"), ("LAST_AUDIO", r"\$GAMES_DIR/last_audio"),
                             ("AR", r"\$\{PPBT_AUDIO_RUN:-\$PAPERPLANE_ROOT/run/ppbt-audio\}"),
                             ("AUDIO_LOG", r"\$RUN_DIR/bt-audio\.log")):
             self.assertRegex(ppbt, rf"(?m)^{name}={where}$", name)

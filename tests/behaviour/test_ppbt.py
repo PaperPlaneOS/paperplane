@@ -14,6 +14,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -391,21 +392,24 @@ step scan; P scan 2; wait_for scan=done; snap k1
 finish
 '''
 
-# Headphones (FAKE_AUDIO): their pairing starts BlueALSA's service first; their stream is "connected" and brings the
-# loopback card and the relay; put away and back by themselves; a sleep stops the service and the relay, and the wake
-# asks them back (they do not come by themselves here) after the grace; forgetting them stops the service.
+# Headphones (FAKE_AUDIO): their pairing starts BlueALSA's service first and waits for its endpoint; their stream is
+# "connected", brings the loopback card and the relay, and keeps their name on GAMES; put away and back by themselves;
+# a sleep stops the service and the relay, and the wake asks them back (they do not come by themselves here) once the
+# endpoint is there; forgetting them stops the service.
 AUDIO = r'''
-export FAKE_AUDIO=1 PPBT_RECONNECT_GRACE_MS=1500
+export FAKE_AUDIO=1
 step on; P on; wait_for bt=on
 step scan; P scan 2; wait_for scan=done; snap a1
 JAB=$(dev_id "Jabra Elite"); echo $JAB >$OUT/jab
-step pair; P pair $JAB; wait_for op_state=ok; wait_for audio=1; wait_for audio_card=2; snap a2
+step pair; P pair $JAB; wait_for op_state=ok; wait_for audio=1; wait_for audio_card=2; wait_log "audio last_saved"; snap a2
 $T/busybox ps -o comm >$OUT/a2/ps.txt; cp $R/proc/modules $OUT/a2/modules
+cp $R/mnt/games/PaperPlane/bluetooth/last_audio $OUT/a2/last_audio
 step "put away"; $T/busybox killall -HUP bluetoothd; wait_for audio=0; snap a3
 step "back by themselves"; $T/busybox killall -USR2 bluetoothd; wait_for audio=1; snap a4
 step sleep; P suspend; echo rc=$? >$OUT/a5.rc; snap a5; $T/busybox ps -o comm >$OUT/a5/ps.txt
 cp $R/run/ppbt/reconnect $OUT/a5/reconnect 2>/dev/null
-step wake; P resume; wait_for bt=on; wait_log "agent reconnect start"; wait_for audio=1; wait_for audio_card=2; snap a6
+step wake; P resume; wait_for bt=on; wait_log "agent reconnect start src=resume"; wait_for audio=1; wait_for audio_card=2
+snap a6
 $T/busybox ps -o comm >$OUT/a6/ps.txt
 step forget; P forget $(dev_id "Jabra Elite"); wait_for op_state=ok; wait_log "audio stop"; wait_for audio_card=; snap a7
 $T/busybox ps -o comm >$OUT/a7/ps.txt
@@ -413,15 +417,47 @@ step off; P off; wait_for bt=off; wait_log "off done" 2
 finish
 '''
 
-# After a sleep, headphones that come back by themselves within the grace are not asked to connect.
+# After a sleep, headphones whose link is up before BlueALSA's endpoint is there (they came by themselves; the gate
+# holds the service back) are not asked to connect.
 AUDIO_SELF = r'''
-export FAKE_AUDIO=1 PPBT_RECONNECT_GRACE_MS=3000
+export FAKE_AUDIO=1 FAKE_BLUEALSA_GATE=/t/gate
 step on; P on; wait_for bt=on
 step scan; P scan 2; wait_for scan=done
 step pair; P pair $(dev_id "Jabra Elite"); wait_for op_state=ok; wait_for audio=1
 step sleep; P suspend
-step wake; P resume; wait_for bt=on; $T/busybox killall -USR2 bluetoothd; wait_for audio=1
-wait_log "agent reconnect skipped"; snap b1
+: >/t/gate
+step wake; P resume; wait_for bt=on; n=$(grep -c "agent connected id=" $R/run/paperplane/bt.log)
+$T/busybox killall -USR2 bluetoothd; wait_log "agent connected id=" $((n + 1))
+rm -f /t/gate; wait_log "agent reconnect skipped src=resume"; snap b1
+finish
+'''
+
+# A boot with Bluetooth left on: the headphones kept on GAMES are asked to connect once, when BlueALSA's endpoint is
+# there; at the next boot they are in their case (no answer to the page): one Connect, no second try.
+AUDIO_BOOT = r'''
+export FAKE_AUDIO=1 FAKE_AUDIO_AWAY=/t/away
+step on; P on; wait_for bt=on
+step scan; P scan 2; wait_for scan=done
+step pair; P pair $(dev_id "Jabra Elite"); wait_for op_state=ok; wait_for audio=1; wait_log "audio last_saved"
+step "power-off"; P shutdown; rm -f $R/run/ppbt/shutdown $R/run/ppbt/want
+step boot; P boot; wait_for bt=on; wait_log "agent reconnect start src=boot"; wait_for audio=1; snap d1
+step "power-off again"; P shutdown; rm -f $R/run/ppbt/shutdown $R/run/ppbt/want; : >/t/away
+step "boot, in their case"; P boot; wait_for bt=on; wait_log "agent connect failed"; snap d2
+step off; P off; wait_for bt=off
+finish
+'''
+
+# BlueALSA's service ends by itself while headphones are paired: started again, once (PPBT_SERVICE_RESTARTS=1); the
+# second end is not followed by a start.
+AUDIO_CRASH = r'''
+export FAKE_AUDIO=1 PPBT_SERVICE_MIN_UP_MS=0 PPBT_SERVICE_RESTARTS=1
+step on; P on; wait_for bt=on
+step scan; P scan 2; wait_for scan=done
+step pair; P pair $(dev_id "Jabra Elite"); wait_for op_state=ok; wait_for audio=1
+step crash; $T/busybox killall bluealsad; wait_log "agent service restart n=1"; wait_log "audio service start" 2
+wait_log "agent service up" 2
+step "crash again"; $T/busybox killall bluealsad; wait_log "agent service restart skipped why=limit"
+step off; P off; wait_for bt=off; wait_log "off done"
 finish
 '''
 
@@ -864,9 +900,18 @@ class Scenario(unittest.TestCase):
         jab = self.read(out, "jab").strip()
         rows = {r["id"]: r for r in self.devices(self.read(out, "a1/devices"))}
         self.assertEqual((rows[jab]["kind"], rows[jab]["audio"]), ("audio", "0"))
-        # The pairing: BlueALSA's service before Pair (its endpoint), ok once the stream is there (no HID).
+        # The pairing: BlueALSA's service before Pair, Pair and Connect once its endpoint is there, ok once the stream
+        # is there (no HID).
         self.assertLess(log.index("agent run __audio pair"), log.index("audio service start"))
+        self.assertLess(log.index("audio service start"), log.index("agent endpoint ready"))
         self.assertRegex(log, r"agent pair ok id=" + jab)
+        fake = self.read(out, "bluetoothd.log")
+        jab_calls = [line for line in fake.splitlines() if re.match(r"fake: (pair|connect) 14 ", line)]
+        self.assertTrue(jab_calls, fake)
+        self.assertTrue(all(line.endswith(" endpoint=1") for line in jab_calls), jab_calls)
+        # The device whose stream came last, by name on GAMES for the next boot; never in the log.
+        self.assertEqual(self.read(out, "a2/last_audio"), self.name_hex("Jabra Elite") + "\n")
+        self.assertNotIn(self.name_hex("Jabra Elite"), log)
         a2 = self.kv(self.read(out, "a2/summary"))
         self.assertEqual((a2["audio"], a2["audio_card"], a2["input"], a2["connected_name_hex"]),
                          ("1", "2", "0", self.name_hex("Jabra Elite")))
@@ -885,10 +930,12 @@ class Scenario(unittest.TestCase):
         self.assertNotIn("ppbt-audio", self.read(out, "a5/ps.txt").split())
         self.assertEqual(self.read(out, "a5/reconnect").strip(), self.name_hex("Jabra Elite"))
         self.assertLess(log.index("audio stop"), log.index("suspend off"))
-        # The wake: the service with the on (an audio device is paired), the reconnect after the grace, the relay again.
+        # The wake: the service once the adapter is powered (an audio device is paired), the reconnect once its
+        # endpoint is there, the relay again. No restart of the service at the sleep's off or the forget.
         after = log[log.index("on start src=resume"):]
-        self.assertLess(after.index("audio service start"), after.index("agent start"))
-        self.assertIn("agent reconnect start", after)
+        self.assertLess(after.index("agent adapter powered=1"), after.index("audio service start"))
+        self.assertLess(after.index("agent endpoint ready"), after.index("agent reconnect start src=resume"))
+        self.assertNotIn("service restart", log)
         self.assertEqual(relay.count("relay relay "), 2)
         self.assertEqual(self.kv(self.read(out, "a6/summary"))["audio"], "1")
         # Forgotten: no audio device paired, so the service and the relay stop.
@@ -905,12 +952,45 @@ class Scenario(unittest.TestCase):
         log = self.read(out, "bt.log")
         self.assertNotIn("TIMEOUT", steps, steps + log)
         after = log[log.index("on start src=resume"):]
-        self.assertIn("agent reconnect skipped why=back", after)
+        self.assertRegex(after, r"agent reconnect skipped src=resume why=(link|back) ")
         self.assertNotIn("agent reconnect start", after)
         # Their own reconnection only: no Connect from this side after the wake.
         fake = self.read(out, "bluetoothd.log")
         self.assertEqual(fake.count("fake: connect "), 1, fake)  # the pairing's
-        self.assertEqual(self.kv(self.read(out, "b1/summary"))["audio"], "1")
+
+    def test_headphones_at_a_boot_with_bluetooth_left_on(self):
+        out = self.run_scenario("audio-boot", AUDIO_BOOT)
+        steps = self.read(out, "steps")
+        log = self.read(out, "bt.log")
+        self.assertNotIn("TIMEOUT", steps, steps + log)
+        boots = log.split("on start src=boot")
+        self.assertEqual(len(boots), 3, log)
+        # The first boot: once the endpoint is there, one Connect, and the stream.
+        first = boots[1]
+        self.assertLess(first.index("agent endpoint ready"), first.index("agent reconnect start src=boot"))
+        self.assertRegex(first, r"agent connect ok id=d\d+ calls=1 ")
+        self.assertEqual(self.kv(self.read(out, "d1/summary"))["audio"], "1")
+        # In their case: one page that fails, no second try, no stream.
+        second = boots[2]
+        self.assertIn("agent reconnect start src=boot", second)
+        self.assertRegex(second, r"agent connect failed id=d\d+ calls=1 reason=failed")
+        self.assertEqual(self.kv(self.read(out, "d2/summary"))["audio"], "0")
+        fake = self.read(out, "bluetoothd.log").split("fake: up")
+        self.assertEqual(len(fake), 4, fake)  # the on, two boots
+        self.assertEqual(fake[2].count("fake: connect 14 endpoint=1"), 1, fake[2])
+        self.assertEqual(fake[3].count("fake: connect 14 endpoint=1"), 1, fake[3])
+        self.assertNotIn("fake: connect 14 endpoint=0", "".join(fake))
+        self.assertNotIn(self.name_hex("Jabra Elite"), log)
+
+    def test_a_service_that_ends_by_itself_is_started_again_once(self):
+        out = self.run_scenario("audio-crash", AUDIO_CRASH)
+        steps = self.read(out, "steps")
+        log = self.read(out, "bt.log")
+        self.assertNotIn("TIMEOUT", steps, steps + log)
+        self.assertEqual(log.count("agent service restart n="), 1, log)
+        self.assertEqual(log.count("audio service start"), 2, log)
+        self.assertIn("agent service restart skipped why=limit", log)
+        self.assertLess(log.index("agent service restart skipped why=limit"), log.index("off done"))
 
     def test_the_shared_wifi_host(self):
         out = self.run_scenario("unbound", UNBOUND)

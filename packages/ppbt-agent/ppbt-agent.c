@@ -10,12 +10,16 @@
  *     A2DP stream (BlueZ's MediaTransport1), within INPUT_WAIT_MS;
  *   - runs "$PPBT_SELF __save" (the pairings on GAMES) after a pairing, a forget or a paired device's first
  *     connection of a run, and "$PPBT_SELF __audio" (BlueALSA's service, the loopback card and the relay) when an
- *     audio device is paired or forgotten and when a stream appears;
- *   - after a sleep (PPBT_RECONNECT_HEX: the name of the audio device whose stream was there), asks that device to
- *     connect once, only if it has not come back by itself within RECONNECT_GRACE_MS of the adapter's power-up.
+ *     audio device is paired or forgotten, when a stream appears, and when BlueALSA's service ends while an audio
+ *     device is paired (it is started again: at most SERVICE_RESTARTS times a run, and only after it ran
+ *     SERVICE_MIN_UP_MS, so a service that fails at its start is not started again and again);
+ *   - after a sleep or at a boot (PPBT_RECONNECT: resume or boot; PPBT_RECONNECT_HEX: the name of the audio device
+ *     to bring back, else the only paired audio device), asks that device to connect once, as soon as the adapter
+ *     is powered and BlueALSA's A2DP endpoint is registered; never while its link is up or another operation runs,
+ *     and with no second try (headphones in their case do not answer the page).
  * Log lines go to LOG. No address is ever written; a name only for a paired device.
  *
- *   ppbt-agent DIR LOG        (environment: PPBT_SELF, DBUS_SYSTEM_BUS_ADDRESS, PPBT_RECONNECT_HEX) */
+ *   ppbt-agent DIR LOG        (environment: PPBT_SELF, DBUS_SYSTEM_BUS_ADDRESS, PPBT_RECONNECT, PPBT_RECONNECT_HEX) */
 #define _GNU_SOURCE
 #include <dbus/dbus.h>
 #include <dirent.h>
@@ -50,13 +54,17 @@
 #define INPUT_POLL_MS 250
 #define INPUT_RECHECK_MS 2000
 #define OP_TOTAL_MS 100000
-/* How long an audio device's operation waits for BlueALSA's service (org.bluealsa) before Pair or Connect: its A2DP
- * endpoint must be registered with BlueZ before the device sets up its stream. */
+/* The longest an audio device's operation waits for BlueALSA's A2DP endpoint (a2dp_ready) before Pair or Connect: the
+ * endpoint must be registered with BlueZ before the device sets up its stream ("Protocol not available" otherwise). */
 #define SERVICE_WAIT_MS 5000
-/* After a sleep: how long the audio device that was playing has to reconnect by itself before it is asked to. Headphones
- * that are on page their last host on their own; a Connect sent while they do sets up the link from both sides at
- * once. PPBT_RECONNECT_GRACE_MS overrides it (host tests). */
-#define RECONNECT_GRACE_MS 6000
+/* BlueALSA's service started again after it ended while an audio device is paired: at most this many times a run, and
+ * only once it had run this long (PPBT_SERVICE_RESTARTS, PPBT_SERVICE_MIN_UP_MS override them: host tests). */
+#define SERVICE_RESTARTS 3
+#define SERVICE_MIN_UP_MS 10000
+/* The adapter's UUIDs hold the A2DP source's (Audio Source) once a local A2DP source endpoint is registered: BlueZ
+ * adds that SDP record with the first such endpoint and removes it with the last (BlueZ 5.82
+ * profiles/audio/a2dp.c a2dp_add_sep, a2dp_remove_sep; src/adapter.c add_uuid_complete). */
+#define A2DP_SOURCE_UUID "0000110a-0000-1000-8000-00805f9b34fb"
 #define SCAN_DEFAULT_S 30
 #define SCAN_MAX_S 120
 
@@ -116,11 +124,13 @@ static int input_wait_ms = INPUT_WAIT_MS;
 static const char *sysfs = "/sys";
 static long long next_input_ms;
 static int service_up;                  /* org.bluealsa has an owner (BlueALSA's service runs) */
-static long long op_service_until;      /* an audio device's operation waits for the service until then */
+static long long service_up_ms;         /* when it last got one */
+static int service_restarts, service_restarts_max = SERVICE_RESTARTS, service_min_up_ms = SERVICE_MIN_UP_MS;
+static int a2dp_ready;                  /* BlueALSA's A2DP source endpoint is registered (the adapter's UUIDs) */
+static long long op_service_until;      /* an audio device's operation waits for the endpoint until then */
+static int op_once;                     /* this operation gets no second Connect (the reconnect) */
+static char reconnect_src[8];           /* PPBT_RECONNECT: boot or resume; empty once done or with nothing to do */
 static char reconnect_hex[NAME_MAX_BYTES * 2 + 1];  /* PPBT_RECONNECT_HEX: the audio device to bring back */
-static long long reconnect_at;          /* when its grace ends (0: nothing to do) */
-static int reconnect_waited;            /* the grace was given once more for a link without a stream */
-static int reconnect_grace_ms = RECONNECT_GRACE_MS;
 
 static long long now_ms(void) {
     struct timespec ts;
@@ -470,6 +480,22 @@ static void device_prop(struct dev *d, const char *key, DBusMessageIter *var) {
     }
 }
 
+/* The adapter's UUIDs (as): whether BlueALSA's A2DP source endpoint is registered. */
+static void adapter_uuids(DBusMessageIter *var) {
+    DBusMessageIter it;
+    int ready = 0;
+    if (dbus_message_iter_get_arg_type(var) != DBUS_TYPE_ARRAY) return;
+    dbus_message_iter_recurse(var, &it);
+    while (dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_STRING) {
+        const char *u;
+        dbus_message_iter_get_basic(&it, &u);
+        if (!strcasecmp(u, A2DP_SOURCE_UUID)) ready = 1;
+        dbus_message_iter_next(&it);
+    }
+    if (ready != a2dp_ready) logf_("endpoint %s", ready ? "ready" : "gone");
+    a2dp_ready = ready;
+}
+
 /* a{sv} */
 static void parse_props(DBusMessageIter *arr, struct dev *d, int is_adapter) {
     DBusMessageIter it, entry, var;
@@ -483,13 +509,14 @@ static void parse_props(DBusMessageIter *arr, struct dev *d, int is_adapter) {
         dbus_message_iter_recurse(&entry, &var);
         if (is_adapter) {
             dbus_bool_t b;
-            if (dbus_message_iter_get_arg_type(&var) == DBUS_TYPE_BOOLEAN) {
+            if (!strcmp(key, "UUIDs")) {
+                adapter_uuids(&var);
+            } else if (dbus_message_iter_get_arg_type(&var) == DBUS_TYPE_BOOLEAN) {
                 dbus_message_iter_get_basic(&var, &b);
                 if (!strcmp(key, "Powered")) {
                     if (adapter_powered != (int)b) {
                         logf_("adapter powered=%d", b ? 1 : 0);
                         put_file("adapter", b ? "powered=1\n" : "powered=0\n");
-                        if (b && reconnect_hex[0] && !reconnect_at) reconnect_at = now_ms() + reconnect_grace_ms;
                     }
                     adapter_powered = b;
                 } else if (!strcmp(key, "Discovering")) {
@@ -584,7 +611,7 @@ static void object_removed(const char *path, DBusMessageIter *list) {
             int i;
             logf_("adapter gone");
             put_file("adapter", "powered=0\n");
-            adapter_powered = adapter_discovering = 0;
+            adapter_powered = adapter_discovering = a2dp_ready = 0;
             for (i = 0; i < ndev; i++) devs[i].present = devs[i].connected = devs[i].input = devs[i].audio = 0;
             dirty_devices = 1;
         }
@@ -841,6 +868,7 @@ static void op_finish(const char *state, const char *reason) {
     op_retry_ms = 0;
     op_input_deadline_ms = 0;
     op_service_until = 0;
+    op_once = 0;
     if (op_call) {
         dbus_pending_call_cancel(op_call);
         dbus_pending_call_unref(op_call);
@@ -890,7 +918,8 @@ static void op_reply(DBusPendingCall *pc, void *data) {
         const char *why = reason_of(err);
         if (op == OP_PAIR && op_step == 1) {
             op_step = 2;     /* Trust failed: pair anyway */
-        } else if ((op == OP_PAIR || op == OP_CONNECT) && retryable(why) && op_tries < 2 && now_ms() + 5000 < op_deadline_ms) {
+        } else if ((op == OP_PAIR || op == OP_CONNECT) && retryable(why) && op_tries < 2 && !op_once &&
+                   now_ms() + 5000 < op_deadline_ms) {
             op_retry_ms = now_ms() + 1000;      /* the same step again in 1 s */
             if (r) dbus_message_unref(r);
             return;
@@ -924,8 +953,8 @@ static void op_send(DBusMessage *m, int timeout) {
 
 /* Pair: 0 stop the scan, 1 trust (keeps BlueZ from dropping a found device), 2 Pair, 3 Connect, 4 wait for the input.
  * Connect: 3, 4. Disconnect: Disconnect. Forget: RemoveDevice.
- * An audio device's Pair or Connect first waits, at most SERVICE_WAIT_MS, for BlueALSA's service (started by
- * ppbt __audio pair), whose A2DP endpoint the device's stream needs.
+ * An audio device's Pair or Connect first waits, at most SERVICE_WAIT_MS, for BlueALSA's A2DP endpoint (its service
+ * started by ppbt __audio pair), which the device's stream needs.
  * Step 3 calls Connect unless the device's input or stream is there already: BlueZ's Connected says only that a link
  * is up, and a fresh Pair leaves one ("pair ok" with Connected from the pairing, no HID input, the link gone soon
  * after), while Connect brings up its profiles (HID, A2DP). Step 4 ends ok when the input or the
@@ -957,7 +986,7 @@ static void op_next(void) {
             return;
         }
         if (op_step == 2) {
-            if (op_service_until && !service_up && now_ms() < op_service_until) return;  /* the main loop goes on */
+            if (op_service_until && !a2dp_ready && now_ms() < op_service_until) return;  /* the main loop goes on */
             op_service_until = 0;
             if (d->paired) {
                 op_step = 3;
@@ -970,7 +999,7 @@ static void op_next(void) {
     if (op == OP_PAIR || op == OP_CONNECT) {
         if (op_step < 3) op_step = 3;
         if (op_step == 3 && op_service_until) {
-            if (!service_up && now_ms() < op_service_until) return;  /* the main loop goes on */
+            if (!a2dp_ready && now_ms() < op_service_until) return;  /* the main loop goes on */
             op_service_until = 0;
         }
         if (op_step == 3) {
@@ -1023,7 +1052,8 @@ static void op_input_ready(void) {
     struct dev *d = &devs[op_dev];
     if (d->input || d->audio) {
         op_finish("ok", "");
-    } else if (!d->connected && op_connects < 2 && now_ms() - op_step4_ms >= 1000 && now_ms() + 5000 < op_deadline_ms) {
+    } else if (!d->connected && op_connects < 2 && !op_once && now_ms() - op_step4_ms >= 1000 &&
+               now_ms() + 5000 < op_deadline_ms) {
         logf_("%s step=4 link_dropped", op_names[op]);
         op_step = 3;
         op_tries = 0;
@@ -1062,8 +1092,8 @@ static void op_start(int which, const char *id) {
     }
     if (which == OP_PAIR) pairing_dev = op_dev;
     logf_("%s start id=%s kind=%s bearer=%s", op_names[which], op_id, kind_of(&devs[op_dev]), bearer_of(&devs[op_dev]));
-    if ((which == OP_PAIR || which == OP_CONNECT) && is_audio(&devs[op_dev]) && !service_up) {
-        run_self_arg("__audio", "pair");
+    if ((which == OP_PAIR || which == OP_CONNECT) && is_audio(&devs[op_dev]) && !a2dp_ready) {
+        if (!service_up) run_self_arg("__audio", "pair");
         op_service_until = now_ms() + SERVICE_WAIT_MS;
     }
     write_status_files();
@@ -1114,6 +1144,27 @@ static DBusHandlerResult agent_handler(DBusConnection *c, DBusMessage *m, void *
     return DBUS_HANDLER_RESULT_HANDLED;
 }
 
+/* BlueALSA's service ended while Bluetooth is on. ppbt stops it in an off (its state is not "on" then: __audio does
+ * nothing) and when no audio device is paired any more; otherwise it ended by itself, and is started again while an
+ * audio device is paired, within SERVICE_RESTARTS and SERVICE_MIN_UP_MS. */
+static void service_ended(void) {
+    int i, paired_audio = 0;
+    char state[32];
+    for (i = 0; i < ndev; i++)
+        if (devs[i].present && devs[i].paired && is_audio(&devs[i])) paired_audio = 1;
+    read_first("state", state, sizeof state);
+    if (quit_flag || !adapter_powered || !paired_audio || strcmp(state, "on")) return;
+    if (service_restarts >= service_restarts_max) {
+        logf_("service restart skipped why=limit");
+    } else if (now_ms() - service_up_ms < service_min_up_ms) {
+        logf_("service restart skipped why=early");
+    } else {
+        service_restarts++;
+        logf_("service restart n=%d", service_restarts);
+        run_self("__audio");
+    }
+}
+
 static DBusHandlerResult signal_filter(DBusConnection *c, DBusMessage *m, void *data) {
     (void)c;
     (void)data;
@@ -1123,8 +1174,11 @@ static DBusHandlerResult signal_filter(DBusConnection *c, DBusMessage *m, void *
         const char *name, *old, *new_;
         if (dbus_message_get_args(m, NULL, DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING, &old, DBUS_TYPE_STRING, &new_,
                                   DBUS_TYPE_INVALID) && !strcmp(name, BLUEALSA)) {
+            int was = service_up;
             service_up = *new_ != 0;
             logf_("service %s", service_up ? "up" : "gone");
+            if (service_up) service_up_ms = now_ms();
+            else if (was) service_ended();
         } else if (dbus_message_get_args(m, NULL, DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING, &old, DBUS_TYPE_STRING,
                                          &new_, DBUS_TYPE_INVALID) && !strcmp(name, BLUEZ)) {
             if (*new_) {
@@ -1136,7 +1190,7 @@ static DBusHandlerResult signal_filter(DBusConnection *c, DBusMessage *m, void *
                 put_file("adapter", "powered=0\n");
                 registered = 0;
                 adapter[0] = 0;
-                adapter_powered = adapter_discovering = 0;
+                adapter_powered = adapter_discovering = a2dp_ready = 0;
                 for (i = 0; i < ndev; i++) devs[i].present = devs[i].connected = devs[i].input = devs[i].audio = 0;
                 dirty_devices = 1;
                 if (op != OP_NONE) op_finish("failed", "bt_off");
@@ -1180,36 +1234,37 @@ static DBusHandlerResult signal_filter(DBusConnection *c, DBusMessage *m, void *
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 }
 
-/* -------------------------------------------------------------- the reconnect after a sleep ---
- * Once, RECONNECT_GRACE_MS after the adapter's power-up: the paired audio device named by PPBT_RECONNECT_HEX, if its
- * stream has not come back by itself. A link that is up without the stream gets the grace once more (the device is
- * setting up its profiles); then Connect, which adds the missing profiles to that link. Never while another
- * operation runs (it waits for it to end). */
-static void reconnect_tick(long long t) {
-    int i, found = -1;
+/* ------------------------------------------------------ the reconnect after a sleep or at a boot ---
+ * Once, as soon as the adapter is powered and BlueALSA's A2DP endpoint is registered (the device's stream needs it)
+ * and no other operation runs: the paired audio device named by PPBT_RECONNECT_HEX, else the only paired audio
+ * device, is asked to Connect, unless its link is up (it came by itself, or is coming: a Connect then would set the
+ * link up from both sides). One page, no second try: headphones that are off or in their case do not answer it. */
+static void reconnect_tick(void) {
+    int i, named = -1, only = -1, audio = 0, found;
     char hx[NAME_MAX_BYTES * 2 + 1];
-    if (!reconnect_at || t < reconnect_at || op != OP_NONE) return;
-    for (i = 0; i < ndev && found < 0; i++) {
+    if (!reconnect_src[0] || op != OP_NONE || !adapter_powered || !a2dp_ready) return;
+    for (i = 0; i < ndev; i++) {
         if (!devs[i].present || !devs[i].paired || !is_audio(&devs[i])) continue;
+        audio++;
+        only = i;
         hex(devs[i].have_name ? devs[i].name : "", hx);
-        if (!strcmp(hx, reconnect_hex)) found = i;
+        if (named < 0 && reconnect_hex[0] && !strcmp(hx, reconnect_hex)) named = i;
     }
+    found = named >= 0 ? named : audio == 1 ? only : -1;
     if (found < 0) {
-        logf_("reconnect skipped why=not_found");
+        logf_("reconnect skipped src=%s why=%s", reconnect_src, audio ? "not_found" : "none_paired");
     } else if (devs[found].audio) {
-        logf_("reconnect skipped why=back id=d%d", devs[found].id);
-    } else if (devs[found].connected && !reconnect_waited) {
-        reconnect_waited = 1;
-        reconnect_at = t + reconnect_grace_ms;
-        logf_("reconnect wait id=d%d why=link", devs[found].id);
-        return;
+        logf_("reconnect skipped src=%s why=back id=d%d", reconnect_src, devs[found].id);
+    } else if (devs[found].connected) {
+        logf_("reconnect skipped src=%s why=link id=d%d", reconnect_src, devs[found].id);
     } else {
         char id[16];
         snprintf(id, sizeof id, "d%d", devs[found].id);
-        logf_("reconnect start id=%s", id);
+        logf_("reconnect start src=%s id=%s", reconnect_src, id);
         op_start(OP_CONNECT, id);
+        if (op == OP_CONNECT) op_once = 1;
     }
-    reconnect_at = 0;
+    reconnect_src[0] = 0;
     reconnect_hex[0] = 0;
 }
 
@@ -1292,10 +1347,16 @@ int main(int argc, char **argv) {
         int v = atoi(getenv("PPBT_INPUT_WAIT_MS"));
         if (v >= 100 && v <= 60000) input_wait_ms = v;
     }
-    if (getenv("PPBT_RECONNECT_GRACE_MS")) {
-        int v = atoi(getenv("PPBT_RECONNECT_GRACE_MS"));
-        if (v >= 100 && v <= 60000) reconnect_grace_ms = v;
+    if (getenv("PPBT_SERVICE_RESTARTS")) {
+        int v = atoi(getenv("PPBT_SERVICE_RESTARTS"));
+        if (v >= 0 && v <= 100) service_restarts_max = v;
     }
+    if (getenv("PPBT_SERVICE_MIN_UP_MS")) {
+        int v = atoi(getenv("PPBT_SERVICE_MIN_UP_MS"));
+        if (v >= 0 && v <= 600000) service_min_up_ms = v;
+    }
+    if (getenv("PPBT_RECONNECT") && (!strcmp(getenv("PPBT_RECONNECT"), "boot") || !strcmp(getenv("PPBT_RECONNECT"), "resume")))
+        snprintf(reconnect_src, sizeof reconnect_src, "%s", getenv("PPBT_RECONNECT"));
     if (getenv("PPBT_RECONNECT_HEX")) {
         const char *h = getenv("PPBT_RECONNECT_HEX");
         size_t k = strspn(h, "0123456789abcdef");
@@ -1331,6 +1392,7 @@ int main(int argc, char **argv) {
     put_file("agent.pid", path);
     logf_("start pid=%d", (int)getpid());
     service_up = dbus_bus_name_has_owner(bus, BLUEALSA, NULL);
+    if (service_up) service_up_ms = now_ms();
     if (dbus_bus_name_has_owner(bus, BLUEZ, NULL)) bluez_appeared();
     write_status_files();
 
@@ -1355,9 +1417,11 @@ int main(int argc, char **argv) {
         if (scan_on && t >= scan_end_ms) scan_stop("window");
         input_tick(t);
         op_input_ready();  /* a stream's signal can end step 4 too */
-        if (op != OP_NONE && op_service_until && !op_call && !op_retry_ms && (service_up || t >= op_service_until))
+        if (op != OP_NONE && op_service_until && !op_call && !op_retry_ms && (a2dp_ready || t >= op_service_until)) {
+            if (!a2dp_ready) logf_("%s endpoint_wait ended why=time", op_names[op]);
             op_next();
-        reconnect_tick(t);
+        }
+        reconnect_tick();
         if (op != OP_NONE) {
             if (op_retry_ms && t >= op_retry_ms) {
                 op_retry_ms = 0;

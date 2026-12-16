@@ -10,7 +10,8 @@
  * stream). A Set that comes while the PCM is not there is logged "set_gone".
  * FAKE_BLUEALSA_BLUEZ=1: it also owns org.bluez and has the device's MediaTransport1 there while the PCM is, with a
  * Volume property when FAKE_AVRCP_VOLUME=1 (the device has AVRCP absolute volume). FAKE_BLUEALSA_PCM=1: the PCM is
- * there from the start. */
+ * there from the start. FAKE_BLUEALSA_GATE=FILE: the name is taken only once FILE is gone (a service that starts
+ * late). */
 #define _GNU_SOURCE
 #include <dbus/dbus.h>
 #include <poll.h>
@@ -20,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #define DEV "/org/bluez/hci0/dev_0A_1B_2C_3D_4E_0F"
 #define PCM "/org/bluealsa/hci0/dev_0A_1B_2C_3D_4E_0F/a2dpsrc/sink"
@@ -278,6 +280,7 @@ int main(void) {
         return 1;
     }
     if (getenv("FAKE_BLUEALSA_PCM") && !strcmp(getenv("FAKE_BLUEALSA_PCM"), "1")) pcm_there = 1, seq = 1;
+    while (getenv("FAKE_BLUEALSA_GATE") && access(getenv("FAKE_BLUEALSA_GATE"), F_OK) == 0 && !quit_flag) usleep(50000);
     if (dbus_bus_request_name(bus, "org.bluealsa", DBUS_NAME_FLAG_DO_NOT_QUEUE, &err) !=
         DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER) {
         fprintf(stderr, "fake-bluealsa: name: %s\n", err.message);

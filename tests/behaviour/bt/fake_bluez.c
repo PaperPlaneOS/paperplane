@@ -7,9 +7,12 @@
  * As on the hardware, a Pair leaves the device connected with no HID input; Connect brings up HID,
  * and 0.3 s later its HID device appears under $FAKE_BLUEZ_SYSFS. FAKE_NO_HID=1: no HID ever.
  * FAKE_AUDIO=1: headphones ("Jabra Elite", audio class) are found too. An audio device has no HID: Connect (or SIGUSR2)
- * brings up its A2DP stream 0.3 s later, a MediaTransport1 object under its path, only while org.bluealsa has an
- * owner (BlueALSA's endpoint); FAKE_AVRCP_VOLUME=1 gives the transport a Volume. SIGHUP: every audio device goes (its
- * stream and link: headphones put away). Each Connect is logged ("fake: connect N"). */
+ * brings up its A2DP stream 0.3 s later, a MediaTransport1 object under its path, only while BlueALSA's A2DP endpoint
+ * is registered: while org.bluealsa has an owner, as the adapter's UUIDs show (the Audio Source UUID, with a
+ * PropertiesChanged when it comes or goes, as BlueZ 5.82's SDP record of a local A2DP source).
+ * FAKE_AVRCP_VOLUME=1 gives the transport a Volume. SIGHUP: every audio device goes (its stream and link: headphones
+ * put away). FAKE_AUDIO_AWAY=FILE: while FILE exists an audio device does not answer a Connect (in its case: a page
+ * timeout). Each Pair and Connect is logged with the endpoint's state ("fake: connect N endpoint=0|1"). */
 #define _GNU_SOURCE
 #include <dbus/dbus.h>
 #include <dirent.h>
@@ -72,6 +75,8 @@ static const char *store;
 static volatile sig_atomic_t sig1, sig2, quit_flag;
 static const char *sysfs;          /* FAKE_BLUEZ_SYSFS: where the HID devices appear */
 static int no_hid, more, with_audio, avrcp_volume;
+static int endpoint;               /* BlueALSA's A2DP endpoint is registered (org.bluealsa has an owner) */
+static const char *audio_away;     /* FAKE_AUDIO_AWAY */
 static volatile sig_atomic_t sighup;
 static DBusMessage *pending_pair;   /* the Pair call waiting for the agent */
 static int pending_dev = -1;
@@ -121,11 +126,29 @@ static void add_entry(DBusMessageIter *dict, const char *k, int type, const char
     dbus_message_iter_close_container(dict, &e);
 }
 
+/* The adapter's UUIDs: the services BlueZ registers, and the Audio Source's while BlueALSA's endpoint is there. */
+static void add_uuids(DBusMessageIter *dict) {
+    static const char *const base[] = {"00001800-0000-1000-8000-00805f9b34fb", "00001801-0000-1000-8000-00805f9b34fb",
+                                       "0000110e-0000-1000-8000-00805f9b34fb"};
+    const char *a2dp = "0000110a-0000-1000-8000-00805f9b34fb", *k = "UUIDs";
+    DBusMessageIter e, var, arr;
+    dbus_message_iter_open_container(dict, DBUS_TYPE_DICT_ENTRY, NULL, &e);
+    dbus_message_iter_append_basic(&e, DBUS_TYPE_STRING, &k);
+    dbus_message_iter_open_container(&e, DBUS_TYPE_VARIANT, "as", &var);
+    dbus_message_iter_open_container(&var, DBUS_TYPE_ARRAY, "s", &arr);
+    for (size_t i = 0; i < sizeof base / sizeof base[0]; i++) dbus_message_iter_append_basic(&arr, DBUS_TYPE_STRING, &base[i]);
+    if (endpoint) dbus_message_iter_append_basic(&arr, DBUS_TYPE_STRING, &a2dp);
+    dbus_message_iter_close_container(&var, &arr);
+    dbus_message_iter_close_container(&e, &var);
+    dbus_message_iter_close_container(dict, &e);
+}
+
 static void adapter_props(DBusMessageIter *dict) {
     const char *addr = AD_ADDR;
     add_entry(dict, "Address", DBUS_TYPE_STRING, "s", &addr);
     add_entry_b(dict, "Powered", powered);
     add_entry_b(dict, "Discovering", discovering);
+    add_uuids(dict);
 }
 
 static void device_props(DBusMessageIter *dict, int i) {
@@ -268,6 +291,25 @@ static void emit_changed_b(const char *path, const char *iface, const char *key,
     dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &iface);
     dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "{sv}", &dict);
     add_entry_b(&dict, key, v);
+    dbus_message_iter_close_container(&it, &dict);
+    dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "s", &arr);
+    dbus_message_iter_close_container(&it, &arr);
+    dbus_connection_send(bus, s, NULL);
+    dbus_message_unref(s);
+}
+
+static void endpoint_changed(int up) {
+    DBusMessageIter it, dict, arr;
+    const char *iface = "org.bluez.Adapter1";
+    if (endpoint == up) return;
+    endpoint = up;
+    fprintf(stderr, "fake: endpoint %s\n", up ? "registered" : "gone");
+    if (!adapter_present) return;
+    DBusMessage *s = dbus_message_new_signal(AD, "org.freedesktop.DBus.Properties", "PropertiesChanged");
+    dbus_message_iter_init_append(s, &it);
+    dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &iface);
+    dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "{sv}", &dict);
+    add_uuids(&dict);
     dbus_message_iter_close_container(&it, &dict);
     dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "s", &arr);
     dbus_message_iter_close_container(&it, &arr);
@@ -464,6 +506,7 @@ done:
 static DBusMessage *device_call(DBusMessage *m, int i) {
     const char *member = dbus_message_get_member(m);
     if (!strcmp(member, "Pair")) {
+        fprintf(stderr, "fake: pair %d endpoint=%d\n", i, endpoint);
         if (devs[i].fail_pair) return dbus_message_new_error(m, "org.bluez.Error.ConnectionAttemptFailed", "Page Timeout");
         if (devs[i].paired) return dbus_message_new_error(m, "org.bluez.Error.AlreadyExists", "Already Exists");
         if (!agent_owner[0]) return dbus_message_new_error(m, "org.bluez.Error.AuthenticationFailed", "no agent");
@@ -482,8 +525,10 @@ static DBusMessage *device_call(DBusMessage *m, int i) {
         return NULL;
     }
     if (!strcmp(member, "Connect")) {
-        fprintf(stderr, "fake: connect %d\n", i);
+        fprintf(stderr, "fake: connect %d endpoint=%d\n", i, endpoint);
         if (!devs[i].paired) return dbus_message_new_error(m, "org.bluez.Error.Failed", "not paired");
+        if (devs[i].audio && audio_away && access(audio_away, F_OK) == 0)
+            return dbus_message_new_error(m, "org.bluez.Error.Failed", "br-connection-page-timeout");
         if (!devs[i].connected) {
             devs[i].connected = 1;
             dev_changed(i, "Connected", 1);
@@ -508,6 +553,13 @@ static DBusHandlerResult handler(DBusConnection *c, DBusMessage *m, void *data) 
     const char *path = dbus_message_get_path(m), *iface = dbus_message_get_interface(m),
                *member = dbus_message_get_member(m);
     DBusMessage *r = NULL;
+    if (dbus_message_is_signal(m, "org.freedesktop.DBus", "NameOwnerChanged")) {
+        const char *name, *old, *new_;
+        if (dbus_message_get_args(m, NULL, DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING, &old, DBUS_TYPE_STRING, &new_,
+                                  DBUS_TYPE_INVALID) && !strcmp(name, "org.bluealsa"))
+            endpoint_changed(*new_ != 0);
+        return DBUS_HANDLER_RESULT_HANDLED;
+    }
     if (dbus_message_get_type(m) != DBUS_MESSAGE_TYPE_METHOD_CALL) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     if (!iface) iface = "";
     if (!strcmp(path, "/") && !strcmp(member, "GetManagedObjects")) {
@@ -602,6 +654,7 @@ int main(void) {
     more = getenv("FAKE_MORE") && !strcmp(getenv("FAKE_MORE"), "1");
     with_audio = getenv("FAKE_AUDIO") && !strcmp(getenv("FAKE_AUDIO"), "1");
     avrcp_volume = getenv("FAKE_AVRCP_VOLUME") && !strcmp(getenv("FAKE_AVRCP_VOLUME"), "1");
+    audio_away = getenv("FAKE_AUDIO_AWAY");
     signal(SIGHUP, on_sig);
     store = getenv("FAKE_BLUEZ_STORE");
     if (!store) store = "/var/lib/bluetooth";
@@ -620,6 +673,9 @@ int main(void) {
         fprintf(stderr, "fake: name: %s\n", err.message);
         return 1;
     }
+    dbus_bus_add_match(bus, "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluealsa'",
+                       NULL);
+    endpoint = dbus_bus_name_has_owner(bus, "org.bluealsa", NULL);
     fprintf(stderr, "fake: up\n");
     while (!quit_flag) {
         struct pollfd p;
@@ -672,7 +728,7 @@ int main(void) {
             if (devs[i].stream_at && now_ms() >= devs[i].stream_at) {
                 devs[i].stream_at = 0;
                 /* No endpoint without BlueALSA's service: the device's A2DP set-up fails. */
-                if (devs[i].connected && dbus_bus_name_has_owner(bus, "org.bluealsa", NULL)) stream_set(i, 1);
+                if (devs[i].connected && endpoint) stream_set(i, 1);
                 else fprintf(stderr, "fake: stream refused %d\n", i);
             }
         if (sighup) {

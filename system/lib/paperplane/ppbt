@@ -21,7 +21,9 @@
 # (snd-aloop) is loaded and the relay (ppbt-audio) started; the relay copies what programs play to the loopback card to
 # the headphones. run/ppbt/audio_card then holds the loopback's card number, which the summary passes on: frontends
 # route their sound there while an audio device's stream is there (summary audio=N). The relay's lines go to
-# run/paperplane/bt-audio.log.
+# run/paperplane/bt-audio.log. The audio device whose stream came last is kept by name on GAMES
+# (PaperPlane/bluetooth/last_audio): a boot's on asks it to connect once, and a wake's on the one that played before
+# the sleep (the agent, once BlueALSA's endpoint is there).
 #
 # Rules (ppwifi's): one lock serialises on and off; every step has a time limit; a failed or timed-out "on" ends
 # fully off. "Off" means no Bluetooth process and every Bluetooth module unloaded, in reverse load order; unloading
@@ -46,6 +48,8 @@ GAMES_DIR=$GAMES_MNT/PaperPlane/bluetooth
 PAIRINGS=$GAMES_DIR/pairings.tar
 # A person's last on or off, 1 or 0: what "boot" reads to turn Bluetooth on again.
 CHOICE=$GAMES_DIR/enabled
+# The audio device whose stream came last: its name in hex (the agent's run/ppbt/last_audio), never logged.
+LAST_AUDIO=$GAMES_DIR/last_audio
 # BlueZ's storage: /var/lib/bluetooth is a link to this (the root is read-only; GAMES, FAT, can't hold its names).
 STORE=$R/lib
 BLUETOOTHD=${PPBT_BLUETOOTHD:-$PAPERPLANE_ROOT/usr/libexec/bluetooth/bluetoothd}
@@ -957,10 +961,28 @@ audio_stop() {
     return 0
 }
 
+# save_last_audio: the agent's run/ppbt/last_audio onto GAMES when it differs (a .tmp file, a rename, a sync).
+save_last_audio() {
+    local name
+    read_first_line "$R/last_audio"; name=$LINE
+    case $name in ''|*[!0-9a-f]*) return 0 ;; esac
+    games_ready || return 0
+    read_first_line "$LAST_AUDIO"
+    [ "$LINE" = "$name" ] && return 0
+    mkdir -p "$GAMES_DIR" 2>/dev/null
+    if printf '%s\n' "$name" >"$LAST_AUDIO.tmp" 2>>"$ERR" && mv -f "$LAST_AUDIO.tmp" "$LAST_AUDIO"; then
+        cap "$T_SYNC"; run_bounded "$CAP" sync
+        blog "audio last_saved"
+    else
+        rm -f "$LAST_AUDIO.tmp"
+    fi
+}
+
 # __audio [pair]: what the paired devices and their streams need now, while Bluetooth is on (the agent asks after a
-# pairing or forget of an audio device and when a stream appears; "pair": an audio device is being paired). The
-# service runs while an audio device is paired; with a stream there, the loopback card and the relay too. With no
-# audio device paired, the relay and the service stop. Under its own lock; the off takes it too.
+# pairing or forget of an audio device, when a stream appears and when BlueALSA's service ended by itself; "pair": an
+# audio device is being paired). The service runs while an audio device is paired; with a stream there, the loopback
+# card and the relay too, and that device is kept on GAMES for the next boot. With no audio device paired, the relay
+# and the service stop. Under its own lock; the off takes it too.
 do_audio() {
     local n any
     take_lock "$R/audio.lock" 50 || return 0
@@ -976,6 +998,7 @@ do_audio() {
             read_first_line "$R/audio_card"
             [ "$LINE" = "$CARD" ] || { put "$R/audio_card" "$CARD"; write_summary; blog "audio card=$CARD"; }
         fi
+        [ -n "$any" ] && save_last_audio
     else
         audio_stop
         write_summary
@@ -1056,7 +1079,7 @@ do_off() {
 # do_on: host, modules (the radio module after BT_EN low), D-Bus, pairings, bluetoothd, the agent; on once the
 # adapter is powered. Any failure: the whole off.
 do_on() {
-    local t0 t m f step n hci_ms rc_hex
+    local t0 t m f step n hci_ms rc rc_hex
     now_ms; t0=$NOW_MS
     rm -f "$R/error"
     if flag shutdown; then blog "on refused why=shutdown"; return 1; fi
@@ -1100,16 +1123,21 @@ do_on() {
         # The job runs at nice 10; bluetoothd carries an LE controller's input (HID over GATT through uhid), so it
         # and the agent run at the normal priority.
         renice 0 -p $! >/dev/null 2>&1
-        # BlueALSA's service before the agent and any connection, when an audio device is paired: its A2DP endpoint is
-        # registered before headphones that are on connect by themselves.
-        audio_paired && service_start
-        # After a sleep that had an audio stream: the agent brings that device back if it does not come by itself.
-        rc_hex=
-        if [ "$MY_SRC" = resume ]; then read_first_line "$R/reconnect"; rc_hex=$LINE; fi
+        # The audio device to connect once (the agent, when BlueALSA's endpoint is there): after a sleep that had an
+        # audio stream, that device; at a boot, the one kept on GAMES, else the only paired one.
+        rc=; rc_hex=
+        if [ "$MY_SRC" = resume ]; then
+            read_first_line "$R/reconnect"; rc_hex=$LINE
+            [ -n "$rc_hex" ] && rc=resume
+        elif [ "$MY_SRC" = boot ] && audio_paired; then
+            read_first_line "$LAST_AUDIO"
+            case $LINE in *[!0-9a-f]*) ;; *) rc_hex=$LINE ;; esac
+            rc=boot
+        fi
         rm -f "$R/reconnect"
         # The run: the on's start and its agent's pid (do_save, wait_save); the agent's saves carry PPBT_RUN_ID.
-        PPBT_RECONNECT_HEX=$rc_hex PPBT_RUN_ID=$t0 PPBT_SELF=$SELF PPBT_SYSFS=$SYS "$AGENT" "$R" "$LOG" </dev/null \
-            >>"$ERR" 2>&1 &
+        PPBT_RECONNECT=$rc PPBT_RECONNECT_HEX=$rc_hex PPBT_RUN_ID=$t0 PPBT_SELF=$SELF PPBT_SYSFS=$SYS "$AGENT" "$R" \
+            "$LOG" </dev/null >>"$ERR" 2>&1 &
         renice 0 -p $! >/dev/null 2>&1
         put "$R/run" "$t0 $!"
         step=powered
@@ -1130,6 +1158,10 @@ do_on() {
         return 1
     fi
     set_state on
+    # BlueALSA's service once bluetoothd has made the adapter whole (powered): started earlier, while bluetoothd still
+    # adds the adapter's interfaces, it registers its media application twice (BlueALSA 5.0.0 src/bluez.c: from
+    # bluez_register's object list and again from the InterfacesAdded of the adapter's Media1).
+    audio_paired && service_start
     blog "on done ms=$(( NOW_MS - t0 )) src=$MY_SRC host=$HOST_STEP radio=${RADIO:-loaded} enable=${ENABLE:-skipped} hci0_ms=${HCI_MS:--} restored=$RESTORED insmod_ms=${INSMOD_MS#,}"
     return 0
 }
