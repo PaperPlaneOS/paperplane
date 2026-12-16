@@ -238,8 +238,9 @@ def load_inputs(*, bluetooth_on, device_dir, device_facts, frontend, frontend_di
     """The root's inputs, all checked before anything is written: the device overlay (its own folder, or for a test
     device_overlay's), BusyBox and busybox-boot, the games root (the pins' library set with glvnd, Mesa's run-time
     files), Ports (the frontend's "ports": true), Wi-Fi (wireless_on: the device's record, the chip's firmware, the
-    tools), Bluetooth (bluetooth_on), the Bluetooth audio test (a kit's bt_audio_test: image/btaudio.py), the module
-    trees (the menu's sets with games, Wi-Fi's, Bluetooth's, Ports', the test's), the frontend's static programs (the pins' frontend_static), the GAMES skeleton's folders and README."""
+    tools), Bluetooth (bluetooth_on) with its audio (image/btaudio.py), the module trees (the menu's sets with games,
+    Wi-Fi's, Bluetooth's and its audio's, Ports'), the frontend's static programs (the pins' frontend_static), the GAMES
+    skeleton's folders and README."""
     # The device's own overlay folder (optional; pins device.overlay) or, for a test, device_overlay's.
     own_overlay = device_overlay is None
     if own_overlay and pins["device"].get("overlay"):
@@ -316,7 +317,7 @@ def load_inputs(*, bluetooth_on, device_dir, device_facts, frontend, frontend_di
                 raise BuildError(f"ports libs: /{rel} is not the same as Bluetooth's ({ports['libs']['manifest']}, "
                                  f"{bt_in['libs']['manifest']})")
             ports_shared.add(rel)
-    # The Bluetooth audio test (a test kit's bt_audio_test): its programs and libraries; snd-aloop below.
+    # Bluetooth audio (with Bluetooth and the games set): its programs and libraries; snd-aloop below.
     bt_audio = btaudio_lib.load(kit, pins, pins_file, repo_root, bt_in, games_in, ports)
     # Debian's copyright file of every package the root takes from the Debian sets (licences_lib).
     debian_copyrights = licences_lib.load_debian_copyrights(
@@ -337,7 +338,7 @@ def load_inputs(*, bluetooth_on, device_dir, device_facts, frontend, frontend_di
             raise BuildError(f"{bluetooth_where}: bluetooth: no kernel of this card has a Bluetooth module set "
                              f"({pins_file} bluetooth.modules)")
         if bt_audio and not any(btaudio_lib.PINS_KEY in t["sets"] for t in mod_trees.values()):
-            raise BuildError(f"{kit['where']}: {btaudio_lib.KIT_KEY}: no kernel of this card has the loopback card "
+            raise BuildError(f"{bluetooth_where}: bluetooth audio: no kernel of this card has the loopback card "
                              f"({pins_file} {btaudio_lib.PINS_KEY}.modules)")
     wifi_parameters = wireless_lib.check_wifi_module_parameters(wireless["record"], mod_trees) if wireless else None
     # Frontend programs that stay static with games on (the menu's pp-media).
@@ -450,7 +451,7 @@ def stage_root(*, applets, bb_boot, bt_audio, bt_in, debian_copyrights, device_f
         wireless_report["module_parameters"] = wifi_parameters
     bt_report = bt_lib.stage_bluetooth(stage, bt_in, wireless["record"], mod_trees) if bt_in else None
     netapps_report = netapps_lib.stage_netapps(stage, netapps, mod_trees) if netapps else None
-    # The Bluetooth audio test's files; a library the Ports set has too (the same bytes) is the Ports stage's.
+    # Bluetooth audio's files; a library the Ports set has too (the same bytes) is the Ports stage's.
     bt_audio_report = btaudio_lib.stage(stage, bt_audio, mod_trees) if bt_audio else None
     # The device's gamepad for SDL (ports_lib.GAMEPAD_DB), where the Ports' SDL is.
     gamepad = ports_lib.gamepad_line(device_facts["data"]["data"]["input"], device_facts["source"]) if ports else None
@@ -468,7 +469,7 @@ def stage_root(*, applets, bb_boot, bt_audio, bt_in, debian_copyrights, device_f
     if games_in:
         libraries_report = games_lib.check_games_root(
             stage, frontend, ((bt_lib.BT_PROGRAMS + (bt_lib.BT_AGENT_PATH,)) if bt_in else ())
-            + (btaudio_lib.PROGRAMS if bt_audio else ()),
+            + (btaudio_lib.programs(bt_audio) if bt_audio else ()),
             ports=ports_lib.LOAD_RULES if ports else None)
         warnings += libraries_report["warnings"]
         root = common.StageRoot(stage)
@@ -561,7 +562,7 @@ def manifest_part(*, applets, bb, bb_boot, boot_control_report, bt_audio_report,
             "frontend_static": frontend_static_report,
             "wireless": wireless_report or "none",
             "bluetooth": bt_report or "none",
-            "bt_audio_test": bt_audio_report or "none",
+            "bt_audio": bt_audio_report or "none",
             "netapps": netapps_report or "none",
             "debian_copyrights": copyrights_report or "none",
             "module_trees": {u: {k: t[k] for k in ("build", "uname_r", "vermagic", "archive", "archive_sha256", "load",

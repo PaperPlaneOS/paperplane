@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Host tests of the Bluetooth audio relay (packages/ppbt-audio/ppbt-audio.c), built from source in the glibc SDK's
+set btaudio and run there on a private system bus (Debian's dbus-daemon with system/etc/ppbt/dbus.conf) against a
+stand-in BlueALSA (tests/behaviour/bt/fake_bluealsa.c, which also stands in for BlueZ's A2DP transport).
+
+Run with: python3 -I tests/behaviour/test_ppbt_audio.py
+
+ALSA's null PCM stands in for both ends (PPBT_AUDIO_CAPTURE=null, PPBT_AUDIO_PCM=null) and PPBT_AUDIO_CTL is empty
+(something always plays): the container has no sound card, so the loopback card's controls, the real streams and
+BlueALSA's plugin are not shown here. What is shown: the relay opens the Bluetooth side when BlueALSA's PCM comes and
+closes it when it goes, waits without waking while it is gone, sets the volume from the frontend's file in software or
+native mode, and writes the device's own change back. One container per scenario (--rm, --network none).
+"""
+
+import atexit
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
+import needs  # noqa: E402  (a missing build output: a skip, or a failure in CI)
+import lifeline  # noqa: E402  (a container that ends with this process)
+import container_exec  # noqa: E402  (files and scripts into a container, no stdin)
+
+BT_LIBS = os.path.join(ROOT, "work", "h700-bt-libs", "root")
+TMP = tempfile.mkdtemp(prefix="pp-relay-test-")
+atexit.register(shutil.rmtree, TMP, True)
+
+
+def sdk_image():
+    # The glibc SDK with the set btaudio (sdk/glibc): alsa-lib's and libdbus's headers, as the relay's package builds.
+    return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "sdk.py"), "tag", "glibc", "btaudio"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+def docker_ready():
+    if shutil.which("docker") is None:
+        return False
+    return subprocess.run(["docker", "image", "inspect", sdk_image()], capture_output=True).returncode == 0
+
+
+HARNESS = r'''
+set -u
+T=/t; OUT=/out; AR=$T/ar
+mkdir -p $T/run/dbus $AR
+cp /btlibs/usr/bin/dbus-daemon /usr/local/bin/
+cp -a /btlibs/usr/lib/aarch64-linux-gnu/. /usr/lib/aarch64-linux-gnu/ 2>/dev/null
+cd $T
+gcc -std=gnu11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags alsa dbus-1) -o relay /repo/packages/ppbt-audio/ppbt-audio.c \
+  $(pkg-config --libs alsa dbus-1) || { echo "relay: no build" >$OUT/fatal; exit 1; }
+gcc -std=gnu11 -O1 -Wall -Werror $(pkg-config --cflags dbus-1) -o fake /repo/tests/behaviour/bt/fake_bluealsa.c \
+  $(pkg-config --libs dbus-1) || { echo "fake: no build" >$OUT/fatal; exit 1; }
+sed 's|unix:path=/run/dbus/system_bus_socket|unix:path=/t/run/dbus/system_bus_socket|' /repo/system/etc/ppbt/dbus.conf >$T/dbus.conf
+dbus-daemon --config-file=$T/dbus.conf --nofork --nopidfile </dev/null >$OUT/dbus.log 2>&1 &
+n=0; while [ ! -S $T/run/dbus/system_bus_socket ] && [ $n -lt 300 ]; do sleep 0.05; n=$((n + 1)); done
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$T/run/dbus/system_bus_socket
+dead=
+# The waits end at their event; each one's 60 s limit only guards against a hang (TIMEOUT in the steps file).
+wait_in() { [ -n "$dead" ] && return 1; local n=0 c; while [ $n -lt 600 ]; do c=$(grep -c -- "$2" "$1" 2>/dev/null); [ "${c:-0}" -ge "${3:-1}" ] && return 0; sleep 0.1; n=$((n + 1)); done; echo "TIMEOUT waiting for $2 x${3:-1} in $1" >>$OUT/steps; dead=1; return 1; }
+wait_relay() { wait_in $OUT/relay.log "$@"; }
+wait_fake() { wait_in $OUT/fake.log "$@"; }
+level() { printf '%s\n' "$1" >$AR/volume.tmp && mv -f $AR/volume.tmp $AR/volume; }
+start_fake() { ./fake </dev/null >/dev/null 2>>$OUT/fake.log & FAKE=$!; wait_fake "fake-bluealsa: up"; }
+start_relay() { PPBT_AUDIO_RUN=$AR PPBT_AUDIO_CTL= PPBT_AUDIO_PCM=null PPBT_AUDIO_CAPTURE=null ./relay relay /none \
+  </dev/null >>$OUT/relay.log 2>>$OUT/relay.err & RELAY=$!; wait_relay " relay start "; }
+switches() { grep voluntary_ctxt_switches /proc/$RELAY/status | grep -v nonvoluntary | tr -dc 0-9; }
+finish() { kill $RELAY 2>/dev/null; wait $RELAY 2>/dev/null; kill $FAKE 2>/dev/null; echo done >$OUT/finished; }
+step() { echo "== $1" >>$OUT/steps; }
+'''
+
+# No AVRCP volume: software volume. The PCM comes, goes and comes again; nothing wakes the relay while it is gone.
+SOFT = r'''
+export FAKE_BLUEALSA_BLUEZ=1
+level 10
+start_fake; start_relay
+step "pcm"; kill -USR1 $FAKE; wait_relay "bt_open "; wait_relay "volume_set level=10 byte=64 mode=software"
+wait_fake "set Volume=64,64 n=2"; wait_relay "stream start"
+step "level 7"; level 7; wait_relay "volume_set level=7 byte=44 mode=software"; wait_fake "set Volume=44,44"
+step "gone"; kill -USR2 $FAKE; wait_relay "bt_close why=pcm_gone"; wait_relay "stream stop why=pcm_gone"
+a=$(switches)
+# window: nothing may wake the relay while the headphones are gone (no timer, no retry, no capture).
+sleep 1
+b=$(switches); echo "$a $b" >$OUT/switches
+step "back"; kill -USR1 $FAKE; wait_relay "bt_open " 2; wait_relay "stream start" 2
+step "level 0"; level 0; wait_relay "volume_set level=0 byte=0 mode=software"; wait_fake "set Volume=128,128"
+step "stop"; kill $RELAY; wait_relay "stop why=signal"; wait $RELAY; echo "rc=$?" >$OUT/relay.rc
+finish
+'''
+
+# AVRCP absolute volume: native volume; the headphones' own change is written back as a level.
+NATIVE = r'''
+export FAKE_BLUEALSA_BLUEZ=1 FAKE_AVRCP_VOLUME=1 FAKE_BLUEALSA_PCM=1
+level 10
+start_fake; start_relay
+step "native"; wait_relay "pcm there pcms=1 native=1"; wait_relay "volume_set level=10 byte=64 mode=native"
+wait_fake "set Volume=64,64"
+step "the device's own"; kill -HUP $FAKE; wait_relay "volume_from_device level=16"; cat $AR/volume >$OUT/level
+step "level 12"; level 12; wait_relay "volume_set level=12 byte=76 mode=native"
+finish
+'''
+
+
+@unittest.skipUnless(docker_ready(), "needs Docker and the glibc SDK's set btaudio")
+@needs.skip_unless(os.path.exists(os.path.join(BT_LIBS, "usr", "bin", "dbus-daemon")),
+                   "the Bluetooth inputs (work/h700-bt-libs)")
+class Relay(unittest.TestCase):
+    runs = {}
+
+    @classmethod
+    def run_scenario(cls, name, body):
+        if name in cls.runs:
+            return cls.runs[name]
+        out = os.path.join(TMP, name)
+        os.makedirs(out)
+        container = f"a10cfw-relay-{os.getpid()}-{name}"
+        life = lifeline.start(["--init", "--name", container, "--pull=never", "--network", "none",
+                               "-v", f"{ROOT}:/repo:ro", "-v", f"{BT_LIBS}:/btlibs:ro", "-v", f"{out}:/out",
+                               sdk_image()], "bash")
+        try:
+            proc = container_exec.run_script(container, "bash", HARNESS + body, timeout=300)
+        finally:
+            lifeline.stop(life, container)
+        cls.runs[name] = out
+        if not os.path.exists(os.path.join(out, "finished")):
+            raise AssertionError(f"{name}: rc={proc.returncode}\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}")
+        return out
+
+    def read(self, out, rel):
+        path = os.path.join(out, rel)
+        if not os.path.exists(path):
+            return ""
+        with open(path, errors="replace") as fh:
+            return fh.read()
+
+    def check_steps(self, out):
+        steps = self.read(out, "steps")
+        self.assertNotIn("TIMEOUT", steps, steps + self.read(out, "relay.log") + self.read(out, "relay.err")
+                         + self.read(out, "fake.log"))
+
+    def test_software_volume_and_a_pcm_that_comes_and_goes(self):
+        out = self.run_scenario("soft", SOFT)
+        self.check_steps(out)
+        log = self.read(out, "relay.log")
+        fake = self.read(out, "fake.log")
+        # Without AVRCP absolute volume: BlueALSA's software volume first, then the level on both channels.
+        self.assertLess(fake.index("set SoftVolume=1"), fake.index("set Volume=64,64 n=2"))
+        self.assertIn("set Volume=44,44 n=2", fake)
+        self.assertIn("set Volume=128,128 n=2", fake)  # level 0: volume 0, muted
+        # Gone: closed, nothing streams, and nothing woke the relay in the window.
+        a, b = self.read(out, "switches").split()
+        self.assertEqual(a, b)
+        self.assertEqual(log.count("bt_open "), 2)
+        self.assertIn("pcm gone pcms=0", log)
+        self.assertNotIn("volume_from_device", log)
+        self.assertEqual(self.read(out, "relay.rc").strip(), "rc=0")
+        for line in log.splitlines():
+            self.assertRegex(line, r"^\d+ relay ")
+        self.assertNotIn("0A_1B", log)
+        self.assertNotIn("0A:1B", log)
+
+    def test_native_volume_and_the_devices_own_change(self):
+        out = self.run_scenario("native", NATIVE)
+        self.check_steps(out)
+        fake = self.read(out, "fake.log")
+        self.assertNotIn("SoftVolume", fake)
+        self.assertEqual(self.read(out, "level").strip(), "16")  # 100 of 127, as a level of 20
+        self.assertIn("volume_reported byte=100 level=16 mode=native", self.read(out, "relay.log"))
+        self.assertIn("set Volume=76,76", fake)
+
+
+if __name__ == "__main__":
+    unittest.main()

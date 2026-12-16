@@ -26,7 +26,7 @@ PACKAGE_NAME = re.compile(r"[a-z0-9][a-z0-9.+-]*")
 
 def debian_sets(games_in, bt_in, ports, repo_root: str, bt_audio=None) -> list:
     """(manifest, tree folder) of every Debian set this root takes, in staging order: the games libraries and glvnd,
-    Bluetooth's libraries, the Ports libraries, the Bluetooth audio test's libraries."""
+    Bluetooth's libraries, the Ports libraries, Bluetooth audio's libraries."""
     sets = []
     if games_in:
         libs = games_in["libs"]

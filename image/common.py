@@ -1149,14 +1149,14 @@ SOAK_TEST_FILES = ("lib/paperplane/soaktest",)
 # The slot test (slottest: the boot control record's trial starts and fallbacks, run by boot.sh) in a test kit that
 # asks for it ("slot_test": true), on either chip.
 SLOT_TEST_FILES = ("lib/paperplane/slottest",)
-# The Bluetooth audio test (btaudiotest, with its programs and hooks: image/btaudio.py) in an H700 test kit that asks
-# for it ("bt_audio_test": true).
-BT_AUDIO_TEST_FILES = ("lib/paperplane/btaudiotest",)
+# The Bluetooth audio measurement (btaudiolog, with its hooks: image/btaudio.py) in an H700 test kit that asks for it
+# ("bt_audio_test": true).
+BT_AUDIO_TEST_FILES = ("lib/paperplane/btaudiolog",)
 
 
 def root_extras(frontend, kit, facts: dict, where: str) -> dict:
     """{"text_menu", "reboot_test", "soak_test", "slot_test", "bt_audio_test"}: which of system/'s optional parts this
-    image carries. The slot test: a kit's "slot_test": true. The Bluetooth audio test: a kit's "bt_audio_test": true,
+    image carries. The slot test: a kit's "slot_test": true. The Bluetooth audio measurement: a kit's "bt_audio_test": true,
     with a frontend and pp_testlog=1 on every entry (it runs only on a test boot). The text
     menu: an image without a frontend (the diagnostic image), or a test kit's "text_menu": true; the reboot test: a
     kit's "reboot_test": true, on a device with the capability reboot_test, with the text menu; the soak test: a kit's

@@ -1,0 +1,61 @@
+{
+ "format": 1,
+ "name": "btaudio2-rg-sp",
+ "comment": "The RG SP Bluetooth audio test image: the default pair from SYSTEM-A's /boot, pp_testlog=1 and the Bluetooth audio measurement (image/btaudio.py, system/lib/paperplane/btaudiolog).",
+ "devices": [
+  "rg-sp"
+ ],
+ "sequence": false,
+ "bt_audio_test": true,
+ "entries": [
+  {
+   "name": "test",
+   "args": [
+    "pp_testlog=1"
+   ]
+  }
+ ],
+ "readme": [
+  "PaperPlane Bluetooth headphones test 2 for the RG SP",
+  "",
+  "Use a spare card. Every boot writes a test log. Write down the",
+  "time of each step and anything odd (stutter, gaps, silence).",
+  "",
+  "1. Power on, wait for the menu. Copy a GBA game and, if you",
+  "   have them, a PSP and a Dreamcast game to GAMES/Roms. Off.",
+  "2. Bluetooth off. 3 times: power on, wait for the menu, start",
+  "   the GBA game, quit it, power off.",
+  "3. Settings, Bluetooth: on. 3 times: power on, wait for the",
+  "   menu (headphones in their case), start the GBA game, quit",
+  "   it, power off.",
+  "4. Headphones in pairing mode. Settings, Bluetooth: they are",
+  "   listed; press A. They should show Connected, and the menu's",
+  "   button sounds move to the headphones.",
+  "5. Volume: press Volume up and down in the menu and in a game.",
+  "   The headphones' volume should change, and Vol N shows in the",
+  "   menu. Note the level after Bluetooth off and on again (it",
+  "   should be the headphones' own level, 10 at first).",
+  "6. Headphones on. 3 times: power on, wait for the menu and",
+  "   the headphones, start the GBA game, quit it, power off.",
+  "7. Latency: film with a phone (slow motion if it has it) a",
+  "   button press that makes a sound in a game, the phone's",
+  "   microphone at one earbud. Then headphones in their case,",
+  "   the same press on the speaker. Keep both videos.",
+  "8. In a game: headphones in their case 10 s, then out. Note",
+  "   how many seconds until the sound is back. Stay in the game",
+  "   2 more minutes.",
+  "9. In a game: close the lid 10 s, open it. Note the seconds",
+  "   until the sound is back. Twice more.",
+  "10. Wi-Fi on 2.4 GHz and connected, Settings: SSH on. While",
+  "   you play, copy a large file (about 500 MB) from a computer",
+  "   to the unit with scp or an SFTP app (root, paperplane).",
+  "   Note any stutter.",
+  "11. Headphones in their case for 2 minutes while a game runs,",
+  "   then quit the game.",
+  "",
+  "Then copy off BOOT/logs and GAMES/PaperPlane/logs, and send",
+  "them with your notes and the videos. Never send",
+  "GAMES/PaperPlane/wifi or GAMES/PaperPlane/bluetooth: they",
+  "hold your Wi-Fi password and the headphones' pairing."
+ ]
+}

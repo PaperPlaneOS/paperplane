@@ -107,6 +107,17 @@ cp /bb $T/busybox; $T/busybox --install -s $T/bbbin
 cp -a /btlibs/usr/. /usr/
 gcc -std=gnu11 -O1 -Wall -Werror -I/devroot/usr/include/dbus-1.0 -I/devroot/usr/lib/aarch64-linux-gnu/dbus-1.0/include \
   -o $T/bin/bluetoothd /repo/tests/behaviour/bt/fake_bluez.c -l:libdbus-1.so.3 || { echo "fake_bluez: no build" >$OUT/fatal; exit 1; }
+gcc -std=gnu11 -O1 -Wall -Werror -I/devroot/usr/include/dbus-1.0 -I/devroot/usr/lib/aarch64-linux-gnu/dbus-1.0/include \
+  -o $R/usr/bin/bluealsad /repo/tests/behaviour/bt/fake_bluealsa.c -l:libdbus-1.so.3 || { echo "fake_bluealsa: no build" >$OUT/fatal; exit 1; }
+# The relay's stand-in (its name is the relay's, as ppbt finds it by): its start, its folder and its stop, logged.
+mkdir -p $R/usr/sbin
+cat >$R/usr/sbin/ppbt-audio <<'EOF'
+#!/bin/bash
+echo "relay $1 run=$PPBT_AUDIO_RUN bus=${DBUS_SYSTEM_BUS_ADDRESS:+set}" >>/out/relay.log
+trap 'echo "relay stop" >>/out/relay.log; exit 0' TERM
+while :; do sleep 0.1; done
+EOF
+chmod +x $R/usr/sbin/ppbt-audio
 cp /repo/system/lib/paperplane/common.sh /repo/system/lib/paperplane/ppbt $T/lib/paperplane/
 cp /agent $R/usr/sbin/ppbt-agent
 cp $T/bin/bluetoothd $R/usr/libexec/bluetooth/bluetoothd
@@ -136,6 +147,8 @@ cat >$T/fake-insmod <<'EOF'
 #!/bin/bash
 n=$(basename "$1" .ko | tr - _)
 echo "insmod $n enable=$(cat /t/root/sys/class/gpio/gpio211/direction)" >>/out/kernel.log
+# The loopback card: card 2, id Loopback (after the codec and the TV's card).
+[ "$n" = snd_aloop ] && { echo "insmod snd_aloop $2" >>/out/kernel.log; mkdir -p /t/root/proc/asound/card2; echo Loopback >/t/root/proc/asound/card2/id; }
 echo "$n 16384 0 - Live 0x0" >>/t/root/proc/modules
 if [ "$n" = hci_uart ]; then
   c=$(cat /t/hci_loads 2>/dev/null || echo 0); c=$((c + 1)); echo $c >/t/hci_loads
@@ -378,6 +391,40 @@ step scan; P scan 2; wait_for scan=done; snap k1
 finish
 '''
 
+# Headphones (FAKE_AUDIO): their pairing starts BlueALSA's service first; their stream is "connected" and brings the
+# loopback card and the relay; put away and back by themselves; a sleep stops the service and the relay, and the wake
+# asks them back (they do not come by themselves here) after the grace; forgetting them stops the service.
+AUDIO = r'''
+export FAKE_AUDIO=1 PPBT_RECONNECT_GRACE_MS=1500
+step on; P on; wait_for bt=on
+step scan; P scan 2; wait_for scan=done; snap a1
+JAB=$(dev_id "Jabra Elite"); echo $JAB >$OUT/jab
+step pair; P pair $JAB; wait_for op_state=ok; wait_for audio=1; wait_for audio_card=2; snap a2
+$T/busybox ps -o comm >$OUT/a2/ps.txt; cp $R/proc/modules $OUT/a2/modules
+step "put away"; $T/busybox killall -HUP bluetoothd; wait_for audio=0; snap a3
+step "back by themselves"; $T/busybox killall -USR2 bluetoothd; wait_for audio=1; snap a4
+step sleep; P suspend; echo rc=$? >$OUT/a5.rc; snap a5; $T/busybox ps -o comm >$OUT/a5/ps.txt
+cp $R/run/ppbt/reconnect $OUT/a5/reconnect 2>/dev/null
+step wake; P resume; wait_for bt=on; wait_log "agent reconnect start"; wait_for audio=1; wait_for audio_card=2; snap a6
+$T/busybox ps -o comm >$OUT/a6/ps.txt
+step forget; P forget $(dev_id "Jabra Elite"); wait_for op_state=ok; wait_log "audio stop"; wait_for audio_card=; snap a7
+$T/busybox ps -o comm >$OUT/a7/ps.txt
+step off; P off; wait_for bt=off; wait_log "off done" 2
+finish
+'''
+
+# After a sleep, headphones that come back by themselves within the grace are not asked to connect.
+AUDIO_SELF = r'''
+export FAKE_AUDIO=1 PPBT_RECONNECT_GRACE_MS=3000
+step on; P on; wait_for bt=on
+step scan; P scan 2; wait_for scan=done
+step pair; P pair $(dev_id "Jabra Elite"); wait_for op_state=ok; wait_for audio=1
+step sleep; P suspend
+step wake; P resume; wait_for bt=on; $T/busybox killall -USR2 bluetoothd; wait_for audio=1
+wait_log "agent reconnect skipped"; snap b1
+finish
+'''
+
 UNBOUND = r'''
 # The Wi-Fi host unbound (ppwifi's state with Wi-Fi off): on binds it, off unbinds it; with Wi-Fi on, off leaves it.
 rm -f $R/sys/bus/platform/devices/4021000.mmc/driver
@@ -548,7 +595,8 @@ class Scenario(unittest.TestCase):
         self.assertEqual(by_name["IINE GAMEPAD"]["kind"], "unknown")
         self.assertEqual(by_name["IINE GAMEPAD"]["bearer"], "le")
         self.assertEqual(by_name[NEIGHBOUR]["kind"], "other")
-        self.assertEqual(list(rows[0]), ["id", "kind", "paired", "connected", "input", "bearer", "rssi", "name_hex"])
+        self.assertEqual(list(rows[0]), ["id", "kind", "paired", "connected", "input", "audio", "bearer", "rssi",
+                                         "name_hex"])
         s2 = self.kv(self.read(out, "s2/summary"))
         self.assertEqual((s2["scan"], s2["found"]), ("done", "4"))
         # Pair: trusted, paired, connected; the pairings tar holds that device and nothing of the others. A pairing
@@ -579,6 +627,11 @@ class Scenario(unittest.TestCase):
         for name in ("ppbt-agent", "bluetoothd", "dbus-daemon"):
             self.assertNotIn(name, ps)
         self.assertEqual(self.read(out, "s5/modules"), "")
+        # No audio device paired: BlueALSA's service never ran, nor the relay; no audio steps, no loopback card.
+        self.assertNotIn("bluealsad", self.read(out, "ps.txt") + self.read(out, "s8a/ps.txt"))
+        self.assertNotIn(" audio ", log)
+        self.assertEqual(self.read(out, "relay.log"), "")
+        self.assertEqual((s3["audio"], s3["audio_card"]), ("0", ""))
         unloads = [l.split()[1] for l in kernel if l.startswith("rmmod")]
         self.assertEqual(unloads[:len(bt["modules"])], [m["name"] for m in reversed(bt["modules"])])
         # On again: the pairing comes back from the card; the controller connects from its Home button.
@@ -799,9 +852,65 @@ class Scenario(unittest.TestCase):
         kinds = {bytes.fromhex(r["name_hex"]).decode(): r["kind"] for r in self.devices(self.read(out, "k1/devices"))}
         self.assertEqual(kinds, {
             "Pro Controller": "pad", "Busy Pad": "pad", "LE Gamepad": "pad",                   # class, icon, appearance
-            "Neighbour Phone": "other", "Neighbour Speaker": "other", "Neighbour Keyboard": "other",
+            "Neighbour Phone": "other", "Neighbour Speaker": "audio", "Neighbour Keyboard": "other",
             "Neighbour Laptop": "other", "LE Mouse": "other", "LE Earbuds": "other",           # not controllers
             "IINE GAMEPAD": "unknown", "LE Watch": "unknown", "Toy Robot": "unknown", "Remote": "unknown"})
+
+    def test_headphones(self):
+        out = self.run_scenario("audio", AUDIO)
+        steps = self.read(out, "steps")
+        log = self.read(out, "bt.log")
+        self.assertNotIn("TIMEOUT", steps, steps + log + self.read(out, "bluetoothd.log"))
+        jab = self.read(out, "jab").strip()
+        rows = {r["id"]: r for r in self.devices(self.read(out, "a1/devices"))}
+        self.assertEqual((rows[jab]["kind"], rows[jab]["audio"]), ("audio", "0"))
+        # The pairing: BlueALSA's service before Pair (its endpoint), ok once the stream is there (no HID).
+        self.assertLess(log.index("agent run __audio pair"), log.index("audio service start"))
+        self.assertRegex(log, r"agent pair ok id=" + jab)
+        a2 = self.kv(self.read(out, "a2/summary"))
+        self.assertEqual((a2["audio"], a2["audio_card"], a2["input"], a2["connected_name_hex"]),
+                         ("1", "2", "0", self.name_hex("Jabra Elite")))
+        self.assertIn("insmod snd_aloop pcm_substreams=1", self.read(out, "kernel.log"))
+        self.assertIn("snd_aloop", self.read(out, "a2/modules"))
+        ps = self.read(out, "a2/ps.txt").split()
+        self.assertIn("bluealsad", ps)
+        self.assertIn("ppbt-audio", ps)
+        relay = self.read(out, "relay.log")
+        self.assertTrue(relay.startswith("relay relay run=/t/root/run/ppbt-audio bus=set\n"), relay)
+        # Put away: not connected any more, the relay stays; back by themselves: connected, no second relay.
+        self.assertEqual(self.kv(self.read(out, "a3/summary"))["audio"], "0")
+        self.assertEqual(self.kv(self.read(out, "a4/summary"))["audio"], "1")
+        # The sleep: the relay and the service stopped first; the device kept for the wake (its name only).
+        self.assertNotIn("bluealsad", self.read(out, "a5/ps.txt").split())
+        self.assertNotIn("ppbt-audio", self.read(out, "a5/ps.txt").split())
+        self.assertEqual(self.read(out, "a5/reconnect").strip(), self.name_hex("Jabra Elite"))
+        self.assertLess(log.index("audio stop"), log.index("suspend off"))
+        # The wake: the service with the on (an audio device is paired), the reconnect after the grace, the relay again.
+        after = log[log.index("on start src=resume"):]
+        self.assertLess(after.index("audio service start"), after.index("agent start"))
+        self.assertIn("agent reconnect start", after)
+        self.assertEqual(relay.count("relay relay "), 2)
+        self.assertEqual(self.kv(self.read(out, "a6/summary"))["audio"], "1")
+        # Forgotten: no audio device paired, so the service and the relay stop.
+        self.assertNotIn("bluealsad", self.read(out, "a7/ps.txt").split())
+        a7 = self.kv(self.read(out, "a7/summary"))
+        self.assertEqual((a7["audio"], a7["audio_card"]), ("0", ""))
+        for a in ADDRESSES:
+            self.assertNotIn(a, log + relay)
+            self.assertNotIn(a.replace(":", "_"), log + relay)
+
+    def test_headphones_that_come_back_by_themselves_after_a_sleep(self):
+        out = self.run_scenario("audio-self", AUDIO_SELF)
+        steps = self.read(out, "steps")
+        log = self.read(out, "bt.log")
+        self.assertNotIn("TIMEOUT", steps, steps + log)
+        after = log[log.index("on start src=resume"):]
+        self.assertIn("agent reconnect skipped why=back", after)
+        self.assertNotIn("agent reconnect start", after)
+        # Their own reconnection only: no Connect from this side after the wake.
+        fake = self.read(out, "bluetoothd.log")
+        self.assertEqual(fake.count("fake: connect "), 1, fake)  # the pairing's
+        self.assertEqual(self.kv(self.read(out, "b1/summary"))["audio"], "1")
 
     def test_the_shared_wifi_host(self):
         out = self.run_scenario("unbound", UNBOUND)
@@ -915,10 +1024,10 @@ class Script(unittest.TestCase):
                     continue
                 with open(os.path.join(base, name), "rb") as fh:
                     calls[rel] = [l.strip() for l in fh.read().splitlines() if b"ppbt" in l and not l.strip().startswith(b"#")]
-        # The Bluetooth audio test (btaudiotest: scan, pair, connect) is only on its kit's image (test_btaudio.py).
+        # The Bluetooth audio measurement (btaudiolog: ppbt's files only) is only on its kit's image (test_btaudio.py).
         self.assertEqual({k: v for k, v in calls.items() if v and k not in
                           ("lib/paperplane/ppwifi", "lib/paperplane/boot.sh", "lib/paperplane/shutdown.sh",
-                           "lib/paperplane/boot-record.sh", "lib/paperplane/btaudiotest")}, {})
+                           "lib/paperplane/boot-record.sh", "lib/paperplane/btaudiolog")}, {})
         # The record reads ppbt's files (its stop, and its own log lines on a test boot) and runs nothing of it.
         self.assertEqual(calls["lib/paperplane/boot-record.sh"],
                          [b"""if [ -r "$PAPERPLANE_ROOT/etc/ppbt/device.conf" ]; then"""])

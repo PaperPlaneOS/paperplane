@@ -529,7 +529,7 @@
   "modules_evidence": "h1: read from work/kernel-build/h700/h1/modules.tgz; hid-nintendo.ko built with chips/h700/kernel/patches/2015."
  },
  "bt_audio": {
-  "comment": "The Bluetooth audio test: what image/btaudio.py stages only in an image whose test kit has \"bt_audio_test\": true (with Bluetooth and the games set). libs: the libraries BlueALSA and ppbt-audio need beyond the Bluetooth and games sets, Debian trixie at the games set's snapshot (packages/debian-sets/btaudio-libs.json; tools/fetch_debian_set.sh with LIBS_MANIFEST=packages/debian-sets/btaudio-libs.json OUT_ROOT=work/h700-btaudio-libs). binaries: BlueALSA 5.0.0's bluealsad, bluealsactl, ALSA PCM plugin and licence (packages/bluez-alsa) and the relay ppbt-audio (packages/ppbt-audio), from the build cache (tools/pkg.py); their hashes are the lock's. modules: the loopback sound card (snd-aloop.ko), per kernel build by its name in games.modules, read from that build's archive, no dependencies by its modules.dep; system/lib/paperplane/btaudiotest loads it when Bluetooth is on, on a test boot, never at boot. Chip-wide: every H700 model takes the same files.",
+  "comment": "Bluetooth audio: what image/btaudio.py stages in every image with Bluetooth and the games set: BlueALSA, the ppbt-audio relay, their libraries and snd-aloop.ko, which ppbt loads when an audio stream appears.",
   "libs": {
    "manifest": "packages/debian-sets/btaudio-libs.json",
    "default_dir": "work/h700-btaudio-libs/root"

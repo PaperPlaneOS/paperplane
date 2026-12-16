@@ -2057,7 +2057,7 @@ class RootExtras(unittest.TestCase):
                          dict(none, slot_test=True))
         self.assertEqual(common.root_skip(none), ("lib/paperplane/menu.sh", "lib/paperplane/inputd.sh",
                                                   "lib/paperplane/reboottest", "lib/paperplane/soaktest",
-                                                  "lib/paperplane/slottest", "lib/paperplane/btaudiotest"))
+                                                  "lib/paperplane/slottest", "lib/paperplane/btaudiolog"))
         self.assertEqual(common.root_skip({"text_menu": True, "reboot_test": True, "soak_test": True,
                                            "slot_test": True, "bt_audio_test": True}), ())
         for rel in (common.TEXT_MENU_FILES + common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES

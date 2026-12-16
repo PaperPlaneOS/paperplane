@@ -591,6 +591,20 @@
    ]
   },
   {
+   "name": "test_ppbt_audio",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_ppbt_audio.py"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "limit": 120,
+   "uses": [
+    "bt-libs"
+   ]
+  },
+  {
    "name": "test_ppbt_timing",
    "argv": [
     "python3",

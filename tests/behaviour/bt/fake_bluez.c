@@ -5,7 +5,11 @@
  * $FAKE_BLUEZ_STORE. Discovery finds the devices of devs[] 0.3 s after StartDiscovery; "Busy Pad" fails every Pair.
  * SIGUSR1: the adapter goes away and comes back (a sleep's reprobe); SIGUSR2: every paired device connects.
  * As on the hardware, a Pair leaves the device connected with no HID input; Connect brings up HID,
- * and 0.3 s later its HID device appears under $FAKE_BLUEZ_SYSFS. FAKE_NO_HID=1: no HID ever. */
+ * and 0.3 s later its HID device appears under $FAKE_BLUEZ_SYSFS. FAKE_NO_HID=1: no HID ever.
+ * FAKE_AUDIO=1: headphones ("Jabra Elite", audio class) are found too. An audio device has no HID: Connect (or SIGUSR2)
+ * brings up its A2DP stream 0.3 s later, a MediaTransport1 object under its path, only while org.bluealsa has an
+ * owner (BlueALSA's endpoint); FAKE_AVRCP_VOLUME=1 gives the transport a Volume. SIGHUP: every audio device goes (its
+ * stream and link: headphones put away). Each Connect is logged ("fake: connect N"). */
 #define _GNU_SOURCE
 #include <dbus/dbus.h>
 #include <dirent.h>
@@ -35,6 +39,9 @@ struct fdev {
     int extra;             /* found only with FAKE_MORE=1 (the kinds scenario) */
     int hid;               /* its HID device is in sysfs */
     long long hid_at;      /* when it will be (0: not coming) */
+    int audio;             /* headphones: found only with FAKE_AUDIO=1 */
+    int stream;            /* its MediaTransport1 is there */
+    long long stream_at;   /* when it will be (0: not coming) */
 };
 
 static struct fdev devs[] = {
@@ -53,6 +60,7 @@ static struct fdev devs[] = {
     {"0A:1B:2C:3D:4E:0C", "LE Watch", 0, 0x00c1, NULL, -61, 0, 0, 0, 0, 0, 1},
     {"0A:1B:2C:3D:4E:0D", "Toy Robot", 0x000804, 0, NULL, -62, 0, 0, 0, 0, 0, 1},
     {"0A:1B:2C:3D:4E:0E", "Remote", 0x00250c, 0, NULL, -63, 0, 0, 0, 0, 0, 1},
+    {"0A:1B:2C:3D:4E:0F", "Jabra Elite", 0x240404, 0, "audio-headset", -45, 0, 0, 0, 0, 0, 0, 0, 0, 1},
 };
 #define NDEV ((int)(sizeof devs / sizeof devs[0]))
 
@@ -63,7 +71,8 @@ static char agent_owner[128], agent_path[128];
 static const char *store;
 static volatile sig_atomic_t sig1, sig2, quit_flag;
 static const char *sysfs;          /* FAKE_BLUEZ_SYSFS: where the HID devices appear */
-static int no_hid, more;
+static int no_hid, more, with_audio, avrcp_volume;
+static volatile sig_atomic_t sighup;
 static DBusMessage *pending_pair;   /* the Pair call waiting for the agent */
 static int pending_dev = -1;
 
@@ -191,6 +200,67 @@ static void emit_removed(int dev) {
     dbus_message_unref(s);
 }
 
+static void transport_path(int i, char *out, size_t len) {
+    char d[128];
+    dev_path(i, d, sizeof d);
+    snprintf(out, len, "%s/sep1/fd0", d);
+}
+
+static void transport_ifaces(DBusMessageIter *it, int i) {
+    DBusMessageIter arr, e, dict, v;
+    const char *name = "org.bluez.MediaTransport1", *k = "Device";
+    char d[128];
+    const char *dp = d;
+    uint16_t vol = 64;
+    dev_path(i, d, sizeof d);
+    dbus_message_iter_open_container(it, DBUS_TYPE_ARRAY, "{sa{sv}}", &arr);
+    dbus_message_iter_open_container(&arr, DBUS_TYPE_DICT_ENTRY, NULL, &e);
+    dbus_message_iter_append_basic(&e, DBUS_TYPE_STRING, &name);
+    dbus_message_iter_open_container(&e, DBUS_TYPE_ARRAY, "{sv}", &dict);
+    dbus_message_iter_open_container(&dict, DBUS_TYPE_DICT_ENTRY, NULL, &v);
+    dbus_message_iter_append_basic(&v, DBUS_TYPE_STRING, &k);
+    {
+        DBusMessageIter var;
+        dbus_message_iter_open_container(&v, DBUS_TYPE_VARIANT, "o", &var);
+        dbus_message_iter_append_basic(&var, DBUS_TYPE_OBJECT_PATH, &dp);
+        dbus_message_iter_close_container(&v, &var);
+    }
+    dbus_message_iter_close_container(&dict, &v);
+    if (avrcp_volume) add_entry(&dict, "Volume", DBUS_TYPE_UINT16, "q", &vol);
+    dbus_message_iter_close_container(&e, &dict);
+    dbus_message_iter_close_container(&arr, &e);
+    dbus_message_iter_close_container(it, &arr);
+}
+
+/* The A2DP stream of an audio device: its MediaTransport1 comes or goes. */
+static void stream_set(int i, int up) {
+    char p[160];
+    const char *pp = p, *name = "org.bluez.MediaTransport1";
+    DBusMessageIter it, arr;
+    devs[i].stream_at = 0;
+    if (devs[i].stream == up) return;
+    devs[i].stream = up;
+    transport_path(i, p, sizeof p);
+    DBusMessage *s = dbus_message_new_signal("/", "org.freedesktop.DBus.ObjectManager", up ? "InterfacesAdded" : "InterfacesRemoved");
+    dbus_message_iter_init_append(s, &it);
+    dbus_message_iter_append_basic(&it, DBUS_TYPE_OBJECT_PATH, &pp);
+    if (up) {
+        transport_ifaces(&it, i);
+    } else {
+        dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "s", &arr);
+        dbus_message_iter_append_basic(&arr, DBUS_TYPE_STRING, &name);
+        dbus_message_iter_close_container(&it, &arr);
+    }
+    dbus_connection_send(bus, s, NULL);
+    dbus_message_unref(s);
+    fprintf(stderr, "fake: stream %s %d\n", up ? "up" : "down", i);
+}
+
+/* An audio device's link came up: its stream 0.3 s later, when BlueALSA's service is there then. */
+static void stream_soon(int i) {
+    if (devs[i].audio && !devs[i].stream && !devs[i].stream_at) devs[i].stream_at = now_ms() + 300;
+}
+
 static void emit_changed_b(const char *path, const char *iface, const char *key, dbus_bool_t v) {
     DBusMessageIter it, dict, arr;
     DBusMessage *s = dbus_message_new_signal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged");
@@ -261,6 +331,10 @@ static void hid_remove(int i) {
 
 /* The HID profile comes up (Connect, a Home press): its input 0.3 s later, unless FAKE_NO_HID. */
 static void hid_soon(int i) {
+    if (devs[i].audio) {
+        stream_soon(i);
+        return;
+    }
     if (!devs[i].hid && !devs[i].hid_at && !no_hid) devs[i].hid_at = now_ms() + 300;
 }
 
@@ -343,6 +417,15 @@ static DBusMessage *managed_objects(DBusMessage *m) {
             dbus_message_iter_append_basic(&e, DBUS_TYPE_OBJECT_PATH, &pp);
             ifaces(&e, i);
             dbus_message_iter_close_container(&arr, &e);
+            if (devs[i].stream) {
+                char tp[160];
+                const char *tpp = tp;
+                transport_path(i, tp, sizeof tp);
+                dbus_message_iter_open_container(&arr, DBUS_TYPE_DICT_ENTRY, NULL, &e);
+                dbus_message_iter_append_basic(&e, DBUS_TYPE_OBJECT_PATH, &tpp);
+                transport_ifaces(&e, i);
+                dbus_message_iter_close_container(&arr, &e);
+            }
         }
     }
     dbus_message_iter_close_container(&it, &arr);
@@ -399,6 +482,7 @@ static DBusMessage *device_call(DBusMessage *m, int i) {
         return NULL;
     }
     if (!strcmp(member, "Connect")) {
+        fprintf(stderr, "fake: connect %d\n", i);
         if (!devs[i].paired) return dbus_message_new_error(m, "org.bluez.Error.Failed", "not paired");
         if (!devs[i].connected) {
             devs[i].connected = 1;
@@ -409,6 +493,7 @@ static DBusMessage *device_call(DBusMessage *m, int i) {
     }
     if (!strcmp(member, "Disconnect")) {
         hid_remove(i);
+        stream_set(i, 0);
         if (devs[i].connected) {
             devs[i].connected = 0;
             dev_changed(i, "Connected", 0);
@@ -461,6 +546,7 @@ static DBusHandlerResult handler(DBusConnection *c, DBusMessage *m, void *data) 
                 r = dbus_message_new_error(m, "org.bluez.Error.DoesNotExist", "Does Not Exist");
             } else {
                 hid_remove(i);
+                stream_set(i, 0);
                 devs[i].present = devs[i].paired = devs[i].trusted = devs[i].connected = 0;
                 store_remove(i);
                 emit_removed(i);
@@ -504,6 +590,7 @@ static DBusHandlerResult handler(DBusConnection *c, DBusMessage *m, void *data) 
 static void on_sig(int s) {
     if (s == SIGUSR1) sig1 = 1;
     else if (s == SIGUSR2) sig2 = 1;
+    else if (s == SIGHUP) sighup = 1;
     else quit_flag = 1;
 }
 
@@ -513,6 +600,9 @@ int main(void) {
     sysfs = getenv("FAKE_BLUEZ_SYSFS");
     no_hid = getenv("FAKE_NO_HID") && !strcmp(getenv("FAKE_NO_HID"), "1");
     more = getenv("FAKE_MORE") && !strcmp(getenv("FAKE_MORE"), "1");
+    with_audio = getenv("FAKE_AUDIO") && !strcmp(getenv("FAKE_AUDIO"), "1");
+    avrcp_volume = getenv("FAKE_AVRCP_VOLUME") && !strcmp(getenv("FAKE_AVRCP_VOLUME"), "1");
+    signal(SIGHUP, on_sig);
     store = getenv("FAKE_BLUEZ_STORE");
     if (!store) store = "/var/lib/bluetooth";
     signal(SIGUSR1, on_sig);
@@ -543,7 +633,7 @@ int main(void) {
         if (discovering && discover_at && now_ms() >= discover_at) {
             discover_at = 0;
             for (i = 0; i < NDEV; i++) {
-                if (devs[i].present || (devs[i].extra && !more)) continue;
+                if (devs[i].present || (devs[i].extra && !more) || (devs[i].audio && !with_audio)) continue;
                 devs[i].present = 1;
                 emit_added(i);
             }
@@ -554,6 +644,7 @@ int main(void) {
             for (i = 0; i < NDEV; i++)
                 if (devs[i].present) {
                     hid_remove(i);
+                    stream_set(i, 0);
                     emit_removed(i);
                     devs[i].present = devs[i].connected = 0;
                 }
@@ -577,6 +668,22 @@ int main(void) {
         }
         for (i = 0; i < NDEV; i++)
             if (devs[i].hid_at && now_ms() >= devs[i].hid_at) hid_add(i);
+        for (i = 0; i < NDEV; i++)
+            if (devs[i].stream_at && now_ms() >= devs[i].stream_at) {
+                devs[i].stream_at = 0;
+                /* No endpoint without BlueALSA's service: the device's A2DP set-up fails. */
+                if (devs[i].connected && dbus_bus_name_has_owner(bus, "org.bluealsa", NULL)) stream_set(i, 1);
+                else fprintf(stderr, "fake: stream refused %d\n", i);
+            }
+        if (sighup) {
+            sighup = 0;
+            for (i = 0; i < NDEV; i++)
+                if (devs[i].audio && devs[i].connected) {
+                    stream_set(i, 0);
+                    devs[i].connected = 0;
+                    dev_changed(i, "Connected", 0);
+                }
+        }
         dbus_connection_flush(bus);
     }
     for (i = 0; i < NDEV; i++) hid_remove(i);

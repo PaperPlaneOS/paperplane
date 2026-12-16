@@ -1,0 +1,181 @@
+#!/bin/sh
+# btaudiolog: the Bluetooth audio measurement of a test kit's image (a kit with "bt_audio_test": true). Called only by
+# ppbt's hooks in that image (image/btaudio.py), on a test boot (pp_testlog=1):
+#
+#   btaudiolog run src=SRC    after Bluetooth is on (its own session): one measurement line every TICK_S, and the new
+#                             lines of the agent and of bluetoothd, until Bluetooth is off or a later run starts
+#   btaudiolog stop src=SRC   from ppbt's off (a person's off, a sleep, a power-off): the run ends, bounded (about 1 s)
+#
+# Log: run/paperplane/btaudio.log, "<uptime ms> <event> key=value..." (the test boot's record has it). Bluetooth
+# addresses are masked (xx:xx:xx:xx:xx:xx). The relay's own lines are in run/paperplane/bt-audio.log (the record's
+# relay section); the Wi-Fi band is in wifi.log (channel_saved).
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+
+BT_R=${PPBT_RUN:-$PAPERPLANE_ROOT/run/ppbt}
+AR=${PPBT_AUDIO_RUN:-$PAPERPLANE_ROOT/run/ppbt-audio}
+LOG=$RUN_DIR/btaudio.log
+BTLOG=$RUN_DIR/bt.log
+BLUEALSACTL=${BTAUDIO_BLUEALSACTL:-$PAPERPLANE_ROOT/usr/bin/bluealsactl}
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$PAPERPLANE_ROOT/run/dbus/system_bus_socket"
+TICK_S=${BTAUDIO_TICK_S:-10}
+
+now_ms() {
+    local s i f
+    s=
+    read -r s _ <"$PROC/uptime" 2>/dev/null || :
+    i=${s%%.*}
+    f=${s#*.}
+    f=${f#0}
+    is_uint "$i" || i=0
+    is_uint "$f" || f=0
+    NOW_MS=$(( i * 1000 + f * 10 ))
+}
+
+alog() {
+    now_ms
+    printf '%s %s\n' "$NOW_MS" "$*" >>"$LOG" 2>/dev/null
+}
+
+# Bluetooth addresses in any form (aa:bb:..., AA_BB_..., dev_AA_BB_...) become xx.
+mask() {
+    "$BUSYBOX" sed -E 's/([0-9A-Fa-f]{2}[:_-]){5}[0-9A-Fa-f]{2}/xx:xx:xx:xx:xx:xx/g'
+}
+
+# pid_of NAME: PID of the process ppbt started as NAME (run/ppbt-audio/NAME.pid), when it is still there.
+pid_of() {
+    read_first_line "$AR/$1.pid"
+    PID=$LINE
+    is_uint "$PID" && kill -0 "$PID" 2>/dev/null || PID=
+}
+
+# proc_cost PID: CPU_MS (user and system time since its start) and RSS_KB of a process, empty when it is gone.
+proc_cost() {
+    local line k v p
+    p=${1:-}
+    CPU_MS=; RSS_KB=
+    is_uint "$p" || return 0
+    IFS= read -r line <"$PROC/$p/stat" 2>/dev/null || return 0
+    # After the name: state, then 10 fields, then utime and stime in clock ticks of 10 ms.
+    set -- ${line##*) }
+    [ "$#" -ge 13 ] || return 0
+    shift 11
+    is_uint "$1" && is_uint "$2" && CPU_MS=$(( ($1 + $2) * 10 ))
+    while IFS=' ' read -r k v _; do
+        [ "$k" = VmRSS: ] && { RSS_KB=$v; break; }
+    done <"$PROC/$p/status" 2>/dev/null
+}
+
+# One measurement line: the service's and the relay's CPU time and memory, the whole CPU's busy share since the last
+# line, memory available, the battery, Wi-Fi's traffic, the summary's audio keys and the stream as BlueALSA has it
+# (running, delay, volume, software or native volume).
+CPU_PREV=
+tick() {
+    local bl rl line total idle mem pct rx tx cap cur volt st pcm d k v i au card
+    pid_of bluealsad; proc_cost "$PID"; bl="bluealsad_cpu_ms=${CPU_MS:--} bluealsad_rss_kb=${RSS_KB:--}"
+    pid_of relay; proc_cost "$PID"; rl="relay_cpu_ms=${CPU_MS:--} relay_rss_kb=${RSS_KB:--}"
+    line=
+    IFS= read -r line <"$PROC/stat" 2>/dev/null
+    set -- $line
+    [ "$#" -gt 0 ] && shift
+    # user nice system idle iowait irq softirq steal (the guest times are in user already).
+    total=0; i=0
+    for v in "$@"; do
+        [ "$i" -lt 8 ] && is_uint "$v" && total=$(( total + v ))
+        i=$(( i + 1 ))
+    done
+    idle=$(( ${4:-0} + ${5:-0} ))
+    pct=-
+    if [ -n "$CPU_PREV" ]; then
+        set -- $CPU_PREV
+        [ $(( total - $1 )) -gt 0 ] && pct=$(( 100 * ( (total - $1) - (idle - $2) ) / (total - $1) ))
+    fi
+    CPU_PREV="$total $idle"
+    mem=-
+    while IFS=' ' read -r k v _; do [ "$k" = MemAvailable: ] && { mem=$v; break; }; done <"$PROC/meminfo" 2>/dev/null
+    rx=-; tx=-
+    while IFS= read -r line; do
+        case $line in *wlan0:*) set -- ${line#*:}; rx=$1; tx=$9 ;; esac
+    done <"$PROC/net/dev" 2>/dev/null
+    cap=-; cur=-; volt=-
+    for d in "$SYS"/class/power_supply/*; do
+        [ -r "$d/capacity" ] || continue
+        read_first_line "$d/capacity"; cap=$LINE
+        read_first_line "$d/current_now"; cur=$LINE
+        read_first_line "$d/voltage_now"; volt=$LINE
+        break
+    done
+    au=-; card=-
+    while IFS='=' read -r k v; do
+        case $k in audio) au=$v ;; audio_card) card=${v:--} ;; esac
+    done <"$BT_R/summary" 2>/dev/null
+    read_first_line "$AR/volume"
+    st=none
+    pcm=$("$BLUEALSACTL" list-pcms 2>/dev/null | "$BUSYBOX" sed -n '/a2dpsrc\/sink/{p;q;}')
+    if [ -n "$pcm" ]; then
+        st=$("$BLUEALSACTL" info "$pcm" 2>/dev/null \
+            | "$BUSYBOX" sed -n -E 's/^(Running|Rate|Selected codec|Delay|Volume|SoftVolume): */\1=/p' \
+            | "$BUSYBOX" tr ' \n' '_ ' | mask)
+    fi
+    alog "tick cpu_pct=$pct $bl $rl mem_avail_kb=$mem battery_pct=$cap current_ua=$cur voltage_uv=$volt wlan_rx=$rx wlan_tx=$tx audio=$au audio_card=$card level=${LINE:--} stream=\"$st\""
+}
+
+# new_lines FILE SEEN_VAR FILTER PREFIX: the lines of FILE after the first $SEEN_VAR, through grep FILTER, masked,
+# into the log with PREFIX (at most 60 a tick).
+new_lines() {
+    local n seen
+    [ -r "$1" ] || return 0
+    n=$("$BUSYBOX" wc -l <"$1")
+    set -- "$1" "$2" "$3" "$4" $n
+    n=${5:-}
+    is_uint "$n" || return 0
+    eval "seen=\${$2:-0}"
+    [ "$n" -gt "$seen" ] || { [ "$n" -lt "$seen" ] && eval "$2=0"; return 0; }
+    "$BUSYBOX" sed -n "$(( seen + 1 )),${n}p" "$1" | "$BUSYBOX" grep -E "$3" | mask | "$BUSYBOX" sed "s/^/$4/" \
+        | "$BUSYBOX" sed -n 1,60p >>"$LOG"
+    eval "$2=$n"
+}
+
+cmd_run() {
+    local src n
+    src=${1#src=}
+    mkdir -p "$AR"
+    printf '%s\n' "$$" >"$AR/log.pid"
+    alog "run start src=$src"
+    n=0
+    while :; do
+        read_first_line "$AR/log.pid"
+        [ "$LINE" = "$$" ] || break
+        read_first_line "$BT_R/state"
+        [ "$LINE" = on ] || break
+        if [ $(( n % TICK_S )) = 0 ]; then
+            tick
+            new_lines "$BTLOG" AGENT_SEEN ' agent (audio|reconnect|connect|pair|service|run __audio|connected|disconnected)' ''
+            new_lines "$BT_R/bluetoothd.log" BLUEZ_SEEN '.' 'bluetoothd: '
+            new_lines "$BT_R/bluealsad.log" SVC_SEEN '.' 'bluealsad: '
+        fi
+        sleep 1
+        n=$(( n + 1 ))
+    done
+    alog "run end"
+}
+
+cmd_stop() {
+    local n
+    pid_of log
+    alog "stop src=${1#src=}"
+    rm -f "$AR/log.pid"
+    [ -n "$PID" ] || return 0
+    n=0
+    while kill -0 "$PID" 2>/dev/null && [ "$n" -lt 20 ]; do sleep 0.05; n=$(( n + 1 )); done
+    kill -0 "$PID" 2>/dev/null && kill -KILL "$PID" 2>/dev/null
+    return 0
+}
+
+testlog_on || exit 0
+case ${1:-} in
+    run) cmd_run "${2:-src=?}" ;;
+    stop) cmd_stop "${2:-src=?}" ;;
+    *) echo "usage: btaudiolog run src=SRC | stop src=SRC" >&2; exit 2 ;;
+esac

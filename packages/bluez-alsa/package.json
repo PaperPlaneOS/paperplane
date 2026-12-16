@@ -1,5 +1,5 @@
 {
-  "comment": "BlueALSA (bluez-alsa), the Bluetooth audio service of the H700 images' Bluetooth audio test (tests/kits/btaudio-rg-sp): bluealsad (A2DP source, SBC only; no HFP, HSP, ASHA, MIDI, oFono or UPower), bluealsactl, the ALSA PCM and control plugins and the licence (LICENSE, staged as /usr/share/doc/bluez-alsa/LICENSE). tools/pkg.py builds it from the release tag's archive (build.sh in the glibc SDK, set btaudio: autoreconf, configure, make); the image builder takes it from the build cache (image/btaudio.py). Expected hashes: chips/h700/chip.json bt_audio.binaries (the lock's).",
+  "comment": "BlueALSA, the Bluetooth audio service: bluealsad (A2DP source, SBC only), bluealsactl and the ALSA PCM and control plugins.",
   "format": 1,
   "name": "bluez-alsa",
   "version": "5.0.0",

@@ -1,11 +1,14 @@
-"""Bluetooth audio test files on a PaperPlane root: BlueALSA, ppbt-audio, their libraries, snd-aloop and the test.
+"""Bluetooth audio on a PaperPlane root: BlueALSA, the relay ppbt-audio, their libraries and snd-aloop.
 
-Staged by image/root.py only in an image whose test kit has "bt_audio_test": true (an H700 kit with "bluetooth":
-true): bluealsad, bluealsactl and BlueALSA's ALSA PCM plugin (packages/bluez-alsa), the relay ppbt-audio
-(packages/ppbt-audio), the libraries they need beyond the Bluetooth and games sets (the pins' bt_audio.libs), the
-kernel's loopback sound card module (bt_audio.modules, staged with the module trees) and system/'s
-lib/paperplane/btaudiotest, with its hooks in ppbt and the system bus's policy (common.add_hooks). A plain image has
-none of them. Nothing loads or runs at boot: btaudiotest starts when Bluetooth is on, on a test boot.
+Staged by image/root.py in every image with Bluetooth and the games set (on the H700: every model with the RTL8821CS;
+chip-wide): bluealsad and BlueALSA's ALSA PCM plugin with its licence (packages/bluez-alsa), the relay ppbt-audio
+(packages/ppbt-audio), the libraries they need beyond the Bluetooth and games sets (the pins' bt_audio.libs) and the
+kernel's loopback sound card module (bt_audio.modules, staged with the module trees). Nothing loads or runs at boot:
+ppbt starts BlueALSA's service while Bluetooth is on and an audio device is paired, and loads snd-aloop and starts the
+relay when an audio device's stream appears.
+
+A test kit with "bt_audio_test": true adds its measurement (system/'s lib/paperplane/btaudiolog, which runs only on a
+test boot, with its hooks in ppbt and the boot record) and bluealsactl, which that script reads the stream with.
 
 Not a script. Host only; standard library and this package.
 """
@@ -32,49 +35,42 @@ BINARIES = {
     "ppbt-audio": "usr/sbin/ppbt-audio",
     "licence": "usr/share/doc/bluez-alsa/LICENSE",
 }
+# Only in a test kit's image that asks for the measurement.
+KIT_BINARIES = ("bluealsactl",)
 # Data, not programs (mode 0644): the plugin and the licence.
 DATA = ("pcm_plugin", "licence")
-PROGRAMS = ("usr/bin/bluealsad", "usr/bin/bluealsactl", "usr/sbin/ppbt-audio")
-TEST_FILES = ("lib/paperplane/btaudiotest",)
+PROGRAMS = ("usr/bin/bluealsad", "usr/sbin/ppbt-audio")
+KIT_PROGRAMS = ("usr/bin/bluealsactl",)
+TEST_FILES = ("lib/paperplane/btaudiolog",)
 
-# The test's hooks, inserted only into this image's scripts (common.add_hooks):
-#  - ppbt: bluetoothd with its A2DP and AVRCP plugins (the plain image's list without a2dp and avrcp); BlueALSA's
-#    service started before the agent, so its A2DP endpoint is registered before a device connects; the test's
-#    relay and service stopped first in an off (a sleep's too), before the agent, bluetoothd and the bus;
-#  - the system bus's policy: org.bluealsa owned and called by root, and bluetoothd's calls to its endpoints.
+# The measurement's hooks, inserted only into a test kit's image (common.add_hooks), each still gated by a test boot:
+#  - ppbt: the measurement starts after each "on" and stops first in each off; the relay writes a counters line every
+#    10 s while it streams;
+#  - the boot record: the measurement's log.
 HOOKS = (
-    ("lib/paperplane/ppbt", "after", "NOPLUGIN=a2dp,avrcp,bap,bass,vcp,mcp,micp,ccp,csip,tmap,gmap,asha,network,sap,midi\n",
-     "# The Bluetooth audio test (btaudiotest): A2DP and AVRCP on, on a test boot.\n"
-     "testlog_on && NOPLUGIN=bap,bass,vcp,mcp,micp,ccp,csip,tmap,gmap,asha,network,sap,midi\n"),
-    ("lib/paperplane/ppbt", "before",
-     "        # The run: the on's start and its agent's pid (do_save, wait_save); the agent's saves carry PPBT_RUN_ID.\n",
-     "        testlog_on && \"$LIB/btaudiotest\" service </dev/null >/dev/null 2>>\"$RUN_DIR/btaudio.err\"\n"),
     ("lib/paperplane/ppbt", "after",
      "    blog \"on done ms=$(( NOW_MS - t0 )) src=$MY_SRC host=$HOST_STEP radio=${RADIO:-loaded} "
      "enable=${ENABLE:-skipped} hci0_ms=${HCI_MS:--} restored=$RESTORED insmod_ms=${INSMOD_MS#,}\"\n",
-     "    testlog_on && setsid \"$LIB/btaudiotest\" run src=$MY_SRC </dev/null >/dev/null 2>>\"$RUN_DIR/btaudio.err\" &\n"),
+     "    testlog_on && setsid \"$LIB/btaudiolog\" run src=$MY_SRC </dev/null >/dev/null 2>>\"$RUN_DIR/btaudio.err\" &\n"),
     ("lib/paperplane/ppbt", "before",
-     "    # The agent first, asked to quit (it unregisters and stops a scan), then TERM.\n",
-     "    [ -x \"$LIB/btaudiotest\" ] && \"$LIB/btaudiotest\" stop src=${MY_SRC:-?} </dev/null >/dev/null "
-     "2>>\"$RUN_DIR/btaudio.err\"\n"),
-    ("etc/ppbt/dbus.conf", "after", "    <allow send_interface=\"org.bluez.Agent1\"/>\n",
-     "    <!-- The Bluetooth audio test: BlueALSA's service and bluetoothd's calls to its A2DP endpoints. -->\n"
-     "    <allow own=\"org.bluealsa\"/>\n"
-     "    <allow send_destination=\"org.bluealsa\"/>\n"
-     "    <allow send_interface=\"org.bluez.MediaEndpoint1\"/>\n"),
+     "    # The relay and BlueALSA's service first: no stream outlives the link (the audio lock: a running __audio ends\n",
+     "    testlog_on && \"$LIB/btaudiolog\" stop src=${MY_SRC:-?} </dev/null >/dev/null 2>>\"$RUN_DIR/btaudio.err\"\n"),
+    ("lib/paperplane/ppbt", "before",
+     "    PPBT_AUDIO_RUN=$AR \"$RELAY\" relay \"$PLUGIN\" </dev/null >>\"$AUDIO_LOG\" 2>>\"$ERR\" &\n",
+     "    testlog_on && export PPBT_AUDIO_STATS_MS=10000\n"),
 )
-# The boot record's section for the test's log (lib/paperplane/boot-record.sh), beside the soak test's.
+# The boot record's section for the measurement's log (lib/paperplane/boot-record.sh), beside the soak test's.
 RECORD_HOOK = (
     ("lib/paperplane/boot-record.sh", "before", "    section 'wifi status' wifi_status\n",
-     "    [ -e \"$RUN_DIR/btaudio.log\" ] && section 'bluetooth audio test, last 256 KiB' tail -c 262144 "
+     "    [ -e \"$RUN_DIR/btaudio.log\" ] && section 'bluetooth audio measurement, last 256 KiB' tail -c 262144 "
      "\"$RUN_DIR/btaudio.log\"\n"
-     "    [ -s \"$RUN_DIR/btaudio.err\" ] && section 'bluetooth audio test errors, last 8 KiB' tail -c 8192 "
+     "    [ -s \"$RUN_DIR/btaudio.err\" ] && section 'bluetooth audio measurement errors, last 8 KiB' tail -c 8192 "
      "\"$RUN_DIR/btaudio.err\"\n"),
 )
 
 
 def wanted(kit) -> bool:
-    """True when the test kit asks for the Bluetooth audio test (kit.json "bt_audio_test": true)."""
+    """True when the test kit asks for the Bluetooth audio measurement (kit.json "bt_audio_test": true)."""
     return bool(kit) and kit["spec"].get(KIT_KEY) is True
 
 
@@ -83,7 +79,7 @@ def load_pins(pins: dict, pins_file: str) -> dict:
     exactly BINARIES, modules {<games.modules build>: {path.ko: sha256}}."""
     item = pins.get(PINS_KEY)
     if not isinstance(item, dict):
-        raise BuildError(f"{pins_file}: no {PINS_KEY} section: this chip has no Bluetooth audio test")
+        raise BuildError(f"{pins_file}: no {PINS_KEY} section: this chip has no Bluetooth audio")
     libs, binaries, modules = item.get("libs"), item.get("binaries"), item.get("modules")
     if not (isinstance(libs, dict) and inside(libs.get("manifest")) and inside(libs.get("default_dir"))):
         raise BuildError(f"{pins_file}: {PINS_KEY}.libs needs manifest and default_dir inside the repository")
@@ -149,13 +145,13 @@ def read_binaries(pins: dict, repo_root: str) -> dict:
 
 
 def load(kit, pins: dict, pins_file: str, repo_root: str, bt_in, games_in, ports) -> dict:
-    """The test's inputs when the kit asks for it, else None. Refused without Bluetooth (bt_in) and the games set;
-    a library path that the games or Bluetooth set also has; one the Ports set has with other bytes (the same Debian
-    package at the same snapshot: staged once, by the Ports stage)."""
-    if not wanted(kit):
-        return None
+    """Bluetooth audio's inputs for an image with Bluetooth (bt_in) and the games set, else None (a kit's test is
+    refused then). Refused: a library path that the games or Bluetooth set also has; one the Ports set has with other
+    bytes (the same Debian package at the same snapshot: staged once, by the Ports stage)."""
     if bt_in is None or games_in is None:
-        raise BuildError(f"{kit['where']}: {KIT_KEY} needs \"bluetooth\": true and the games set (a frontend)")
+        if wanted(kit):
+            raise BuildError(f"{kit['where']}: {KIT_KEY} needs \"bluetooth\": true and the games set (a frontend)")
+        return None
     bta_pins = load_pins(pins, pins_file)
     libs = load_libs(bta_pins, repo_root)
     for other, files in (("games", games_in["libs"]["files"]), ("Bluetooth", bt_in["libs"]["files"])):
@@ -169,7 +165,14 @@ def load(kit, pins: dict, pins_file: str, repo_root: str, bt_in, games_in, ports
                 raise BuildError(f"bluetooth audio libs: /{rel} is not the same as the Ports set's "
                                  f"({libs['manifest']}, {ports['libs']['manifest']})")
             shared.add(rel)
-    return {"pins": bta_pins, "libs": libs, "binaries": read_binaries(bta_pins, repo_root), "ports_shared": shared}
+    kit_test = wanted(kit)
+    binaries = {n: b for n, b in read_binaries(bta_pins, repo_root).items() if kit_test or n not in KIT_BINARIES}
+    return {"pins": bta_pins, "libs": libs, "binaries": binaries, "ports_shared": shared, "kit_test": kit_test}
+
+
+def programs(bta: dict) -> tuple:
+    """The programs this root's Bluetooth audio stages (the libraries check reads their needs)."""
+    return PROGRAMS + (KIT_PROGRAMS if bta["kit_test"] else ())
 
 
 def stage(stage_dir: str, bta: dict, trees: dict) -> dict:
@@ -178,11 +181,12 @@ def stage(stage_dir: str, bta: dict, trees: dict) -> dict:
     the report."""
     report = {"binaries": {}, "libs": {}, "links": {},
               "modules": {u: t["sets"].get(PINS_KEY) for u, t in sorted(trees.items())},
-              "load": "btaudiotest loads snd-aloop when Bluetooth is on, on a test boot; nothing at boot"}
+              "load": "ppbt loads snd-aloop when an audio device's stream appears; nothing at boot",
+              "measurement": bta["kit_test"]}
     for name, item in sorted(bta["binaries"].items()):
         target = os.path.join(stage_dir, *item["path"].split("/"))
         if os.path.lexists(target):
-            raise BuildError(f"/{item['path']} is on the root before the Bluetooth audio test's files")
+            raise BuildError(f"/{item['path']} is on the root before Bluetooth audio's files")
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with open(target, "wb") as fh:
             fh.write(item["data"])
@@ -195,7 +199,7 @@ def stage(stage_dir: str, bta: dict, trees: dict) -> dict:
         if rel in bta["ports_shared"]:
             continue
         if os.path.lexists(target):
-            raise BuildError(f"/{rel} is on the root before the Bluetooth audio test's libraries")
+            raise BuildError(f"/{rel} is on the root before Bluetooth audio's libraries")
         os.makedirs(os.path.dirname(target), exist_ok=True)
         if "link" in item:
             os.symlink(item["link"], target)
@@ -211,9 +215,9 @@ def stage(stage_dir: str, bta: dict, trees: dict) -> dict:
 
 
 def add_hooks(stage_dir: str) -> list:
-    """The test's hooks (HOOKS, RECORD_HOOK) in the staged root's scripts; its script must be on the root. Returns the
-    files changed, for the manifest."""
+    """The measurement's hooks (HOOKS, RECORD_HOOK) in the staged root's scripts; its script must be on the root.
+    Returns the files changed, for the manifest."""
     for rel in TEST_FILES:
         if not os.path.isfile(os.path.join(stage_dir, *rel.split("/"))):
-            raise BuildError(f"the Bluetooth audio test needs /{rel} on the root (system/)")
-    return common.add_hooks(stage_dir, HOOKS + RECORD_HOOK, "the Bluetooth audio test")
+            raise BuildError(f"the Bluetooth audio measurement needs /{rel} on the root (system/)")
+    return common.add_hooks(stage_dir, HOOKS + RECORD_HOOK, "the Bluetooth audio measurement")

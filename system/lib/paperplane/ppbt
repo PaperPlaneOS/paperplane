@@ -1,6 +1,6 @@
 #!/bin/sh
-# ppbt: PaperPlane's Bluetooth for game controllers, one command for every frontend, on the H700 images that have
-# Bluetooth (/etc/ppbt/device.conf). Built like ppwifi.
+# ppbt: PaperPlane's Bluetooth for game controllers and headphones, one command for every frontend, on the H700 images
+# that have Bluetooth (/etc/ppbt/device.conf). Built like ppwifi.
 #
 #   ppbt status               key=value lines, from files only; returns at once
 #   ppbt on | off             detached; poll status or run/ppbt/summary
@@ -15,6 +15,13 @@
 #   ppbt shutdown             fully off, bounded; for a power-off
 #   ppbt boot                 Bluetooth left on at the last power-off (GAMES/PaperPlane/bluetooth/enabled): on again,
 #                             detached; nothing when that is not 1. A frontend asks once, after its start
+#
+# Audio (headphones, speakers): BlueALSA's service (bluealsad) runs while Bluetooth is on and an audio device is
+# paired. When an audio device's stream first appears (the agent runs "ppbt __audio"), the loopback sound card
+# (snd-aloop) is loaded and the relay (ppbt-audio) started; the relay copies what programs play to the loopback card to
+# the headphones. run/ppbt/audio_card then holds the loopback's card number, which the summary passes on: frontends
+# route their sound there while an audio device's stream is there (summary audio=N). The relay's lines go to
+# run/paperplane/bt-audio.log.
 #
 # Rules (ppwifi's): one lock serialises on and off; every step has a time limit; a failed or timed-out "on" ends
 # fully off. "Off" means no Bluetooth process and every Bluetooth module unloaded, in reverse load order; unloading
@@ -52,8 +59,17 @@ RMMOD=${PPBT_RMMOD:-rmmod}
 TAR=${PPBT_TAR:-$BUSYBOX tar}
 OD=${PPBT_OD:-od}
 SH=${PPBT_SH:-/bin/sh}
-# bluetoothd's plugins for sound, networking and SIM access stay off: controllers only.
-NOPLUGIN=a2dp,avrcp,bap,bass,vcp,mcp,micp,ccp,csip,tmap,gmap,asha,network,sap,midi
+BLUEALSAD=${PPBT_BLUEALSAD:-$PAPERPLANE_ROOT/usr/bin/bluealsad}
+RELAY=${PPBT_AUDIO:-$PAPERPLANE_ROOT/usr/sbin/ppbt-audio}
+PLUGIN=$PAPERPLANE_ROOT/usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_bluealsa.so
+# The relay's folder (its volume file: the frontend's Bluetooth level) and BlueALSA's storage (tmpfs).
+AR=${PPBT_AUDIO_RUN:-$PAPERPLANE_ROOT/run/ppbt-audio}
+AUDIO_LOG=$RUN_DIR/bt-audio.log
+# BlueALSA's service: A2DP source only, SBC, 44.1 kHz (the mixer's rate, so nothing resamples), half volume at a
+# device's first connection until the frontend's level comes.
+BLUEALSAD_ARGS="-p a2dp-source -c sbc --a2dp-force-audio-cd --initial-volume=50"
+# bluetoothd's plugins for LE audio, networking and SIM access stay off: controllers and classic audio (A2DP, AVRCP).
+NOPLUGIN=bap,bass,vcp,mcp,micp,ccp,csip,tmap,gmap,asha,network,sap,midi
 
 # Time limits, in tenths of a second.
 T_LOCK=${PPBT_T_LOCK:-300}
@@ -235,7 +251,7 @@ pids_named() {
     PIDS=${PIDS# }
 }
 
-DAEMONS='ppbt-agent bluetoothd dbus-daemon'
+DAEMONS='ppbt-audio bluealsad ppbt-agent bluetoothd dbus-daemon'
 
 # stop_named TENTHS NAMES...: TERM, up to TENTHS, KILL, up to 0.5 s more, both within the budget. Sets STOP_KILLED,
 # STOP_LEFT.
@@ -324,7 +340,7 @@ kv() {
 # files under the same short mkdir lock (broken after about 0.2 s): state (ppbt), scan_status, op_status and
 # devices (the agent's). The agent's own copy of this rule: packages/ppbt-agent/ppbt-agent.c write_summary.
 write_summary() {
-    local n st scan found op opid opst oprs paired conn inp first firstpad line w id kind pd cn in nh
+    local n st scan found op opid opst oprs paired conn inp first firstpad firstau aud au card line w id kind pd cn in nh
     [ "${AVAILABLE:-0}" = 1 ] || return 0
     mkdir -p "$R" 2>/dev/null
     n=0
@@ -339,20 +355,27 @@ write_summary() {
     kv "$R/op_status" id; opid=$KV
     kv "$R/op_status" state; opst=${KV:-idle}
     kv "$R/op_status" reason; oprs=$KV
-    found=0; paired=0; conn=0; inp=0; first=; firstpad=
+    found=0; paired=0; conn=0; inp=0; aud=0; first=; firstpad=; firstau=
+    read_first_line "$R/audio_card"; card=$LINE
     if [ "$st" = on ] && [ -r "$R/devices" ]; then
         while IFS= read -r line; do
-            kind=; pd=0; cn=0; in=0; nh=
+            kind=; pd=0; cn=0; in=0; au=0; nh=
             for w in $line; do
                 case $w in
                     kind=*) kind=${w#kind=} ;;
                     paired=*) pd=${w#paired=} ;;
                     connected=*) cn=${w#connected=} ;;
                     input=*) in=${w#input=} ;;
+                    audio=*) au=${w#audio=} ;;
                     name_hex=*) nh=${w#name_hex=} ;;
                 esac
             done
             if [ "$pd" = 1 ]; then
+                # An audio device whose stream is there: named when no input device is (the agent's rule).
+                if [ "$au" = 1 ]; then
+                    aud=$(( aud + 1 ))
+                    [ -z "$firstau" ] && firstau=" $nh"
+                fi
                 paired=$(( paired + 1 ))
                 [ "$cn" = 1 ] && conn=$(( conn + 1 ))
                 # The name shown as connected: a controller whose input is there (the agent's rule).
@@ -367,6 +390,7 @@ write_summary() {
         done <"$R/devices"
     fi
     [ -n "$firstpad" ] && first=$firstpad
+    [ -z "$first" ] && first=$firstau
     first=${first# }
     [ "$st" = on ] || { scan=idle; [ "$opst" = running ] && opst=idle; }
     now_ms
@@ -374,6 +398,7 @@ write_summary() {
         printf 'gen=%s\nbt=%s\nscan=%s\nfound=%s\n' "$NOW_MS" "$st" "$scan" "$found"
         printf 'op=%s\nop_id=%s\nop_state=%s\nop_reason=%s\n' "$op" "$opid" "$opst" "$oprs"
         printf 'paired=%s\nconnected=%s\ninput=%s\nconnected_name_hex=%s\n' "$paired" "$conn" "$inp" "$first"
+        printf 'audio=%s\naudio_card=%s\n' "$aud" "$card"
     } >"$R/summary.tmp.$$" 2>/dev/null && mv -f "$R/summary.tmp.$$" "$R/summary"
     rm -rf "$R/summary.lock"
 }
@@ -850,6 +875,114 @@ do_list() {
     rm -rf "$tmp"
 }
 
+# ------------------------------------------------------------------ audio
+
+# audio_paired: an audio device among the paired devices in BlueZ's storage: its info file's Class has the major class
+# audio/video (bits 8-12: 0x04), or its Services hold the A2DP sink (0000110b), with a key (has_key).
+audio_paired() {
+    local d line cls
+    for d in "$STORE"/*/*; do
+        has_key "$d" || continue
+        while IFS= read -r line; do
+            case $line in
+                Class=0x*) cls=${line#Class=}; is_hex "${cls#0x}" && [ $(( cls / 256 % 32 )) -eq 4 ] && return 0 ;;
+                Services=*0000110b-*|Services=*0000110B-*) return 0 ;;
+            esac
+        done <"$d/info"
+    done
+    return 1
+}
+
+is_hex() { case $1 in ''|*[!0-9a-fA-F]*) return 1 ;; esac; [ ${#1} -le 8 ]; }
+
+# running NAME: PID of the process NAME started by ppbt (R/NAME.pid), still there with that name; else false.
+running() {
+    local line comm
+    read_first_line "$AR/$1.pid"; PID=$LINE
+    is_uint "$PID" || { PID=; return 1; }
+    line=
+    IFS= read -r line 2>/dev/null <"$PIDPROC/$PID/stat" || [ -n "$line" ] || { PID=; return 1; }
+    comm=${line#*(}; comm=${comm%)*}
+    case $1 in relay) [ "$comm" = ppbt-audio ] ;; *) [ "$comm" = "$1" ] ;; esac || { PID=; return 1; }
+    alive "$PID" || { PID=; return 1; }
+}
+
+# BlueALSA's service, at the normal priority (it encodes the stream in time, as bluetoothd carries input in time).
+service_start() {
+    running bluealsad && return 0
+    mkdir -p "$AR/lib"
+    "$BLUEALSAD" $BLUEALSAD_ARGS </dev/null >>"$R/bluealsad.log" 2>&1 &
+    printf '%s\n' "$!" >"$AR/bluealsad.pid"
+    renice 0 -p $! >/dev/null 2>&1
+    blog "audio service start"
+}
+
+# The loopback sound card, one stream each way (pcm_substreams=1), loaded once a boot. Sets CARD: its number, from
+# /proc/asound's card folders (id Loopback).
+aloop_load() {
+    local c t
+    CARD=
+    if ! is_loaded snd_aloop; then
+        now_ms; t=$NOW_MS
+        run_bounded "$T_INSMOD" "$INSMOD" "$PAPERPLANE_ROOT/lib/modules/${PPBT_RELEASE:-none}/kernel/sound/drivers/snd-aloop.ko" \
+            pcm_substreams=1
+        RC=$?
+        now_ms
+        blog "audio aloop rc=$RC ms=$(( NOW_MS - t ))"
+    fi
+    for c in "$PROC"/asound/card[0-9]*; do
+        read_first_line "$c/id"
+        [ "$LINE" = Loopback ] && { CARD=${c##*/card}; return 0; }
+    done
+    return 1
+}
+
+relay_start() {
+    running relay && return 0
+    PPBT_AUDIO_RUN=$AR "$RELAY" relay "$PLUGIN" </dev/null >>"$AUDIO_LOG" 2>>"$ERR" &
+    printf '%s\n' "$!" >"$AR/relay.pid"
+    renice 0 -p $! >/dev/null 2>&1
+    blog "audio relay start"
+}
+
+# audio_stop: the relay and the service, TERM then KILL (stop_named, within the budget), and the card's file.
+audio_stop() {
+    local was
+    was=
+    [ -e "$R/audio_card" ] && was=1
+    rm -f "$R/audio_card"
+    stop_named "$T_STOP" ppbt-audio bluealsad
+    rm -f "$AR/relay.pid" "$AR/bluealsad.pid"
+    [ -n "$was$STOP_KILLED" ] && blog "audio stop${STOP_KILLED:+ killed=$(echo $STOP_KILLED | tr ' ' ,)}"
+    return 0
+}
+
+# __audio [pair]: what the paired devices and their streams need now, while Bluetooth is on (the agent asks after a
+# pairing or forget of an audio device and when a stream appears; "pair": an audio device is being paired). The
+# service runs while an audio device is paired; with a stream there, the loopback card and the relay too. With no
+# audio device paired, the relay and the service stop. Under its own lock; the off takes it too.
+do_audio() {
+    local n any
+    take_lock "$R/audio.lock" 50 || return 0
+    read_state
+    if [ "$STATE" != on ]; then drop_lock "$R/audio.lock"; return 0; fi
+    export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$DBUS_SOCKET"
+    if [ "${1:-}" = pair ] || audio_paired; then
+        service_start
+        any=
+        [ -r "$R/devices" ] && grep -q ' paired=1 .* audio=1 ' "$R/devices" && any=1
+        if [ -n "$any" ] && aloop_load; then
+            relay_start
+            read_first_line "$R/audio_card"
+            [ "$LINE" = "$CARD" ] || { put "$R/audio_card" "$CARD"; write_summary; blog "audio card=$CARD"; }
+        fi
+    else
+        audio_stop
+        write_summary
+    fi
+    drop_lock "$R/audio.lock"
+}
+
 # ------------------------------------------------------------------ on and off
 
 # unload_pass: the set's loaded modules in reverse load order (rmmod_one each), within the budget. UNLOAD_WHY: why it
@@ -875,13 +1008,19 @@ do_off() {
     now_ms; t0=$NOW_MS
     set_state stopping
     why=; killed=
-    # The agent first, asked to quit (it unregisters and stops a scan), then TERM.
+    # The relay and BlueALSA's service first: no stream outlives the link (the audio lock: a running __audio ends
+    # first, and one after this sees the state).
+    cap 10; take_lock "$R/audio.lock" "$CAP" || rm -rf "$R/audio.lock"
+    audio_stop
+    killed=$STOP_KILLED
+    drop_lock "$R/audio.lock"
+    # The agent, asked to quit (it unregisters and stops a scan), then TERM.
     if [ -p "$R/agent.fifo" ] && ! spent; then
         cap "$T_FIFO"; run_bounded "$CAP" "$SH" -c 'printf "quit\n" >"$1"' sh "$R/agent.fifo"
         nap 2
     fi
     stop_named "$T_STOP" ppbt-agent
-    killed=$STOP_KILLED
+    killed="$killed $STOP_KILLED"
     stop_named "$T_STOP" bluetoothd
     killed="$killed $STOP_KILLED"
     stop_named 5 dbus-daemon
@@ -917,7 +1056,7 @@ do_off() {
 # do_on: host, modules (the radio module after BT_EN low), D-Bus, pairings, bluetoothd, the agent; on once the
 # adapter is powered. Any failure: the whole off.
 do_on() {
-    local t0 t m f step n hci_ms
+    local t0 t m f step n hci_ms rc_hex
     now_ms; t0=$NOW_MS
     rm -f "$R/error"
     if flag shutdown; then blog "on refused why=shutdown"; return 1; fi
@@ -961,8 +1100,16 @@ do_on() {
         # The job runs at nice 10; bluetoothd carries an LE controller's input (HID over GATT through uhid), so it
         # and the agent run at the normal priority.
         renice 0 -p $! >/dev/null 2>&1
+        # BlueALSA's service before the agent and any connection, when an audio device is paired: its A2DP endpoint is
+        # registered before headphones that are on connect by themselves.
+        audio_paired && service_start
+        # After a sleep that had an audio stream: the agent brings that device back if it does not come by itself.
+        rc_hex=
+        if [ "$MY_SRC" = resume ]; then read_first_line "$R/reconnect"; rc_hex=$LINE; fi
+        rm -f "$R/reconnect"
         # The run: the on's start and its agent's pid (do_save, wait_save); the agent's saves carry PPBT_RUN_ID.
-        PPBT_RUN_ID=$t0 PPBT_SELF=$SELF PPBT_SYSFS=$SYS "$AGENT" "$R" "$LOG" </dev/null >>"$ERR" 2>&1 &
+        PPBT_RECONNECT_HEX=$rc_hex PPBT_RUN_ID=$t0 PPBT_SELF=$SELF PPBT_SYSFS=$SYS "$AGENT" "$R" "$LOG" </dev/null \
+            >>"$ERR" 2>&1 &
         renice 0 -p $! >/dev/null 2>&1
         put "$R/run" "$t0 $!"
         step=powered
@@ -1067,7 +1214,7 @@ send_agent() {
 # that hangs through its try does. The frontend sleeps either way.
 
 do_suspend() {
-    local t0 n wanted
+    local t0 n wanted au k v
     read_want
     wanted=0
     [ "$WANT" = on ] && wanted=1
@@ -1077,8 +1224,17 @@ do_suspend() {
     DEADLINE=$(( NOW_MS + SUSPEND_BUDGET * 100 ))
     TRY=$T_TRY
     n=0
+    au=0
     if [ -r "$R/summary" ]; then
-        while IFS='=' read -r k v; do [ "$k" = connected ] && n=$v; done <"$R/summary"
+        while IFS='=' read -r k v; do
+            case $k in connected) n=$v ;; audio) au=$v ;; esac
+        done <"$R/summary"
+    fi
+    # An audio device's stream at the sleep: the wake's on asks it back (the agent, PPBT_RECONNECT_HEX).
+    rm -f "$R/reconnect"
+    if [ "$wanted" = 1 ] && [ "${au:-0}" -gt 0 ] 2>/dev/null; then
+        read_first_line "$R/last_audio"
+        [ -n "$LINE" ] && put "$R/reconnect" "$LINE"
     fi
     [ "$wanted" = 1 ] && : >"$R/asleep"
     write_want off suspend
@@ -1120,7 +1276,7 @@ do_status() {
     read_first_line "$R/error"; [ -n "$LINE" ] && printf 'error=%s\n' "$LINE"
     if [ -r "$R/summary" ]; then
         while IFS='=' read -r k v; do
-            case $k in scan|found|op|op_id|op_state|op_reason|paired|connected|input) printf '%s=%s\n' "$k" "$v" ;; esac
+            case $k in scan|found|op|op_id|op_state|op_reason|paired|connected|input|audio|audio_card) printf '%s=%s\n' "$k" "$v" ;; esac
         done <"$R/summary"
     fi
 }
@@ -1204,6 +1360,10 @@ case $cmd in
         fi
         ;;
     __save) do_save ;;
+    __audio)
+        renice -n "$NICE" -p $$ >/dev/null 2>&1
+        do_audio "$@"
+        ;;
     shutdown)
         : >"$R/shutdown"
         read_state

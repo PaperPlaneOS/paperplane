@@ -104,8 +104,8 @@
     }
    },
    "agent": {
-    "sha256": "73fa282c610ad582d063d6284ff71fb4d889d20809ccdf69bf2a3836da6baec0",
-    "bytes": 67552
+    "sha256": "bb65f6dfe799beed8f07ed98d9adf5f9a38960ce0fe4bd28cea33b6c9ed13302",
+    "bytes": 67560
    }
   },
   "games_setup": {
@@ -181,7 +181,7 @@
      "bytes": 132880
     },
     "ppbt-audio": {
-     "sha256": "60e455aee09087d478ab4cf607dd36be04e2e20b19b0e03dafc16083d69e2abc",
+     "sha256": "44e3884fdee991161a5a4ebac310e6037bae5db72b14f918d98d7bd5f22315cc",
      "bytes": 67400
     },
     "licence": {

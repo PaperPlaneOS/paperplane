@@ -73,8 +73,8 @@ The U-Boot in every image is built from the U-Boot 2026.01 source archive pinned
 | FluidSynth | LGPL-2.1-or-later | https://www.fluidsynth.org |
 | FFmpeg 4.3 | LGPL-2.1-or-later | https://ffmpeg.org |
 | libudev-zero 1.0.5 (`libudev.so.1` in `/usr/lib/aarch64-linux-gnu/ports`, for Ports only) | ISC | https://github.com/illiliti/libudev-zero |
-| BlueALSA 5.0.0 (`bluealsad`, `bluealsactl`, its ALSA PCM plugin; `packages/bluez-alsa`): only in the Bluetooth audio test's image (`tests/kits/btaudio-rg-sp`), which carries its licence at `/usr/share/doc/bluez-alsa/LICENSE` | MIT | https://github.com/arkq/bluez-alsa |
-| Debian 13 binary packages: glibc, GCC runtime, libglvnd, ALSA, BlueZ, D-Bus, GLib, Python, OpenSSL, curl (the program, ppupdate's downloader, and libcurl), SBC (the Bluetooth audio test's image) and others; lists in `packages/debian-sets/` | As stated in each package's `copyright` file | https://snapshot.debian.org |
+| BlueALSA 5.0.0 (`bluealsad` and its ALSA PCM plugin, `packages/bluez-alsa`; `bluealsactl` only in a Bluetooth audio test kit's image): in the H700 images with Bluetooth, with its licence at `/usr/share/doc/bluez-alsa/LICENSE` | MIT | https://github.com/arkq/bluez-alsa |
+| Debian 13 binary packages: glibc, GCC runtime, libglvnd, ALSA, BlueZ, D-Bus, GLib, Python, OpenSSL, curl (the program, ppupdate's downloader, and libcurl), SBC (Bluetooth audio) and others; lists in `packages/debian-sets/` | As stated in each package's `copyright` file | https://snapshot.debian.org |
 
 ## Build tools
 

@@ -6,12 +6,16 @@
  *   - takes commands, one per line, from DIR/agent.fifo (scan on [SECONDS] | scan off | pair ID | connect ID |
  *     disconnect ID | forget ID | quit) and reports them in DIR/scan_status, DIR/op_status and DIR/summary;
  *   - writes DIR/adapter (powered=0|1) for ppbt's start;
- *   - counts a pair or connect "ok" only once the device's HID input appears in sysfs, within INPUT_WAIT_MS;
+ *   - counts a pair or connect "ok" only once the device's HID input appears in sysfs, or for an audio device its
+ *     A2DP stream (BlueZ's MediaTransport1), within INPUT_WAIT_MS;
  *   - runs "$PPBT_SELF __save" (the pairings on GAMES) after a pairing, a forget or a paired device's first
- *     connection of a run.
+ *     connection of a run, and "$PPBT_SELF __audio" (BlueALSA's service, the loopback card and the relay) when an
+ *     audio device is paired or forgotten and when a stream appears;
+ *   - after a sleep (PPBT_RECONNECT_HEX: the name of the audio device whose stream was there), asks that device to
+ *     connect once, only if it has not come back by itself within RECONNECT_GRACE_MS of the adapter's power-up.
  * Log lines go to LOG. No address is ever written; a name only for a paired device.
  *
- *   ppbt-agent DIR LOG        (environment: PPBT_SELF, DBUS_SYSTEM_BUS_ADDRESS) */
+ *   ppbt-agent DIR LOG        (environment: PPBT_SELF, DBUS_SYSTEM_BUS_ADDRESS, PPBT_RECONNECT_HEX) */
 #define _GNU_SOURCE
 #include <dbus/dbus.h>
 #include <dirent.h>
@@ -32,6 +36,7 @@
 
 #define AGENT_PATH "/org/paperplane/ppbt/agent"
 #define BLUEZ "org.bluez"
+#define BLUEALSA "org.bluealsa"
 #define MAX_DEV 64
 #define MAX_LIST 32
 #define NAME_MAX_BYTES 248
@@ -45,6 +50,13 @@
 #define INPUT_POLL_MS 250
 #define INPUT_RECHECK_MS 2000
 #define OP_TOTAL_MS 100000
+/* How long an audio device's operation waits for BlueALSA's service (org.bluealsa) before Pair or Connect: its A2DP
+ * endpoint must be registered with BlueZ before the device sets up its stream. */
+#define SERVICE_WAIT_MS 5000
+/* After a sleep: how long the audio device that was playing has to reconnect by itself before it is asked to. Headphones
+ * that are on page their last host on their own; a Connect sent while they do sets up the link from both sides at
+ * once. PPBT_RECONNECT_GRACE_MS overrides it (host tests). */
+#define RECONNECT_GRACE_MS 6000
 #define SCAN_DEFAULT_S 30
 #define SCAN_MAX_S 120
 
@@ -66,6 +78,7 @@ struct dev {
     int saved_connect;       /* a save after its first connection this run */
     char addr[18];           /* BlueZ's Address: only compared with sysfs, never written anywhere */
     int input;               /* its input device is there (sysfs; input_of) */
+    int audio;               /* its A2DP stream is there: BlueZ's MediaTransport1 object under its path */
     long long connected_ms;  /* when Connected last became 1 */
 };
 
@@ -102,6 +115,12 @@ static int op_connects;                 /* Connect calls in this operation (one 
 static int input_wait_ms = INPUT_WAIT_MS;
 static const char *sysfs = "/sys";
 static long long next_input_ms;
+static int service_up;                  /* org.bluealsa has an owner (BlueALSA's service runs) */
+static long long op_service_until;      /* an audio device's operation waits for the service until then */
+static char reconnect_hex[NAME_MAX_BYTES * 2 + 1];  /* PPBT_RECONNECT_HEX: the audio device to bring back */
+static long long reconnect_at;          /* when its grace ends (0: nothing to do) */
+static int reconnect_waited;            /* the grace was given once more for a link without a stream */
+static int reconnect_grace_ms = RECONNECT_GRACE_MS;
 
 static long long now_ms(void) {
     struct timespec ts;
@@ -167,7 +186,8 @@ static void log_name(const struct dev *d, char *out, size_t len) {
  * subcategory = bits 0-5 (HID: 0x01 keyboard, 0x02 mouse, 0x03 joystick, 0x04 gamepad, 0x09 touchpad). BlueZ's Icon
  * is made from those (BlueZ 5.82 src/dbus-common.c class_to_icon, gap_appearance_to_icon).
  *   "pad": a controller: peripheral with joystick or gamepad, icon input-gaming, appearance 0x03C3 or 0x03C4.
- *   "other": it clearly says it is something else: a computer, a phone, audio or video, a keyboard or a pointing
+ *   "audio": headphones or a speaker over classic Bluetooth: major class audio/video (0x04), or an "audio-*" icon.
+ *   "other": it clearly says it is something else: a computer, a phone, a keyboard, a pointing device or an LE audio
  *            device (with the nameless, the only devices a frontend hides).
  *   "unknown": anything else, or nothing said (most LE advertisers). */
 static int other_appearance(uint16_t a) {
@@ -182,7 +202,9 @@ static const char *kind_of(const struct dev *d) {
     if (d->have_class && major == 0x05 && (minor == 1 || minor == 2)) return "pad";
     if (strcmp(d->icon, "input-gaming") == 0) return "pad";
     if (d->have_appearance && (d->appearance == 0x03c3 || d->appearance == 0x03c4)) return "pad";
-    if (d->have_class && (major == 0x01 || major == 0x02 || major == 0x04 || (major == 0x05 && kp != 0))) return "other";
+    if (d->have_class && major == 0x04) return "audio";
+    if (d->have_class && !strncmp(d->icon, "audio-", 6)) return "audio";
+    if (d->have_class && (major == 0x01 || major == 0x02 || (major == 0x05 && kp != 0))) return "other";
     if (!strncmp(d->icon, "audio-", 6) || !strcmp(d->icon, "phone") || !strcmp(d->icon, "computer") ||
         !strcmp(d->icon, "input-keyboard") || !strcmp(d->icon, "input-mouse"))
         return "other";
@@ -236,9 +258,11 @@ static int is_device_path(const char *path) {
 /* -------------------------------------------------------------- files for frontends --- */
 static int listed(const struct dev *d) { return d->present && (d->paired || d->have_name); }
 
+static int is_audio(const struct dev *d) { return strcmp(kind_of(d), "audio") == 0; }
+
 static int rank(const struct dev *d) {
     if (d->paired) return 0;
-    return strcmp(kind_of(d), "pad") == 0 ? 1 : 2;
+    return strcmp(kind_of(d), "pad") == 0 ? 1 : is_audio(d) ? 2 : 3;
 }
 
 static int cmp_dev(const void *a, const void *b) {
@@ -273,8 +297,8 @@ static void write_devices(void) {
         rssi[0] = 0;
         if (d->have_rssi) snprintf(rssi, sizeof rssi, "%d", d->rssi);
         hex(d->have_name ? d->name : "", hx);
-        snprintf(line, sizeof line, "id=d%d kind=%s paired=%d connected=%d input=%d bearer=%s rssi=%s name_hex=%s\n",
-                 d->id, kind_of(d), d->paired, d->connected, d->input, bearer_of(d), rssi, hx);
+        snprintf(line, sizeof line, "id=d%d kind=%s paired=%d connected=%d input=%d audio=%d bearer=%s rssi=%s name_hex=%s\n",
+                 d->id, kind_of(d), d->paired, d->connected, d->input, d->audio, bearer_of(d), rssi, hx);
         strcat(buf, line);
     }
     put_file("devices", buf);
@@ -301,10 +325,11 @@ static void write_status_files(void) {
 }
 
 /* The frontends' summary (run/ppbt/summary): the same keys and rule as ppbt's write_summary, under the same
- * mkdir lock (summary.lock, broken after about 0.2 s). */
+ * mkdir lock (summary.lock, broken after about 0.2 s). audio_card: DIR/audio_card, which ppbt writes once the
+ * loopback card and the relay are there. */
 static void write_summary(void) {
-    char lock[512], state[32], text[1024], hx[NAME_MAX_BYTES * 2 + 1];
-    int i, n = 0, paired = 0, connected = 0, inputs = 0, first = -1, tries = 0;
+    char lock[512], state[32], card[16], text[1100], hx[NAME_MAX_BYTES * 2 + 1];
+    int i, n = 0, paired = 0, connected = 0, inputs = 0, audios = 0, first = -1, first_audio = -1, tries = 0;
     snprintf(lock, sizeof lock, "%s/summary.lock", dir);
     while (mkdir(lock, 0755) != 0) {
         if (++tries >= 10) {
@@ -316,6 +341,7 @@ static void write_summary(void) {
     }
     read_first("state", state, sizeof state);
     if (!state[0]) snprintf(state, sizeof state, "off");
+    read_first("audio_card", card, sizeof card);
     for (i = 0; i < ndev; i++) {
         const struct dev *d = &devs[i];
         if (!d->present) continue;
@@ -326,21 +352,27 @@ static void write_summary(void) {
             inputs++;
             if (first < 0 || (strcmp(kind_of(d), "pad") == 0 && strcmp(kind_of(&devs[first]), "pad") != 0)) first = i;
         }
+        /* An audio device whose stream is there: connected too; named when no input device is. */
+        if (d->paired && d->audio) {
+            audios++;
+            if (first_audio < 0) first_audio = i;
+        }
     }
+    if (first < 0) first = first_audio;
     n = count_found();
     hex(first >= 0 && devs[first].have_name ? devs[first].name : "", hx);
     snprintf(text, sizeof text,
              "gen=%lld\nbt=%s\nscan=%s\nfound=%d\nop=%s\nop_id=%s\nop_state=%s\nop_reason=%s\npaired=%d\nconnected=%d\n"
-             "input=%d\nconnected_name_hex=%s\n",
+             "input=%d\nconnected_name_hex=%s\naudio=%d\naudio_card=%s\n",
              now_ms(), state, scan_word, n, op_names[op == OP_NONE ? last_op : op], op_id, op_state, op_reason, paired,
-             connected, inputs, hx);
+             connected, inputs, hx, audios, card);
     put_file("summary", text);
     rmdir(lock);
     dirty_summary = 0;
 }
 
 /* ------------------------------------------------------------------ helpers to ppbt --- */
-static void run_self(const char *word) {
+static void run_self_arg(const char *word, const char *arg) {
     const char *self = getenv("PPBT_SELF");
     if (!self || !*self) return;
     pid_t pid = fork();
@@ -352,11 +384,13 @@ static void run_self(const char *word) {
             dup2(fd, 1);
             dup2(fd, 2);
         }
-        execl(self, self, word, (char *)NULL);
+        execl(self, self, word, arg, (char *)NULL);
         _exit(127);
     }
-    if (pid > 0) logf_("run %s pid=%d", word, (int)pid);
+    if (pid > 0) logf_("run %s%s%s pid=%d", word, arg ? " " : "", arg ? arg : "", (int)pid);
 }
+
+static void run_self(const char *word) { run_self_arg(word, NULL); }
 
 /* ---------------------------------------------------------------- property parsing --- */
 static void parse_uuids(DBusMessageIter *arr, struct dev *d) {
@@ -371,6 +405,8 @@ static void parse_uuids(DBusMessageIter *arr, struct dev *d) {
         dbus_message_iter_next(&it);
     }
 }
+
+static void audio_started(const struct dev *d);
 
 static void device_prop(struct dev *d, const char *key, DBusMessageIter *var) {
     int t = dbus_message_iter_get_arg_type(var);
@@ -418,6 +454,7 @@ static void device_prop(struct dev *d, const char *key, DBusMessageIter *var) {
                 d->connected_ms = now_ms();
                 next_input_ms = 0;
             }
+            if (field == &d->paired && d->paired && d->audio) audio_started(d);
             if (field == &d->connected && d->paired) {
                 char nm[80];
                 log_name(d, nm, sizeof nm);
@@ -452,6 +489,7 @@ static void parse_props(DBusMessageIter *arr, struct dev *d, int is_adapter) {
                     if (adapter_powered != (int)b) {
                         logf_("adapter powered=%d", b ? 1 : 0);
                         put_file("adapter", b ? "powered=1\n" : "powered=0\n");
+                        if (b && reconnect_hex[0] && !reconnect_at) reconnect_at = now_ms() + reconnect_grace_ms;
                     }
                     adapter_powered = b;
                 } else if (!strcmp(key, "Discovering")) {
@@ -463,6 +501,35 @@ static void parse_props(DBusMessageIter *arr, struct dev *d, int is_adapter) {
         }
         dbus_message_iter_next(&it);
     }
+}
+
+/* The device a MediaTransport1 belongs to: BlueZ makes its path under the device's (.../dev_XX/sepN/fdM). */
+static int dev_of_transport(const char *path) {
+    int i;
+    for (i = 0; i < ndev; i++) {
+        size_t n = strlen(devs[i].path);
+        if (devs[i].present && n && !strncmp(path, devs[i].path, n) && path[n] == '/') return i;
+    }
+    return -1;
+}
+
+static void audio_started(const struct dev *d) {
+    char hx[NAME_MAX_BYTES * 2 + 2];
+    hex(d->have_name ? d->name : "", hx);
+    strcat(hx, "\n");
+    put_file("last_audio", hx);
+    run_self("__audio");
+}
+
+/* A device's A2DP stream came (up 1) or went. Its first stream of a run starts the loopback card and the relay
+ * (ppbt __audio); a paired device's name is kept in DIR/last_audio, for the reconnect after a sleep. */
+static void audio_changed(int i, int up) {
+    struct dev *d = &devs[i];
+    if (d->audio == up) return;
+    d->audio = up;
+    dirty_devices = urgent_devices = 1;
+    logf_("audio %s id=d%d ms=%lld", d->audio ? "there" : "gone", d->id, now_ms() - d->connected_ms);
+    if (d->audio && d->paired) audio_started(d);
 }
 
 /* o, a{sa{sv}} */
@@ -488,6 +555,9 @@ static void object_added(const char *path, DBusMessageIter *ifaces) {
                 parse_props(&entry, &devs[i], 0);
                 dirty_devices = 1;
             }
+        } else if (!strcmp(iface, "org.bluez.MediaTransport1")) {
+            int i = dev_of_transport(path);
+            if (i >= 0) audio_changed(i, 1);
         }
         dbus_message_iter_next(&it);
     }
@@ -504,15 +574,18 @@ static void object_removed(const char *path, DBusMessageIter *list) {
             int i = id_for_path(path);
             if (i >= 0) {
                 devs[i].present = 0;
-                devs[i].connected = devs[i].input = 0;
+                devs[i].connected = devs[i].input = devs[i].audio = 0;
                 dirty_devices = urgent_devices = 1;
             }
+        } else if (!strcmp(iface, "org.bluez.MediaTransport1")) {
+            int i = dev_of_transport(path);
+            if (i >= 0) audio_changed(i, 0);
         } else if (!strcmp(iface, "org.bluez.Adapter1") && !strcmp(path, adapter)) {
             int i;
             logf_("adapter gone");
             put_file("adapter", "powered=0\n");
             adapter_powered = adapter_discovering = 0;
-            for (i = 0; i < ndev; i++) devs[i].present = devs[i].connected = devs[i].input = 0;
+            for (i = 0; i < ndev; i++) devs[i].present = devs[i].connected = devs[i].input = devs[i].audio = 0;
             dirty_devices = 1;
         }
         dbus_message_iter_next(&it);
@@ -538,8 +611,8 @@ static void get_objects_reply(DBusPendingCall *pc, void *data) {
     if (r && dbus_message_get_type(r) == DBUS_MESSAGE_TYPE_METHOD_RETURN && dbus_message_iter_init(r, &it) &&
         dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_ARRAY) {
         int pass;
-        /* The adapter first (devices are known by their adapter's path), then the devices. */
-        for (pass = 0; pass < 2; pass++) {
+        /* The adapter first (devices are known by their adapter's path), then the devices, then their streams. */
+        for (pass = 0; pass < 3; pass++) {
             dbus_message_iter_init(r, &it);
             dbus_message_iter_recurse(&it, &arr);
             while (dbus_message_iter_get_arg_type(&arr) == DBUS_TYPE_DICT_ENTRY) {
@@ -547,8 +620,9 @@ static void get_objects_reply(DBusPendingCall *pc, void *data) {
                 dbus_message_iter_recurse(&arr, &entry);
                 dbus_message_iter_get_basic(&entry, &path);
                 dbus_message_iter_next(&entry);
-                if ((pass == 0) == (strncmp(path, "/org/bluez/hci", 14) == 0 && !strstr(path + 14, "/")))
-                    object_added(path, &entry);
+                int is_adapter = strncmp(path, "/org/bluez/hci", 14) == 0 && !strstr(path + 14, "/");
+                int is_transport = !is_adapter && strstr(path, "/sep") != NULL;
+                if (pass == (is_adapter ? 0 : is_transport ? 2 : 1)) object_added(path, &entry);
                 dbus_message_iter_next(&arr);
             }
         }
@@ -720,6 +794,7 @@ static void input_tick(long long t) {
     for (i = 0; i < ndev; i++) {
         struct dev *d = &devs[i];
         if (!d->present || !d->connected || (!d->paired && i != op_dev)) continue;
+        if (is_audio(d) && i != op_dev) continue;  /* headphones have no input device to wait for */
         any = 1;
         int now = input_of(d);
         if (now != d->input) {
@@ -757,12 +832,15 @@ static void op_finish(const char *state, const char *reason) {
         send_noreply(m);
     }
     if ((op == OP_PAIR && d && d->paired) || (op == OP_FORGET && !strcmp(state, "ok"))) run_self("__save");
+    /* A forgotten audio device, or a failed pairing of one: BlueALSA's service stops when no audio device is paired. */
+    if (d && is_audio(d) && ((op == OP_FORGET && !strcmp(state, "ok")) || (op == OP_PAIR && !d->paired))) run_self("__audio");
     last_op = op;
     op = OP_NONE;
     op_dev = -1;
     pairing_dev = -1;
     op_retry_ms = 0;
     op_input_deadline_ms = 0;
+    op_service_until = 0;
     if (op_call) {
         dbus_pending_call_cancel(op_call);
         dbus_pending_call_unref(op_call);
@@ -846,10 +924,13 @@ static void op_send(DBusMessage *m, int timeout) {
 
 /* Pair: 0 stop the scan, 1 trust (keeps BlueZ from dropping a found device), 2 Pair, 3 Connect, 4 wait for the input.
  * Connect: 3, 4. Disconnect: Disconnect. Forget: RemoveDevice.
- * Step 3 calls Connect unless the device's input is there already: BlueZ's Connected says only that a link is up,
- * and a fresh Pair leaves one ("pair ok" with Connected from the pairing, no HID input, the link gone soon after),
- * while Connect brings up its profiles (HID). Step 4 ends ok when the input is there
- * (input_tick), failed no_input after input_wait_ms; a link that drops in step 4 gets one more Connect. */
+ * An audio device's Pair or Connect first waits, at most SERVICE_WAIT_MS, for BlueALSA's service (started by
+ * ppbt __audio pair), whose A2DP endpoint the device's stream needs.
+ * Step 3 calls Connect unless the device's input or stream is there already: BlueZ's Connected says only that a link
+ * is up, and a fresh Pair leaves one ("pair ok" with Connected from the pairing, no HID input, the link gone soon
+ * after), while Connect brings up its profiles (HID, A2DP). Step 4 ends ok when the input or the
+ * stream is there (input_tick, the stream's signal), failed no_input (no_audio for an audio device) after
+ * input_wait_ms; a link that drops in step 4 gets one more Connect. */
 static void op_next(void) {
     struct dev *d = &devs[op_dev];
     if (!d->present && op != OP_FORGET) {
@@ -876,6 +957,8 @@ static void op_next(void) {
             return;
         }
         if (op_step == 2) {
+            if (op_service_until && !service_up && now_ms() < op_service_until) return;  /* the main loop goes on */
+            op_service_until = 0;
             if (d->paired) {
                 op_step = 3;
             } else {
@@ -886,8 +969,12 @@ static void op_next(void) {
     }
     if (op == OP_PAIR || op == OP_CONNECT) {
         if (op_step < 3) op_step = 3;
+        if (op_step == 3 && op_service_until) {
+            if (!service_up && now_ms() < op_service_until) return;  /* the main loop goes on */
+            op_service_until = 0;
+        }
         if (op_step == 3) {
-            if (d->input) {
+            if (d->input || d->audio) {
                 op_step = 4;
             } else {
                 op_connects++;
@@ -896,7 +983,7 @@ static void op_next(void) {
             }
         }
         if (op_step == 4) {
-            if (d->input) {
+            if (d->input || d->audio) {
                 op_finish("ok", "");
                 return;
             }
@@ -934,7 +1021,7 @@ static void op_next(void) {
 static void op_input_ready(void) {
     if ((op != OP_PAIR && op != OP_CONNECT) || op_step != 4 || op_call || op_retry_ms || op_dev < 0) return;
     struct dev *d = &devs[op_dev];
-    if (d->input) {
+    if (d->input || d->audio) {
         op_finish("ok", "");
     } else if (!d->connected && op_connects < 2 && now_ms() - op_step4_ms >= 1000 && now_ms() + 5000 < op_deadline_ms) {
         logf_("%s step=4 link_dropped", op_names[op]);
@@ -943,7 +1030,7 @@ static void op_input_ready(void) {
         op_input_deadline_ms = 0;
         op_next();
     } else if (op_input_deadline_ms && now_ms() >= op_input_deadline_ms) {
-        op_finish("failed", "no_input");
+        op_finish("failed", is_audio(d) ? "no_audio" : "no_input");
     }
 }
 
@@ -975,6 +1062,10 @@ static void op_start(int which, const char *id) {
     }
     if (which == OP_PAIR) pairing_dev = op_dev;
     logf_("%s start id=%s kind=%s bearer=%s", op_names[which], op_id, kind_of(&devs[op_dev]), bearer_of(&devs[op_dev]));
+    if ((which == OP_PAIR || which == OP_CONNECT) && is_audio(&devs[op_dev]) && !service_up) {
+        run_self_arg("__audio", "pair");
+        op_service_until = now_ms() + SERVICE_WAIT_MS;
+    }
     write_status_files();
     dirty_summary = 1;
     op_next();
@@ -1031,7 +1122,11 @@ static DBusHandlerResult signal_filter(DBusConnection *c, DBusMessage *m, void *
     if (dbus_message_is_signal(m, "org.freedesktop.DBus", "NameOwnerChanged")) {
         const char *name, *old, *new_;
         if (dbus_message_get_args(m, NULL, DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING, &old, DBUS_TYPE_STRING, &new_,
-                                  DBUS_TYPE_INVALID) && !strcmp(name, BLUEZ)) {
+                                  DBUS_TYPE_INVALID) && !strcmp(name, BLUEALSA)) {
+            service_up = *new_ != 0;
+            logf_("service %s", service_up ? "up" : "gone");
+        } else if (dbus_message_get_args(m, NULL, DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING, &old, DBUS_TYPE_STRING,
+                                         &new_, DBUS_TYPE_INVALID) && !strcmp(name, BLUEZ)) {
             if (*new_) {
                 logf_("bluetoothd up");
                 bluez_appeared();
@@ -1042,7 +1137,7 @@ static DBusHandlerResult signal_filter(DBusConnection *c, DBusMessage *m, void *
                 registered = 0;
                 adapter[0] = 0;
                 adapter_powered = adapter_discovering = 0;
-                for (i = 0; i < ndev; i++) devs[i].present = devs[i].connected = devs[i].input = 0;
+                for (i = 0; i < ndev; i++) devs[i].present = devs[i].connected = devs[i].input = devs[i].audio = 0;
                 dirty_devices = 1;
                 if (op != OP_NONE) op_finish("failed", "bt_off");
                 if (scan_on) {
@@ -1083,6 +1178,39 @@ static DBusHandlerResult signal_filter(DBusConnection *c, DBusMessage *m, void *
         return DBUS_HANDLER_RESULT_HANDLED;
     }
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+}
+
+/* -------------------------------------------------------------- the reconnect after a sleep ---
+ * Once, RECONNECT_GRACE_MS after the adapter's power-up: the paired audio device named by PPBT_RECONNECT_HEX, if its
+ * stream has not come back by itself. A link that is up without the stream gets the grace once more (the device is
+ * setting up its profiles); then Connect, which adds the missing profiles to that link. Never while another
+ * operation runs (it waits for it to end). */
+static void reconnect_tick(long long t) {
+    int i, found = -1;
+    char hx[NAME_MAX_BYTES * 2 + 1];
+    if (!reconnect_at || t < reconnect_at || op != OP_NONE) return;
+    for (i = 0; i < ndev && found < 0; i++) {
+        if (!devs[i].present || !devs[i].paired || !is_audio(&devs[i])) continue;
+        hex(devs[i].have_name ? devs[i].name : "", hx);
+        if (!strcmp(hx, reconnect_hex)) found = i;
+    }
+    if (found < 0) {
+        logf_("reconnect skipped why=not_found");
+    } else if (devs[found].audio) {
+        logf_("reconnect skipped why=back id=d%d", devs[found].id);
+    } else if (devs[found].connected && !reconnect_waited) {
+        reconnect_waited = 1;
+        reconnect_at = t + reconnect_grace_ms;
+        logf_("reconnect wait id=d%d why=link", devs[found].id);
+        return;
+    } else {
+        char id[16];
+        snprintf(id, sizeof id, "d%d", devs[found].id);
+        logf_("reconnect start id=%s", id);
+        op_start(OP_CONNECT, id);
+    }
+    reconnect_at = 0;
+    reconnect_hex[0] = 0;
 }
 
 /* ----------------------------------------------------------------------- commands --- */
@@ -1164,6 +1292,15 @@ int main(int argc, char **argv) {
         int v = atoi(getenv("PPBT_INPUT_WAIT_MS"));
         if (v >= 100 && v <= 60000) input_wait_ms = v;
     }
+    if (getenv("PPBT_RECONNECT_GRACE_MS")) {
+        int v = atoi(getenv("PPBT_RECONNECT_GRACE_MS"));
+        if (v >= 100 && v <= 60000) reconnect_grace_ms = v;
+    }
+    if (getenv("PPBT_RECONNECT_HEX")) {
+        const char *h = getenv("PPBT_RECONNECT_HEX");
+        size_t k = strspn(h, "0123456789abcdef");
+        if (k && !h[k] && k < sizeof reconnect_hex) snprintf(reconnect_hex, sizeof reconnect_hex, "%s", h);
+    }
 
     snprintf(path, sizeof path, "%s/agent.fifo", dir);
     unlink(path);
@@ -1188,9 +1325,12 @@ int main(int argc, char **argv) {
                             "member='PropertiesChanged'", NULL);
     dbus_bus_add_match(bus, "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'",
                        NULL);
+    dbus_bus_add_match(bus, "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluealsa'",
+                       NULL);
     snprintf(path, sizeof path, "%d\n", (int)getpid());
     put_file("agent.pid", path);
     logf_("start pid=%d", (int)getpid());
+    service_up = dbus_bus_name_has_owner(bus, BLUEALSA, NULL);
     if (dbus_bus_name_has_owner(bus, BLUEZ, NULL)) bluez_appeared();
     write_status_files();
 
@@ -1214,6 +1354,10 @@ int main(int argc, char **argv) {
         t = now_ms();
         if (scan_on && t >= scan_end_ms) scan_stop("window");
         input_tick(t);
+        op_input_ready();  /* a stream's signal can end step 4 too */
+        if (op != OP_NONE && op_service_until && !op_call && !op_retry_ms && (service_up || t >= op_service_until))
+            op_next();
+        reconnect_tick(t);
         if (op != OP_NONE) {
             if (op_retry_ms && t >= op_retry_ms) {
                 op_retry_ms = 0;

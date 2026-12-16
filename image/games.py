@@ -532,7 +532,7 @@ def load_module_tree(kernel_dir: str, build: str, item: dict, kernels: dict, gpu
         for rel in bt_audio:
             closure |= module_closure(rel, deps, item["archive"])
         if closure != set(bt_audio):
-            raise BuildError(f"modules: the Bluetooth audio test's modules need {sorted(closure)} by {MODULES_DEP}, "
+            raise BuildError(f"modules: Bluetooth audio's modules need {sorted(closure)} by {MODULES_DEP}, "
                              f"{where} bt_audio.modules.{build} pins {sorted(bt_audio)}")
         sets["bt_audio"] = {"load": sorted(os.path.basename(r)[:-3] for r in bt_audio), "files": sorted(closure)}
         staged |= closure
@@ -567,8 +567,8 @@ def load_module_trees(kernel_dir: str, kernels: dict, games: dict, pins: dict, g
     ports: None, or {build: {path: sha256}} (manifest ports.modules); a kernel whose build has no Ports pins, when
     Ports are on, is refused. netapps: None, or {build: {path: sha256}} (the pins' netapps.modules); a kernel whose
     build has none gets no TUN driver, and Tailscale says why it cannot start under it (ppts: no_tun). bt_audio: None,
-    or {build: {path: sha256}} (the pins' bt_audio.modules, only for the Bluetooth audio test's image); a kernel whose
-    build has none gets no loopback card."""
+    or {build: {path: sha256}} (the pins' bt_audio.modules: Bluetooth audio's loopback card); a kernel whose build has
+    none gets no loopback card."""
     chosen = module_builds_for(kernels, games, pins, where)
     trees = {}
     for build in sorted(set(chosen.values())):

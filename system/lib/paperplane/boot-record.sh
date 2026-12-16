@@ -177,11 +177,11 @@ bt_stop() {
     grep 'src=shutdown' "$RUN_DIR/bt.log" 2>/dev/null || printf '(no shutdown line in bt.log)\n'
 }
 # Test boots with Bluetooth: ppbt's own lines of bt.log, the last 40 (its on, off, sleep, wake and power-off, with the
-# why of a STUCK), by their first word. Never the agent's lines ("agent ..."), which name controllers. No line of
+# why of a STUCK, and its audio steps), by their first word. Never the agent's lines ("agent ..."), which name controllers. No line of
 # ppbt's holds a name or an address (test_ppbt); the record is masked as a whole (mask_net).
 bt_lines() {
     [ -e "$RUN_DIR/bt.log" ] || { printf '(absent: Bluetooth was not used this boot)\n'; return 0; }
-    grep -E '^[0-9]+ (on|off|suspend|resume|host_bind|host_unbind|radio|restore|save|choice|lock|job) ' "$RUN_DIR/bt.log" \
+    grep -E '^[0-9]+ (on|off|suspend|resume|host_bind|host_unbind|radio|restore|save|choice|lock|job|audio) ' "$RUN_DIR/bt.log" \
         | tail -n 40
 }
 time_log() { WIFI_ABSENT='no time sync this boot'; wifi_file "$RUN_DIR/time.log" 16384; }
@@ -666,6 +666,8 @@ compose_txt() {
     if [ -r "$PAPERPLANE_ROOT/etc/ppbt/device.conf" ]; then
         section 'bluetooth stop at power-off' bt_stop
         full_record && section 'bluetooth log (on, off, sleep, wake, power-off), last 40 lines' bt_lines
+        full_record && [ -e "$RUN_DIR/bt-audio.log" ] && section 'bluetooth audio relay log, last 32 KiB' \
+            tail -c 32768 "$RUN_DIR/bt-audio.log"
     fi
     section 'time sync log (uptime ms, event), last 16 KiB' time_log
     section 'time sync errors, last 4 KiB' time_errors
