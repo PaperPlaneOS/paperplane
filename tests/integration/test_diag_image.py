@@ -454,12 +454,12 @@ class ReleaseFacts(ImageCase):
                 fh.seek(LAYOUT.p2_start * SECTOR)
                 fs = common.Ext4(fh.read(LAYOUT.p2_fs_sectors * SECTOR))
             tree = fs.walk()
-            self.assertIn("VERSION=0000.00.3\nSEQUENCE=3\n", fs.read(tree["/etc/paperplane-release"]).decode())
+            self.assertIn("VERSION=0.0.3\nSEQUENCE=3\n", fs.read(tree["/etc/paperplane-release"]).decode())
             keys = sys.modules["image.release"].load_keys()["keys"]
             self.assertEqual(fs.read(tree["/etc/paperplane-update-keys"]).decode(),
                              "".join(f"{k['public']} {k['name']}\n" for role in ("release", "development")
                                      for k in keys if k["role"] == role))
-            self.assertEqual((twin["release"]["version"], twin["release"]["development"]), ("0000.00.3", True))
+            self.assertEqual((twin["release"]["version"], twin["release"]["development"]), ("0.0.3", True))
             self.assertNotEqual(twin["build_id"], self.manifest["build_id"])
             with self.assertRaisesRegex(builder.BuildError, "--dev-version goes with a test image"):
                 builder.build(os.path.join(tmp, "dist2"), os.path.join(tmp, "build2"), dev_version=2)

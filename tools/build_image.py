@@ -7,7 +7,7 @@ Run with: python3 -I tools/build_image.py --device NAME [--frontend DIR] [--test
 NAME is a folder of devices/. Its device.json names the chip, whose chip.json names the boot module (image/boot/), and
 the device's own pins (a file of manifest/; a device without them is refused). Every input comes from the device's
 data, pins and default.json, never from the command line. A plain image takes manifest/release.json's version and
-update URL; a test image the development version 0000.00.N (--dev-version N, default 1) and release.json's update URL
+update URL; a test image the development version 0.0.N (--dev-version N, default 1) and release.json's update URL
 or --update-url's (image/release.py). tools/make_image.sh runs it. Exit codes: 0 built, 2 refused (and argument
 errors).
 
@@ -174,7 +174,7 @@ def main(argv=None) -> int:
                         help="a frontend folder; without one, the text menu")
     parser.add_argument("--test", default=None, metavar="KIT", help="a test kit folder (tests/kits/<name>)")
     parser.add_argument("--dev-version", default=None, type=int, metavar="N",
-                        help="a test image's development version 0000.00.N (1-999; default 1)")
+                        help="a test image's development version 0.0.N (1-999; default 1)")
     parser.add_argument("--update-url", default=None, metavar="URL",
                         help="a test image's update base URL, http(s)://host[:port][/path] (default: "
                              "manifest/release.json's)")

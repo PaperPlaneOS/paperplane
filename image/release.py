@@ -2,11 +2,12 @@
 update keys the system trusts (/etc/paperplane-update-keys). ppupdate (packages/ppupdate) reads all three; the update
 file tool (tools/make_update.py) reads the release file from the image's system.
 
-Version: manifest/release.json {"format": 1, "version": "YYYY.MM.N", "update_url": URL} (N 1-999) for a plain image;
-a test image (built with a test kit) takes the development version 0000.00.N, N from the builder's dev_version
-(default 1). The
-sequence, the number ppupdate compares, is YYYY*100000 + MM*1000 + N, so every release sorts above every development
-build. A plain image with a development version and a test image with a release version are refused.
+Version: MAJOR.MINOR.PATCH, each 0-999 without leading zeros (at most 11 characters). A plain image takes
+manifest/release.json's {"format": 1, "version": "MAJOR.MINOR.PATCH", "update_url": URL}, a release version (not
+0.0.N); a test image (built with a test kit) takes the development version 0.0.N, N 1-999 from the builder's
+dev_version (default 1). The sequence, the number ppupdate compares, is MAJOR*1000000 + MINOR*1000 + PATCH, so every
+release (1000 and up) sorts above every development build (1-999). A plain image with a development version and a test
+image with a release version are refused.
 
 Update URL: the base ppupdate fetches the signed index and update files from (UPDATE_URL in the release file):
 release.json's update_url, which must be https://. A test image may name another with the builder's update_url (http://
@@ -41,8 +42,11 @@ CARD_FILE = "card.txt"
 # loader capability a system of this layout needs (ppslot: the loader starts the slot the record names).
 LAYOUT_NUMBER = 1
 LOADER_CAPS = ("ppslot",)
-VERSION = re.compile(r"(\d{4})\.(\d{2})\.([1-9]\d{0,2})")
+# MAJOR.MINOR.PATCH: each part 0-999 without a leading zero.
+VERSION = re.compile(r"(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})")
 DEV_VERSION_MAX = 999
+# The first release sequence (0.1.0): every development version 0.0.N sorts below it.
+RELEASE_SEQUENCE_MIN = 1000
 KEY_ROLES = ("release", "development")
 KEY_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -57,19 +61,21 @@ CHIP_PINS = re.compile(r"chips/([a-z0-9][a-z0-9-]*)/chip\.json")
 
 
 def version_sequence(version: str) -> int:
-    """YYYY.MM.N -> YYYY*100000 + MM*1000 + N. Year 0000 with month 00 is a development version; any other year
-    takes a month 01-12."""
+    """MAJOR.MINOR.PATCH -> MAJOR*1000000 + MINOR*1000 + PATCH. 0.0.N (N 1-999) is a development version; 0.0.0 is
+    no version."""
     m = VERSION.fullmatch(version) if isinstance(version, str) else None
     if not m:
-        raise BuildError(f"version {version!r} is not YYYY.MM.N (N 1-{DEV_VERSION_MAX})")
-    year, month, n = (int(g) for g in m.groups())
-    if (year == 0 and month != 0) or (year != 0 and not 1 <= month <= 12):
-        raise BuildError(f"version {version!r}: month {month:02d} is not valid for year {year:04d}")
-    return year * 100000 + month * 1000 + n
+        raise BuildError(f"version {version!r} is not MAJOR.MINOR.PATCH (each 0-999, no leading zeros)")
+    major, minor, patch = (int(g) for g in m.groups())
+    sequence = major * 1000000 + minor * 1000 + patch
+    if not sequence:
+        raise BuildError(f"version {version!r}: a development version is 0.0.N with N 1-{DEV_VERSION_MAX}")
+    return sequence
 
 
 def is_development(version: str) -> bool:
-    return version.startswith("0000.")
+    """0.0.N, for a version version_sequence takes."""
+    return version_sequence(version) < RELEASE_SEQUENCE_MIN
 
 
 def _read_json(rel: str, root: str = None):
@@ -107,7 +113,7 @@ def _release_record(root: str = None):
 
 def load_version(test_image: bool, dev_version=None, root: str = None) -> dict:
     """The image's version: manifest/release.json's (under root, default this repository) for a plain image,
-    0000.00.<dev_version> (default 1) for a test image. dev_version is refused on a plain image. Returns {"version",
+    0.0.<dev_version> (default 1) for a test image. dev_version is refused on a plain image. Returns {"version",
     "sequence", "development", "from", "release_json_sha256"}."""
     record, sha, where = _release_record(root)
     release = record["version"]
@@ -123,7 +129,7 @@ def load_version(test_image: bool, dev_version=None, root: str = None) -> dict:
     n = 1 if dev_version is None else dev_version
     if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= DEV_VERSION_MAX:
         raise BuildError(f"--dev-version {n!r}: a whole number 1-{DEV_VERSION_MAX}")
-    version = f"0000.00.{n}"
+    version = f"0.0.{n}"
     if not is_development(version):
         raise BuildError(f"a test image takes a development version, not {version}")
     return {"version": version, "sequence": version_sequence(version), "development": True,

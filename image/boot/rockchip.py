@@ -1381,7 +1381,7 @@ def build(out_dir: str, work_dir: str, frontend_dir: str = None, boot_extra_dir:
     kernel_dir: the kernel folder (default the pins' kernel.default_dir); libs_dir, mesa_dir: the library set and
     Mesa's install tree when not at the pins' default_dir (a frontend image only). kit_dir: a test kit
     (testkit.load_kit), in place of testlog and boot_extra_dir. dev_version: a test kit image's development version
-    0000.00.<dev_version> (release.load_version; default 1); update_url: its update base URL
+    0.0.<dev_version> (release.load_version; default 1); update_url: its update base URL
     (release.load_update_url; default release.json's). built_from: the commits the build came from
     (tools/build_image.py), recorded in the manifest only."""
     # One sequence for every device (image/pipeline.py) with this module's steps (above) and its LAYOUT.

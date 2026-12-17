@@ -60,7 +60,7 @@ DISK_SECTORS = P3 + P3_N
 SYSTEM_BYTES = 3 * MiB  # three 1 MiB writes
 CMDLINE = "console=ttyS0 root=/dev/mmcblk0p2 rootwait init=/init\n"
 DEVICE, CHIP = "rg-sp", "h700"
-RUNNING = "2026.12.1"
+RUNNING = "1.0.1"
 HOOK_WORD = b"PPUPDATE_TEST_CUT"
 FREE_HOOK_WORD = b"PPUPDATE_TEST_FREE"
 CARD = "LAYOUT=1\nLOADER=m3h\nLOADER_CAPS=ppslot\n"
@@ -149,7 +149,7 @@ def fake_system(seed: int = 1, label: bytes = b"SYSTEM-A", size: int = SYSTEM_BY
     return bytes(data)
 
 
-def update_file(seed: bytes, system: bytes, *, version="2026.12.2", sequence=None, devices=DEVICE, chip=CHIP,
+def update_file(seed: bytes, system: bytes, *, version="1.0.2", sequence=None, devices=DEVICE, chip=CHIP,
                 layout="1", loader="ppslot", system_bytes=None, build_id="pp-test", signed=True,
                 payload=None, pub=None) -> bytes:
     payload = make_update.compress(system) if payload is None else payload
@@ -389,9 +389,9 @@ class Installer(Card):
     # ---- install
 
     def test_good_install(self):
-        path = self.put(f"paperplane-{DEVICE}-2026.12.2.update", self.good)
+        path = self.put(f"paperplane-{DEVICE}-1.0.2.update", self.good)
         before = self.snapshot()
-        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
+        self.assertEqual(self.check(), f"found 1.0.2 {path}\n")
         p = self.install(path)
         self.assertEqual(p.returncode, 0, p.stderr)
         lines = p.stdout.splitlines()
@@ -453,7 +453,18 @@ class Installer(Card):
         self.assert_refused(self.good[:-1], "invalid")
 
     def test_sequence_not_the_versions(self):
-        self.assert_refused(update_file(self.seed, self.system, sequence=202612003), "invalid")
+        self.assert_refused(update_file(self.seed, self.system, sequence=1000003), "invalid")
+
+    def test_version_not_major_minor_patch(self):
+        # signed headers whose version is not MAJOR.MINOR.PATCH (each 0-999, no leading zero), with the sequence the
+        # parts would give
+        for version, sequence in (("0.0.0", 0), ("01.0.2", 1000002), ("1.00.2", 1000002), ("1.0.02", 1000002),
+                                  ("1000.0.0", 1000000000), ("1.1000.0", 2000000), ("1.0.1000", 1001000),
+                                  ("1.0", 1000000), ("1.0.2.0", 1000002), ("1..2", 1000002), ("1.0.2-rc1", 1000002),
+                                  ("v1.0.2", 1000002), (".1.0", 1000), ("1.0.", 1000000), ("2026.12.2", 202612002)):
+            with self.subTest(version=version):
+                self.assert_refused(update_file(self.seed, self.system, version=version, sequence=sequence),
+                                    "invalid")
 
     def test_corrupted_payload(self):
         data = bytearray(self.good)
@@ -461,7 +472,7 @@ class Installer(Card):
         path = self.put("a.update", bytes(data))
         rec = self.record()
         before = self.snapshot()
-        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")  # check reads the header only
+        self.assertEqual(self.check(), f"found 1.0.2 {path}\n")  # check reads the header only
         p = self.install(path)
         self.assertEqual(p.stdout.splitlines()[-1], "error invalid", p.stderr)
         self.assertEqual(p.returncode, 2)
@@ -512,7 +523,7 @@ class Installer(Card):
 
     def test_one_of_several_devices(self):
         path = self.put("a.update", update_file(self.seed, self.system, devices="rg34xx,rg-sp"))
-        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
+        self.assertEqual(self.check(), f"found 1.0.2 {path}\n")
 
     def test_wrong_chip(self):
         self.assert_refused(update_file(self.seed, self.system, chip="rk3326"), "device")
@@ -530,21 +541,21 @@ class Installer(Card):
         self.assert_refused(self.good, "reflash")
         self.card_txt("LAYOUT=1\r\nLOADER=m3h\r\nLOADER_CAPS=ppslot\r\n")  # edited on Windows: still read
         path = os.path.join(self.root, "mnt/games/Update", f"paperplane-{DEVICE}-x.update")
-        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
+        self.assertEqual(self.check(), f"found 1.0.2 {path}\n")
 
     def test_boot_mounted_or_not(self):
         # card.txt is read from the card's FAT32 either way: BOOT is never mounted
         path = self.put("a.update", self.good)
-        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
+        self.assertEqual(self.check(), f"found 1.0.2 {path}\n")
         self.write("proc/mounts", "/dev/mmcblk0p2 / ext4 ro 0 0\n")
-        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
+        self.assertEqual(self.check(), f"found 1.0.2 {path}\n")
         self.assertEqual(self.install(path).stdout.splitlines()[-1], "ready")
 
     def test_card_txt_across_clusters(self):
         # a root directory over several clusters, card.txt last, its text over three clusters
         self.card_txt("# " + "x" * 1200 + "\n" + CARD, fillers=40)
         path = self.put("a.update", self.good)
-        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
+        self.assertEqual(self.check(), f"found 1.0.2 {path}\n")
 
     def test_card_txt_deleted(self):
         self.poke(self.card_entry(), b"\xe5")
@@ -559,7 +570,7 @@ class Installer(Card):
         entry = self.card_entry()
         self.poke(entry, b"card    txt")
         path = self.put("a.update", self.good)
-        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
+        self.assertEqual(self.check(), f"found 1.0.2 {path}\n")
 
     def test_boot_sector_corrupt(self):
         for name, offset, data in (("signature", 510, b"\0\0"), ("sector size", 11, b"\0\4"),
@@ -594,15 +605,15 @@ class Installer(Card):
         self.assert_refused(self.good, "reflash")
 
     def test_older_and_same_version(self):
-        for version in ("2026.12.1", "2026.11.9", "0000.00.5"):
+        for version in ("1.0.1", "0.9.9", "0.0.5"):
             with self.subTest(version=version):
                 self.assert_refused(update_file(self.seed, self.system, version=version), "none",
                                     check_word="current")
 
     def test_dev_build_takes_a_newer_dev_file(self):
-        self.release("0000.00.1")
-        path = self.put("a.update", update_file(self.seed, self.system, version="0000.00.2"))
-        self.assertEqual(self.check(), f"found 0000.00.2 {path}\n")
+        self.release("0.0.1")
+        path = self.put("a.update", update_file(self.seed, self.system, version="0.0.2"))
+        self.assertEqual(self.check(), f"found 0.0.2 {path}\n")
         self.assertEqual(self.install(path).stdout.splitlines()[-1], "ready")
 
     def test_trial_pending(self):
@@ -666,28 +677,28 @@ class Installer(Card):
     def test_check_default_games_dir(self):
         path = self.put("a.update", self.good)
         p = self.run_tool("check")
-        self.assertEqual((p.stdout, p.returncode), (f"found 2026.12.2 {path}\n", 0))
+        self.assertEqual((p.stdout, p.returncode), (f"found 1.0.2 {path}\n", 0))
 
     def test_dot_files_ignored(self):
-        self.put("._paperplane-rg-sp-2026.12.2.update", b"\0\5\x16\7" + bytes(4000))
-        self.put(".paperplane-rg-sp-2026.12.3.update", update_file(self.seed, self.system, version="2026.12.3"))
+        self.put("._paperplane-rg-sp-1.0.2.update", b"\0\5\x16\7" + bytes(4000))
+        self.put(".paperplane-rg-sp-1.0.3.update", update_file(self.seed, self.system, version="1.0.3"))
         self.assertEqual(self.check(), "none\n")
-        path = self.put("paperplane-rg-sp-2026.12.2.update", self.good)
-        self.assertEqual(self.check(), f"found 2026.12.2 {path}\n")
+        path = self.put("paperplane-rg-sp-1.0.2.update", self.good)
+        self.assertEqual(self.check(), f"found 1.0.2 {path}\n")
 
     def test_newest_of_several_chosen(self):
         self.put("b.update", self.good)
-        newest = self.put("a.update", update_file(self.seed, self.system, version="2027.01.1"))
-        self.put("c.update", update_file(self.seed, self.system, version="2026.12.5"))
-        self.put("d.update", update_file(self.seed, self.system, version="2027.02.1", devices="rg34xx"))
+        newest = self.put("a.update", update_file(self.seed, self.system, version="1.1.1"))
+        self.put("c.update", update_file(self.seed, self.system, version="1.0.5"))
+        self.put("d.update", update_file(self.seed, self.system, version="1.2.1", devices="rg34xx"))
         self.put("e.update", b"PPUPDATE 1\nformat=1\n")
-        self.put("f.UPDATE", update_file(self.seed, self.system, version="2026.12.9"))
-        self.assertEqual(self.check(), f"found 2027.01.1 {newest}\n")
+        self.put("f.UPDATE", update_file(self.seed, self.system, version="1.0.9"))
+        self.assertEqual(self.check(), f"found 1.1.1 {newest}\n")
 
     def test_check_order_of_results(self):
         # found > invalid > reflash > device > current > none
         steps = (
-            ("a.update", update_file(self.seed, self.system, version="2026.12.1"), "current"),  # the running version
+            ("a.update", update_file(self.seed, self.system, version="1.0.1"), "current"),  # the running version
             ("b.update", update_file(self.seed, self.system, devices="rg34xx"), "device"),
             ("c.update", update_file(self.seed, self.system, layout="2"), "reflash"),
             ("d.update", b"garbage", "invalid"),
@@ -704,15 +715,15 @@ class Installer(Card):
     # ---- done
 
     def test_done_removes_only_the_installed_version(self):
-        installed = self.put("paperplane-rg-sp-2026.12.2.update", self.good)
-        self.release("2026.12.2")
+        installed = self.put("paperplane-rg-sp-1.0.2.update", self.good)
+        self.release("1.0.2")
         keep = {
-            "older.update": update_file(self.seed, self.system, version="2026.12.1"),
-            "newer.update": update_file(self.seed, self.system, version="2026.12.3"),
+            "older.update": update_file(self.seed, self.system, version="1.0.1"),
+            "newer.update": update_file(self.seed, self.system, version="1.0.3"),
             "other-device.update": update_file(self.seed, self.system, devices="rg34xx"),
             "untrusted.update": update_file(self.other_seed, self.system),
             "broken.update": self.good[:200],
-            "._paperplane-rg-sp-2026.12.2.update": self.good,
+            "._paperplane-rg-sp-1.0.2.update": self.good,
             "copy.update.txt": self.good,
         }
         for name, data in keep.items():

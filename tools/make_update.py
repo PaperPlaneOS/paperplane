@@ -38,8 +38,8 @@ release record (version, sequence, device, chip; image/release.py writes both); 
 checked against the system's /etc/paperplane-build-id. The system must hold its own boot entry,
 /boot/extlinux/extlinux.conf (an image whose boot files are on BOOT, a boot-sequence test image, is refused).
 
-A key's role comes from manifest/update-keys.json: a release version (YYYY.MM.N) is signed only with a release key,
-a development version (0000.00.N) only with a development key; a key not listed there is refused. The same rule holds
+A key's role comes from manifest/update-keys.json: a release version (MAJOR.MINOR.PATCH, not 0.0.N) is signed only
+with a release key, a development version (0.0.N) only with a development key; a key not listed there is refused. The same rule holds
 for an index and for each update file it lists. The same image,
 key and image give the same bytes (zstd and Ed25519 are deterministic).
 
@@ -66,7 +66,9 @@ HEADER_KEYS = ("format", "version", "sequence", "devices", "chip", "layout", "lo
 VALUE = re.compile(r"[!-~]{1,200}")
 NAME_LIST = re.compile(r"[a-z0-9_-]+(,[a-z0-9_-]+)*")
 NAME = re.compile(r"[a-z0-9_-]+")
-VERSION = re.compile(r"(\d{4})\.(\d{2})\.([1-9]\d{0,2})")
+# MAJOR.MINOR.PATCH, each 0-999 without a leading zero (image/release.py VERSION).
+VERSION = re.compile(r"(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})")
+RELEASE_SEQUENCE_MIN = 1000
 HEX64 = re.compile(r"[0-9a-f]{64}")
 # The zstd setting: level and window log (None: the level's own window, with no long-distance matching; a window log
 # turns long-distance matching on). ppupdate's decoder takes a window of at most 2**DEVICE_WINDOW_LOG_MAX bytes
@@ -99,19 +101,20 @@ class UpdateError(Exception):
 # ------------------------------------------------------------------ versions ---
 
 def version_sequence(version: str) -> int:
-    """YYYY.MM.N (N 1-999) -> YYYY*100000 + MM*1000 + N. Year 0000 is a development build (month 00), any other
-    year a release (month 01-12)."""
+    """MAJOR.MINOR.PATCH -> MAJOR*1000000 + MINOR*1000 + PATCH. 0.0.N (N 1-999) is a development version, any other
+    a release; 0.0.0 is no version."""
     m = VERSION.fullmatch(version or "")
     if not m:
-        raise UpdateError(f"version {version!r} is not YYYY.MM.N")
-    y, mo, n = (int(g) for g in m.groups())
-    if (y == 0 and mo != 0) or (y != 0 and not 1 <= mo <= 12):
-        raise UpdateError(f"version {version!r}: month {mo:02d} not valid for year {y:04d}")
-    return y * 100000 + mo * 1000 + n
+        raise UpdateError(f"version {version!r} is not MAJOR.MINOR.PATCH")
+    major, minor, patch = (int(g) for g in m.groups())
+    sequence = major * 1000000 + minor * 1000 + patch
+    if not sequence:
+        raise UpdateError(f"version {version!r} is not a version (a development version is 0.0.N, N 1-999)")
+    return sequence
 
 
 def is_development(version: str) -> bool:
-    return version.startswith("0000.")
+    return version_sequence(version) < RELEASE_SEQUENCE_MIN
 
 
 # ------------------------------------------------------------------- Ed25519 ---

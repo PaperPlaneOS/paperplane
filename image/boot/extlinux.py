@@ -1725,7 +1725,7 @@ def build(out_dir: str, work_dir: str, kernel_dir: str, frontend_dir: str = None
     ports_libs_dir, ports_build_dir, ports_extra_dir: the Ports trees (default: the manifest's ports.*.default_dir),
     used when the frontend asks for Ports. kit_dir: a test kit (image/testkit.py load_kit): a test image on the
     device's default loader and pair, with the kit's entries, sequence and README. dev_version: a test image's
-    development version 0000.00.<dev_version> (release.load_version; default 1). update_url: a test image's update
+    development version 0.0.<dev_version> (release.load_version; default 1). update_url: a test image's update
     base URL (release.load_update_url; default release.json's). built_from: the commits the build came from
     (tools/build_image.py), recorded in the manifest only."""
     if with_games is None:

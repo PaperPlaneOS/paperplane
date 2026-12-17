@@ -134,12 +134,14 @@ class Signatures(unittest.TestCase):
 
 class Versions(unittest.TestCase):
     def test_sequences(self):
-        self.assertEqual(mu.version_sequence("2026.12.1"), 202612001)
-        self.assertEqual(mu.version_sequence("2027.01.999"), 202701999)
-        self.assertEqual(mu.version_sequence("0000.00.7"), 7)
-        self.assertLess(mu.version_sequence("0000.00.999"), mu.version_sequence("2026.01.1"))
-        for bad in ("2026.13.1", "2026.00.1", "0000.01.1", "2026.12.0", "2026.12.01", "2026.12.1000", "26.12.1",
-                    "2026.12", "2026-12-1", ""):
+        self.assertEqual(mu.version_sequence("1.0.1"), 1000001)
+        self.assertEqual(mu.version_sequence("999.999.999"), 999999999)
+        self.assertEqual(mu.version_sequence("0.0.7"), 7)
+        self.assertLess(mu.version_sequence("0.0.999"), mu.version_sequence("0.1.0"))
+        self.assertTrue(mu.is_development("0.0.999"))
+        self.assertFalse(mu.is_development("0.1.0"))
+        for bad in ("0.0.0", "1.0", "1.0.0.0", "1000.0.0", "1.1000.0", "1.0.1000", "01.0.0", "1.00.0", "1.0.01",
+                    "1.0.0-rc1", "v1.0.0", "1.0.\u0661", "2026.12.1", "1-0-1", ""):
             with self.assertRaises(mu.UpdateError, msg=bad):
                 mu.version_sequence(bad)
 
@@ -195,7 +197,7 @@ class Build(unittest.TestCase):
             fh.write(seed.hex() + "\n")
         return path
 
-    def image(self, version="0000.00.3", release=True, label="SYSTEM-A", build_id="pp-0123abcd", name="img",
+    def image(self, version="0.0.3", release=True, label="SYSTEM-A", build_id="pp-0123abcd", name="img",
               system_build_id=None, record=None, boot=True) -> tuple:
         """(image, manifest): an MBR with SYSTEM-A at P2_START and its ext4 made from a staged root, with the system's
         boot entry unless boot is False. The manifest's release record is the release file's facts, or record (None:
@@ -259,7 +261,7 @@ class Build(unittest.TestCase):
         p = self.build(img, manifest, self.dev_key)
         self.assertEqual(p.returncode, 0, p.stderr)
         path = p.stdout.strip()
-        self.assertEqual(path, os.path.join(self.out, "paperplane-rg-sp-0000.00.3.update"))
+        self.assertEqual(path, os.path.join(self.out, "paperplane-rg-sp-0.0.3.update"))
         with open(path, "rb") as fh:
             data = fh.read()
         head_end = data.index(b"\n\n") + 2
@@ -269,7 +271,7 @@ class Build(unittest.TestCase):
         f = dict(x.split("=", 1) for x in lines[1:14])
         payload = data[head_end:]
         self.assertEqual(f, {
-            "format": "1", "version": "0000.00.3", "sequence": "3", "devices": "rg-sp", "chip": "h700",
+            "format": "1", "version": "0.0.3", "sequence": "3", "devices": "rg-sp", "chip": "h700",
             "layout": "1", "loader": "ppslot", "compression": "zstd", "payload_bytes": str(len(payload)),
             "payload_sha256": hashlib.sha256(payload).hexdigest(), "system_bytes": str(P2_FS_SECTORS * SECTOR),
             "system_sha256": hashlib.sha256(self.system).hexdigest(), "build_id": "pp-0123abcd"})
@@ -285,7 +287,7 @@ class Build(unittest.TestCase):
         self.assertEqual(zstd.decompress(payload), self.system)
         p = self.verify(path)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("ok version=0000.00.3 sequence=3 devices=rg-sp chip=h700 key=test-development", p.stdout)
+        self.assertIn("ok version=0.0.3 sequence=3 devices=rg-sp chip=h700 key=test-development", p.stdout)
         self.assertEqual(self.verify(path, self.keys_json).returncode, 0)
 
     def test_same_bytes_twice(self):
@@ -297,7 +299,7 @@ class Build(unittest.TestCase):
         p = self.build(img, manifest, self.dev_key)
         with open(p.stdout.strip(), "rb") as fh:
             self.assertEqual(fh.read(), first)
-        self.assertEqual(sorted(os.listdir(self.out)), ["paperplane-rg-sp-0000.00.3.update"])
+        self.assertEqual(sorted(os.listdir(self.out)), ["paperplane-rg-sp-0.0.3.update"])
 
     def test_out_folder_missing(self):
         img, manifest = self.image()
@@ -307,18 +309,18 @@ class Build(unittest.TestCase):
         self.assertEqual(os.listdir(self.out), [])
 
     def test_release_build(self):
-        img, manifest = self.image(version="2026.12.1")
+        img, manifest = self.image(version="1.0.1")
         p = self.build(img, manifest, self.rel_key)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertTrue(p.stdout.strip().endswith("paperplane-rg-sp-2026.12.1.update"))
-        self.assertIn("sequence=202612001", self.verify(p.stdout.strip()).stdout)
+        self.assertTrue(p.stdout.strip().endswith("paperplane-rg-sp-1.0.1.update"))
+        self.assertIn("sequence=1000001", self.verify(p.stdout.strip()).stdout)
 
     def test_roles_refused(self):
-        img, manifest = self.image(version="2026.12.1", name="rel")
+        img, manifest = self.image(version="1.0.1", name="rel")
         p = self.build(img, manifest, self.dev_key)
         self.assertEqual(p.returncode, 1)
         self.assertIn("signed only with a release key", p.stderr)
-        img, manifest = self.image(version="0000.00.2", name="dev")
+        img, manifest = self.image(version="0.0.2", name="dev")
         p = self.build(img, manifest, self.rel_key)
         self.assertEqual(p.returncode, 1)
         self.assertIn("signed only with a development key", p.stderr)
@@ -355,7 +357,7 @@ class Build(unittest.TestCase):
         self.assertIn("has no /etc/paperplane-release", p.stderr)
         # The version comes from the image alone: there is no option for it.
         img, manifest = self.image(name="with")
-        p = self.build(img, manifest, self.dev_key, "--version", "0000.00.4")
+        p = self.build(img, manifest, self.dev_key, "--version", "0.0.4")
         self.assertEqual(p.returncode, 2)
         self.assertEqual(os.listdir(self.out), [])
 
@@ -371,7 +373,7 @@ class Build(unittest.TestCase):
 
     def test_manifest_release_record_must_match(self):
         for n, (record, word) in enumerate(((False, "no release record"),
-                                            ({"version": "0000.00.4", "sequence": 4}, "release version"),
+                                            ({"version": "0.0.4", "sequence": 4}, "release version"),
                                             ({"sequence": 4}, "release sequence"),
                                             ({"device": "rg34xx"}, "release device"),
                                             ({"chip": "rk3326"}, "release chip"))):
@@ -492,8 +494,8 @@ class Index(unittest.TestCase):
                              *files)
 
     def test_index_text_and_verify(self):
-        a = update_file(self.files, self.rel_seed, "2026.12.2", "rg34xx")
-        b = update_file(self.files, self.rel_seed, "2026.12.2", "rg-sp")
+        a = update_file(self.files, self.rel_seed, "1.0.2", "rg34xx")
+        b = update_file(self.files, self.rel_seed, "1.0.2", "rg-sp")
         p = self.index("rel", a, b)
         self.assertEqual(p.returncode, 0, p.stderr)
         path = os.path.join(self.out, "paperplane.index")
@@ -505,9 +507,9 @@ class Index(unittest.TestCase):
         for f in (b, a):  # sorted by device: rg-sp before rg34xx
             with open(f, "rb") as fh:
                 data = fh.read()
-            dev = os.path.basename(f).split("-2026")[0][len("paperplane-"):]
+            dev = os.path.basename(f).split("-1.0.")[0][len("paperplane-"):]
             file_lines.append(f"file={dev} {os.path.basename(f)} {len(data)} {hashlib.sha256(data).hexdigest()}")
-        self.assertEqual(lines[:8], ["PPINDEX 1", "format=1", "version=2026.12.2", "sequence=202612002", "layout=1",
+        self.assertEqual(lines[:8], ["PPINDEX 1", "format=1", "version=1.0.2", "sequence=1000002", "layout=1",
                                      "loader=ppslot"] + file_lines)
         pub, sig = lines[8][4:].split(" ")
         self.assertEqual(pub, mu.public_key(self.rel_seed).hex())
@@ -516,7 +518,7 @@ class Index(unittest.TestCase):
         for keys in (self.device_keys, self.keys_json):
             p = self.run_tool("verify-index", path, "--keys", keys)
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertEqual(p.stdout, "ok version=2026.12.2 sequence=202612002 layout=1 loader=ppslot "
+            self.assertEqual(p.stdout, "ok version=1.0.2 sequence=1000002 layout=1 loader=ppslot "
                                        "key=test-release devices=rg-sp,rg34xx\n")
         os.unlink(path)
         self.assertEqual(self.index("rel", b, a).returncode, 0)
@@ -524,23 +526,23 @@ class Index(unittest.TestCase):
             self.assertEqual(fh.read(), text, "the same files give the same index")
 
     def test_development_index(self):
-        f = update_file(self.files, self.dev_seed, "0000.00.4")
+        f = update_file(self.files, self.dev_seed, "0.0.4")
         self.assertEqual(self.index("dev", f).returncode, 0)
 
     def test_refusals(self):
-        rel = update_file(self.files, self.rel_seed, "2026.12.2")
+        rel = update_file(self.files, self.rel_seed, "1.0.2")
         cases = {
-            "two versions": ("rel", [rel, update_file(self.files, self.rel_seed, "2026.12.3", "rg34xx")],
+            "two versions": ("rel", [rel, update_file(self.files, self.rel_seed, "1.0.3", "rg34xx")],
                              "one version"),
-            "two layouts": ("rel", [rel, update_file(self.files, self.rel_seed, "2026.12.2", "rg34xx", layout="2")],
+            "two layouts": ("rel", [rel, update_file(self.files, self.rel_seed, "1.0.2", "rg34xx", layout="2")],
                             "one version"),
-            "several devices": ("rel", [update_file(self.files, self.rel_seed, "2026.12.2", "rg-sp,rg34xx")],
+            "several devices": ("rel", [update_file(self.files, self.rel_seed, "1.0.2", "rg-sp,rg34xx")],
                                 "several devices"),
-            "misnamed": ("rel", [update_file(self.files, self.rel_seed, "2026.12.2", name="update.update")],
+            "misnamed": ("rel", [update_file(self.files, self.rel_seed, "1.0.2", name="update.update")],
                          "names this file"),
             "release file signed with a development key": (
-                "rel", [update_file(self.files, self.dev_seed, "2026.12.4", "rg40xxh")], "release key"),
-            "file key not listed": ("rel", [update_file(self.files, self.other_seed, "2026.12.2", "rg28xx")],
+                "rel", [update_file(self.files, self.dev_seed, "1.0.4", "rg40xxh")], "release key"),
+            "file key not listed": ("rel", [update_file(self.files, self.other_seed, "1.0.2", "rg28xx")],
                                     "not in"),
             "index key with the wrong role": ("dev", [rel], "release key"),
             "index key not listed": ("other", [rel], "is not in"),
@@ -554,23 +556,23 @@ class Index(unittest.TestCase):
                 self.assertEqual(os.listdir(self.out), [])
 
     def test_index_out_folder_missing(self):
-        f = update_file(self.files, self.dev_seed, "0000.00.4")
+        f = update_file(self.files, self.dev_seed, "0.0.4")
         p = self.run_tool("index", "--key", self.keys["dev"], "--out", os.path.join(self.out, "missing"),
                           "--keys-json", self.keys_json, f)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("no such folder", p.stderr)
 
     def test_two_files_for_one_device(self):
-        a = update_file(self.files, self.rel_seed, "2026.12.2")
+        a = update_file(self.files, self.rel_seed, "1.0.2")
         other = os.path.join(self.tmp, "other")
         os.makedirs(other)
-        b = update_file(other, self.rel_seed, "2026.12.2")
+        b = update_file(other, self.rel_seed, "1.0.2")
         p = self.index("rel", a, b)
         self.assertEqual(p.returncode, 1)
         self.assertIn("a second file for rg-sp", p.stderr)
 
     def test_verify_index_refusals(self):
-        f = update_file(self.files, self.rel_seed, "2026.12.2")
+        f = update_file(self.files, self.rel_seed, "1.0.2")
         self.assertEqual(self.index("rel", f).returncode, 0)
         path = os.path.join(self.out, "paperplane.index")
         with open(path, "rb") as fh:
@@ -580,14 +582,14 @@ class Index(unittest.TestCase):
             return text + f"sig={mu.public_key(seed).hex()} {mu.sign(seed, text).hex()}\n\n".encode()
 
         body = good[:good.index(b"sig=")]
-        extra = f"file=a-dev paperplane-a-dev-2026.12.2.update 5 {'0' * 64}\n".encode()
+        extra = f"file=a-dev paperplane-a-dev-1.0.2.update 5 {'0' * 64}\n".encode()
         cases = {
             "changed": good.replace(b"layout=1", b"layout=2"),
             "after": good + b"x",
             "unsorted": signed(body + extra),
             "untrusted": signed(body, self.other_seed),
             "no file": signed(body[:body.index(b"file=")]),
-            "sequence": signed(body.replace(b"sequence=202612002", b"sequence=202612003")),
+            "sequence": signed(body.replace(b"sequence=1000002", b"sequence=1000003")),
         }
         for name, data in cases.items():
             with self.subTest(name=name):

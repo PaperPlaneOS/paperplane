@@ -47,8 +47,8 @@ import serve_updates  # noqa: E402
 import test_ppupdate as tp  # noqa: E402
 
 CURL = shutil.which("curl") or "/usr/bin/curl"
-RUNNING = "0000.00.1"  # http is accepted only on a development version
-NEWER = "0000.00.2"
+RUNNING = "0.0.1"  # http is accepted only on a development version
+NEWER = "0.0.2"
 NAME = f"paperplane-{tp.DEVICE}-{NEWER}.update"
 
 
@@ -265,7 +265,7 @@ class Online(tp.Card):
         self.assertEqual(self.file_requests(), [])
 
     def test_other_partials_removed(self):
-        other = os.path.join(self.update_dir, f".partial-paperplane-{tp.DEVICE}-0000.00.9.update")
+        other = os.path.join(self.update_dir, f".partial-paperplane-{tp.DEVICE}-0.0.9.update")
         keep = os.path.join(self.update_dir, ".partial-notes.update")
         for path in (other, keep):
             with open(path, "wb") as fh:
@@ -386,7 +386,7 @@ class Online(tp.Card):
         self.assertFalse(os.path.exists(self.final))
 
     def test_http_refused_on_a_release(self):
-        self.release("2026.12.1", url=self.server.url())
+        self.release("1.0.1", url=self.server.url())
         for p in (self.online(), self.download()):
             self.assert_result(p, "error connect", 2)
             self.assertIn("http is refused on a release", p.stderr)
@@ -426,7 +426,7 @@ class Online(tp.Card):
         self.assertEqual(self.file_requests(), [])
 
     def test_current_when_the_running_version_is_newer(self):
-        self.release("0000.00.5", url=self.server.url())
+        self.release("0.0.5", url=self.server.url())
         self.assertEqual(self.online().stdout, "current\n")
 
     def test_usage(self):

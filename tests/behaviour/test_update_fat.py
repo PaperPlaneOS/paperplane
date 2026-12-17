@@ -47,8 +47,8 @@ sys.path.insert(0, ROOT)  # image/
 from image import common  # noqa: E402
 
 TEST_IMAGE = "a10cfw-gamestest:trixie-1"
-RUNNING = "0000.00.1"  # http is accepted only on a development version
-NEWER = "0000.00.2"
+RUNNING = "0.0.1"  # http is accepted only on a development version
+NEWER = "0.0.2"
 NAME = f"paperplane-{tp.DEVICE}-{NEWER}.update"
 
 # The container's stand-in for curl: the URL's last part from /x/srv into -o's file, after what the file holds when

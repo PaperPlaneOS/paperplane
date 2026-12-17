@@ -530,7 +530,7 @@ class KitWithoutSequence(unittest.TestCase):
         # A kit's image: a development version, and the release keys then the development key trusted
         # (image/release.py).
         self.assertEqual((self.manifest["release"]["version"], self.manifest["release"]["development"]),
-                         ("0000.00.1", True))
+                         ("0.0.1", True))
         self.assertEqual(self.manifest["release"]["update_keys"]["trusted"], ["release-1", "development"])
         self.assertIn("extlinux", {x.lower() for x in self.dirs}, "the panel swap file's folder")
         self.assertEqual(self.manifest["entries_file"]["options"],

@@ -10,7 +10,7 @@ GET and HEAD, no listing, no subfolders, no hidden files, nothing outside DIR. O
 each response, so a download can be cut midway (Wi-Fi off) and resumed. One log line per request on stderr.
 
 On start it prints the URL(s) to give a test image (the builder's --update-url): the bind address, or with 0.0.0.0
-this Mac's addresses on en0 and en1 when it has them. Plain HTTP: only a development version (0000.*) accepts it.
+this Mac's addresses on en0 and en1 when it has them. Plain HTTP: only a development version (0.0.N) accepts it.
 Standard library only; it reads DIR and writes nothing.
 """
 import argparse

@@ -25,7 +25,7 @@
 # everything from source; none pack what is already built (the menu builds again any part that is stale).
 # --test KIT: a test kit (tests/kits/<name>): the test image, with the kit's test words, boot sequence, README and test
 # files. On the RK3326 the text menu's image is always a test image.
-# --dev-version N: a test image's version is 0000.00.N (1-999, default 1); a plain image takes manifest/release.json's.
+# --dev-version N: a test image's version is 0.0.N (1-999, default 1); a plain image takes manifest/release.json's.
 # --update-url URL: a test image's update base URL, http(s)://host[:port][/path]; a plain image (and a test image
 # without it) takes manifest/release.json's https URL.
 # --out: where the image, its .sha256 and its manifest go. Default work/images-NAME.

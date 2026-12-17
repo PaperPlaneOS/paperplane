@@ -48,13 +48,20 @@ class Scratch(unittest.TestCase):
 
 class Version(Scratch):
     def test_sequence(self):
-        self.assertEqual(release.version_sequence("2026.12.1"), 202612001)
-        self.assertEqual(release.version_sequence("2027.01.999"), 202701999)
-        self.assertEqual(release.version_sequence("0000.00.1"), 1)
+        self.assertEqual(release.version_sequence("1.0.0"), 1000000)
+        self.assertEqual(release.version_sequence("1.2.3"), 1002003)
+        self.assertEqual(release.version_sequence("999.999.999"), 999999999)
+        self.assertEqual(release.version_sequence("0.1.0"), 1000)
+        self.assertEqual(release.version_sequence("0.0.1"), 1)
+        self.assertEqual(release.version_sequence("10.0.10"), 10000010)
         # Every release sorts above every development version.
-        self.assertGreater(release.version_sequence("2026.01.1"), release.version_sequence("0000.00.999"))
-        for bad in ("2026.13.1", "2026.00.1", "0000.01.1", "2026.12.0", "2026.12.1000", "26.12.1", "2026.1.1",
-                    "2026.12.01", "", None):
+        self.assertGreater(release.version_sequence("0.1.0"), release.version_sequence("0.0.999"))
+        self.assertTrue(release.is_development("0.0.999"))
+        for v in ("0.1.0", "1.0.0", "0.1.999"):
+            self.assertFalse(release.is_development(v))
+        for bad in ("0.0.0", "1.0", "1.0.0.0", "1000.0.0", "1.1000.0", "1.0.1000", "01.0.0", "1.00.0", "1.0.01",
+                    "1.0.0 ", " 1.0.0", "1..0", "1.0.", ".1.0", "v1.0.0", "1.0.0-rc1", "1.-1.0", "+1.0.0",
+                    "1.0.١", "2026.12.1", "", None):
             with self.subTest(version=bad), self.assertRaises(BuildError):
                 release.version_sequence(bad)
 
@@ -64,36 +71,36 @@ class Version(Scratch):
         self.assertEqual(found["sequence"], release.version_sequence(found["version"]))
 
     def test_plain_takes_release_json_and_test_takes_a_development_version(self):
-        self.write(release.RELEASE_JSON, {"format": 1, "version": "2026.12.3", "update_url": URL})
+        self.write(release.RELEASE_JSON, {"format": 1, "version": "1.0.3", "update_url": URL})
         plain = release.load_version(False, root=self.root)
-        self.assertEqual((plain["version"], plain["sequence"], plain["development"]), ("2026.12.3", 202612003, False))
+        self.assertEqual((plain["version"], plain["sequence"], plain["development"]), ("1.0.3", 1000003, False))
         test = release.load_version(True, root=self.root)
-        self.assertEqual((test["version"], test["sequence"], test["development"]), ("0000.00.1", 1, True))
-        self.assertEqual(release.load_version(True, 42, root=self.root)["version"], "0000.00.42")
+        self.assertEqual((test["version"], test["sequence"], test["development"]), ("0.0.1", 1, True))
+        self.assertEqual(release.load_version(True, 42, root=self.root)["version"], "0.0.42")
 
     def test_refusals(self):
-        self.write(release.RELEASE_JSON, {"format": 1, "version": "2026.12.3", "update_url": URL})
+        self.write(release.RELEASE_JSON, {"format": 1, "version": "1.0.3", "update_url": URL})
         with self.assertRaisesRegex(BuildError, "--dev-version goes with a test image"):
             release.load_version(False, 2, root=self.root)
         for n in (0, 1000, -1, True, "3"):
             with self.subTest(n=n), self.assertRaisesRegex(BuildError, "--dev-version"):
                 release.load_version(True, n, root=self.root)
         # A development version in release.json: no plain image takes it (nor a test image: the file is wrong).
-        self.write(release.RELEASE_JSON, {"format": 1, "version": "0000.00.5", "update_url": URL})
+        self.write(release.RELEASE_JSON, {"format": 1, "version": "0.0.5", "update_url": URL})
         for test in (False, True):
             with self.subTest(test=test), self.assertRaisesRegex(BuildError, "a plain image takes a release"):
                 release.load_version(test, root=self.root)
-        for doc in ({"format": 2, "version": "2026.12.3", "update_url": URL}, {"format": 1, "update_url": URL},
-                    {"format": 1, "version": "2026.12.3"}, {"format": 1, "version": "2026.12.3", "update_url": URL, "x": 1},
-                    {"format": 1, "version": "2026.13.1", "update_url": URL}, "not json"):
+        for doc in ({"format": 2, "version": "1.0.3", "update_url": URL}, {"format": 1, "update_url": URL},
+                    {"format": 1, "version": "1.0.3"}, {"format": 1, "version": "1.0.3", "update_url": URL, "x": 1},
+                    {"format": 1, "version": "1.0.1000", "update_url": URL}, "not json"):
             self.write(release.RELEASE_JSON, doc)
             with self.subTest(doc=doc), self.assertRaises(BuildError):
                 release.load_version(False, root=self.root)
 
     def test_release_file_is_what_ppupdate_reads(self):
-        version = {"version": "2026.12.1", "sequence": 202612001}
+        version = {"version": "1.0.1", "sequence": 1000001}
         self.assertEqual(release.release_text(version, "rg-sp", "h700", URL),
-                         "VERSION=2026.12.1\nSEQUENCE=202612001\nDEVICE=rg-sp\nCHIP=h700\nLAYOUT=1\nLOADER=ppslot\n"
+                         "VERSION=1.0.1\nSEQUENCE=1000001\nDEVICE=rg-sp\nCHIP=h700\nLAYOUT=1\nLOADER=ppslot\n"
                          f"UPDATE_URL={URL}\n")
         self.assertEqual(release.chip_name({"chip": "chips/rk3326/chip.json"}), "rk3326")
         with self.assertRaises(BuildError):
@@ -136,14 +143,14 @@ class UpdateUrl(Scratch):
         self.assertIsNone(release.update_url_scheme(long + "x"))
 
     def test_plain_takes_release_json_and_refuses_the_option(self):
-        self.write(release.RELEASE_JSON, {"format": 1, "version": "2026.12.3", "update_url": URL})
+        self.write(release.RELEASE_JSON, {"format": 1, "version": "1.0.3", "update_url": URL})
         self.assertEqual(release.load_update_url(False, root=self.root)["url"], URL)
         for url in (LAN, "https://other.example/x", URL):
             with self.subTest(url=url), self.assertRaisesRegex(BuildError, "--update-url goes with a test image"):
                 release.load_update_url(False, url, root=self.root)
 
     def test_test_image_takes_the_option_or_release_json(self):
-        self.write(release.RELEASE_JSON, {"format": 1, "version": "2026.12.3", "update_url": URL})
+        self.write(release.RELEASE_JSON, {"format": 1, "version": "1.0.3", "update_url": URL})
         self.assertEqual(release.load_update_url(True, root=self.root)["url"], URL)
         found = release.load_update_url(True, LAN, root=self.root)
         self.assertEqual((found["url"], found["release_json_url"], found["from"]), (LAN, URL, "--update-url"))
@@ -155,7 +162,7 @@ class UpdateUrl(Scratch):
 
     def test_release_json_url_must_be_https(self):
         for url in ("http://github.com/x", "https://h/", "ftp://h", "", None):
-            self.write(release.RELEASE_JSON, {"format": 1, "version": "2026.12.3", "update_url": url})
+            self.write(release.RELEASE_JSON, {"format": 1, "version": "1.0.3", "update_url": url})
             for test in (False, True):
                 with self.subTest(url=url, test=test), self.assertRaisesRegex(BuildError, "update_url"):
                     release.load_update_url(test, root=self.root)
@@ -164,10 +171,10 @@ class UpdateUrl(Scratch):
 
     def test_guard_reads_the_staged_file_back(self):
         url = {"url": URL, "release_json_url": URL, "from": "x"}
-        text = f"VERSION=2026.12.1\nUPDATE_URL={URL}\n"
+        text = f"VERSION=1.0.1\nUPDATE_URL={URL}\n"
         self.assertEqual(release.check_release_file(text, url, False, "r"), URL)
         # A plain image: never http, never another https URL, exactly one line.
-        for bad in (f"UPDATE_URL={LAN}\n", "UPDATE_URL=https://other.example\n", "VERSION=2026.12.1\n",
+        for bad in (f"UPDATE_URL={LAN}\n", "UPDATE_URL=https://other.example\n", "VERSION=1.0.1\n",
                     f"UPDATE_URL={URL}\nUPDATE_URL={URL}\n", f"UPDATE_URL={URL}/\n"):
             with self.subTest(text=bad), self.assertRaisesRegex(BuildError, "UPDATE_URL|a plain image"):
                 release.check_release_file(bad, url, False, "r")
@@ -180,7 +187,7 @@ class UpdateUrl(Scratch):
         stage = os.path.join(self.root, "stage")
         os.makedirs(stage)
         keys = self.keys(("dev", "development", DEV))
-        version = {"version": "2026.12.1", "sequence": 202612001, "development": False, "from": "x",
+        version = {"version": "1.0.1", "sequence": 1000001, "development": False, "from": "x",
                    "release_json_sha256": "0" * 64}
         url = {"url": LAN, "release_json_url": URL, "from": "--update-url"}
         info = {"version": version, "update_url": url, "device": "rg-sp", "chip": "h700", "keys": keys,
@@ -231,7 +238,7 @@ class Keys(Scratch):
         stage = os.path.join(self.root, "stage")
         os.makedirs(os.path.join(stage, "etc"))
         keys = self.keys(("dev", "development", DEV))
-        version = {"version": "2026.12.1", "sequence": 202612001, "development": False, "from": "x",
+        version = {"version": "1.0.1", "sequence": 1000001, "development": False, "from": "x",
                    "release_json_sha256": "0" * 64}
         url = {"url": URL, "release_json_url": URL, "from": "x"}
         info = {"version": version, "update_url": url, "device": "rg-sp", "chip": "h700", "keys": keys,
@@ -245,7 +252,7 @@ class Keys(Scratch):
             self.assertEqual(fh.read(), "")
         self.assertEqual(oct(os.stat(os.path.join(stage, "etc", "paperplane-release")).st_mode & 0o777), "0o644")
         self.assertEqual((report["version"], report["sequence"], report["update_keys"]["trusted"]),
-                         ("2026.12.1", 202612001, []))
+                         ("1.0.1", 1000001, []))
         self.assertEqual((report["update_url"], report["update_url_from"]), (URL, "x"))
         self.assertEqual(len(warnings), 1)
         self.assertIn("no update key is trusted", warnings[0])
@@ -257,7 +264,7 @@ class Keys(Scratch):
         stage = os.path.join(self.root, "stage")
         os.makedirs(stage)
         keys = self.keys(("dev", "development", DEV))
-        version = {"version": "2026.12.1", "sequence": 202612001, "development": False, "from": "x",
+        version = {"version": "1.0.1", "sequence": 1000001, "development": False, "from": "x",
                    "release_json_sha256": "0" * 64}
         url = {"url": URL, "release_json_url": URL, "from": "x"}
         info = {"version": version, "update_url": url, "device": "rg-sp", "chip": "h700", "keys": keys,

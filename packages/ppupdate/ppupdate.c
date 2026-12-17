@@ -32,7 +32,7 @@
  *
  * The update file: a text header of at most HEADER_MAX bytes, then the zstd payload:
  *   PPUPDATE 1
- *   format=1                       version=YYYY.MM.N        sequence=<derived from the version>
+ *   format=1                       version=MAJOR.MINOR.PATCH  sequence=<derived from the version>
  *   devices=<name>[,<name>...]     chip=<name>              layout=<card layout>
  *   loader=<capability>[,...]      compression=zstd         payload_bytes=N
  *   payload_sha256=<hex>           system_bytes=N           system_sha256=<hex>
@@ -57,13 +57,13 @@
  * Online: the index (paperplane.index at the base URL, UPDATE_URL in /etc/paperplane-release) is a
  * signed text file, at most INDEX_MAX bytes, with the same trust and signature rules:
  *   PPINDEX 1
- *   format=1   version=YYYY.MM.N   sequence=<derived>   layout=<card layout>   loader=<caps>
+ *   format=1   version=MAJOR.MINOR.PATCH   sequence=<derived>   layout=<card layout>   loader=<caps>
  *   file=<device> paperplane-<device>-<version>.update <bytes> <sha256>   (one or more, sorted)
  *   sig=<public key hex> <Ed25519 signature hex>
  *   (an empty line)
  * The update file's URL is the base URL followed by /<name>. Both are fetched with /usr/bin/curl,
  * run without a shell and with a fixed environment: https only (redirects included), the system's
- * CA bundle; http only for a development version (0000.*).
+ * CA bundle; http only for a development version (0.0.N).
  *
  * PPUPDATE_ROOT (unset on the device) is a prefix for every path the program opens: tests point it at
  * a folder holding etc/, proc/, run/, usr/sbin/ppbootctl, usr/bin/curl and dev/<card> (a disk image
@@ -111,6 +111,8 @@
 #define FIRST_PART_SECTOR 32768u	/* every partition of layout 1 starts after the loader range */
 #define WINDOW_LOG_MAX 26		/* zstd window limit: 64 MiB; a frame asking for more is invalid */
 #define TRIAL_TRIES "1"
+#define VERSION_MAX 11			/* 999.999.999 */
+#define RELEASE_SEQ_MIN 1000u		/* 0.1.0: every 0.0.N development version sorts below */
 #define CARD_NAME "CARD    TXT"	/* BOOT/card.txt as an 8.3 directory entry */
 #define FAT_ROOT_MAX_CLUSTERS 4096u	/* a root directory longer than this is not BOOT's */
 #define INDEX_MAX 16384			/* the index file's size limit */
@@ -260,27 +262,36 @@ static int parse_u64(const char *s, uint64_t *out)
 }
 
 /*
- * YYYY.MM.N, N 1-999 without leading zeros; the sequence is YYYY*100000 + MM*1000 + N. Year 0000 is a
- * development build (month 00); any other year is a release (month 01-12).
+ * MAJOR.MINOR.PATCH, each 0-999 without leading zeros; the sequence is MAJOR*1000000 + MINOR*1000 + PATCH.
+ * 0.0.N (N 1-999) is a development build, any other version a release (sequence RELEASE_SEQ_MIN and up);
+ * 0.0.0 is no version.
  */
 static int version_seq(const char *v, uint64_t *seq)
 {
-	unsigned int y, m, n = 0;
-	size_t len = strlen(v), i;
+	uint64_t part[3] = {0, 0, 0};
+	size_t i, digits = 0, n = 0;
 
-	if (len < 9 || len > 11 || v[4] != '.' || v[7] != '.' || v[8] == '0')
+	if (strlen(v) > VERSION_MAX)
 		return -1;
-	for (i = 0; i < len; i++)
-		if (i != 4 && i != 7 && (v[i] < '0' || v[i] > '9'))
+	for (i = 0;; i++) {
+		if (v[i] >= '0' && v[i] <= '9') {
+			if (digits == 3 || (digits == 1 && part[n] == 0))
+				return -1;	/* more than 3 digits, or a leading zero */
+			part[n] = part[n] * 10 + (uint64_t)(v[i] - '0');
+			digits++;
+		} else if ((v[i] == '.' && n < 2) || (!v[i] && n == 2)) {
+			if (!digits)
+				return -1;
+			if (!v[i])
+				break;
+			n++;
+			digits = 0;
+		} else {
 			return -1;
-	y = (unsigned int)((v[0] - '0') * 1000 + (v[1] - '0') * 100 + (v[2] - '0') * 10 + (v[3] - '0'));
-	m = (unsigned int)((v[5] - '0') * 10 + (v[6] - '0'));
-	for (i = 8; i < len; i++)
-		n = n * 10 + (unsigned int)(v[i] - '0');
-	if (n < 1 || n > 999 || (y == 0 ? m != 0 : (m < 1 || m > 12)))
-		return -1;
-	*seq = (uint64_t)y * 100000u + m * 1000u + n;
-	return 0;
+		}
+	}
+	*seq = part[0] * 1000000u + part[1] * 1000u + part[2];
+	return *seq ? 0 : -1;
 }
 
 /* name appears in the comma-separated list */
@@ -1563,7 +1574,7 @@ static enum result base_url(const struct facts *f, int *https)
 		return RES_CONNECT;
 	}
 	/* plain http is accepted only on a development build */
-	if (scheme == 2 && strncmp(f->version, "0000.", 5)) {
+	if (scheme == 2 && f->seq >= RELEASE_SEQ_MIN) {
 		msg("%s: %s", f->url, "http is refused on a release");
 		return RES_CONNECT;
 	}
