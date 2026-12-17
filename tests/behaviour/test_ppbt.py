@@ -441,7 +441,8 @@ finish
 '''
 
 # A boot with Bluetooth left on: the headphones kept on GAMES are asked to connect once, when BlueALSA's endpoint is
-# there; at the next boot they are in their case (no answer to the page): one Connect, no second try.
+# there; at the next boot they are in their case (no answer to the page): one Connect, no second try. Then out of their
+# case, a person's off and on (Settings): asked to connect once, as at a boot.
 AUDIO_BOOT = r'''
 export FAKE_AUDIO=1 FAKE_AUDIO_AWAY=/t/away
 step on; P on; wait_for bt=on
@@ -451,6 +452,9 @@ step "power-off"; P shutdown; restart
 step boot; P boot; wait_for bt=on; wait_log "agent reconnect start src=boot"; wait_for audio=1; snap d1
 step "power-off again"; P shutdown; restart; : >/t/away
 step "boot, in their case"; P boot; wait_for bt=on; wait_log "agent connect failed"; snap d2
+step off; P off; wait_for bt=off
+step "on in Settings, out of their case"; rm -f /t/away; P on; wait_for bt=on; wait_log "agent reconnect start src=boot" 3
+wait_for audio=1; snap d3
 step off; P off; wait_for bt=off
 finish
 '''
@@ -990,12 +994,17 @@ class Scenario(unittest.TestCase):
         self.assertRegex(first, r"agent connect ok id=d\d+ calls=1 ")
         self.assertEqual(self.kv(self.read(out, "d1/summary"))["audio"], "1")
         # In their case: one page that fails, no second try, no stream.
-        second = boots[2]
+        second = boots[2][:boots[2].index("on start src=user")]
         self.assertIn("agent reconnect start src=boot", second)
         self.assertRegex(second, r"agent connect failed id=d\d+ calls=1 reason=failed")
         self.assertEqual(self.kv(self.read(out, "d2/summary"))["audio"], "0")
+        # A person's on (Settings): the boot's one Connect once the endpoint is there, and the stream.
+        user = boots[2][boots[2].index("on start src=user"):]
+        self.assertLess(user.index("agent endpoint ready"), user.index("agent reconnect start src=boot"))
+        self.assertRegex(user, r"agent connect ok id=d\d+ calls=1 ")
+        self.assertEqual(self.kv(self.read(out, "d3/summary"))["audio"], "1")
         fake = self.read(out, "bluetoothd.log").split("fake: up")
-        self.assertEqual(len(fake), 4, fake)  # the on, two boots
+        self.assertEqual(len(fake), 5, fake)  # the on, two boots, the person's on
         for part in fake[2:]:
             self.assertEqual(part.count("fake: connect 14 endpoint=1"), 1, part)
         self.assertNotIn("fake: connect 14 endpoint=0", "".join(fake))

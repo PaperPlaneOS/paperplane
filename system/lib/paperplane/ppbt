@@ -23,8 +23,8 @@
 # the headphones. run/ppbt/audio_card then holds the loopback's card number, which the summary passes on: frontends
 # route their sound there while an audio device's stream is there (summary audio=N). The relay's lines go to
 # run/paperplane/bt-audio.log. The audio device whose stream came last is kept by name on GAMES
-# (PaperPlane/bluetooth/last_audio): a boot's on asks it to connect once, and a wake's on the one that played before
-# the sleep (the agent, once BlueALSA's endpoint is there).
+# (PaperPlane/bluetooth/last_audio): a boot's on and a person's on ask it to connect once, and a wake's on the one that
+# played before the sleep (the agent, once BlueALSA's endpoint is there).
 #
 # Rules (ppwifi's): one lock serialises on and off; every step has a time limit; a failed or timed-out "on" ends
 # fully off. "Off" means no Bluetooth process and every Bluetooth module unloaded, in reverse load order; unloading
@@ -1149,12 +1149,13 @@ do_on() {
         # and the agent run at the normal priority.
         renice 0 -p $! >/dev/null 2>&1
         # The audio device to connect once (the agent, when BlueALSA's endpoint is there): after a sleep that had an
-        # audio stream, that device; at a boot, the one kept on GAMES, else the only paired one.
+        # audio stream, that device; at a boot or a person's on, the one kept on GAMES, else the only paired one (the
+        # agent's connect of a boot for both).
         rc=; rc_hex=
         if [ "$MY_SRC" = resume ]; then
             read_first_line "$R/reconnect"; rc_hex=$LINE
             [ -n "$rc_hex" ] && rc=resume
-        elif [ "$MY_SRC" = boot ] && audio_paired; then
+        elif { [ "$MY_SRC" = boot ] || [ "$MY_SRC" = user ]; } && audio_paired; then
             read_first_line "$LAST_AUDIO"
             case $LINE in *[!0-9a-f]*) ;; *) rc_hex=$LINE ;; esac
             rc=boot
