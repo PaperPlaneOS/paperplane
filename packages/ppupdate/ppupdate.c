@@ -1791,9 +1791,10 @@ static const char *line_value(const char *line, const char *key)
 /*
  * The index text (len bytes, NUL-terminated): its form, then the key, then the signature, then the
  * values; the file line for device kept. base is only read here: online_state checks it against
- * UPDATE_FILES. RES_OK or RES_INVALID.
+ * UPDATE_FILES. what: the index's file name, for the messages (index_name). RES_OK or RES_INVALID.
  */
-static enum result parse_index(const char *text, size_t len, const char *device, struct index *x)
+static enum result parse_index(const char *text, size_t len, const char *device, struct index *x,
+			       const char *what)
 {
 	static const char *const keys[] = {"format", "version", "sequence", "layout", "loader"};
 	char line[URL_MAX + 64], values[5][VALUE_MAX + 1], prev[VALUE_MAX + 1] = "";
@@ -1865,17 +1866,25 @@ static enum result parse_index(const char *text, size_t len, const char *device,
 	    hex_decode(p + 4 + 64 + 1, 64, sig))
 		goto bad;
 	if (!trusted(pub)) {
-		msg("%s: %s", INDEX_NAME, "signed with a key this system does not trust");
+		msg("%s: %s", what, "signed with a key this system does not trust");
 		return RES_INVALID;
 	}
 	if (crypto_ed25519_check(sig, pub, (const uint8_t *)text, signed_len)) {
-		msg("%s: %s", INDEX_NAME, "signature not valid");
+		msg("%s: %s", what, "signature not valid");
 		return RES_INVALID;
 	}
 	return RES_OK;
 bad:
-	msg("%s: %s", INDEX_NAME, "not a valid index");
+	msg("%s: %s", what, "not a valid index");
 	return RES_INVALID;
+}
+
+/* The index's file name, the last part of its URL (paperplane.index on Stable, beta.index on Beta). */
+static const char *index_name(const char *url)
+{
+	const char *slash = strrchr(url, '/');
+
+	return slash && slash[1] ? slash + 1 : url;
 }
 
 /*
@@ -1932,7 +1941,7 @@ static enum result fetch_index(const struct facts *f, const char *url, struct in
 		r = RES_FAILED;
 	} else {
 		text[n] = 0;
-		r = parse_index(text, (size_t)n, f->device, x);
+		r = parse_index(text, (size_t)n, f->device, x, index_name(url));
 	}
 	free(text);
 	return r;
@@ -1959,14 +1968,14 @@ static enum result online_state(struct facts *f, const char *channel, struct ind
 	plen = strlen(f->url_files);
 	rest = x->base + plen;
 	if (strncmp(x->base, f->url_files, plen) || !rest[0] || strchr(rest, '/')) {
-		msg("%s: base %s is not a folder of UPDATE_FILES", INDEX_NAME, x->base);
+		msg("%s: base %s is not a folder of UPDATE_FILES", index_name(index_url), x->base);
 		return RES_INVALID;
 	}
 	if (!x->found || x->seq <= f->seq)
 		return RES_CURRENT;
 	load_cmdline(f);
 	load_card(f);
-	return card_takes(f, x->layout, x->loader, INDEX_NAME);
+	return card_takes(f, x->layout, x->loader, index_name(index_url));
 }
 
 static int cmd_online(const char *channel)

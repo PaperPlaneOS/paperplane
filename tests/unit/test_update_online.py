@@ -15,14 +15,15 @@ Checks: a fresh download (progress lines, done, the file, nothing left in run/),
 installs it; each channel reads its own index, the same signed bytes serve both, Beta offers a build Stable does not
 yet have, and back on Stable an older Stable build is never offered (no downgrade); the channel word is stable or
 beta only; resume after a cut connection within one run and across runs (the next request asks for the rest with
-Range; the partial stays after a connect error); a partial larger than the file and other partials are removed;
-a bad index signature, an untrusted key, a malformed or oversized index, a base outside UPDATE_FILES -> invalid; a
-wrong sha256 in the index -> invalid with the partial deleted; no space -> nospace; server down, a missing index, a
-missing or malformed update URL, http on a release -> connect, without a request; the index's layout or loader not
-the card's -> reflash; an index not newer, or without this device -> current; a complete file already there -> done
-without fetching it; stopped by SIGTERM, the download ends and its partial stays. serve_updates.py: the file served
-whole and by every range form, 416, HEAD, files one folder down, no listing, no path outside its folder, no hidden
-file or folder, no link.
+Range; the partial stays after a connect error); a partial larger than the file and other partials are removed; a
+bad index signature, an untrusted key, a malformed or oversized index, a base outside UPDATE_FILES -> invalid, each
+message naming the index file the channel fetched (paperplane.index or beta.index); a wrong sha256 in the index ->
+invalid with the partial deleted; no space -> nospace; server down, a missing index, a missing or malformed update
+URL, http on a release -> connect, without a request; the index's layout or loader not the card's -> reflash; an
+index not newer, or without this device -> current; a complete file already there -> done without fetching it;
+stopped by SIGTERM, the download ends and its partial stays. serve_updates.py: the file served whole and by every
+range form, 416, HEAD, files one folder down, no listing, no path outside its folder, no hidden file or folder, no
+link.
 
 Skipped without a C compiler, mtools or curl. Host only, standard library only. Writes only its scratch folders
 (removed afterwards); no bytecode.
@@ -32,6 +33,7 @@ import hashlib
 import http.client
 import os
 import random
+import re
 import shutil
 import signal
 import socket
@@ -554,6 +556,27 @@ class Online(tp.Card):
                 for p in (self.online(), self.download()):
                     self.assert_result(p, "error reflash", 2)
         self.assertEqual(self.file_requests(), [])
+
+    def test_messages_name_the_fetched_index(self):
+        """Each refusal of an index names the file the channel fetched: paperplane.index on Stable, beta.index on
+        Beta."""
+        entry = [(tp.DEVICE, NAME, len(self.update), self.sha)]
+        cases = (("signature not valid", self.good_index.replace(b"layout=1", b"layout=2")),
+                 ("signed with a key this system does not trust", index_text(self.other_seed, NEWER, entry,
+                                                                             self.base())),
+                 ("not a valid index", self.index(NEWER, entry, sign=False)),
+                 ("is not a folder of UPDATE_FILES", self.index(NEWER, entry, base_line=f"base={self.base()}/x\n"
+                                                                .encode())),
+                 ("for another card layout", self.index(NEWER, entry, layout="2")))
+        for channel, name, other in (("stable", "paperplane.index", "beta.index"),
+                                     ("beta", "beta.index", "paperplane.index")):
+            for words, data in cases:
+                with self.subTest(channel=channel, words=words):
+                    self.serve_index(data)
+                    p = self.online(channel)
+                    self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+                    self.assertRegex(p.stderr, rf"(^|\n)ppupdate: {re.escape(name)}: [^\n]*{re.escape(words)}")
+                    self.assertNotIn(other, p.stderr)
 
     def test_current(self):
         entry = (tp.DEVICE, f"paperplane-{tp.DEVICE}-{RUNNING}.update", 5, self.sha)
