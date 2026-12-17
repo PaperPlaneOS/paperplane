@@ -87,6 +87,14 @@ Not installed on the device.
 | litmus | GPL-2.0 | https://github.com/notroj/litmus |
 | Playwright with WebKit | Apache-2.0; LGPL-2.1 and BSD | https://playwright.dev |
 
+## Test kits
+
+Only on a test image's BOOT, to be copied by hand; never in an image's system.
+
+| Component | Licence | Source |
+| --- | --- | --- |
+| sharp-shimmerless shader (`sharp-shimmerless.glsl` and `LICENSE.txt` at 2a74e7af, unchanged), `tests/kits/gamedef-*/shimmerless/` | CC0-1.0 (`LICENSE.txt`) | https://github.com/Woohyun-Kang/Sharp-Shimmerless-Shader |
+
 ## Notices
 
 - Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved.
