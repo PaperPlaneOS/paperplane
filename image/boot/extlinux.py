@@ -1726,7 +1726,7 @@ def build(out_dir: str, work_dir: str, kernel_dir: str, frontend_dir: str = None
     used when the frontend asks for Ports. kit_dir: a test kit (image/testkit.py load_kit): a test image on the
     device's default loader and pair, with the kit's entries, sequence and README. dev_version: a test image's
     development version 0.0.<dev_version> (release.load_version; default 1). update_url: a test image's update
-    base URL (release.load_update_url; default release.json's). built_from: the commits the build came from
+    server, its Stable and Beta indexes and files under it (release.load_update_urls; default release.json's URLs). built_from: the commits the build came from
     (tools/build_image.py), recorded in the manifest only."""
     if with_games is None:
         with_games = libs_dir is not None
@@ -1747,7 +1747,7 @@ def cli_build(out_dir: str, work_dir: str, frontend_dir: str = None, kit_dir: st
     """tools/build_image.py's build (the one CLI for every device): the device's default (default.json: its loader,
     kernel and tree; Wi-Fi and Bluetooth as its tree and kernel have them), with games when a frontend is given (the
     pins' library set and Mesa), and with a test kit its test image (dev_version: its development version's N;
-    update_url: its update base URL). Everything else from the device's data and pins."""
+    update_url: its update server's address). Everything else from the device's data and pins."""
     kernel_dir = os.path.join(REPO_ROOT, load_pins()["kernel"]["default_dir"])
     return build(out_dir, work_dir, kernel_dir, frontend_dir, from_default=kit_dir is None,
                  kit_dir=kit_dir, with_games=frontend_dir is not None, dev_version=dev_version,

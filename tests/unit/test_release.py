@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The image's release facts (image/release.py): the version and its sequence, the development version of a test
-image, the update URL (release.json's https URL; a test image's --update-url) with the plain image's guard,
+image, the update URLs (release.json's https URLs; a test image's test server) with the plain image's guard,
 /etc/paperplane-release, BOOT's card.txt and the trusted update keys with the plain image's guard.
 
 Run with: python3 -I tests/unit/test_release.py
@@ -20,12 +20,25 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, ROOT)
 from image import release  # noqa: E402
 
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import make_update  # noqa: E402
+
 BuildError = release.BuildError
 DEV = "443c701cdd7fb29a00db90b5805eb96c1fa66e482ee627d19be088acd7226fb5"
 RELEASE_1 = "41e60850238c84d39066763b2c7b074ab8926bf44de20e8fdfb1d90b6ba8fea7"
 REL = "1" * 64
-URL = "https://github.com/PaperPlaneOS/paperplane/releases/latest/download"
+STABLE = "https://github.com/PaperPlaneOS/paperplane/releases/latest/download/paperplane.index"
+BETA = "https://paperplaneos.github.io/updates/beta.index"
+FILES = "https://github.com/PaperPlaneOS/paperplane/releases/download/"
+URLS = {"update_stable": STABLE, "update_beta": BETA, "update_files": FILES}
 LAN = "http://192.0.2.50:8080"  # RFC 5737 documentation address
+LAN_URLS = {"update_stable": LAN + "/paperplane.index", "update_beta": LAN + "/beta.index", "update_files": LAN + "/"}
+
+
+def release_json(version="1.0.3", **change):
+    doc = dict({"format": 2, "version": version}, **URLS)
+    doc.update(change)
+    return {k: v for k, v in doc.items() if v is not ...}
 
 
 class Scratch(unittest.TestCase):
@@ -71,7 +84,7 @@ class Version(Scratch):
         self.assertEqual(found["sequence"], release.version_sequence(found["version"]))
 
     def test_plain_takes_release_json_and_test_takes_a_development_version(self):
-        self.write(release.RELEASE_JSON, {"format": 1, "version": "1.0.3", "update_url": URL})
+        self.write(release.RELEASE_JSON, release_json())
         plain = release.load_version(False, root=self.root)
         self.assertEqual((plain["version"], plain["sequence"], plain["development"]), ("1.0.3", 1000003, False))
         test = release.load_version(True, root=self.root)
@@ -79,29 +92,28 @@ class Version(Scratch):
         self.assertEqual(release.load_version(True, 42, root=self.root)["version"], "0.0.42")
 
     def test_refusals(self):
-        self.write(release.RELEASE_JSON, {"format": 1, "version": "1.0.3", "update_url": URL})
+        self.write(release.RELEASE_JSON, release_json())
         with self.assertRaisesRegex(BuildError, "--dev-version goes with a test image"):
             release.load_version(False, 2, root=self.root)
         for n in (0, 1000, -1, True, "3"):
             with self.subTest(n=n), self.assertRaisesRegex(BuildError, "--dev-version"):
                 release.load_version(True, n, root=self.root)
         # A development version in release.json: no plain image takes it (nor a test image: the file is wrong).
-        self.write(release.RELEASE_JSON, {"format": 1, "version": "0.0.5", "update_url": URL})
+        self.write(release.RELEASE_JSON, release_json("0.0.5"))
         for test in (False, True):
             with self.subTest(test=test), self.assertRaisesRegex(BuildError, "a plain image takes a release"):
                 release.load_version(test, root=self.root)
-        for doc in ({"format": 2, "version": "1.0.3", "update_url": URL}, {"format": 1, "update_url": URL},
-                    {"format": 1, "version": "1.0.3"}, {"format": 1, "version": "1.0.3", "update_url": URL, "x": 1},
-                    {"format": 1, "version": "1.0.1000", "update_url": URL}, "not json"):
+        for doc in (release_json(format=1), release_json(version=...), release_json(update_beta=...),
+                    release_json(x=1), release_json("1.0.1000"), release_json(update_url=STABLE), "not json"):
             self.write(release.RELEASE_JSON, doc)
             with self.subTest(doc=doc), self.assertRaises(BuildError):
                 release.load_version(False, root=self.root)
 
     def test_release_file_is_what_ppupdate_reads(self):
         version = {"version": "1.0.1", "sequence": 1000001}
-        self.assertEqual(release.release_text(version, "rg-sp", "h700", URL),
+        self.assertEqual(release.release_text(version, "rg-sp", "h700", URLS),
                          "VERSION=1.0.1\nSEQUENCE=1000001\nDEVICE=rg-sp\nCHIP=h700\nLAYOUT=1\nLOADER=ppslot\n"
-                         f"UPDATE_URL={URL}\n")
+                         f"UPDATE_STABLE={STABLE}\nUPDATE_BETA={BETA}\nUPDATE_FILES={FILES}\n")
         self.assertEqual(release.chip_name({"chip": "chips/rk3326/chip.json"}), "rk3326")
         with self.assertRaises(BuildError):
             release.chip_name({"chip": "manifest/x.json"})
@@ -114,9 +126,9 @@ class Version(Scratch):
                 release.card_text(bad)
 
 
-class UpdateUrl(Scratch):
+class UpdateUrls(Scratch):
     # The forms ppupdate's url_scheme (packages/ppupdate/ppupdate.c) accepts and refuses.
-    GOOD = (URL, LAN, "https://a", "http://a.b-c.d:1", "https://h:65535/x", "https://example.com/a/b.c/~d_e-f",
+    GOOD = (STABLE, BETA, LAN, "https://a", "http://a.b-c.d:1", "https://h:65535/x", "https://example.com/a/b.c/~d_e-f",
             "https://1.2.3.4/x..y", "https://h/.a/..b")
     BAD = ("ftp://h", "https:/h", "https://", "https://-h", "https://h-", "https://.h", "https://h.", "https://h/",
            "https://h//x", "https://h/x/", "https://h/./x", "https://h/..", "https://h:0", "https://h:080",
@@ -124,76 +136,104 @@ class UpdateUrl(Scratch):
            "https://h/a%20b", "https://h/a b", "HTTPS://h", "https://h\n", "https://h_x", "https://h/\u00e9",
            "https://h/" + "x" * 502, "", None, 1)
 
-    def test_the_repository_url_is_the_projects_https_releases(self):
-        found = release.load_update_url(False)
-        self.assertEqual(found["url"], URL)
-        self.assertEqual(release.update_url_scheme(found["url"]), "https")
+    def test_the_repository_urls_are_the_projects_https_releases(self):
+        found = release.load_update_urls(False)
+        self.assertEqual({k: found[k] for k in URLS}, URLS)
+        self.assertEqual(found["release_json"], URLS)
 
-    def test_form_matches_ppupdate(self):
+    def test_form_matches_ppupdate_and_make_update(self):
         for url in self.GOOD:
             with self.subTest(url=url):
                 self.assertIsNotNone(release.update_url_scheme(url))
+                self.assertEqual(release.files_url_scheme(url + "/"), release.update_url_scheme(url))
+                self.assertIsNone(release.files_url_scheme(url))
+                self.assertEqual(make_update.url_scheme(url), release.update_url_scheme(url))
         self.assertEqual(release.update_url_scheme(LAN), "http")
+        self.assertEqual(release.files_url_scheme(FILES), "https")
         for url in self.BAD:
             with self.subTest(url=url):
                 self.assertIsNone(release.update_url_scheme(url))
+                self.assertIsNone(make_update.url_scheme(url))
+                if isinstance(url, str) and url != "https://h/":
+                    self.assertIsNone(release.files_url_scheme(url + "/"))
+        self.assertIsNone(release.files_url_scheme("https://h//"))
         # Under ppupdate's 512-byte buffer: 511 bytes is the longest.
         long = "https://h/" + "x" * 501
         self.assertEqual((len(long), release.update_url_scheme(long)), (511, "https"))
         self.assertIsNone(release.update_url_scheme(long + "x"))
+        self.assertEqual(release.files_url_scheme(long[:-1] + "/"), "https")
+        self.assertIsNone(release.files_url_scheme(long + "/"))
 
     def test_plain_takes_release_json_and_refuses_the_option(self):
-        self.write(release.RELEASE_JSON, {"format": 1, "version": "1.0.3", "update_url": URL})
-        self.assertEqual(release.load_update_url(False, root=self.root)["url"], URL)
-        for url in (LAN, "https://other.example/x", URL):
+        self.write(release.RELEASE_JSON, release_json())
+        found = release.load_update_urls(False, root=self.root)
+        self.assertEqual(({k: found[k] for k in URLS}, found["from"]), (URLS, "manifest/release.json"))
+        for url in (LAN, "https://other.example/x", STABLE):
             with self.subTest(url=url), self.assertRaisesRegex(BuildError, "--update-url goes with a test image"):
-                release.load_update_url(False, url, root=self.root)
+                release.load_update_urls(False, url, root=self.root)
 
-    def test_test_image_takes_the_option_or_release_json(self):
-        self.write(release.RELEASE_JSON, {"format": 1, "version": "1.0.3", "update_url": URL})
-        self.assertEqual(release.load_update_url(True, root=self.root)["url"], URL)
-        found = release.load_update_url(True, LAN, root=self.root)
-        self.assertEqual((found["url"], found["release_json_url"], found["from"]), (LAN, URL, "--update-url"))
+    def test_test_image_takes_the_test_server_or_release_json(self):
+        self.write(release.RELEASE_JSON, release_json())
+        self.assertEqual({k: v for k, v in release.load_update_urls(True, root=self.root).items() if k in URLS},
+                         URLS)
+        found = release.load_update_urls(True, LAN, root=self.root)
+        self.assertEqual(({k: found[k] for k in URLS}, found["release_json"], found["from"]),
+                         (LAN_URLS, URLS, "--update-url"))
         for url in self.BAD:
             if url is None:
                 continue
             with self.subTest(url=url), self.assertRaisesRegex(BuildError, "--update-url"):
-                release.load_update_url(True, url, root=self.root)
+                release.load_update_urls(True, url, root=self.root)
+        # The longest URL under the address, the Stable index's, is 511 bytes.
+        base = "http://h/" + "x" * (511 - len("http://h/") - len("/paperplane.index"))
+        self.assertEqual(release.load_update_urls(True, base, root=self.root)["update_stable"],
+                         base + "/paperplane.index")
+        with self.assertRaisesRegex(BuildError, "too long"):
+            release.load_update_urls(True, base + "x", root=self.root)
 
-    def test_release_json_url_must_be_https(self):
-        for url in ("http://github.com/x", "https://h/", "ftp://h", "", None):
-            self.write(release.RELEASE_JSON, {"format": 1, "version": "1.0.3", "update_url": url})
-            for test in (False, True):
-                with self.subTest(url=url, test=test), self.assertRaisesRegex(BuildError, "update_url"):
-                    release.load_update_url(test, root=self.root)
-                with self.subTest(url=url, test=test, version=True), self.assertRaisesRegex(BuildError, "update_url"):
-                    release.load_version(test, root=self.root)
+    def test_release_json_urls_must_be_https(self):
+        bad = {"update_stable": ("http://github.com/x", "https://h/", STABLE + "/", FILES, "", None),
+               "update_beta": ("http://h/beta.index", BETA + "/", "ftp://h", None),
+               "update_files": (FILES[:-1], "http" + FILES[5:], FILES + "/", STABLE, "https://h//", None)}
+        for key, values in bad.items():
+            for url in values:
+                self.write(release.RELEASE_JSON, release_json(**{key: url}))
+                for test in (False, True):
+                    with self.subTest(key=key, url=url, test=test), self.assertRaisesRegex(BuildError, key):
+                        release.load_update_urls(test, root=self.root)
+                    with self.subTest(key=key, url=url, test=test, version=True), \
+                            self.assertRaisesRegex(BuildError, key):
+                        release.load_version(test, root=self.root)
 
     def test_guard_reads_the_staged_file_back(self):
-        url = {"url": URL, "release_json_url": URL, "from": "x"}
-        text = f"VERSION=1.0.1\nUPDATE_URL={URL}\n"
-        self.assertEqual(release.check_release_file(text, url, False, "r"), URL)
-        # A plain image: never http, never another https URL, exactly one line.
-        for bad in (f"UPDATE_URL={LAN}\n", "UPDATE_URL=https://other.example\n", "VERSION=1.0.1\n",
-                    f"UPDATE_URL={URL}\nUPDATE_URL={URL}\n", f"UPDATE_URL={URL}/\n"):
-            with self.subTest(text=bad), self.assertRaisesRegex(BuildError, "UPDATE_URL|a plain image"):
-                release.check_release_file(bad, url, False, "r")
-        # A test image takes http and another URL, in the same form.
-        self.assertEqual(release.check_release_file(f"UPDATE_URL={LAN}\n", url, True, "r"), LAN)
-        with self.assertRaisesRegex(BuildError, "UPDATE_URL"):
-            release.check_release_file("UPDATE_URL=http://u@h\n", url, True, "r")
+        urls = dict(URLS, release_json=URLS, **{"from": "x"})
+        text = release.release_text({"version": "1.0.1", "sequence": 1000001}, "rg-sp", "h700", URLS)
+        self.assertEqual(release.check_release_file(text, urls, False, "r"), URLS)
+        lines = {k: f"{line}={URLS[k]}\n" for line, k in release.UPDATE_KEYS}
+        # A plain image: release.json's three, exactly one line each, of the form.
+        bad = [text.replace(lines["update_beta"], ""), text + lines["update_files"],
+               text.replace(STABLE, LAN + "/paperplane.index"), text.replace(BETA, "https://other.example/beta.index"),
+               text.replace(FILES, FILES[:-1]), text.replace(FILES, FILES + "x/"), text.replace(BETA, BETA + "/")]
+        for t in bad:
+            with self.subTest(text=t), self.assertRaisesRegex(BuildError, "UPDATE_|a plain image"):
+                release.check_release_file(t, urls, False, "r")
+        # A test image takes a test server's, in the same form.
+        lan = release.release_text({"version": "0.0.1", "sequence": 1}, "rg-sp", "h700", LAN_URLS)
+        self.assertEqual(release.check_release_file(lan, urls, True, "r"), LAN_URLS)
+        with self.assertRaisesRegex(BuildError, "UPDATE_FILES"):
+            release.check_release_file(lan.replace(LAN + "/\n", "http://u@h/\n"), urls, True, "r")
 
-    def test_stage_refuses_a_plain_image_with_an_http_url(self):
+    def test_stage_refuses_a_plain_image_with_other_urls(self):
         stage = os.path.join(self.root, "stage")
         os.makedirs(stage)
         keys = self.keys(("dev", "development", DEV))
         version = {"version": "1.0.1", "sequence": 1000001, "development": False, "from": "x",
                    "release_json_sha256": "0" * 64}
-        url = {"url": LAN, "release_json_url": URL, "from": "--update-url"}
-        info = {"version": version, "update_url": url, "device": "rg-sp", "chip": "h700", "keys": keys,
-                "loader": "m3h", "release_text": release.release_text(version, "rg-sp", "h700", LAN),
+        urls = dict(LAN_URLS, release_json=URLS, **{"from": "--update-url"})
+        info = {"version": version, "update_urls": urls, "device": "rg-sp", "chip": "h700", "keys": keys,
+                "loader": "m3h", "release_text": release.release_text(version, "rg-sp", "h700", LAN_URLS),
                 "keys_text": "", "card_text": ""}
-        with self.assertRaisesRegex(BuildError, "a plain image checks manifest/release.json's https update_url"):
+        with self.assertRaisesRegex(BuildError, "a plain image checks manifest/release.json's https update URLs"):
             release.stage(stage, info, [])
 
 
@@ -240,9 +280,9 @@ class Keys(Scratch):
         keys = self.keys(("dev", "development", DEV))
         version = {"version": "1.0.1", "sequence": 1000001, "development": False, "from": "x",
                    "release_json_sha256": "0" * 64}
-        url = {"url": URL, "release_json_url": URL, "from": "x"}
-        info = {"version": version, "update_url": url, "device": "rg-sp", "chip": "h700", "keys": keys,
-                "loader": "m3h", "release_text": release.release_text(version, "rg-sp", "h700", URL),
+        urls = dict(URLS, release_json=URLS, **{"from": "x"})
+        info = {"version": version, "update_urls": urls, "device": "rg-sp", "chip": "h700", "keys": keys,
+                "loader": "m3h", "release_text": release.release_text(version, "rg-sp", "h700", URLS),
                 "keys_text": release.keys_text(keys["keys"], False), "card_text": release.card_text("m3h")}
         warnings = []
         report = release.stage(stage, info, warnings)
@@ -253,7 +293,7 @@ class Keys(Scratch):
         self.assertEqual(oct(os.stat(os.path.join(stage, "etc", "paperplane-release")).st_mode & 0o777), "0o644")
         self.assertEqual((report["version"], report["sequence"], report["update_keys"]["trusted"]),
                          ("1.0.1", 1000001, []))
-        self.assertEqual((report["update_url"], report["update_url_from"]), (URL, "x"))
+        self.assertEqual((report["update"], report["update_from"]), (URLS, "x"))
         self.assertEqual(len(warnings), 1)
         self.assertIn("no update key is trusted", warnings[0])
         # Refused when the file is there already (only the builder writes it).
@@ -266,9 +306,9 @@ class Keys(Scratch):
         keys = self.keys(("dev", "development", DEV))
         version = {"version": "1.0.1", "sequence": 1000001, "development": False, "from": "x",
                    "release_json_sha256": "0" * 64}
-        url = {"url": URL, "release_json_url": URL, "from": "x"}
-        info = {"version": version, "update_url": url, "device": "rg-sp", "chip": "h700", "keys": keys,
-                "loader": "m3h", "release_text": release.release_text(version, "rg-sp", "h700", URL),
+        urls = dict(URLS, release_json=URLS, **{"from": "x"})
+        info = {"version": version, "update_urls": urls, "device": "rg-sp", "chip": "h700", "keys": keys,
+                "loader": "m3h", "release_text": release.release_text(version, "rg-sp", "h700", URLS),
                 "keys_text": release.keys_text(keys["keys"], True), "card_text": ""}
         with self.assertRaisesRegex(BuildError, "trusts no development key"):
             release.stage(stage, info, [])

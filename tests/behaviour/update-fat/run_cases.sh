@@ -61,7 +61,7 @@ download_case() {
     local case=$1
     start "$case" || return 1
     [ "$case" = download ] || { rm -rf "$GAMES/Update"; sync; }
-    PPUPDATE_ROOT=/x/root /x/ppupdate download "$GAMES" >"/out/$case/stdout" 2>"/out/$case/stderr"
+    PPUPDATE_ROOT=/x/root /x/ppupdate download --channel stable "$GAMES" >"/out/$case/stdout" 2>"/out/$case/stderr"
     echo "rc=$?" >>"/out/$case/stdout"
     snapshot "$case" Update "$(cat /in/name)"
 }

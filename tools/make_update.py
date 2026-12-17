@@ -9,10 +9,13 @@
   python3 -I tools/make_update.py verify FILE --keys KEYSFILE
         every check the device makes that needs no card: header, signature, trusted key (KEYSFILE: "HEX NAME" lines,
         as /etc/paperplane-update-keys, or update-keys.json), payload and system sizes and SHA-256, zstd window
-  python3 -I tools/make_update.py index --key KEYFILE --out DIR [--keys-json manifest/update-keys.json] FILE...
-        the signed index of one version's update files (each verified, one per device): DIR/paperplane.index
-  python3 -I tools/make_update.py verify-index FILE --keys KEYSFILE
-        the index's form, trusted key and signature, as the device checks them
+  python3 -I tools/make_update.py index --key KEYFILE --out DIR --base URL [--files PREFIX]
+        [--keys-json manifest/update-keys.json] FILE...
+        the signed index of one version's update files (each verified, one per device): DIR/paperplane.index.
+        URL: the folder the files are served from (a release's download folder); with --files, it must be PREFIX
+        (the image's UPDATE_FILES, ending in "/") followed by one path segment, as the device requires
+  python3 -I tools/make_update.py verify-index FILE --keys KEYSFILE [--files PREFIX]
+        the index's form, trusted key and signature, as the device checks them; with --files, its base too
 
 The file: a text header, at most 4096 bytes, then the payload (the system's ext4, zstd at ZSTD_LEVEL and
 ZSTD_WINDOW_LOG, one frame with its content size and checksum):
@@ -23,13 +26,17 @@ ZSTD_WINDOW_LOG, one frame with its content size and checksum):
   sig=<public key hex> <signature hex>
   (an empty line)
 
-The index (paperplane.index, at most 16384 bytes, next to the update files at the update URL):
+The index (paperplane.index, at most 16384 bytes; the device fetches it from its channel's URL, UPDATE_STABLE or
+UPDATE_BETA, and the same signed bytes serve both channels):
 
-  PPINDEX 1
-  format=1 / version / sequence / layout / loader      (one key=value per line, in this order)
+  PPINDEX 2
+  format=2 / version / sequence / layout / loader      (one key=value per line, in this order)
+  base=<URL of the folder holding the update files>    (http(s)://host[:port][/path], no trailing slash)
   file=<device> paperplane-<device>-<version>.update <bytes> <sha256>      (one per device, sorted by device)
   sig=<public key hex> <signature hex>
   (an empty line)
+
+An update file's URL is base/<name>.
 
 The Ed25519 signature (RFC 8032) covers every byte before the sig= line. The facts come from the image: the system is
 SYSTEM-A's file system (P2_START, P2_FS_SECTORS of the manifest's layout), and device, chip, layout, loader
@@ -79,8 +86,16 @@ DEVICE_WINDOW_LOG_MAX = 26
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 INDEX_NAME = "paperplane.index"
 INDEX_MAX = 16384
-INDEX_MAGIC = b"PPINDEX 1\n"
+INDEX_MAGIC = b"PPINDEX 2\n"
+INDEX_FORMAT = "2"
 INDEX_KEYS = ("format", "version", "sequence", "layout", "loader")
+# A URL's form, as ppupdate's url_scheme and image/release.py's URL_FORM take it: http(s)://host[:port][/segment]...,
+# a host of ASCII letters, digits, dots and hyphens starting and ending with a letter or digit, a port 1-65535 without
+# a leading zero, segments of letters, digits and ._~- that are not "." or "..", no trailing slash; at most URL_MAX
+# bytes.
+URL_FORM = re.compile(r"(https?)://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::([1-9][0-9]{0,4}))?"
+                      r"((?:/[A-Za-z0-9._~-]+)*)")
+URL_MAX = 511
 INDEX_FILE = re.compile(r"file=([a-z0-9_-]+) (\S+) ([1-9]\d{0,18}) ([0-9a-f]{64})")
 SECTOR = 512
 ALIGN = 4096
@@ -623,9 +638,37 @@ def verify(path: str, keys_file: str) -> dict:
 
 # ------------------------------------------------------------------ the index ---
 
-def index(key: str, out_dir: str, files: list, keys_json: str = KEYS_JSON) -> str:
+def url_scheme(url) -> str:
+    """"https" or "http" for a URL of URL_FORM, None for anything else."""
+    m = URL_FORM.fullmatch(url) if isinstance(url, str) and len(url) <= URL_MAX else None
+    if not m or (m.group(2) and int(m.group(2)) > 65535):
+        return None
+    if any(seg in (".", "..") for seg in m.group(3).split("/")[1:]):
+        return None
+    return m.group(1)
+
+
+def check_base(base: str, files_prefix: str = None) -> None:
+    """An index's base: a URL of URL_FORM; with files_prefix (the image's UPDATE_FILES: such a URL and one "/"),
+    that prefix followed by one path segment, as ppupdate requires."""
+    if url_scheme(base) is None:
+        raise UpdateError(f"base {base!r} is not http(s)://host[:port][/path] (letters, digits and ._~- only, no "
+                          "trailing slash)")
+    if files_prefix is None:
+        return
+    if not files_prefix.endswith("/") or url_scheme(files_prefix[:-1]) is None:
+        raise UpdateError(f"files prefix {files_prefix!r} is not http(s)://host[:port][/path]/")
+    rest = base[len(files_prefix):]
+    if not base.startswith(files_prefix) or not rest or "/" in rest:
+        raise UpdateError(f"base {base} is not a folder of {files_prefix} (the prefix and one path segment)")
+
+
+def index(key: str, out_dir: str, files: list, base: str, keys_json: str = KEYS_JSON,
+          files_prefix: str = None) -> str:
     """The signed index of the update files (each verified against keys_json, one version, one device each and one
-    file per device, named as the index names it); written to out_dir/paperplane.index."""
+    file per device, named as the index names it), served from base (check_base, with files_prefix when given);
+    written to out_dir/paperplane.index."""
+    check_base(base, files_prefix)
     seed = read_seed(key)
     pub = public_key(seed).hex()
     roles = key_roles(keys_json)
@@ -661,8 +704,9 @@ def index(key: str, out_dir: str, files: list, keys_json: str = KEYS_JSON) -> st
         raise UpdateError("the files differ in version, layout or loader: an index lists one version")
     version, sequence, layout, loader = facts.pop()
     check_role(version, roles[pub][1], roles[pub][0])
-    lines = [INDEX_MAGIC] + [f"{k}={v}\n".encode() for k, v in zip(INDEX_KEYS, ("1", version, sequence, layout,
-                                                                               loader))]
+    lines = [INDEX_MAGIC] + [f"{k}={v}\n".encode() for k, v in zip(INDEX_KEYS, (INDEX_FORMAT, version, sequence,
+                                                                               layout, loader))]
+    lines.append(f"base={base}\n".encode())
     lines += [f"file={d} {n} {b} {h}\n".encode() for d, (n, b, h) in sorted(entries.items())]
     signed = b"".join(lines)
     text = signed + f"sig={pub} {sign(seed, signed).hex()}\n\n".encode()
@@ -675,8 +719,8 @@ def index(key: str, out_dir: str, files: list, keys_json: str = KEYS_JSON) -> st
 
 
 def parse_index(data: bytes) -> tuple:
-    """(fields, [(device, name, bytes, sha256)], signed bytes, public key, signature) from an index, its form as
-    ppupdate reads it; UpdateError otherwise."""
+    """(fields with base, [(device, name, bytes, sha256)], signed bytes, public key, signature) from an index, its
+    form as ppupdate reads it; UpdateError otherwise."""
     if len(data) > INDEX_MAX or not data.startswith(INDEX_MAGIC):
         raise UpdateError("not an index")
     try:
@@ -691,7 +735,13 @@ def parse_index(data: bytes) -> tuple:
             raise UpdateError(f"index line {k} missing, out of order or not valid")
         fields[k] = value
     check_fields_index(fields)
-    files, at = [], len(INDEX_KEYS) + 1
+    at = len(INDEX_KEYS) + 1
+    key, sep, value = lines[at].partition("=") if at < len(lines) else ("", "", "")
+    if key != "base" or not sep:
+        raise UpdateError("index line base missing or out of order")
+    check_base(value)
+    fields["base"] = value
+    files, at = [], at + 1
     while at < len(lines) and lines[at].startswith("file="):
         m = INDEX_FILE.fullmatch(lines[at])
         if not m:
@@ -713,7 +763,7 @@ def parse_index(data: bytes) -> tuple:
 
 
 def check_fields_index(f: dict) -> None:
-    if f["format"] != "1":
+    if f["format"] != INDEX_FORMAT:
         raise UpdateError("index format not known")
     if not re.fullmatch(r"[1-9]\d{0,18}", f["sequence"]) or version_sequence(f["version"]) != int(f["sequence"]):
         raise UpdateError("sequence does not match the version")
@@ -721,8 +771,9 @@ def check_fields_index(f: dict) -> None:
         raise UpdateError("layout or loader not valid")
 
 
-def verify_index(path: str, keys_file: str) -> dict:
-    """Checks an index as the device does: form, trusted key, signature. Returns its fields, files and key name."""
+def verify_index(path: str, keys_file: str, files_prefix: str = None) -> dict:
+    """Checks an index as the device does: form, trusted key, signature, and with files_prefix (the image's
+    UPDATE_FILES) its base. Returns its fields, files and key name."""
     keys = trusted_keys(keys_file)
     with open(path, "rb") as fh:
         data = fh.read(INDEX_MAX + 1)
@@ -731,6 +782,8 @@ def verify_index(path: str, keys_file: str) -> dict:
         raise UpdateError(f"signed with key {pub.hex()[:12]}, not in {keys_file}")
     if not verify_signature(pub, signed, sig):
         raise UpdateError("signature not valid")
+    if files_prefix is not None:
+        check_base(fields["base"], files_prefix)
     return dict(fields, files=files, key_name=keys[pub])
 
 
@@ -752,11 +805,14 @@ def main(argv=None) -> int:
     i = sub.add_parser("index")
     i.add_argument("--key", required=True)
     i.add_argument("--out", required=True)
+    i.add_argument("--base", required=True)
+    i.add_argument("--files", dest="files_prefix")
     i.add_argument("--keys-json", default=KEYS_JSON)
     i.add_argument("files", nargs="+")
     vi = sub.add_parser("verify-index")
     vi.add_argument("file")
     vi.add_argument("--keys", required=True)
+    vi.add_argument("--files", dest="files_prefix")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "keygen":
@@ -766,11 +822,11 @@ def main(argv=None) -> int:
         elif args.cmd == "build":
             print(build(args.image, args.manifest, args.key, args.out, args.keys_json))
         elif args.cmd == "index":
-            print(index(args.key, args.out, args.files, args.keys_json))
+            print(index(args.key, args.out, args.files, args.base, args.keys_json, args.files_prefix))
         elif args.cmd == "verify-index":
-            f = verify_index(args.file, args.keys)
+            f = verify_index(args.file, args.keys, args.files_prefix)
             print(f"ok version={f['version']} sequence={f['sequence']} layout={f['layout']} loader={f['loader']} "
-                  f"key={f['key_name']} devices={','.join(d for d, *_ in f['files'])}")
+                  f"base={f['base']} key={f['key_name']} devices={','.join(d for d, *_ in f['files'])}")
         else:
             f = verify(args.file, args.keys)
             print(f"ok version={f['version']} sequence={f['sequence']} devices={f['devices']} chip={f['chip']} "

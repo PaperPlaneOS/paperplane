@@ -26,8 +26,9 @@
 # --test KIT: a test kit (tests/kits/<name>): the test image, with the kit's test words, boot sequence, README and test
 # files. On the RK3326 the text menu's image is always a test image.
 # --dev-version N: a test image's version is 0.0.N (1-999, default 1); a plain image takes manifest/release.json's.
-# --update-url URL: a test image's update base URL, http(s)://host[:port][/path]; a plain image (and a test image
-# without it) takes manifest/release.json's https URL.
+# --update-url URL: a test image's update server, http(s)://host[:port][/path]: the Stable index URL/paperplane.index,
+# the Beta index URL/beta.index, the files under URL/ (tools/serve_updates.py); a plain image (and a test image
+# without it) takes manifest/release.json's https URLs.
 # --out: where the image, its .sha256 and its manifest go. Default work/images-NAME.
 # --verify: builds the image twice, the second into a scratch folder, and compares them byte for byte.
 #
@@ -132,7 +133,7 @@ else
 fi
 case $DEV_VERSION in *[!0-9]*) usage ;; esac
 [ -z "$DEV_VERSION" ] || [ -n "$KIT" ] || stop "--dev-version goes with --test: a plain image takes manifest/release.json's version"
-[ -z "$UPDATE_URL" ] || [ -n "$KIT" ] || stop "--update-url goes with --test: a plain image takes manifest/release.json's update_url"
+[ -z "$UPDATE_URL" ] || [ -n "$KIT" ] || stop "--update-url goes with --test: a plain image takes manifest/release.json's update URLs"
 if [ -n "$KIT" ]; then
 	[ -f "$KIT/kit.json" ] || stop "no kit.json in $KIT"
 	KIT=$(CDPATH='' cd -- "$KIT" && pwd)

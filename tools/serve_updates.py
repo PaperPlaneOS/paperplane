@@ -4,10 +4,17 @@ Run with python3 -I.
 
   python3 -I tools/serve_updates.py DIR [--bind 0.0.0.0] [--port 8080] [--rate BYTES_PER_S]
 
-Serves the regular files directly in DIR (paperplane.index and the update files make_update.py writes) by name:
-GET and HEAD, no listing, no subfolders, no hidden files, nothing outside DIR. One byte range per request
-(bytes=A-B, bytes=A-, bytes=-N) gets 206 with Content-Range; a range that cannot be met gets 416. --rate throttles
-each response, so a download can be cut midway (Wi-Fi off) and resumed. One log line per request on stderr.
+Serves the regular files in DIR and in its folders, by path: GET and HEAD, no listing, no hidden files or folders,
+no links, nothing outside DIR. One byte range per request (bytes=A-B, bytes=A-,
+bytes=-N) gets 206 with Content-Range; a range that cannot be met gets 416. --rate throttles each response, so a
+download can be cut midway (Wi-Fi off) and resumed. One log line per request on stderr.
+
+The layout a test image built with --update-url URL reads (image/release.py), as GitHub and the website serve a
+release's:
+  DIR/paperplane.index    the Stable channel's index (UPDATE_STABLE=URL/paperplane.index)
+  DIR/beta.index          the Beta channel's index (UPDATE_BETA=URL/beta.index)
+  DIR/<folder>/           one build's update files, its index's base= URL/<folder> (UPDATE_FILES=URL/)
+The two channel indexes are copies of a build's paperplane.index (make_update.py index --base URL/<folder>).
 
 On start it prints the URL(s) to give a test image (the builder's --update-url): the bind address, or with 0.0.0.0
 this Mac's addresses on en0 and en1 when it has them. Plain HTTP: only a development version (0.0.N) accepts it.
@@ -66,15 +73,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.server_version
 
     def file_of(self):
-        """The served file's path, or None (404). Only a plain name directly in the folder: no query, no slash."""
-        name = self.path.split("?", 1)[0]
-        if not name.startswith("/"):
+        """The served file's path, or None (404): /NAME, /FOLDER/NAME and so on, each part a plain name (no query,
+        no hidden name), no link on the way."""
+        parts = self.path.split("?", 1)[0].split("/")
+        if parts[0] or len(parts) < 2 or not all(NAME.fullmatch(p) for p in parts[1:]):
             return None
-        name = name[1:]
-        if not NAME.fullmatch(name):
-            return None
-        path = os.path.join(self.server.folder, name)
-        if os.path.islink(path) or not os.path.isfile(path):
+        path = self.server.folder
+        for part in parts[1:]:
+            path = os.path.join(path, part)
+            if os.path.islink(path):
+                return None
+        if not os.path.isfile(path):
             return None
         return path
 

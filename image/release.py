@@ -2,17 +2,22 @@
 update keys the system trusts (/etc/paperplane-update-keys). ppupdate (packages/ppupdate) reads all three; the update
 file tool (tools/make_update.py) reads the release file from the image's system.
 
-Version: MAJOR.MINOR.PATCH, each 0-999 without leading zeros (at most 11 characters). A plain image takes
-manifest/release.json's {"format": 1, "version": "MAJOR.MINOR.PATCH", "update_url": URL}, a release version (not
-0.0.N); a test image (built with a test kit) takes the development version 0.0.N, N 1-999 from the builder's
-dev_version (default 1). The sequence, the number ppupdate compares, is MAJOR*1000000 + MINOR*1000 + PATCH, so every
-release (1000 and up) sorts above every development build (1-999). A plain image with a development version and a test
-image with a release version are refused.
+manifest/release.json: {"format": 2, "version": "MAJOR.MINOR.PATCH", "update_stable": URL, "update_beta": URL,
+"update_files": URL/}.
 
-Update URL: the base ppupdate fetches the signed index and update files from (UPDATE_URL in the release file):
-release.json's update_url, which must be https://. A test image may name another with the builder's update_url (http://
-or https://); without one it takes release.json's. Both have the form ppupdate accepts (update_url_scheme). After
-staging, the release file is read back and a plain image whose UPDATE_URL is not release.json's https URL is refused.
+Version: MAJOR.MINOR.PATCH, each 0-999 without leading zeros (at most 11 characters). A plain image takes
+release.json's version, a release version (not 0.0.N); a test image (built with a test kit) takes the development
+version 0.0.N, N 1-999 from the builder's dev_version (default 1). The sequence, the number ppupdate compares, is
+MAJOR*1000000 + MINOR*1000 + PATCH, so every release (1000 and up) sorts above every development build (1-999). A plain
+image with a development version and a test image with a release version are refused.
+
+Update URLs (UPDATE_STABLE, UPDATE_BETA and UPDATE_FILES in the release file): the signed index of the Stable channel
+and of the Beta channel, and the prefix every index's base= (the folder of its update files) must start with.
+release.json's, all https://. A test image may name a test server instead with the builder's update_url, its address
+(http:// or https://): the Stable index is <update_url>/paperplane.index, the Beta index <update_url>/beta.index and
+the prefix <update_url>/ (tools/serve_updates.py serves that layout). The index URLs have the form ppupdate accepts
+(update_url_scheme); the prefix is such a URL and one "/". After staging, the release file is read back and a plain
+image whose URLs are not release.json's is refused.
 
 Keys: manifest/update-keys.json {"format": 1, "keys": [{"name", "role": "release"|"development", "public": hex}]}.
 A plain image trusts the release keys only; a test image the release and the development keys. After staging, the
@@ -50,13 +55,17 @@ RELEASE_SEQUENCE_MIN = 1000
 KEY_ROLES = ("release", "development")
 KEY_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
-# The base URL's form, ppupdate's url_scheme (packages/ppupdate/ppupdate.c): http(s)://host[:port][/segment]..., a host
+# An update URL's form, ppupdate's url_scheme (packages/ppupdate/ppupdate.c): http(s)://host[:port][/segment]..., a host
 # of ASCII letters, digits, dots and hyphens that starts and ends with a letter or digit, a port 1-65535 without a
 # leading zero, segments of letters, digits and ._~- that are not "." or "..", no trailing slash, no user@, query,
-# fragment or %; shorter than 512 bytes (ppupdate's URL_MAX).
-UPDATE_URL = re.compile(r"(https?)://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::([1-9][0-9]{0,4}))?"
-                        r"((?:/[A-Za-z0-9._~-]+)*)")
+# fragment or %; shorter than 512 bytes (ppupdate's URL_MAX). The files prefix is such a URL followed by one "/".
+URL_FORM = re.compile(r"(https?)://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::([1-9][0-9]{0,4}))?"
+                      r"((?:/[A-Za-z0-9._~-]+)*)")
 UPDATE_URL_MAX = 511
+# The release file's update lines, in the order written, and release.json's keys for them.
+UPDATE_KEYS = (("UPDATE_STABLE", "update_stable"), ("UPDATE_BETA", "update_beta"), ("UPDATE_FILES", "update_files"))
+# A test server's paths under its address (tools/serve_updates.py).
+TEST_STABLE_INDEX, TEST_BETA_INDEX = "paperplane.index", "beta.index"
 CHIP_PINS = re.compile(r"chips/([a-z0-9][a-z0-9-]*)/chip\.json")
 
 
@@ -91,8 +100,8 @@ def _read_json(rel: str, root: str = None):
 
 
 def update_url_scheme(url) -> str:
-    """"https" or "http" for a base URL of the form ppupdate accepts (UPDATE_URL above); None for any other value."""
-    m = UPDATE_URL.fullmatch(url) if isinstance(url, str) and len(url) <= UPDATE_URL_MAX else None
+    """"https" or "http" for a URL of the form ppupdate accepts (URL_FORM above); None for any other value."""
+    m = URL_FORM.fullmatch(url) if isinstance(url, str) and len(url) <= UPDATE_URL_MAX else None
     if not m or (m.group(2) and int(m.group(2)) > 65535):
         return None
     if any(seg in (".", "..") for seg in m.group(3).split("/")[1:]):
@@ -100,14 +109,28 @@ def update_url_scheme(url) -> str:
     return m.group(1)
 
 
+def files_url_scheme(url) -> str:
+    """update_url_scheme for a files prefix: a URL of that form followed by one "/", at most UPDATE_URL_MAX bytes."""
+    if not isinstance(url, str) or len(url) > UPDATE_URL_MAX or not url.endswith("/"):
+        return None
+    return update_url_scheme(url[:-1])
+
+
+def _url_scheme(key: str, url) -> str:
+    return files_url_scheme(url) if key == "update_files" else update_url_scheme(url)
+
+
 def _release_record(root: str = None):
     """manifest/release.json (under root, default this repository), checked: (record, sha256, where)."""
     record, sha, where = _read_json(RELEASE_JSON, root)
-    if not isinstance(record, dict) or set(record) != {"format", "version", "update_url"} or record["format"] != 1:
-        raise BuildError(f"{where}: needs exactly format (1), version and update_url")
-    if update_url_scheme(record["update_url"]) != "https":
-        raise BuildError(f"{where}: update_url {record['update_url']!r} is not an https:// URL of the form "
-                         "https://host[:port][/path] (letters, digits and ._~- only, no trailing slash)")
+    keys = {"format", "version"} | {k for _, k in UPDATE_KEYS}
+    if not isinstance(record, dict) or set(record) != keys or record["format"] != 2:
+        raise BuildError(f"{where}: needs exactly format (2), version, update_stable, update_beta and update_files")
+    for _, key in UPDATE_KEYS:
+        if _url_scheme(key, record[key]) != "https":
+            form = "https://host[:port][/path]/" if key == "update_files" else "https://host[:port][/path]"
+            raise BuildError(f"{where}: {key} {record[key]!r} is not an https:// URL of the form {form} (letters, "
+                             "digits and ._~- only)")
     return record, sha, where
 
 
@@ -137,32 +160,41 @@ def load_version(test_image: bool, dev_version=None, root: str = None) -> dict:
             "release_json_sha256": sha}
 
 
-def load_update_url(test_image: bool, update_url=None, root: str = None) -> dict:
-    """The base URL the system checks for updates: release.json's update_url (https://), or on a test image the
-    builder's update_url (http:// or https://) when given. update_url is refused on a plain image. Returns {"url",
-    "release_json_url", "from"}."""
+def load_update_urls(test_image: bool, update_url=None, root: str = None) -> dict:
+    """The URLs the system checks for updates: release.json's (https://), or on a test image the ones under the
+    builder's update_url (a test server's address, http:// or https://) when given. update_url is refused on a plain
+    image. Returns {"update_stable", "update_beta", "update_files", "release_json": release.json's three, "from"}."""
     record, _, where = _release_record(root)
+    release_json = {key: record[key] for _, key in UPDATE_KEYS}
     if update_url is None:
-        return {"url": record["update_url"], "release_json_url": record["update_url"], "from": where}
+        return {**release_json, "release_json": release_json, "from": where}
     if not test_image:
-        raise BuildError(f"--update-url goes with a test image (--test KIT): a plain image takes {where}'s update_url")
+        raise BuildError(f"--update-url goes with a test image (--test KIT): a plain image takes {where}'s update "
+                         "URLs")
     if update_url_scheme(update_url) is None:
         raise BuildError(f"--update-url {update_url!r}: not http(s)://host[:port][/path] (letters, digits and ._~- "
                          "only; no user@, query, % or trailing slash)")
-    return {"url": update_url, "release_json_url": record["update_url"], "from": "--update-url"}
+    urls = {"update_stable": f"{update_url}/{TEST_STABLE_INDEX}", "update_beta": f"{update_url}/{TEST_BETA_INDEX}",
+            "update_files": f"{update_url}/"}
+    if any(_url_scheme(key, url) is None for key, url in urls.items()):
+        raise BuildError(f"--update-url {update_url!r}: too long (its URLs at most {UPDATE_URL_MAX} bytes)")
+    return {**urls, "release_json": release_json, "from": "--update-url"}
 
 
-def check_release_file(text: str, update_url: dict, development: bool, where: str) -> str:
-    """The staged release file read back: exactly one UPDATE_URL line of the form ppupdate accepts; on a plain image
-    it is release.json's https URL. Returns the URL."""
-    urls = [line[len("UPDATE_URL="):] for line in text.splitlines() if line.startswith("UPDATE_URL=")]
-    if len(urls) != 1 or update_url_scheme(urls[0]) is None:
-        raise BuildError(f"/{where}: needs exactly one UPDATE_URL line of the form http(s)://host[:port][/path]")
-    url = urls[0]
-    if not development and (update_url_scheme(url) != "https" or url != update_url["release_json_url"]):
-        raise BuildError(f"/{where}: a plain image checks {RELEASE_JSON.replace(os.sep, '/')}'s https update_url "
-                         f"{update_url['release_json_url']}, not {url}")
-    return url
+def check_release_file(text: str, urls: dict, development: bool, where: str) -> dict:
+    """The staged release file read back: exactly one line for each update URL, each of the form ppupdate accepts; on
+    a plain image they are release.json's https URLs. Returns {release.json key: URL}."""
+    found = {}
+    for line_key, key in UPDATE_KEYS:
+        values = [line[len(line_key) + 1:] for line in text.splitlines() if line.startswith(line_key + "=")]
+        if len(values) != 1 or _url_scheme(key, values[0]) is None:
+            raise BuildError(f"/{where}: needs exactly one {line_key} line of the form http(s)://host[:port][/path]"
+                             + ("/" if key == "update_files" else ""))
+        found[key] = values[0]
+    if not development and found != urls["release_json"]:
+        raise BuildError(f"/{where}: a plain image checks {RELEASE_JSON.replace(os.sep, '/')}'s https update URLs, "
+                         f"not {', '.join(f'{k}={v}' for k, v in found.items())}")
+    return found
 
 
 def load_keys(root: str = None) -> dict:
@@ -217,10 +249,11 @@ def chip_name(pins: dict) -> str:
     return m.group(1)
 
 
-def release_text(version: dict, device: str, chip: str, update_url: str) -> str:
+def release_text(version: dict, device: str, chip: str, urls: dict) -> str:
     """/etc/paperplane-release: KEY=VALUE lines (ppupdate's and make_update.py's reader)."""
     return (f"VERSION={version['version']}\nSEQUENCE={version['sequence']}\nDEVICE={device}\nCHIP={chip}\n"
-            f"LAYOUT={LAYOUT_NUMBER}\nLOADER={','.join(LOADER_CAPS)}\nUPDATE_URL={update_url}\n")
+            f"LAYOUT={LAYOUT_NUMBER}\nLOADER={','.join(LOADER_CAPS)}\n"
+            + "".join(f"{line_key}={urls[key]}\n" for line_key, key in UPDATE_KEYS))
 
 
 def card_text(loader: str) -> str:
@@ -235,19 +268,19 @@ def card_text(loader: str) -> str:
 # pipeline.build runs it after the boot module's load_boot (which names loader_name) and before the build id.
 
 def load(*, dev_version=None, update_url=None, kit, loader_name, pins, **_):
-    """The release facts of this image: its version and update URL (a test image: one built with a test kit), the
+    """The release facts of this image: its version and update URLs (a test image: one built with a test kit), the
     release file's, the keys file's and card.txt's texts. The build id covers them (root.identify)."""
     device = os.path.basename(pins["device"]["path"])
     chip = chip_name(pins)
     version = load_version(kit is not None, dev_version)
-    url = load_update_url(kit is not None, update_url)
+    urls = load_update_urls(kit is not None, update_url)
     keys = load_keys()
     release = {
         "version": version,
-        "update_url": url,
+        "update_urls": urls,
         "device": device,
         "chip": chip,
-        "release_text": release_text(version, device, chip, url["url"]),
+        "release_text": release_text(version, device, chip, urls),
         "keys_text": keys_text(keys["keys"], version["development"]),
         "keys": keys,
         "card_text": card_text(loader_name),
@@ -269,7 +302,8 @@ def stage(stage_dir: str, release: dict, warnings: list) -> dict:
             fh.write(text)
         os.chmod(target, 0o644)
     with open(os.path.join(stage_dir, *RELEASE_FILE.split("/"))) as fh:
-        url = check_release_file(fh.read(), release["update_url"], release["version"]["development"], RELEASE_FILE)
+        urls = check_release_file(fh.read(), release["update_urls"], release["version"]["development"],
+                                  RELEASE_FILE)
     with open(os.path.join(stage_dir, *UPDATE_KEYS_FILE.split("/"))) as fh:
         staged = fh.read()
     trusted = check_keys_file(staged, release["keys"]["keys"], release["version"]["development"], UPDATE_KEYS_FILE)
@@ -284,8 +318,8 @@ def stage(stage_dir: str, release: dict, warnings: list) -> dict:
         "development": version["development"],
         "version_from": version["from"],
         "release_json_sha256": version["release_json_sha256"],
-        "update_url": url,
-        "update_url_from": release["update_url"]["from"],
+        "update": urls,
+        "update_from": release["update_urls"]["from"],
         "device": release["device"],
         "chip": release["chip"],
         "release_file": {"path": "/" + RELEASE_FILE, "sha256": common.sha256_bytes(release["release_text"].encode()),

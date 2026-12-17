@@ -168,6 +168,12 @@ def update_file(seed: bytes, system: bytes, *, version="1.0.2", sequence=None, d
     return head + payload
 
 
+def server_urls(server: str) -> dict:
+    """The release file's update lines for a test server at server (image/release.py's test image layout)."""
+    return {"UPDATE_STABLE": f"{server}/paperplane.index", "UPDATE_BETA": f"{server}/beta.index",
+            "UPDATE_FILES": f"{server}/"}
+
+
 def find_tool_or_none(name):
     try:
         return common.find_tool(name)
@@ -240,10 +246,11 @@ class Card(unittest.TestCase):
             fh.write(data)
         return path
 
-    def release(self, version: str, device=DEVICE, chip=CHIP, url=None) -> None:
+    def release(self, version: str, device=DEVICE, chip=CHIP, urls=None) -> None:
+        """etc/paperplane-release; urls: {"UPDATE_STABLE": URL, ...}, the lines written in that order."""
         self.write("etc/paperplane-release", f"VERSION={version}\nSEQUENCE={make_update.version_sequence(version)}\n"
                                              f"DEVICE={device}\nCHIP={chip}\nLAYOUT=1\nLOADER=ppslot\n"
-                                             + (f"UPDATE_URL={url}\n" if url is not None else ""))
+                                             + "".join(f"{k}={v}\n" for k, v in (urls or {}).items()))
 
     def card_txt(self, text, fillers: int = 0) -> None:
         """BOOT (MBR entry 1) rebuilt as the image builder makes it (common.build_fat, FAT32, one-sector clusters

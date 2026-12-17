@@ -50,6 +50,7 @@ TEST_IMAGE = "a10cfw-gamestest:trixie-1"
 RUNNING = "0.0.1"  # http is accepted only on a development version
 NEWER = "0.0.2"
 NAME = f"paperplane-{tp.DEVICE}-{NEWER}.update"
+SERVER = "http://updates.invalid:8080"
 
 # The container's stand-in for curl: the URL's last part from /x/srv into -o's file, after what the file holds when
 # -C - asks for a resume. The root's BusyBox runs it.
@@ -112,7 +113,7 @@ class OnALoopDevice(tp.Card):
         super().setUp()  # self.root: the device folder
         OnALoopDevice.ran = True
         r = self.root
-        self.release(RUNNING, url="http://updates.invalid:8080")
+        self.release(RUNNING, urls=tp.server_urls(SERVER))
         os.makedirs(os.path.join(r, "usr/bin"))
         os.makedirs(os.path.join(r, "run"))
         self.write("usr/bin/curl", STAND_IN_CURL)
@@ -128,7 +129,7 @@ class OnALoopDevice(tp.Card):
         key = os.path.join(self.tmp, "test.key")
         with open(key, "w") as fh:
             fh.write(self.seed.hex() + "\n")
-        mu.index(key, srv, [os.path.join(srv, NAME)], keys_json)
+        mu.index(key, srv, [os.path.join(srv, NAME)], f"{SERVER}/v{NEWER}", keys_json)
         shutil.copytree(r, os.path.join(inp, "root"), symlinks=True)
         with open(os.path.join(inp, "name"), "w") as fh:
             fh.write(NAME)

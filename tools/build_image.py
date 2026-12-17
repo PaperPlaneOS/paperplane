@@ -7,8 +7,8 @@ Run with: python3 -I tools/build_image.py --device NAME [--frontend DIR] [--test
 NAME is a folder of devices/. Its device.json names the chip, whose chip.json names the boot module (image/boot/), and
 the device's own pins (a file of manifest/; a device without them is refused). Every input comes from the device's
 data, pins and default.json, never from the command line. A plain image takes manifest/release.json's version and
-update URL; a test image the development version 0.0.N (--dev-version N, default 1) and release.json's update URL
-or --update-url's (image/release.py). tools/make_image.sh runs it. Exit codes: 0 built, 2 refused (and argument
+update URLs; a test image the development version 0.0.N (--dev-version N, default 1) and release.json's update URLs
+or the ones under --update-url, a test server's address (image/release.py). tools/make_image.sh runs it. Exit codes: 0 built, 2 refused (and argument
 errors).
 
 A --frontend folder inside a git checkout that has the frontend entry point (scripts/frontend.sh) is checked first with
@@ -176,8 +176,9 @@ def main(argv=None) -> int:
     parser.add_argument("--dev-version", default=None, type=int, metavar="N",
                         help="a test image's development version 0.0.N (1-999; default 1)")
     parser.add_argument("--update-url", default=None, metavar="URL",
-                        help="a test image's update base URL, http(s)://host[:port][/path] (default: "
-                             "manifest/release.json's)")
+                        help="a test image's update server, http(s)://host[:port][/path]: the Stable index "
+                             "URL/paperplane.index, the Beta index URL/beta.index, the files under URL/ (default: "
+                             "manifest/release.json's URLs)")
     parser.add_argument("--out", default=None, metavar="DIR", help="where the image, its .sha256 and manifest go")
     parser.add_argument("--work-dir", default=None, metavar="DIR", help="intermediate files")
     argv = sys.argv[1:] if argv is None else argv

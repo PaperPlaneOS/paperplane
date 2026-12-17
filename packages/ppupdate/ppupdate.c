@@ -14,12 +14,16 @@
  *   ppupdate done [GAMES_DIR]      after a trial start was marked good: removes the update files that
  *                                  verify, are for this device and hold the running version;
  *                                  one line: removed N
- *   ppupdate online [GAMES_DIR]    fetches and verifies the signed index at UPDATE_URL; one line:
+ *   ppupdate online --channel CHANNEL [GAMES_DIR]
+ *                                  fetches and verifies the channel's signed index; one line:
  *                                  available VERSION BYTES | current | error connect|invalid|reflash
- *   ppupdate download [GAMES_DIR]  fetches the index again, then this device's update file into
+ *   ppupdate download --channel CHANNEL [GAMES_DIR]
+ *                                  fetches the index again, then this device's update file into
  *                                  GAMES/Update (resuming a partial download): progress N (0-100)
  *                                  lines, then done PATH, or current, or
  *                                  error connect|nospace|invalid|reflash|failed
+ *
+ * CHANNEL is stable or beta (no other word): the index at UPDATE_STABLE or UPDATE_BETA.
  *
  * "device": the file is for another device or chip. "reflash": it is for this device, but the card
  * does not take it (card layout, loader capabilities, system partition size): a new card image is
@@ -54,16 +58,20 @@
  * slot's ext4 label is written, then ppbootctl trial. Until that last write the record still names
  * the running system, so a power cut at any point before it starts the running system again.
  *
- * Online: the index (paperplane.index at the base URL, UPDATE_URL in /etc/paperplane-release) is a
- * signed text file, at most INDEX_MAX bytes, with the same trust and signature rules:
- *   PPINDEX 1
- *   format=1   version=MAJOR.MINOR.PATCH   sequence=<derived>   layout=<card layout>   loader=<caps>
+ * Online: /etc/paperplane-release names each channel's index (UPDATE_STABLE, UPDATE_BETA) and the
+ * prefix of every update file's folder (UPDATE_FILES, ending in "/"). The index is a signed text
+ * file, at most INDEX_MAX bytes, with the same trust and signature rules:
+ *   PPINDEX 2
+ *   format=2   version=MAJOR.MINOR.PATCH   sequence=<derived>   layout=<card layout>   loader=<caps>
+ *   base=<URL of the folder that holds the update files>
  *   file=<device> paperplane-<device>-<version>.update <bytes> <sha256>   (one or more, sorted)
  *   sig=<public key hex> <Ed25519 signature hex>
  *   (an empty line)
- * The update file's URL is the base URL followed by /<name>. Both are fetched with /usr/bin/curl,
- * run without a shell and with a fixed environment: https only (redirects included), the system's
- * CA bundle; http only for a development version (0.0.N).
+ * The index holds no channel: both channels serve the same signed bytes. base is UPDATE_FILES
+ * followed by one path segment (a release's own folder); the update file's URL is base/<name>.
+ * Both are fetched with /usr/bin/curl, run without a shell and with a fixed environment: https only
+ * (redirects included), the system's CA bundle; http only for a development version (0.0.N). A
+ * version older than or the same as the running one is never offered: "current".
  *
  * PPUPDATE_ROOT (unset on the device) is a prefix for every path the program opens: tests point it at
  * a folder holding etc/, proc/, run/, usr/sbin/ppbootctl, usr/bin/curl and dev/<card> (a disk image
@@ -116,8 +124,8 @@
 #define CARD_NAME "CARD    TXT"	/* BOOT/card.txt as an 8.3 directory entry */
 #define FAT_ROOT_MAX_CLUSTERS 4096u	/* a root directory longer than this is not BOOT's */
 #define INDEX_MAX 16384			/* the index file's size limit */
-#define INDEX_MAGIC "PPINDEX 1\n"
-#define INDEX_NAME "paperplane.index"
+#define INDEX_MAGIC "PPINDEX 2\n"
+#define INDEX_NAME "paperplane.index"	/* the fetched index's file name in its private folder */
 #define URL_MAX 512
 #define CURL "/usr/bin/curl"
 #define CA_BUNDLE "/etc/ssl/certs/ca-certificates.crt"
@@ -170,7 +178,9 @@ struct facts {
 	uint64_t seq;
 	char device[VALUE_MAX + 1];
 	char chip[VALUE_MAX + 1];
-	char url[URL_MAX];		/* UPDATE_URL, empty when not set */
+	char url_stable[URL_MAX];	/* UPDATE_STABLE, UPDATE_BETA, UPDATE_FILES: empty when not set */
+	char url_beta[URL_MAX];
+	char url_files[URL_MAX];
 	int card_ok;
 	char layout[VALUE_MAX + 1];
 	char caps[VALUE_MAX + 1];
@@ -402,8 +412,12 @@ static void load_release(struct facts *f)
 		msg("%s: %s", path, "VERSION, SEQUENCE, DEVICE or CHIP missing or not valid");
 		return;
 	}
-	if (kv_get(text, "UPDATE_URL", f->url, sizeof f->url))
-		f->url[0] = 0;
+	if (kv_get(text, "UPDATE_STABLE", f->url_stable, sizeof f->url_stable))
+		f->url_stable[0] = 0;
+	if (kv_get(text, "UPDATE_BETA", f->url_beta, sizeof f->url_beta))
+		f->url_beta[0] = 0;
+	if (kv_get(text, "UPDATE_FILES", f->url_files, sizeof f->url_files))
+		f->url_files[0] = 0;
 	f->release_ok = 1;
 }
 
@@ -1559,25 +1573,54 @@ static int url_scheme(const char *u)
 	return *p ? 0 : scheme;
 }
 
-/* The base URL from the release facts, or RES_CONNECT (none, not valid, or http on a release). */
-static enum result base_url(const struct facts *f, int *https)
+/*
+ * One of the release file's update URLs (key names it in messages): 1 https, 2 http, or 0 (and a
+ * message) when it is missing, not of url_scheme's form or, with prefix, not such a URL followed by
+ * one "/", or http on a release.
+ */
+static int update_url_ok(const struct facts *f, const char *key, const char *url, int prefix)
 {
+	char bare[URL_MAX];
+	size_t len = strlen(url);
 	int scheme;
 
-	if (!f->release_ok || !f->url[0]) {
-		msg("%s: %s", "/etc/paperplane-release", "no UPDATE_URL");
-		return RES_CONNECT;
+	if (!url[0]) {
+		msg("%s: no %s", "/etc/paperplane-release", key);
+		return 0;
 	}
-	scheme = url_scheme(f->url);
+	if (prefix && (url[len - 1] != '/' || len >= sizeof bare)) {
+		msg("%s: %s not valid", key, url);
+		return 0;
+	}
+	memcpy(bare, url, len + 1);
+	if (prefix)
+		bare[len - 1] = 0;
+	scheme = url_scheme(bare);
 	if (!scheme) {
-		msg("%s: %s", f->url, "UPDATE_URL not valid");
-		return RES_CONNECT;
+		msg("%s: %s not valid", key, url);
+		return 0;
 	}
 	/* plain http is accepted only on a development build */
 	if (scheme == 2 && f->seq >= RELEASE_SEQ_MIN) {
-		msg("%s: %s", f->url, "http is refused on a release");
-		return RES_CONNECT;
+		msg("%s: %s", url, "http is refused on a release");
+		return 0;
 	}
+	return scheme;
+}
+
+/* The channel's index URL into *index and whether the files are fetched over https, or RES_CONNECT. */
+static enum result channel_urls(const struct facts *f, const char *channel, const char **index, int *https)
+{
+	int beta = !strcmp(channel, "beta"), scheme;
+
+	if (!f->release_ok)
+		return RES_CONNECT;
+	*index = beta ? f->url_beta : f->url_stable;
+	if (!update_url_ok(f, beta ? "UPDATE_BETA" : "UPDATE_STABLE", *index, 0))
+		return RES_CONNECT;
+	scheme = update_url_ok(f, "UPDATE_FILES", f->url_files, 1);
+	if (!scheme)
+		return RES_CONNECT;
 	*https = scheme == 1;
 	return RES_OK;
 }
@@ -1711,6 +1754,7 @@ struct index {
 	uint64_t seq;
 	char layout[VALUE_MAX + 1];
 	char loader[VALUE_MAX + 1];
+	char base[URL_MAX];
 	int found;			/* a file line for this device */
 	char name[NAME_MAX_LEN];
 	uint64_t bytes;
@@ -1746,12 +1790,13 @@ static const char *line_value(const char *line, const char *key)
 
 /*
  * The index text (len bytes, NUL-terminated): its form, then the key, then the signature, then the
- * values; the file line for device kept. RES_OK or RES_INVALID.
+ * values; the file line for device kept. base is only read here: online_state checks it against
+ * UPDATE_FILES. RES_OK or RES_INVALID.
  */
 static enum result parse_index(const char *text, size_t len, const char *device, struct index *x)
 {
 	static const char *const keys[] = {"format", "version", "sequence", "layout", "loader"};
-	char line[512], values[5][VALUE_MAX + 1], prev[VALUE_MAX + 1] = "";
+	char line[URL_MAX + 64], values[5][VALUE_MAX + 1], prev[VALUE_MAX + 1] = "";
 	const char *p = text, *v, *c;
 	uint8_t pub[32], sig[64];
 	uint64_t check;
@@ -1770,13 +1815,18 @@ static enum result parse_index(const char *text, size_t len, const char *device,
 				goto bad;
 		strcpy(values[i], v);
 	}
-	if (strcmp(values[0], "1") || strlen(values[1]) >= sizeof x->version || version_seq(values[1], &check) ||
+	if (strcmp(values[0], "2") || strlen(values[1]) >= sizeof x->version || version_seq(values[1], &check) ||
 	    parse_u64(values[2], &x->seq) || check != x->seq || valid_list(values[3]) || strchr(values[3], ',') ||
 	    valid_list(values[4]))
 		goto bad;
 	strcpy(x->version, values[1]);
 	strcpy(x->layout, values[3]);
 	strcpy(x->loader, values[4]);
+	/* base=<URL>, shorter than URL_MAX */
+	p = index_line(p, line, sizeof line);
+	if (!p || strncmp(line, "base=", 5) || strlen(line + 5) >= sizeof x->base || !url_scheme(line + 5))
+		goto bad;
+	strcpy(x->base, line + 5);
 	/* file=<device> <name> <bytes> <sha256>, sorted by device, each device once */
 	for (;;) {
 		char dev[VALUE_MAX + 1], name[NAME_MAX_LEN], want[512], num[24], hex[65];
@@ -1832,19 +1882,17 @@ bad:
  * Fetches the index into a private folder under /run, reads it and removes it, then parses and
  * verifies it: RES_OK, RES_CONNECT or RES_INVALID. Ends ppupdate when asked to stop.
  */
-static enum result fetch_index(const struct facts *f, struct index *x)
+static enum result fetch_index(const struct facts *f, const char *url, struct index *x)
 {
-	char dir[PATH_MAX_LEN], file[PATH_MAX_LEN], ca[PATH_MAX_LEN], url[URL_MAX + 32];
+	char dir[PATH_MAX_LEN], file[PATH_MAX_LEN], ca[PATH_MAX_LEN];
 	char *text;
 	const char *proto;
 	enum result r = RES_CONNECT;
-	int https, rc, fd;
+	int rc, fd;
 	ssize_t n = -1;
 
-	if (base_url(f, &https) != RES_OK)
-		return RES_CONNECT;
-	proto = https ? "=https" : "=http";
-	snprintf(url, sizeof url, "%s/%s", f->url, INDEX_NAME);	/* fits: f->url is shorter than URL_MAX */
+	/* update_url_ok took url: http here only on a development build */
+	proto = !strncmp(url, "https://", 8) ? "=https" : "=http";
 	path_of(ca, CA_BUNDLE);
 	path_of(dir, "/run/ppupdate-XXXXXX");
 	if (!dir[0] || !ca[0] || !mkdtemp(dir)) {
@@ -1890,18 +1938,30 @@ static enum result fetch_index(const struct facts *f, struct index *x)
 	return r;
 }
 
-/* The facts online and download need; the index fetched and checked against them. */
-static enum result online_state(struct facts *f, struct index *x)
+/*
+ * The facts online and download need; the channel's index fetched and checked against them: its base
+ * is UPDATE_FILES followed by one path segment. *https: the files are fetched over https.
+ */
+static enum result online_state(struct facts *f, const char *channel, struct index *x, int *https)
 {
+	const char *index_url, *rest;
 	enum result r;
+	size_t plen;
 
 	memset(f, 0, sizeof *f);
 	load_release(f);
-	if (!f->release_ok)
-		return RES_CONNECT;
-	r = fetch_index(f, x);
+	r = channel_urls(f, channel, &index_url, https);
 	if (r != RES_OK)
 		return r;
+	r = fetch_index(f, index_url, x);
+	if (r != RES_OK)
+		return r;
+	plen = strlen(f->url_files);
+	rest = x->base + plen;
+	if (strncmp(x->base, f->url_files, plen) || !rest[0] || strchr(rest, '/')) {
+		msg("%s: base %s is not a folder of UPDATE_FILES", INDEX_NAME, x->base);
+		return RES_INVALID;
+	}
 	if (!x->found || x->seq <= f->seq)
 		return RES_CURRENT;
 	load_cmdline(f);
@@ -1909,14 +1969,15 @@ static enum result online_state(struct facts *f, struct index *x)
 	return card_takes(f, x->layout, x->loader, INDEX_NAME);
 }
 
-static int cmd_online(void)
+static int cmd_online(const char *channel)
 {
 	struct facts f;
 	struct index x;
 	enum result r;
+	int https;
 
 	catch_stop();
-	r = online_state(&f, &x);
+	r = online_state(&f, channel, &x, &https);
 	if (r == RES_OK) {
 		printf("available %s %" PRIu64 "\n", x.version, x.bytes);
 		return 0;
@@ -2022,7 +2083,7 @@ static int download_end(enum result r, const char *path)
 	return r == RES_FAILED ? 3 : 2;
 }
 
-static int cmd_download(const char *arg)
+static int cmd_download(const char *channel, const char *arg)
 {
 	char games[GAMES_MAX], dir[GAMES_MAX + 8], final[PATH_MAX_LEN], partial[PATH_MAX_LEN],
 	     pname[NAME_MAX_LEN + 16], ca[PATH_MAX_LEN], url[URL_MAX + NAME_MAX_LEN + 2];
@@ -2030,12 +2091,12 @@ static int cmd_download(const char *arg)
 	struct index x;
 	enum result r;
 	int64_t have;
-	int https = 1, attempt, rc = -1, restarted = 0;
+	int https, attempt, rc = -1, restarted = 0;
 
 	catch_stop();
 	if (games_dir(games, arg))
 		return download_end(RES_FAILED, NULL);
-	r = online_state(&f, &x);
+	r = online_state(&f, channel, &x, &https);
 	if (r != RES_OK)
 		return download_end(r, NULL);
 	/* GAMES_DIR is shorter than GAMES_MAX and a name than NAME_MAX_LEN: every path fits */
@@ -2069,8 +2130,7 @@ static int cmd_download(const char *arg)
 		msg("%s: %s", games, "not enough free space");
 		return download_end(RES_NOSPACE, NULL);
 	}
-	base_url(&f, &https);
-	if (snprintf(url, sizeof url, "%s/%s", f.url, x.name) >= (int)sizeof url)
+	if (snprintf(url, sizeof url, "%s/%s", x.base, x.name) >= (int)sizeof url)
 		return download_end(RES_FAILED, NULL);
 	path_of(ca, CA_BUNDLE);
 	dl_progress(have, x.bytes);
@@ -2144,8 +2204,8 @@ static int usage(void)
 	fprintf(stderr, "usage: ppupdate check [GAMES_DIR]\n"
 			"       ppupdate install PATH\n"
 			"       ppupdate done [GAMES_DIR]\n"
-			"       ppupdate online [GAMES_DIR]\n"
-			"       ppupdate download [GAMES_DIR]\n");
+			"       ppupdate online --channel stable|beta [GAMES_DIR]\n"
+			"       ppupdate download --channel stable|beta [GAMES_DIR]\n");
 	return 1;
 }
 
@@ -2167,9 +2227,12 @@ int main(int argc, char **argv)
 		return cmd_install(argv[2]);
 	if (!strcmp(cmd, "done") && argc <= 3)
 		return cmd_done(argc == 3 ? argv[2] : NULL);
-	if (!strcmp(cmd, "online") && argc <= 3)
-		return cmd_online();
-	if (!strcmp(cmd, "download") && argc <= 3)
-		return cmd_download(argc == 3 ? argv[2] : NULL);
+	/* online and download: --channel and its word first, then GAMES_DIR */
+	if ((!strcmp(cmd, "online") || !strcmp(cmd, "download")) && (argc == 4 || argc == 5) &&
+	    !strcmp(argv[2], "--channel") && (!strcmp(argv[3], "stable") || !strcmp(argv[3], "beta"))) {
+		if (!strcmp(cmd, "online"))
+			return cmd_online(argv[3]);
+		return cmd_download(argv[3], argc == 5 ? argv[4] : NULL);
+	}
 	return usage();
 }

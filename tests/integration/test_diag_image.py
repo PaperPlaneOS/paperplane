@@ -414,12 +414,13 @@ class ReleaseFacts(ImageCase):
     def test_release_file(self):
         rel = sys.modules["image.release"]
         version = rel.load_version(False)
-        url = rel.load_update_url(False)["url"]
+        urls = rel.load_update_urls(False)["release_json"]
         self.assertEqual(self.root_text("/etc/paperplane-release"),
                          f"VERSION={version['version']}\nSEQUENCE={version['sequence']}\nDEVICE=a10mini-v4\n"
-                         f"CHIP=rk3326\nLAYOUT=1\nLOADER=ppslot\nUPDATE_URL={url}\n")
-        self.assertTrue(url.startswith("https://"))
-        self.assertEqual(self.manifest["release"]["update_url"], url)
+                         f"CHIP=rk3326\nLAYOUT=1\nLOADER=ppslot\nUPDATE_STABLE={urls['update_stable']}\n"
+                         f"UPDATE_BETA={urls['update_beta']}\nUPDATE_FILES={urls['update_files']}\n")
+        self.assertTrue(all(url.startswith("https://") for url in urls.values()))
+        self.assertEqual(self.manifest["release"]["update"], urls)
         self.assertEqual(self.fs.inode(self.tree["/etc/paperplane-release"])["mode"] & 0o777, 0o644)
         m = self.manifest["release"]
         self.assertEqual((m["version"], m["sequence"], m["development"], m["device"], m["chip"]),

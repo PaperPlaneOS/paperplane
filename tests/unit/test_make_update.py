@@ -39,6 +39,9 @@ import make_update as mu  # noqa: E402
 
 TOOL = os.path.join(ROOT, "tools", "make_update.py")
 PPUPDATE_C = os.path.join(ROOT, "packages", "ppupdate", "ppupdate.c")
+# A release's folder (an index's base) under the files prefix of manifest/release.json.
+FILES = "https://github.com/PaperPlaneOS/paperplane/releases/download/"
+BASE = FILES + "v1.0.2"
 TOOL_DIRS = ("/opt/homebrew/bin", "/opt/homebrew/opt/e2fsprogs/sbin", "/usr/local/bin",
              "/usr/local/opt/e2fsprogs/sbin", "/usr/sbin", "/sbin")
 SECTOR = 512
@@ -489,9 +492,9 @@ class Index(unittest.TestCase):
     def run_tool(self, *args):
         return subprocess.run([sys.executable, "-I", TOOL] + list(args), capture_output=True, text=True)
 
-    def index(self, key, *files):
+    def index(self, key, *files, base=BASE, prefix=FILES):
         return self.run_tool("index", "--key", self.keys[key], "--out", self.out, "--keys-json", self.keys_json,
-                             *files)
+                             "--base", base, *(["--files", prefix] if prefix else []), *files)
 
     def test_index_text_and_verify(self):
         a = update_file(self.files, self.rel_seed, "1.0.2", "rg34xx")
@@ -509,17 +512,25 @@ class Index(unittest.TestCase):
                 data = fh.read()
             dev = os.path.basename(f).split("-1.0.")[0][len("paperplane-"):]
             file_lines.append(f"file={dev} {os.path.basename(f)} {len(data)} {hashlib.sha256(data).hexdigest()}")
-        self.assertEqual(lines[:8], ["PPINDEX 1", "format=1", "version=1.0.2", "sequence=1000002", "layout=1",
-                                     "loader=ppslot"] + file_lines)
-        pub, sig = lines[8][4:].split(" ")
+        self.assertEqual(lines[:9], ["PPINDEX 2", "format=2", "version=1.0.2", "sequence=1000002", "layout=1",
+                                     "loader=ppslot", f"base={BASE}"] + file_lines)
+        pub, sig = lines[9][4:].split(" ")
         self.assertEqual(pub, mu.public_key(self.rel_seed).hex())
-        self.assertEqual(lines[9:], ["", ""])
+        self.assertEqual(lines[10:], ["", ""])
         self.assertTrue(mu.verify_signature(bytes.fromhex(pub), text[:text.index(b"sig=")], bytes.fromhex(sig)))
         for keys in (self.device_keys, self.keys_json):
-            p = self.run_tool("verify-index", path, "--keys", keys)
-            self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertEqual(p.stdout, "ok version=1.0.2 sequence=1000002 layout=1 loader=ppslot "
-                                       "key=test-release devices=rg-sp,rg34xx\n")
+            for prefix in ([], ["--files", FILES]):
+                p = self.run_tool("verify-index", path, "--keys", keys, *prefix)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual(p.stdout, f"ok version=1.0.2 sequence=1000002 layout=1 loader=ppslot base={BASE} "
+                                           "key=test-release devices=rg-sp,rg34xx\n")
+        # the device's check of base: the image's prefix and one segment
+        for prefix in ("https://github.com/PaperPlaneOS/other/releases/download/", BASE + "/", FILES[:-1],
+                       "http://192.0.2.50:8080/"):
+            with self.subTest(prefix=prefix):
+                p = self.run_tool("verify-index", path, "--keys", self.device_keys, "--files", prefix)
+                self.assertEqual(p.returncode, 1)
+                self.assertRegex(p.stderr, "base .* is not a folder of|files prefix .* is not")
         os.unlink(path)
         self.assertEqual(self.index("rel", b, a).returncode, 0)
         with open(path, "rb") as fh:
@@ -548,9 +559,19 @@ class Index(unittest.TestCase):
             "index key not listed": ("other", [rel], "is not in"),
             "no file": ("rel", [], "the following arguments are required"),
         }
-        for name, (key, files, word) in cases.items():
+        bases = {
+            "base with a trailing slash": BASE + "/",
+            "base not of the form": "https://h/a b",
+            "base not under the prefix": "https://github.com/PaperPlaneOS/other/releases/download/v1.0.2",
+            "base two segments under the prefix": FILES + "v1.0.2/x",
+            "base the prefix itself": FILES[:-1],
+            "base http under an https prefix": "http" + BASE[5:],
+        }
+        for name, base in bases.items():
+            cases[name] = ("rel", [rel], "base", base)
+        for name, (key, files, word, *base) in cases.items():
             with self.subTest(name=name):
-                p = self.index(key, *files)
+                p = self.index(key, *files, base=base[0] if base else BASE)
                 self.assertNotEqual(p.returncode, 0)
                 self.assertIn(word, p.stderr)
                 self.assertEqual(os.listdir(self.out), [])
@@ -558,7 +579,7 @@ class Index(unittest.TestCase):
     def test_index_out_folder_missing(self):
         f = update_file(self.files, self.dev_seed, "0.0.4")
         p = self.run_tool("index", "--key", self.keys["dev"], "--out", os.path.join(self.out, "missing"),
-                          "--keys-json", self.keys_json, f)
+                          "--keys-json", self.keys_json, "--base", BASE, f)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("no such folder", p.stderr)
 
@@ -590,6 +611,11 @@ class Index(unittest.TestCase):
             "untrusted": signed(body, self.other_seed),
             "no file": signed(body[:body.index(b"file=")]),
             "sequence": signed(body.replace(b"sequence=1000002", b"sequence=1000003")),
+            "format 1": signed(body.replace(b"PPINDEX 2\nformat=2", b"PPINDEX 1\nformat=1")),
+            "no base": signed(body.replace(f"base={BASE}\n".encode(), b"")),
+            "base after the files": signed(body.replace(f"base={BASE}\n".encode(), b"") + f"base={BASE}\n".encode()),
+            "base with a trailing slash": signed(body.replace(f"base={BASE}".encode(), f"base={BASE}/".encode())),
+            "base twice": signed(body.replace(f"base={BASE}\n".encode(), f"base={BASE}\nbase={BASE}\n".encode())),
         }
         for name, data in cases.items():
             with self.subTest(name=name):
