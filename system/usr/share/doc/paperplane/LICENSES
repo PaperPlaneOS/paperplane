@@ -10085,7 +10085,7 @@ On the card: /frontend/paperplane/cores
 PPSSPP ad7d2994573f
 Licence: GPL-3.0-or-later as built (GPL-2.0-or-later with GPL-3.0-or-later parts)
 Source: https://github.com/hrydgard/ppsspp
-On the card: /frontend/paperplane/cores (core), /frontend/paperplane/ppsspp (standalone)
+On the card: /frontend/paperplane/cores (core), /frontend/paperplane/ppsspp-standalone (standalone)
 -------------------------------------------------------------------------------
 
 [LICENSE.TXT]

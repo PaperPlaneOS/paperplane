@@ -825,7 +825,7 @@
    "version": "ad7d2994573f",
    "licence": "GPL-3.0-or-later as built (GPL-2.0-or-later with GPL-3.0-or-later parts)",
    "url": "https://github.com/hrydgard/ppsspp",
-   "where": "/frontend/paperplane/cores (core), /frontend/paperplane/ppsspp (standalone)",
+   "where": "/frontend/paperplane/cores (core), /frontend/paperplane/ppsspp-standalone (standalone)",
    "texts": [
     {
      "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
