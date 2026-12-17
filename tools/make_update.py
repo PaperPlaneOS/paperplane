@@ -3,6 +3,11 @@
 
   python3 -I tools/make_update.py keygen DIR [--name NAME]
         a new Ed25519 key: DIR/NAME.key (the 32-byte seed as hex, mode 0600) and DIR/NAME.pub (the public key as hex)
+  python3 -I tools/make_update.py add-key --name NAME --role release|development --public HEX
+        [--keys-json manifest/update-keys.json]
+        a public key added to the listing (HEX: NAME.pub's text): after the other keys of its role, refused when the
+        name or the key is listed already or HEX is not an Ed25519 public key. Only the public half is ever given:
+        the private key stays where keygen wrote it
   python3 -I tools/make_update.py build --image IMG --manifest IMG.manifest.json --key KEYFILE [--out DIR]
         [--keys-json manifest/update-keys.json]
         the update file for the image's system: DIR/paperplane-<device>-<version>.update (default DIR: the image's)
@@ -46,9 +51,10 @@ checked against the system's /etc/paperplane-build-id. The system must hold its 
 /boot/extlinux/extlinux.conf (an image whose boot files are on BOOT, a boot-sequence test image, is refused).
 
 A key's role comes from manifest/update-keys.json: a release version (MAJOR.MINOR.PATCH, not 0.0.N) is signed only
-with a release key, a development version (0.0.N) only with a development key; a key not listed there is refused. The same rule holds
-for an index and for each update file it lists. The same image,
-key and image give the same bytes (zstd and Ed25519 are deterministic).
+with a release key, a development version (0.0.N) only with a development key; a key not listed there is refused. The
+same rule holds for an index and for each update file it lists; any listed key of the role signs, so an index and its
+files may carry different release keys. The same image and key give the same bytes (zstd and Ed25519 are
+deterministic).
 
 Host only, standard library only (Python 3.14's compression.zstd). The image and files read are data: nothing in
 them is run.
@@ -285,6 +291,42 @@ def key_roles(path: str) -> dict:
             raise UpdateError(f"{path}: key {e['public'][:12]} listed twice")
         out[e["public"]] = (e["name"], e["role"])
     return out
+
+
+def keys_json_text(doc: dict) -> str:
+    """update-keys.json as the repository keeps it: format and comment, then one line per key."""
+    lines = ["{", f'  "format": {json.dumps(doc["format"])},']
+    if "comment" in doc:
+        lines.append(f'  "comment": {json.dumps(doc["comment"], ensure_ascii=False)},')
+    lines.append('  "keys": [')
+    lines.append(",\n".join(f'    {{"name": {json.dumps(k["name"])}, "role": {json.dumps(k["role"])}, '
+                             f'"public": {json.dumps(k["public"])}}}' for k in doc["keys"]))
+    lines += ["  ]", "}"]
+    return "\n".join(lines) + "\n"
+
+
+def add_key(keys_json: str, name: str, role: str, public: str) -> dict:
+    """The key added to keys_json after the last key of its role (or at the end); returns the new entry."""
+    public = public.strip()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", name):  # image/release.py KEY_NAME
+        raise UpdateError(f"key name {name!r}: a-z or 0-9 first, then a-z, 0-9, - and _ (at most 32)")
+    if role not in ("release", "development"):
+        raise UpdateError(f"role {role!r}: release or development")
+    if not HEX64.fullmatch(public) or _decompress(bytes.fromhex(public)) is None:
+        raise UpdateError("the public key is not 64 lower-case hex digits of an Ed25519 public key")
+    key_roles(keys_json)
+    with open(keys_json) as fh:
+        doc = json.load(fh)
+    if not isinstance(doc, dict) or set(doc) - {"format", "comment", "keys"} or "format" not in doc:
+        raise UpdateError(f"{keys_json}: not an update-keys.json (format, comment, keys)")
+    for k in doc["keys"]:
+        if k["name"] == name or k["public"] == public:
+            raise UpdateError(f"{keys_json}: {k['name']} is listed already (by name or by public key)")
+    entry = {"name": name, "role": role, "public": public}
+    same = [i for i, k in enumerate(doc["keys"]) if k["role"] == role]
+    doc["keys"].insert(same[-1] + 1 if same else len(doc["keys"]), entry)
+    write_atomic(keys_json, keys_json_text(doc).encode())
+    return entry
 
 
 def trusted_keys(path: str) -> dict:
@@ -793,6 +835,11 @@ def main(argv=None) -> int:
     k = sub.add_parser("keygen")
     k.add_argument("dir")
     k.add_argument("--name", default="update")
+    a = sub.add_parser("add-key")
+    a.add_argument("--name", required=True)
+    a.add_argument("--role", required=True, choices=("release", "development"))
+    a.add_argument("--public", required=True)
+    a.add_argument("--keys-json", default=KEYS_JSON)
     b = sub.add_parser("build")
     b.add_argument("--image", required=True)
     b.add_argument("--manifest", required=True)
@@ -819,6 +866,9 @@ def main(argv=None) -> int:
             key_path, pub_path = keygen(args.dir, args.name)
             with open(pub_path) as fh:
                 print(f"key {key_path}\npublic {fh.read().strip()}")
+        elif args.cmd == "add-key":
+            entry = add_key(args.keys_json, args.name, args.role, args.public)
+            print(f"added {entry['name']} ({entry['role']}) {entry['public']} to {args.keys_json}")
         elif args.cmd == "build":
             print(build(args.image, args.manifest, args.key, args.out, args.keys_json))
         elif args.cmd == "index":

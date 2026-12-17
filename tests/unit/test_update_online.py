@@ -343,7 +343,8 @@ class Online(tp.Card):
     def test_resume_after_a_cut_within_one_run(self):
         self.server.httpd.cut_after, self.server.httpd.cuts_left = 100000, 1
         self.assert_downloaded(self.download())
-        self.assertEqual(self.file_requests(), [("GET", f"/{FOLDER}/{NAME}", None), ("GET", f"/{FOLDER}/{NAME}", "bytes=100000-")])
+        self.assertEqual(self.file_requests(), [("GET", f"/{FOLDER}/{NAME}", None),
+                                                ("GET", f"/{FOLDER}/{NAME}", "bytes=100000-")])
 
     def test_resume_across_runs(self):
         # every response cut: three attempts, each adding bytes, then connect; the partial stays
@@ -422,6 +423,18 @@ class Online(tp.Card):
         # the trusted key named, another key's signature
         self.serve_index(self.index(NEWER, [(tp.DEVICE, NAME, len(self.update), self.sha)],
                                     sig_seed=self.other_seed))
+        self.assert_result(self.online(), "error invalid", 2)
+
+    def test_index_and_files_signed_with_two_release_keys(self):
+        # a release signed with release-2 after its files with release-1 (or the other way round): both trusted
+        second = mu.public_key(self.other_seed)
+        self.write("etc/paperplane-update-keys", f"{self.pub.hex()} release-1\n{second.hex()} release-2\n")
+        entry = [(tp.DEVICE, NAME, len(self.update), self.sha)]
+        self.serve_index(index_text(self.other_seed, NEWER, entry, self.base()))
+        self.assert_downloaded(self.download())
+        self.assertEqual(self.check(), f"found {NEWER} {self.final}\n")
+        # the second key no longer trusted: the index is refused
+        self.write("etc/paperplane-update-keys", f"{self.pub.hex()} release-1\n")
         self.assert_result(self.online(), "error invalid", 2)
 
     def test_malformed_indexes(self):

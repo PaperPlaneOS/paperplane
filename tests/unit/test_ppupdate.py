@@ -446,6 +446,21 @@ class Installer(Card):
     def test_untrusted_key(self):
         self.assert_refused(update_file(self.other_seed, self.system), "invalid")
 
+    def test_a_second_release_key(self):
+        # the keys file of an image with two release keys: a file signed with either installs
+        second = make_update.public_key(self.other_seed)
+        self.write("etc/paperplane-update-keys", f"{self.pub.hex()} release-1\n{second.hex()} release-2\n")
+        for name, seed in (("first", self.seed), ("second", self.other_seed)):
+            with self.subTest(key=name):
+                self.make_disk()
+                path = self.put(f"paperplane-{DEVICE}-1.0.2.update", update_file(seed, self.system))
+                self.assertEqual(self.check(), f"found 1.0.2 {path}\n")
+                self.assertEqual(self.install(path).stdout.splitlines()[-1], "ready")
+                os.unlink(path)
+        # a third key, listed nowhere
+        self.make_disk()
+        self.assert_refused(update_file(bytes(range(2, 34)), self.system), "invalid")
+
     def test_trusted_key_named_with_another_keys_signature(self):
         # the sig line names the trusted key, the signature is another key's
         self.assert_refused(update_file(self.other_seed, self.system, pub=self.pub), "invalid")

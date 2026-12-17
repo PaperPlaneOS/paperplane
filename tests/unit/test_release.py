@@ -250,6 +250,14 @@ class Keys(Scratch):
         self.assertEqual(release.keys_text(keys, False), f"{REL} rel\n")
         self.assertEqual(release.keys_text(keys, True), f"{REL} rel\n{DEV} dev\n")
 
+    def test_a_second_release_key(self):
+        rel2 = "2" * 64
+        keys = self.keys(("release-1", "release", REL), ("release-2", "release", rel2), ("dev", "development", DEV))
+        self.assertEqual(release.keys_text(keys["keys"], False), f"{REL} release-1\n{rel2} release-2\n")
+        self.assertEqual(release.keys_text(keys["keys"], True), f"{REL} release-1\n{rel2} release-2\n{DEV} dev\n")
+        self.assertEqual(release.check_keys_file(f"{REL} release-1\n{rel2} release-2\n", keys["keys"], False, "k"),
+                         ["release-1", "release-2"])
+
     def test_listing_refusals(self):
         for entries in ((("a", "release", DEV), ("b", "release", DEV)),
                         (("a", "release", DEV), ("a", "development", REL)),

@@ -171,6 +171,75 @@ class Keys(unittest.TestCase):
         self.assertIn("never overwritten", p.stderr)
 
 
+    def add_key(self, keys_json, *args):
+        return subprocess.run([sys.executable, "-I", TOOL, "add-key", "--keys-json", keys_json, *args],
+                              capture_output=True, text=True)
+
+    def test_add_key(self):
+        keys_json = os.path.join(self.tmp, "update-keys.json")
+        shutil.copy(os.path.join(ROOT, "manifest", "update-keys.json"), keys_json)
+        with open(keys_json) as fh:
+            before = fh.read()
+        # the repository's listing is in the form add-key writes
+        self.assertEqual(mu.keys_json_text(json.loads(before)), before)
+        p = subprocess.run([sys.executable, "-I", TOOL, "keygen", self.tmp, "--name", "release-2"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(os.path.join(self.tmp, "release-2.pub")) as fh:
+            public = fh.read()
+        p = self.add_key(keys_json, "--name", "release-2", "--role", "release", "--public", public)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn(f"added release-2 (release) {public.strip()}", p.stdout)
+        with open(keys_json) as fh:
+            after = fh.read()
+        doc = json.loads(after)
+        self.assertEqual([(k["name"], k["role"]) for k in doc["keys"]],
+                         [("release-1", "release"), ("release-2", "release"), ("development", "development")])
+        self.assertEqual(doc["keys"][1]["public"], public.strip())
+        self.assertEqual({k: v for k, v in doc.items() if k != "keys"},
+                         {k: v for k, v in json.loads(before).items() if k != "keys"})
+        self.assertEqual(mu.keys_json_text(doc), after)
+        self.assertEqual(stat.S_IMODE(os.stat(keys_json).st_mode), 0o644)
+        # both release keys sign a release; the listing reads as the image builder reads it
+        roles = mu.key_roles(keys_json)
+        self.assertEqual(roles[public.strip()], ("release-2", "release"))
+        sys.path.insert(0, ROOT)
+        from image import release as image_release
+        root = os.path.join(self.tmp, "repo")
+        os.makedirs(os.path.join(root, "manifest"))
+        shutil.copy(keys_json, os.path.join(root, "manifest", "update-keys.json"))
+        found = image_release.load_keys(root)["keys"]
+        self.assertEqual(image_release.keys_text(found, False).splitlines()[1], f"{public.strip()} release-2")
+
+    def test_add_key_refusals(self):
+        keys_json = os.path.join(self.tmp, "update-keys.json")
+        shutil.copy(os.path.join(ROOT, "manifest", "update-keys.json"), keys_json)
+        with open(keys_json) as fh:
+            before = fh.read()
+        listed = json.loads(before)["keys"][0]
+        fresh = mu.public_key(os.urandom(32)).hex()
+        not_a_point = next(h for h in (f"{i:02x}" * 32 for i in range(2, 256))
+                           if mu._decompress(bytes.fromhex(h)) is None)
+        cases = {
+            "name listed": (["--name", listed["name"], "--role", "release", "--public", fresh], "listed already"),
+            "key listed": (["--name", "release-9", "--role", "release", "--public", listed["public"]],
+                           "listed already"),
+            "short hex": (["--name", "release-9", "--role", "release", "--public", fresh[:-2]], "not 64"),
+            "upper-case hex": (["--name", "release-9", "--role", "release", "--public", fresh.upper()], "not 64"),
+            "not a point": (["--name", "release-9", "--role", "release", "--public", not_a_point], "Ed25519"),
+            "name": (["--name", "Release-9", "--role", "release", "--public", fresh], "key name"),
+            "name too long": (["--name", "r" * 33, "--role", "release", "--public", fresh], "key name"),
+            "role": (["--name", "release-9", "--role", "owner", "--public", fresh], "invalid choice"),
+        }
+        for name, (args, word) in cases.items():
+            with self.subTest(name=name):
+                p = self.add_key(keys_json, *args)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn(word, p.stderr)
+                with open(keys_json) as fh:
+                    self.assertEqual(fh.read(), before)
+
+
 @unittest.skipUnless(find_tool("mke2fs"), "no mke2fs")
 class Build(unittest.TestCase):
     def setUp(self):
@@ -535,6 +604,28 @@ class Index(unittest.TestCase):
         self.assertEqual(self.index("rel", b, a).returncode, 0)
         with open(path, "rb") as fh:
             self.assertEqual(fh.read(), text, "the same files give the same index")
+
+    def test_a_second_release_key_signs_the_index(self):
+        # files signed with one release key, the index with another: both listed as release keys
+        second = os.urandom(32)
+        with open(self.keys_json) as fh:
+            doc = json.load(fh)
+        doc["keys"].append({"name": "test-release-2", "role": "release", "public": mu.public_key(second).hex()})
+        with open(self.keys_json, "w") as fh:
+            json.dump(doc, fh)
+        self.keys["rel2"] = os.path.join(self.tmp, "rel2.key")
+        with open(self.keys["rel2"], "w") as fh:
+            fh.write(second.hex() + "\n")
+        f = update_file(self.files, self.rel_seed, "1.0.2")
+        p = self.index("rel2", f)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        path = os.path.join(self.out, "paperplane.index")
+        p = self.run_tool("verify-index", path, "--keys", self.keys_json)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("key=test-release-2", p.stdout)
+        # a device that trusts the first release key only refuses it
+        p = self.run_tool("verify-index", path, "--keys", self.device_keys)
+        self.assertEqual(p.returncode, 1)
 
     def test_development_index(self):
         f = update_file(self.files, self.dev_seed, "0.0.4")
