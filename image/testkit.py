@@ -168,8 +168,8 @@ KIT_KEYS = {"format", "name", "comment", "devices", "entries", "text_menu", "reb
             "kernels", "device_trees", "wireless", "bluetooth", "u_boot_variant", "sequence", "slot_test",
             "bt_audio_test", "test_library"}
 # What only an H700 kit gives (its boot sequence of extlinux entries, or with "sequence": false one entry in the
-# system's /boot as the plain image has it); a kit for the RK3326 is one entry of test words and, beside kit.json, the
-# test files for BOOT (BOOT_EXTRA_SPEC).
+# system's /boot as the plain image has it); a kit for the RK3326 is one entry of test words. A kit for either may have,
+# beside kit.json, test files for BOOT (BOOT_EXTRA_SPEC).
 KIT_H700_KEYS = {"readme", "kernels", "device_trees", "wireless", "bluetooth", "sequence", "bt_audio_test"}
 
 
@@ -264,8 +264,6 @@ def kit_entries(kit: dict, device: dict, fam, slot: dict) -> dict:
     the plain image has them (the caller sets them). The card's sequence, pp_entry words and one file per entry as
     for every test image."""
     spec, where = kit["spec"], kit["where"]
-    if os.path.isfile(os.path.join(kit["dir"], BOOT_EXTRA_SPEC)):
-        raise BuildError(f"{where}: {BOOT_EXTRA_SPEC}: test files for BOOT are the RK3326's")
     if "u_boot_variant" in spec:
         raise BuildError(f"{where}: u_boot_variant: an RK3326 kit's key (the H700 boots its default loader)")
     if slot is None:

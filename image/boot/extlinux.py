@@ -1504,9 +1504,10 @@ def load_boot(*, default_path, device_dir, device_facts, from_default, frontend,
 
 
 def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_default, kernels, notices, options,
-                 overlay_hashes, panel_read, pins, release, system, trees, word, **_):
+                 overlay_hashes, panel_read, pins, release, system, trees, word, kit=None, **_):
     """The entry files: each entry's kernel words checked and written into its extlinux text; the sequence files, the
-    fallback entry, the card's README and card.txt (release.card_text); the system's /boot files (the plain image and a kit without a sequence:
+    fallback entry, the card's README, a kit's test files for BOOT (its boot-extra.json: testkit.load_boot_extra) and
+    card.txt (release.card_text); the system's /boot files (the plain image and a kit without a sequence:
     in_root) or BOOT's (a kit with a sequence), with their hashes (in the build id), and the entries' frontend and
     overlay words (check_root looks for their readers on the root)."""
     in_root = not options["sequence"]
@@ -1590,6 +1591,14 @@ def kernel_words(*, device, device_dir, device_facts, dflt, entries, from_defaul
     on_boot.update(sequence)
     if readme is not None:
         on_boot[BOOT_README_NAME] = readme.encode()
+    # A kit's test files for BOOT, beside the image's own and never in place of one (testkit.load_boot_extra).
+    boot_extra, boot_extra_dirs = None, ()
+    if kit is not None and os.path.isfile(os.path.join(kit["dir"], testkit.BOOT_EXTRA_SPEC)):
+        boot_extra = testkit.load_boot_extra(kit["dir"], set(on_boot) | {EXTLINUX_DIR, release_lib.CARD_FILE})
+        for full, name, _sha in boot_extra["files"]:
+            with open(full, "rb") as fh:
+                on_boot[name] = fh.read()
+        boot_extra_dirs = tuple(boot_extra["dirs"])
     if any(name.lower() == release_lib.CARD_FILE for name in on_boot):
         raise BuildError(f"BOOT already holds {release_lib.CARD_FILE}: only the builder writes it")
     on_boot[release_lib.CARD_FILE] = release["card_text"].encode()
@@ -1627,17 +1636,18 @@ def check_root(*, frontend, frontend_words, overlay_words, stage, **_):
             "overlay_words_report": testkit.check_overlay_words(stage, overlay_words)}
 
 
-def boot_files(*, boot_stage, on_boot, **_):
+def boot_files(*, boot_stage, boot_extra_dirs, on_boot, **_):
     """BOOT's files (root_inputs' on_boot) written to boot_stage in the order they go on the FAT; fat_files and
-    fat_dirs for the FAT."""
+    fat_dirs for the FAT (extlinux/ and a kit's test folders)."""
     os.makedirs(os.path.join(boot_stage, EXTLINUX_DIR))
     fat_files = []
     for target_name, data in on_boot.items():
         target = os.path.join(boot_stage, *target_name.split("/"))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
         with open(target, "wb") as fh:
             fh.write(data)
         fat_files.append((target, target_name))
-    fat_dirs = (EXTLINUX_DIR,)
+    fat_dirs = (EXTLINUX_DIR,) + boot_extra_dirs
     return locals()
 
 

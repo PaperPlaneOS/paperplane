@@ -491,7 +491,8 @@ class LoaderBootCommand(unittest.TestCase):
 
 class KitWithoutSequence(unittest.TestCase):
     """A kit with "sequence": false: one entry, booted from the system's /boot as the plain image is, with the entry's
-    test words (and pp_entry=) in APPEND; BOOT has the README and the empty extlinux/ folder only."""
+    test words (and pp_entry=) in APPEND; BOOT has the README, the kit's test files (its boot-extra.json) and the empty
+    extlinux/ folder only."""
 
     @classmethod
     def setUpClass(cls):
@@ -505,6 +506,16 @@ class KitWithoutSequence(unittest.TestCase):
             json.dump({"format": 1, "name": "flat", "devices": ["rg-sp"], "sequence": False,
                        "entries": [{"name": "test", "args": ["pp_testlog=1"]}],
                        "readme": ["A test image: every start is a test boot."]}, fh)
+        # Test files for BOOT: one at the top, one in a folder of its own.
+        cls.extra = {"setting.cfg": b'video_shader_enable = "false"\n', "kit/global.glslp": b"shaders = 1\n"}
+        files = []
+        for name, data in cls.extra.items():
+            source = name.replace("/", "-")
+            with open(os.path.join(kit, source), "wb") as fh:
+                fh.write(data)
+            files.append({"name": name, "source": source, "sha256": hashlib.sha256(data).hexdigest()})
+        with open(os.path.join(kit, testkit.BOOT_EXTRA_SPEC), "w") as fh:
+            json.dump({"format": 1, "label": "flat", "files": files}, fh)
         out = os.path.join(cls.tmpdir.name, "out-flat")
         cls.manifest = quiet_build(cls.inputs, out, os.path.join(cls.tmpdir.name, "work-flat"), kit=kit)
         for key, value in read_image(os.path.join(out, cls.manifest["image"])).items():
@@ -524,9 +535,12 @@ class KitWithoutSequence(unittest.TestCase):
         self.assertIn("pp_testlog=1", words)
         self.assertEqual(words[-1], "pp_entry=test")
 
-    def test_boot_has_the_readme_only(self):
-        self.assertEqual(set(self.fat), {"README.txt", "card.txt"})
+    def test_boot_has_the_readme_and_the_kits_files_only(self):
+        self.assertEqual(set(self.fat), {"README.txt", "card.txt"} | set(self.extra))
         self.assertEqual(self.fat["README.txt"], b"A test image: every start is a test boot.\n")
+        for name, data in self.extra.items():
+            self.assertEqual(self.fat[name], data, name)
+        self.assertIn("kit", {x.lower() for x in self.dirs})
         # A kit's image: a development version, and the release keys then the development key trusted
         # (image/release.py).
         self.assertEqual((self.manifest["release"]["version"], self.manifest["release"]["development"]),
@@ -551,6 +565,24 @@ class KitWithoutSequence(unittest.TestCase):
                     json.dump(spec, fh)
                 with self.assertRaisesRegex(h700.BuildError, why):
                     kit_entries(tmp)
+
+    def test_the_kits_files_never_replace_the_images(self):
+        """A test file named as one of BOOT's own (README.txt, card.txt, any case) or in its extlinux/ folder: no image."""
+        for name in ("readme.TXT", "card.txt", "extlinux/x.conf"):
+            with self.subTest(name):
+                kit = os.path.join(self.tmpdir.name, f"kit-bad-{len(name)}")
+                os.makedirs(kit)
+                with open(os.path.join(kit, testkit.KIT_FILE), "w") as fh:
+                    json.dump({"format": 1, "name": "flat", "devices": ["rg-sp"], "sequence": False,
+                               "entries": [{"name": "test", "args": ["pp_testlog=1"]}], "readme": ["x"]}, fh)
+                with open(os.path.join(kit, "f"), "wb") as fh:
+                    fh.write(b"x")
+                with open(os.path.join(kit, testkit.BOOT_EXTRA_SPEC), "w") as fh:
+                    json.dump({"format": 1, "label": "x", "files": [
+                        {"name": name, "source": "f", "sha256": hashlib.sha256(b"x").hexdigest()}]}, fh)
+                with self.assertRaisesRegex(h700.BuildError, "already on BOOT|is also a file name"):
+                    quiet_build(self.inputs, os.path.join(self.tmpdir.name, f"out-bad-{len(name)}"),
+                                os.path.join(self.tmpdir.name, f"work-bad-{len(name)}"), kit=kit)
 
 
 # ------------------------------------------------------------- the image ---
