@@ -744,6 +744,14 @@ kill() {
     def pids(self, name):
         return self.sh(f"/t/bb/pidof {name}").stdout.split()
 
+    def assert_stopped_for_power_off(self, since=0):
+        """A power-off's off: no Wi-Fi process, the modules left loaded (no rmmod after the commands' line SINCE),
+        state off."""
+        self.assertEqual(self.procs(), [])
+        self.assertFalse([c for c in self.cmds().splitlines()[since:] if c.startswith("rmmod ")], self.cmds())
+        self.assertNotIn("DOUBLE", self.cmds())
+        self.assertEqual(self.status()["state"], "off")
+
     def assert_on(self, dhcp=False):
         """On: the modules, wpa_supplicant and wpa_cli; udhcpc only once associated (dhcp)."""
         self.assertEqual(self.modules(), ["usbcore", "dwc2", "cfg80211", "rtl8xxxu"])
@@ -924,15 +932,18 @@ kill() {
         self.assertEqual(st["state"], "stuck")
         self.assertIn("rmmod rtl8xxxu did not end", st.get("error", ""))
         self.assertEqual(self.procs(), [], "the daemons go even when a module can't")
-        # Nothing loads again until a reboot, and shutdown is bounded too.
+        # Nothing loads again until a reboot. A power-off unloads nothing, so the module that would not go does not
+        # matter to it: off, no rmmod tried again.
         self.ppwifi("resume")
         self.ppwifi("on")
         self.wait_log("refused: stuck until reboot")
         self.assertEqual(self.cmds().count("insmod rtl8xxxu"), 1)
+        tries = self.cmds().count("rmmod rtl8xxxu")
         t0 = time.time()
         r = self.ppwifi("shutdown", env=env)
         self.assertLess(time.time() - t0, 8)
-        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.returncode, 0, self.log())
+        self.assertEqual(self.cmds().count("rmmod rtl8xxxu"), tries)
 
     def test_run_bounded_leaves_a_task_stuck_in_the_kernel(self):
         # A task in state D survives KILL. alive() reads the state from /proc/PID/stat ...
@@ -1005,18 +1016,23 @@ kill() {
         self.assertEqual(self.cmds(), "")
 
     def test_shutdown_keeps_the_saved_choice(self):
+        """A power-off: the processes stopped, the interface down, the modules left loaded (the power goes next), the
+        saved choice kept; nothing starts again."""
         self.ppwifi("on")
         self.wait_settled("on")
         t0 = time.time()
         r = self.ppwifi("shutdown")
         self.assertLess(time.time() - t0, 6)
         self.assertEqual(r.returncode, 0)
-        self.assert_fully_off()
+        self.assert_stopped_for_power_off()
+        self.assertEqual(self.modules(), ["usbcore", "dwc2", "cfg80211", "rtl8xxxu"])
+        self.assertIn("ip link set wlan0 down", self.cmds())
+        self.assertRegex(self.log(), r"off done ms=\d+ src=shutdown .* rmmod_ms=kept\n")
         self.assertEqual(self.enabled_on_games(), "1")
         self.assertEqual(self.ppwifi("on").returncode, 1, "no new start once shutting down")
         self.ppwifi("resume")
         self.wait_settled()
-        self.assertEqual(self.modules(), [])
+        self.assertEqual(self.cmds().count("insmod rtl8xxxu"), 1)
 
     def test_boot_starts_only_when_saved_on(self):
         self.assertEqual(self.ppwifi("boot").returncode, 0)
@@ -1071,7 +1087,7 @@ kill() {
         self.assertRegex(self.log(), r"shutdown start state=(starting|stopping) modules=usbcore[^\n]* insmod_rmmod=\d+(?: \d+)* "
                                      r"lock=held:\d+")
         self.assertRegex(self.log(), r"off done ms=\d+ src=shutdown wait_ms=\d+")
-        self.assert_fully_off()
+        self.assert_stopped_for_power_off()
 
     def wifi_step(self, env=None):
         """boot.sh's Wi-Fi step (wifi_timer, about 2 s after the first frame), with the image's files."""
@@ -1111,7 +1127,7 @@ kill() {
         end = time.time() + 60  # hang guard
         while self.pids("insmod rmmod") and time.time() < end:
             time.sleep(0.05)
-        self.assert_fully_off()
+        self.assert_stopped_for_power_off()
         self.assertNotIn("insmod cfg80211", self.cmds(), "the start went no further")
         self.assertEqual(self.enabled_on_games(), "1", "the saved choice stays")
         # A step that comes after the shutdown started starts nothing.
@@ -1383,7 +1399,8 @@ sleep() {
     def test_shutdown_with_every_step_hung_ends_within_its_budget(self):
         """The power-off's worst case, with the device's own limits: ppwifi's lock held by a live
         job (seize_lock), an insmod still running, udhcpc and wpa_supplicant ignoring TERM and wpa_supplicant outliving
-        its KILL, a hung rmmod. The shutdown ends within its budget and shutdown.sh's RADIO_SLACK (0.5 s), on the
+        its KILL; an rmmod that would hang is never run (a power-off unloads nothing). The shutdown ends within its
+        budget and shutdown.sh's RADIO_SLACK (0.5 s), on the
         container's clock. A timing job (test_wifi_timing, alone)."""
         self.slow_kill("never")
         dev = {k: "" for k in ("PPWIFI_T_INSMOD", "PPWIFI_T_STOP", "PPWIFI_T_STOP_HELPERS", "PPWIFI_T_RMMOD",
@@ -1683,8 +1700,7 @@ mkdir() {
         self.assertLess(slow, 1800, "KILL after T_STOP")
         self.assertNotIn("abort_scan", self.cmds())
         self.assertRegex(self.log(), r"suspend ms=\d+ was=on result=off")
-        # Shutdown with one that never ends: stuck, inside the 5 s budget, with time for the
-        # unloads.
+        # Shutdown with one that never ends: stuck, inside the 5 s budget; a power-off unloads nothing.
         self.slow_kill("never")
         self.ppwifi("on", env=env)
         self.wait_settled("on")
@@ -1696,7 +1712,7 @@ mkdir() {
         line = self.off_line()
         self.assertIn(" off STUCK ", line)
         self.assertIn(" src=shutdown ", line)
-        self.assertEqual(self.modules(), [], "the unloads kept their time")
+        self.assertEqual(self.modules(), ["usbcore", "dwc2", "cfg80211", "rtl8xxxu"], "a power-off unloads nothing")
         self.assertLess(self.ms("ms", line), 5000)
 
     def test_stop_named_returns_at_the_first_look_after_the_exit(self):
@@ -2214,10 +2230,14 @@ read_first_line $R/udhcpc_start; put $R/dhcp_due $(( LINE + $1 )); dhcp_check
             self.ppwifi("on")
             self.wait_log("dhcp start", count=n)
             self.assert_on(dhcp=True)
+            start = len(self.cmds().splitlines())
             r = self.ppwifi(cmd)
             self.assertEqual(r.returncode, 0, self.log())
             self.wait_settled("off")
-            self.assert_fully_off()
+            if cmd == "shutdown":
+                self.assert_stopped_for_power_off(start)
+            else:
+                self.assert_fully_off()
             time.sleep(0.5)
             self.assertEqual(self.pids("udhcpc"), [], cmd)
             self.assertEqual(self.cmds().count("udhcpc start"), n)
@@ -2414,6 +2434,9 @@ exit 0
         self.wait_settled("off")
         self.sh("/t/bb/killall -KILL wpa_supplicant wpa_cli udhcpc 2>/dev/null; true")
         self.remove(os.path.join(self.root, "run/ppwifi"))
+        # The kernel starts again without the modules the power-off left loaded, and without their interface.
+        self.sh(f": >'{self.case}/root/proc/modules'")
+        self.remove(os.path.join(self.root, "sys/class/net/wlan0"))
         for f in ("wpa_status", "assoc"):
             if os.path.exists(os.path.join(self.root, "fake", f)):
                 self.remove(os.path.join(self.root, "fake", f))
@@ -2607,11 +2630,15 @@ exit 0
                 for name in ("udhcpc.pid", "lease", "udhcpc_start", "udhcpc_tx", "dhcp_due"):
                     self.assertFalse(os.path.exists(os.path.join(run, name)), f"{cmd}: run/ppwifi/{name} left")
                 self.assertEqual(open(os.path.join(run, "resolv.conf")).read(), "")
-                self.assertLess(after.index("ip addr flush dev wlan0"), after.index("rmmod rtl8xxxu"))
-                self.assertLess(after.index("ip link set wlan0 down"), after.index("rmmod rtl8xxxu"))
                 summary = open(os.path.join(run, "summary")).read()
                 self.assertIn("\nip=\nconnected=0\n", summary)
-                self.assert_fully_off()
+                if cmd == "shutdown":
+                    self.assertIn("ip link set wlan0 down", after)
+                    self.assert_stopped_for_power_off(start)
+                else:
+                    self.assertLess(after.index("ip addr flush dev wlan0"), after.index("rmmod rtl8xxxu"))
+                    self.assertLess(after.index("ip link set wlan0 down"), after.index("rmmod rtl8xxxu"))
+                    self.assert_fully_off()
                 if back:
                     start = len(self.cmds().splitlines())
                     self.ppwifi(back, env=e)

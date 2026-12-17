@@ -2773,9 +2773,11 @@ class Shutdown(unittest.TestCase):
         self.assertEqual([x for x in fx.commands() if x.startswith(("umount", "busybox losetup"))
                           and "paperplane-boot" not in x], [f"umount {fx.root}/mnt/games"])
 
-    def test_bluetooth_stops_before_wifi_only_when_it_ran(self):
-        """ppbt shutdown (Bluetooth fully off) before ppwifi's, on an image with
-        Bluetooth (/etc/ppbt/device.conf) where ppbt ran this boot (/run/ppbt); nothing otherwise."""
+    def test_bluetooth_stops_beside_wifi_only_when_it_ran(self):
+        """ppbt shutdown (Bluetooth's processes stopped) beside ppwifi's, both done before GAMES's unmount, on an image
+        with Bluetooth (/etc/ppbt/device.conf) where ppbt ran this boot (/run/ppbt); nothing otherwise. Each stand-in
+        waits for the other's start (a hang guard of 30 s): they run at the same time, and GAMES's unmount waits for
+        both."""
         for conf, ran, called in ((True, True, True), (True, False, False), (False, True, False)):
             with self.subTest(conf=conf, ran=ran):
                 fx = self.fixture()
@@ -2786,13 +2788,25 @@ class Shutdown(unittest.TestCase):
                     fx.write("etc/ppbt/device.conf", "PPBT_CHIP=x\n")
                 if ran:
                     os.makedirs(os.path.join(fx.root, "run/ppbt"))
-                fx.stub_script("ppbt", 'echo "ppbt $*" >>"$PAPERPLANE_TEST_LOG"; exit 0')
-                fx.stub_script("ppwifi", 'echo "ppwifi $*" >>"$PAPERPLANE_TEST_LOG"; exit 0')
+                fx.write("proc/mounts", "/dev/root / ext4 ro 0 0\n/dev/mmcblk0p3 /mnt/games vfat rw 0 0\n")
+                started = os.path.join(fx.root, "run", "started")
+                os.makedirs(started)
+                # Each stand-in, when both run, waits for the other's start. hang guard: 600 looks, 30 s.
+                both = ('n=0; while [ ! -e "{s}/{other}" ] && [ "$n" -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; '
+                        '[ -e "{s}/{other}" ] && echo "{me} saw {other}" >>"$PAPERPLANE_TEST_LOG"; ')
+                for me, other in (("ppbt", "ppwifi"), ("ppwifi", "ppbt")):
+                    wait = both.format(s=started, me=me, other=other) if called else ""
+                    fx.stub_script(me, f': >"{started}/{me}"; echo "{me} $*" >>"$PAPERPLANE_TEST_LOG"; {wait}'
+                                       f'echo "{me} end" >>"$PAPERPLANE_TEST_LOG"; exit 0')
                 self.run_action(fx, "poweroff")
                 c = fx.commands()
                 self.assertEqual("ppbt shutdown" in c, called, c)
+                games = next(i for i, x in enumerate(c) if x.startswith("umount") and "mnt/games" in x)
                 if called:
-                    self.assertLess(c.index("ppbt shutdown"), c.index("ppwifi shutdown"))
+                    self.assertIn("ppbt saw ppwifi", c)
+                    self.assertIn("ppwifi saw ppbt", c)
+                    self.assertLess(c.index("ppbt end"), games, c)
+                    self.assertLess(c.index("ppwifi end"), games, c)
                     self.assertEqual(fx.read("run/paperplane/bt_stop"), "rc=0 budget_tenths=60\n")
                 else:
                     self.assertFalse(fx.exists("run/paperplane/bt_stop"))
@@ -2826,11 +2840,11 @@ class Shutdown(unittest.TestCase):
         self.assertFalse(fx.exists("run/paperplane/netapps_stop"))
 
     def test_the_radios_get_only_the_time_left_before_games(self):
-        """The steps' own limits sum past the watchdog: Bluetooth's and Wi-Fi's stops get what is left until
-        GAMES_BY_MS (the watchdog less 4 s) after the watchdog's start, Bluetooth leaving Wi-Fi its 3 s share and both
-        stops' 0.5 s slack, Wi-Fi leaving its slack; never more than their own budgets (60 and 50 tenths), never
-        less than 1 s. The fixture's uptime stands still: left = GAMES_BY_MS."""
-        for watchdog, bt, wifi in (("60", "60", "50"), ("15", "60", "50"), ("12", "40", "50"), ("6", "10", "15")):
+        """The steps' own limits sum past the watchdog: Bluetooth's and Wi-Fi's stops, side by side, each get what is
+        left until GAMES_BY_MS (the watchdog less 4 s) after the watchdog's start less its 0.5 s slack; never more than
+        their own budgets (60 and 50 tenths), never less than 1 s. The fixture's uptime stands still: left =
+        GAMES_BY_MS."""
+        for watchdog, bt, wifi in (("60", "60", "50"), ("15", "60", "50"), ("12", "60", "50"), ("6", "15", "15")):
             with self.subTest(watchdog=watchdog):
                 fx = self.fixture()
                 os.makedirs(os.path.join(fx.root, "etc/ppwifi"))
@@ -6011,25 +6025,27 @@ class ShutdownWorstCase(unittest.TestCase):
         report = f"{bt} ({t_bt:.2f}), {wifi} ({t_wifi:.2f}), GAMES at {t_games:.2f} s\n" + "\n".join(cmds)
         self.assertEqual(fx.read("run/paperplane/frontend_stop"), "game=1 waited_tries=50 of 50 killed=1\n")
         # The budgets follow shutdown.sh's rule from the time each stop starts (the fixture's clock, one look either
-        # way): Bluetooth min(60, left - 30 - 2 x 5), Wi-Fi min(50, left - 5), each at least 10 tenths, left = the tenths
+        # way): Bluetooth min(60, left - 5), Wi-Fi min(50, left - 5), each at least 10 tenths, left = the tenths
         # until 11 s after the watchdog's start (the request's uptime here: a plain boot has no capture before it).
-        # GAMES's unmount follows Wi-Fi's stop at once. The absolute sum (7.45 s before the radios at their limits,
-        # GAMES by about 11 s) is the device's arithmetic (shutdown.sh, GAMES_BY_MS): this host's own process starts make
-        # every stand-in step longer than its sleep, so the wall times here are not that sum.
-        _, wifi_end = at("ppwifi end")
+        # The two run side by side; GAMES's unmount follows the later one's end at once. The absolute sum (7.45 s before
+        # the radios at their limits, GAMES by about 11 s) is the device's arithmetic (shutdown.sh, GAMES_BY_MS): this
+        # host's own process starts make every stand-in step longer than its sleep, so the wall times here are not that
+        # sum.
         bt_budget = int(re.search(r"budget=(\d+)", bt).group(1))
         wifi_budget = int(re.search(r"budget=(\d+)", wifi).group(1))
-        for budget, start, rule in ((bt_budget, t_bt, lambda left: min(60, left - 40)),
+        for budget, start, rule in ((bt_budget, t_bt, lambda left: min(60, left - 5)),
                                     (wifi_budget, t_wifi, lambda left: min(50, left - 5))):
             want = {max(10, rule(int((11.0 - start + d) * 10))) for d in (-0.1, 0.0, 0.1)}
             self.assertIn(budget, want, report)
-        self.assertEqual(bt_budget, 10, report)
-        # At once: nothing runs between Wi-Fi's stop and GAMES's sync and unmount, no stand-in and no sleep (each logged:
-        # the commands' order, not the host's clock, which a busy host stretches).
-        i = cmds.index(next(c for c in cmds if c.startswith("ppwifi end")))
+        # Side by side: each starts before the other ends.
+        self.assertLess(cmds.index(bt), cmds.index(at("ppwifi end")[0]), report)
+        self.assertLess(cmds.index(wifi), cmds.index(at("ppbt end")[0]), report)
+        # At once: nothing runs between the later stop's end and GAMES's sync and unmount, no stand-in and no sleep
+        # (each logged: the commands' order, not the host's clock, which a busy host stretches).
+        i = max(cmds.index(at("ppbt end")[0]), cmds.index(at("ppwifi end")[0]))
         self.assertEqual([cmds[i + 1], cmds[i + 2].rsplit(" at=", 1)[0]], ["sync", f"umount {fx.root}/mnt/games"], report)
         self.assertLess(t_games, 15.0, report)  # timing: the watchdog, the device's limit
-        self.assertEqual(fx.read("run/paperplane/bt_stop"), "rc=1 budget_tenths=10\n")
+        self.assertEqual(fx.read("run/paperplane/bt_stop"), f"rc=1 budget_tenths={bt_budget}\n")
         self.assertIn("pp_shutdown: game partition unmount: clean", kmsg)
         self.assertIn("busybox poweroff -f", cmds, report)
         if os.environ.get("PP_TEST_REPORT"):

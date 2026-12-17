@@ -205,6 +205,10 @@ wait_choice() { [ -n "$dead" ] && return 1; local n=0; while [ $n -lt 600 ]; do 
 # wait_there PATH: until PATH is there and not empty.
 wait_there() { [ -n "$dead" ] && return 1; local n=0; while [ $n -lt 1200 ]; do [ -s "$1" ] && return 0; sleep 0.05; n=$((n + 1)); done; echo "TIMEOUT waiting for $1" >>$OUT/steps; dead=1; return 1; }
 step() { echo "== $1" >>$OUT/steps; }
+# restart: the stand-in's restart after a power-off: run/ppbt's markers go (tmpfs), and the kernel starts without the
+# modules a power-off leaves loaded, hci0 with them, and with the enable pin not set.
+restart() { rm -f $R/run/ppbt/shutdown $R/run/ppbt/want; : >$R/proc/modules; rm -rf $R/sys/class/bluetooth/hci0
+  : >$R/sys/class/gpio/gpio211/direction; }
 snap() { mkdir -p $OUT/$1; S >$OUT/$1/summary; cp $R/run/ppbt/devices $OUT/$1/devices 2>/dev/null; P status >$OUT/$1/status; P list >$OUT/$1/list; }
 dev_id() { grep "name_hex=$(printf %s "$1" | od -An -tx1 -v | tr -d ' \n')\$" $R/run/ppbt/devices | head -1 | sed 's/^id=\([^ ]*\).*/\1/'; }
 finish() { cp $R/run/paperplane/bt.log $OUT/bt.log 2>/dev/null; cp $R/run/ppbt/bluetoothd.log $OUT/bluetoothd.log 2>/dev/null
@@ -311,8 +315,9 @@ finish
 """
 
 # The power-off's worst case: every step that can hang hangs, and the stop ends within its
-# budget and shutdown.sh's RADIO_SLACK (0.5 s). The device's own limits (no PPBT_T_RMMOD hang guard): a hung rmmod,
-# a bluetoothd that ignores TERM, a save that never ends, ppwifi's lock held for the host's release.
+# budget and shutdown.sh's RADIO_SLACK (0.5 s). The device's own limits (no PPBT_T_RMMOD hang guard): a bluetoothd that
+# ignores TERM, a save that never ends; an rmmod that would hang and ppwifi's lock held are never waited for (a
+# power-off's off neither unloads nor releases the host).
 WORST_PRE = r"""
 T_BUDGET=${T_BUDGET:-20}
 twin() { mkdir -p /t/hang; printf '#!/bin/bash\ntrap "" TERM\nwhile :; do sleep 0.05; done\n' >/t/hang/bluetoothd
@@ -324,7 +329,9 @@ timed_shutdown() { a=$(cut -d' ' -f1 /proc/uptime); PPBT_SHUTDOWN_BUDGET=$T_BUDG
 
 WORST_RMMOD = WORST_PRE + r"""
 step on; P on; wait_for bt=on
-step "shutdown, rmmod hangs"; export FAKE_RMMOD_HANG=hci_uart; timed_shutdown
+step "shutdown, rmmod would hang"; export FAKE_RMMOD_HANG=hci_uart; timed_shutdown; snap d1; cp $R/proc/modules $OUT/d1/modules
+$T/busybox ps -o comm >$OUT/d1/ps.txt
+[ -e $R/sys/bus/platform/devices/4021000.mmc/driver ] && echo bound >$OUT/d1/host || echo unbound >$OUT/d1/host
 finish
 """
 
@@ -351,9 +358,10 @@ CHOICE = r'''
 G=$R/mnt/games/PaperPlane/bluetooth/enabled
 step "boot, no choice yet"; P boot; echo rc=$? >$OUT/c0.rc; sleep 0.5; snap c0
 step on; P on; wait_for bt=on; wait_choice 1; cp $G $OUT/c1.enabled
-step "shutdown, as a power-off"; P shutdown; snap c2; cp $G $OUT/c2.enabled
+step "shutdown, as a power-off"; P shutdown; snap c2; cp $G $OUT/c2.enabled; cp $R/proc/modules $OUT/c2/modules
+$T/busybox ps -o comm >$OUT/c2/ps.txt
 # The restart: run/ (tmpfs) starts empty again; GAMES keeps the choice.
-rm -f $R/run/ppbt/shutdown $R/run/ppbt/want
+restart
 step "boot"; P boot; wait_for bt=on; snap c3; cp $G $OUT/c3.enabled
 step "boot while on"; P boot; sleep 0.3; snap c4
 step off; P off; wait_for bt=off; wait_choice 0; cp $G $OUT/c5.enabled
@@ -439,9 +447,9 @@ export FAKE_AUDIO=1 FAKE_AUDIO_AWAY=/t/away
 step on; P on; wait_for bt=on
 step scan; P scan 2; wait_for scan=done
 step pair; P pair $(dev_id "Jabra Elite"); wait_for op_state=ok; wait_for audio=1; wait_log "audio last_saved"
-step "power-off"; P shutdown; rm -f $R/run/ppbt/shutdown $R/run/ppbt/want
+step "power-off"; P shutdown; restart
 step boot; P boot; wait_for bt=on; wait_log "agent reconnect start src=boot"; wait_for audio=1; snap d1
-step "power-off again"; P shutdown; rm -f $R/run/ppbt/shutdown $R/run/ppbt/want; : >/t/away
+step "power-off again"; P shutdown; restart; : >/t/away
 step "boot, in their case"; P boot; wait_for bt=on; wait_log "agent connect failed"; snap d2
 step off; P off; wait_for bt=off
 finish
@@ -524,8 +532,7 @@ finish
 
 
 # A power-off while a Wi-Fi job holds ppwifi's lock (a connect waits up to a minute): shutdown.sh runs "ppbt shutdown"
-# before ppwifi's, so ppbt's off may not wait for that lock longer than the suspend's 2 s (a 30 s wait would run past
-# shutdown.sh's 15 s watchdog).
+# beside ppwifi's, and ppbt's off at a power-off never takes that lock (it releases no host).
 BUSY = r"""
 step on; P on; wait_for bt=on
 mkdir $R/run/ppwifi/lock; sleep 90 </dev/null >/dev/null 2>&1 & HOLD=$!; echo $HOLD >$R/run/ppwifi/lock/pid
@@ -804,6 +811,18 @@ class Scenario(unittest.TestCase):
         self.assertEqual(self.kv(self.read(out, "c0/status"))["state"], "off")  # no choice on the card: nothing
         self.assertEqual(self.read(out, "c1.enabled"), "1\n")
         self.assertEqual(self.read(out, "c2.enabled"), "1\n")  # a shutdown keeps the person's choice
+        # A power-off stops the processes and keeps the modules (no rmmod, no unbind); after the restart the boot's on
+        # loads them again with BT_EN held low first, as after a power-up.
+        self.assertRegex(log, r"off done ms=\d+ src=shutdown killed=\S+ modules=kept\n")
+        self.assertIn("hci_uart", self.read(out, "c2/modules"))
+        for name in ("ppbt-agent", "bluetoothd", "dbus-daemon"):
+            self.assertNotIn(name, self.read(out, "c2/ps.txt").split())
+        kernel = self.read(out, "kernel.log").splitlines()
+        _text, bt = device_conf()
+        self.assertEqual(kernel.count("insmod hci_uart enable=low"), 2, kernel)
+        self.assertEqual([l for l in kernel if l.startswith("rmmod")],
+                         ["rmmod " + m["name"] for m in reversed(bt["modules"])], kernel)  # the person's off only
+        self.assertNotIn("unbind", kernel[:kernel.index("rmmod " + bt["modules"][-1]["name"])])  # the person's off's
         self.assertEqual(self.kv(self.read(out, "c3/summary"))["bt"], "on")
         self.assertRegex(log, r"on start src=boot")
         self.assertEqual(self.read(out, "c3.enabled"), "1\n")
@@ -977,8 +996,8 @@ class Scenario(unittest.TestCase):
         self.assertEqual(self.kv(self.read(out, "d2/summary"))["audio"], "0")
         fake = self.read(out, "bluetoothd.log").split("fake: up")
         self.assertEqual(len(fake), 4, fake)  # the on, two boots
-        self.assertEqual(fake[2].count("fake: connect 14 endpoint=1"), 1, fake[2])
-        self.assertEqual(fake[3].count("fake: connect 14 endpoint=1"), 1, fake[3])
+        for part in fake[2:]:
+            self.assertEqual(part.count("fake: connect 14 endpoint=1"), 1, part)
         self.assertNotIn("fake: connect 14 endpoint=0", "".join(fake))
         self.assertNotIn(self.name_hex("Jabra Elite"), log)
 
@@ -1012,8 +1031,8 @@ class Scenario(unittest.TestCase):
         a, b = (float(x) for x in self.read(out, "sd.times").split())
         # Not ppwifi's job: its lock holder runs 90 s; the stop's own lock wait is counted by ppbt (why=wifi_busy below).
         self.assertLess(b - a, 90, log)
-        self.assertIn("host_unbind skipped why=wifi_busy", log)
-        self.assertRegex(log, r"off done ms=\d+ src=shutdown ")
+        self.assertNotIn("host_unbind", log)
+        self.assertRegex(log, r"off done ms=\d+ src=shutdown .* modules=kept")
         self.assertEqual(self.kv(self.read(out, "d1/status"))["state"], "off")
 
 
@@ -1043,18 +1062,31 @@ class WorstCase(unittest.TestCase):
             self.assertIn(w, log)
         return out, log, took
 
-    def test_a_hung_rmmod_ends_with_the_budget(self):
-        out, log, _ = self.check("worst-rmmod", WORST_RMMOD, 20, "off STUCK")
-        self.assertEqual(self.read(out, "sd.rc").strip(), "rc=1")
-        self.assertRegex(log, r"off STUCK .* src=shutdown why=rmmod hci_uart timed_out=1 rc=12[45]")
+    def test_a_power_off_runs_no_rmmod(self):
+        """A power-off's off stops the processes and leaves the modules and the host as they are: an rmmod that would
+        hang never runs."""
+        out, log, _ = self.check("worst-rmmod", WORST_RMMOD, 20)
+        self.assertEqual(self.read(out, "sd.rc").strip(), "rc=0", log)
+        self.assertRegex(log, r"off done ms=\d+ src=shutdown killed=\S+ modules=kept\n")
+        kernel = self.read(out, "kernel.log").splitlines()
+        self.assertFalse([l for l in kernel if l.startswith("rmmod") or l == "unbind"], kernel)
+        self.assertIn("hci_uart", self.read(out, "d1/modules"))
+        self.assertEqual(self.read(out, "d1/host").strip(), "bound")
+        for name in ("ppbt-agent", "bluetoothd", "dbus-daemon", "bluealsad", "ppbt-audio"):
+            self.assertNotIn(name, self.read(out, "d1/ps.txt").split())
+        self.assertEqual(self.kv(self.read(out, "d1/status"))["state"], "off")
 
-    def test_the_hosts_release_waits_for_wifi_only_within_the_budget(self):
-        out, log, _ = self.check("worst-host", WORST_HOST, 20, "host_unbind skipped why=wifi_busy")
-        self.assertRegex(log, r"off done ms=\d+ src=shutdown ")
+    def test_the_host_is_not_released_at_a_power_off(self):
+        out, log, _ = self.check("worst-host", WORST_HOST, 20)
+        self.assertNotIn("host_unbind", log)
+        self.assertRegex(log, r"off done ms=\d+ src=shutdown .* modules=kept")
 
     def test_everything_hung_ends_with_the_budget(self):
-        out, log, _ = self.check("worst-all", WORST_ALL, 30, "off save_stopped why=time", "off STUCK")
-        self.assertEqual(self.read(out, "sd.rc").strip(), "rc=1")
+        """A bluetoothd that ignores TERM (KILLed) and a save that never ends (stopped at the budget's end): off within
+        the budget and the slack, the old pairings kept."""
+        out, log, _ = self.check("worst-all", WORST_ALL, 30, "off save_stopped why=time")
+        self.assertEqual(self.read(out, "sd.rc").strip(), "rc=0", log)
+        self.assertRegex(log, r"off done ms=\d+ src=shutdown killed=\S*bluetoothd\S* modules=kept")
 
     def test_a_sleep_whose_rmmod_hangs_ends_stuck_within_the_budget_and_its_try(self):
         """At a sleep the hung rmmod is KILLed at the budget's end, and its KILL wait is its try
@@ -1086,7 +1118,7 @@ class Script(unittest.TestCase):
     def test_base_calls_and_nothing_before_the_first_frame(self):
         """ppbt is system/'s, on every root. PaperPlane calls it at two points only: boot.sh's services
         timer runs "ppbt boot" at the Wi-Fi step (after the first frame), when the image has Bluetooth and the
-        person's last choice on GAMES was on; shutdown.sh runs "ppbt shutdown" before Wi-Fi's stop, when the image has
+        person's last choice on GAMES was on; shutdown.sh runs "ppbt shutdown" beside Wi-Fi's stop, when the image has
         Bluetooth and ppbt ran this boot. Everything else in system/ knows Bluetooth only through ppwifi's skip while
         run/ppbt/needs_host exists."""
         text = self.text()

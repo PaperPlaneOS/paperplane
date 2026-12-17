@@ -12,15 +12,18 @@
 #   ppwifi list                saved networks, one ssid=... line each (works while off)
 #   ppwifi suspend             before a frontend writes mem: Wi-Fi fully off, bounded
 #   ppwifi resume              after the frontend draws again: back on if it was; at once
-#   ppwifi shutdown            from shutdown.sh: fully off, bounded; the saved choice stays
+#   ppwifi shutdown            from shutdown.sh: the processes stopped, bounded; the modules stay loaded (the power
+#                              goes next); the saved choice stays
 #   ppwifi boot                from boot.sh after the first frame: the test file, or on if saved
 #   ppwifi boot on             from reboottest: on for this boot only; the saved choice is kept
 #   ppwifi selftest            detached: the test in GAMES/PaperPlane/wifi-test.txt
 #
 # Rules: one lock serialises every change; every step has a time limit; a failed or timed-out "on" always ends
 # fully off. "Off" means no Wi-Fi process, the interface gone and every Wi-Fi module unloaded, in reverse load
-# order. A step that overruns is left behind, never waited for (a task stuck in the kernel can't be killed): only
-# "stuck" is reported, and nothing loads again until a reboot. Each change is one line in run/paperplane/wifi.log.
+# order; a power-off's off stops the processes and takes the interface down, and leaves the modules loaded until the
+# power goes (a restart's kernel starts without them). A step that overruns is left behind, never waited for (a task
+# stuck in the kernel can't be killed): only "stuck" is reported, and nothing loads again until a reboot. Each change
+# is one line in run/paperplane/wifi.log.
 
 LIB=${PAPERPLANE_LIB:-/lib/paperplane}
 . "$LIB/common.sh"
@@ -744,10 +747,10 @@ unload_pass() {
 # running), helpers_ms (wpa_cli and udhcpc), wpa_ms (wpa_supplicant), ran= (the daemons found),
 # killed= (those that needed KILL), slow_exit= (name:ms from its TERM, for a
 # process that outlived KILL by more than 0.5 s and then ended), ip_ms, rmmod_ms= (module:ms,
-# in unload order). reloaded= (only when it ran): modules of the
-# set loaded again after their unload (by someone else), which got one more pass.
+# in unload order; "kept" at a power-off, MY_SRC shutdown, which unloads nothing). reloaded= (only when it ran): modules
+# of the set loaded again after their unload (by someone else), which got one more pass.
 do_off() {
-    local t0 t n m rev rc why wait_ms helpers_ms ran killed ip_ms rmmod_ms steps again
+    local t0 t n m rev rc why wait_ms helpers_ms ran killed ip_ms rmmod_ms steps again kept
     local slow left e p
     stop_xfer wifi_off
     stop_ssh wifi_off
@@ -824,14 +827,21 @@ do_off() {
         now_ms; ip_ms=$(( NOW_MS - t ))
     fi
     RMMOD_MS=
-    unload_pass
     again=
-    if [ -z "$UNLOAD_WHY" ] && [ -n "$LOADED" ]; then
-        for m in $LOADED; do again="$again,$m"; done
-        again=${again#,}
+    kept=
+    if [ "${MY_SRC:-}" = shutdown ]; then
+        # The power goes next: unloading the modules would only make the power-off longer.
+        kept=1
+        RMMOD_MS=kept
+    else
         unload_pass
+        if [ -z "$UNLOAD_WHY" ] && [ -n "$LOADED" ]; then
+            for m in $LOADED; do again="$again,$m"; done
+            again=${again#,}
+            unload_pass
+        fi
+        [ -n "$UNLOAD_WHY" ] && why=$UNLOAD_WHY
     fi
-    [ -n "$UNLOAD_WHY" ] && why=$UNLOAD_WHY
     rmmod_ms=$RMMOD_MS
     put "$R/link" "wpa_state=DOWN"
     rm -f "$R/lease" "$R/scan_results"
@@ -852,14 +862,14 @@ do_off() {
     done
     e=${e# }
     [ -n "$e" ] && why="processes left: $e${why:+; $why}"
-    loaded_modules
+    if [ -n "$kept" ]; then LOADED=; else loaded_modules; fi
     daemon_pids
     now_ms
     rmmod_ms=${rmmod_ms#,}
     steps="ran=${ran:-none} killed=${killed:-none} helpers_ms=$helpers_ms disc=$DISC wpa_ms=$STOP_MS slow_exit=${slow:-none} ip_ms=$ip_ms rmmod_ms=${rmmod_ms:-none}"
     [ "$wait_ms" -gt 0 ] && steps="wait_ms=$wait_ms $steps"
     [ -n "$again" ] && steps="$steps reloaded=$again"
-    if [ -z "$LOADED" ] && [ -z "$PIDS" ] && [ ! -e "$SYS/class/net/$IFACE" ] && [ -z "$why" ]; then
+    if [ -z "$LOADED" ] && [ -z "$PIDS" ] && { [ -n "$kept" ] || [ ! -e "$SYS/class/net/$IFACE" ]; } && [ -z "$why" ]; then
         OFF_RESULT=off
         set_state off
         wlog "off done ms=$(( NOW_MS - t0 )) src=${MY_SRC:-?} $steps"

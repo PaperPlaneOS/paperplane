@@ -1482,8 +1482,10 @@ class Service(unittest.TestCase):
             self.assertIn(first, lines, fn)
         with open(os.path.join(SYSTEM, "lib", "paperplane", "shutdown.sh")) as fh:
             shutdown = fh.read()
-        # The transfer, then SSH, then the network services (Tailscale, Syncthing), then Bluetooth, all before Wi-Fi.
-        self.assertIn("stop_frontend\nstop_xfer\nstop_ssh\nstop_netapps\nstop_bt\nstop_wifi\n", shutdown)
+        # The transfer, then SSH, then the network services (Tailscale, Syncthing), all before Wi-Fi (and Bluetooth,
+        # which stops beside it).
+        self.assertIn("stop_frontend\nstop_xfer\nstop_ssh\nstop_netapps\nstop_bt &\nbt_stop=$!\nstop_wifi\n"
+                      "wait \"$bt_stop\"\n", shutdown)
 
     def test_real_server_on_loopback(self):
         shutil.copy(os.path.join(self.top, "ppxferd"), os.path.join(self.root, "usr/sbin/ppxferd"))

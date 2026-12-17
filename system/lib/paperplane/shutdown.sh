@@ -28,23 +28,22 @@ CAPTURE_TRIES=${PAPERPLANE_CAPTURE_TRIES:-40}
 # The card check before -f: about 2 s in all, in looks 0.05 s apart (card_guard).
 GUARD_STEPS=${PAPERPLANE_GUARD_STEPS:-40}
 # The sum of the steps' own limits is longer than the watchdog: after its start, a game's 5 s save wait (5.1 s), the
-# file transfer 1.25 s and SSH 1.1 s, the network services' wait and stops (stop_netapps, at most 8.5 s), Bluetooth
-# 6 s, Wi-Fi 5 s (26.95 s), then GAMES 2 s and its syncs, the captures
+# file transfer 1.25 s and SSH 1.1 s, the network services' wait and stops (stop_netapps, at most 8.5 s), then
+# Bluetooth's 6 s and Wi-Fi's 5 s side by side (21.95 s), then GAMES 2 s and its syncs, the captures
 # 2 s (4 s in the reboot test), the record, BOOT 2 s and the card check 2 s. So the radios' stops get only the time
 # left until GAMES_BY_MS after the watchdog's start (their own limits stay the most they get, 1 s the least), and each
 # ends within its budget and RADIO_SLACK: ppbt and ppwifi wait for nothing once their budget is spent. Every step
-# before the radios at its limit: 7.45 s, then Bluetooth 1 + 0.5 s and Wi-Fi 1.5 + 0.5 s, so GAMES's unmount starts
-# by about 11 s and has its 2 s and its syncs before the watchdog at 15 s. The network services' wait gets nothing then;
-# their stops at their limits (3.5 s) move GAMES's unmount to about 14.5 s. The record after it may then be cut
+# before the radios at its limit: 7.45 s, then both radios 3 + 0.5 s, so GAMES's unmount starts by about 11 s and has
+# its 2 s and its syncs before the watchdog at 15 s. The network services' wait gets nothing then;
+# their stops at their limits (3.5 s) move GAMES's unmount to about 12.5 s. The record after it may then be cut
 # short; the watchdog's -f syncs.
 GAMES_BY_MS=$(( (SHUTDOWN_WATCHDOG_SECS - 4) * 1000 ))
 # The most a radio's stop may run past its budget, in tenths: its last look and its own work once the budget is spent.
 RADIO_SLACK=5
 # What the network services' wait leaves, in tenths: their own stops (at most Syncthing's KILL 0.5 s, Tailscale 1.5 s and
-# a left-over process 0.5 s, usually well under 0.5 s in all), then Bluetooth's and Wi-Fi's least with their slack.
+# a left-over process 0.5 s, usually well under 0.5 s in all), then Bluetooth's and Wi-Fi's least with their slack
+# (counted one after the other: a margin, as they run side by side).
 NET_RESERVE=55
-# What Bluetooth leaves for Wi-Fi's stop, in tenths: Wi-Fi's own off took up to 1.75 s on the test boots.
-WIFI_SHARE=30
 
 case ${1:-} in
     reboot) action=reboot; word=${PP_RESTART_WORD:-} ;;
@@ -143,15 +142,15 @@ left_tenths() {
     [ "$LEFT" -gt 0 ] || LEFT=0
 }
 
-# Bluetooth fully off before the power goes, before Wi-Fi:
-# the chip's Bluetooth side runs on the Wi-Fi host. ppbt bounds itself (SHUTDOWN_BUDGET, 6 s): here to what is left
-# before GAMES_BY_MS but Wi-Fi's share and both stops' slack, at least 1 s. The saved choice is kept. Nothing runs
-# without Bluetooth in this image or when ppbt never ran this boot.
+# Bluetooth's processes stopped and its pairings saved before the power goes, beside Wi-Fi's stop: at a power-off
+# neither unloads its modules or releases the Wi-Fi host that the chip's Bluetooth side shares, so neither waits for
+# the other. ppbt bounds itself (SHUTDOWN_BUDGET, 6 s): here to what is left before GAMES_BY_MS but its slack, at least
+# 1 s. The saved choice is kept. Nothing runs without Bluetooth in this image or when ppbt never ran this boot.
 stop_bt() {
     local rc b
     [ -r "$PAPERPLANE_ROOT/etc/ppbt/device.conf" ] && [ -d "$PAPERPLANE_ROOT/run/ppbt" ] || return 0
     left_tenths
-    b=$(( LEFT - WIFI_SHARE - 2 * RADIO_SLACK ))
+    b=$(( LEFT - RADIO_SLACK ))
     [ "$b" -gt 60 ] && b=60
     [ "$b" -lt 10 ] && b=10
     PPBT_SHUTDOWN_BUDGET=$b "$LIB/ppbt" shutdown </dev/null >/dev/null 2>>"$RUN_DIR/ppbt.err"
@@ -159,7 +158,7 @@ stop_bt() {
     printf 'rc=%s budget_tenths=%s\n' "$rc" "$b" >"$RUN_DIR/bt_stop" 2>/dev/null
 }
 
-# Wi-Fi fully off before the power goes: processes stopped, modules unloaded. ppwifi bounds itself (SHUTDOWN_BUDGET,
+# Wi-Fi's processes stopped before the power goes (its modules stay loaded). ppwifi bounds itself (SHUTDOWN_BUDGET,
 # 5 s): here to what is left before GAMES_BY_MS but its slack, at least 1 s. The saved choice is kept.
 stop_wifi() {
     local rc b
@@ -616,8 +615,10 @@ stop_frontend
 stop_xfer
 stop_ssh
 stop_netapps
-stop_bt
+stop_bt &
+bt_stop=$!
 stop_wifi
+wait "$bt_stop"
 # A power-off ends the reboot test; one shell test otherwise.
 if [ "$action" = poweroff ] && [ -e "$RUN_DIR/reboottest.active" ]; then
     "$LIB/reboottest" poweroff </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err"
