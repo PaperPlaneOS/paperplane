@@ -1,0 +1,55 @@
+{
+ "format": 1,
+ "name": "btaudio4-rg-sp",
+ "comment": "The RG SP Bluetooth audio test image: the default pair from SYSTEM-A's /boot, pp_testlog=1 and the Bluetooth audio measurement (image/btaudio.py, system/lib/paperplane/btaudiolog).",
+ "devices": [
+  "rg-sp"
+ ],
+ "sequence": false,
+ "bt_audio_test": true,
+ "entries": [
+  {
+   "name": "test",
+   "args": [
+    "pp_testlog=1"
+   ]
+  }
+ ],
+ "readme": [
+  "PaperPlane Bluetooth headphones test for the RG SP",
+  "",
+  "Use a spare card. Every boot writes a test log. Write down the",
+  "seconds of each step and anything odd (stutter, gaps, silence).",
+  "Start the stopwatch at the moment the step names.",
+  "",
+  "1. Power on, wait for the menu. Copy a GBA game to GAMES/Roms.",
+  "   Settings, Bluetooth: on. Headphones in pairing mode: they",
+  "   are listed; press A. Settings: button sounds on. Wi-Fi on",
+  "   2.4 GHz and connected, Settings: SSH on.",
+  "2. Power off from the menu: seconds from the power-off press",
+  "   until the screen is off. Twice each way:",
+  "   a. Bluetooth off, Wi-Fi off.",
+  "   b. Bluetooth on, headphones connected, Wi-Fi off.",
+  "   c. Bluetooth on, headphones connected, Wi-Fi on.",
+  "3. Settings: Power button (hold): Ask first. Bluetooth and",
+  "   Wi-Fi on, headphones on. Hold Power, then X to restart.",
+  "   Bluetooth and Wi-Fi both come back on, and the headphones",
+  "   connect. Note anything that did not.",
+  "4. Settings, Bluetooth: off, then on. Seconds from turning it",
+  "   on until the headphones show as connected.",
+  "5. In the menu: close the lid 10 s, open it. Seconds from",
+  "   opening the lid until a button sound is in the headphones.",
+  "   Twice more.",
+  "6. Start the GBA game with the headphones on. Headphones in",
+  "   their case 10 s, then out: seconds until the sound is back.",
+  "7. While you play, copy a large file (about 500 MB) from a",
+  "   computer to the unit with scp or an SFTP app (root,",
+  "   paperplane). Note any stutter, and whether the copy",
+  "   finished.",
+  "",
+  "Then copy off BOOT/logs and GAMES/PaperPlane/logs, and send",
+  "them with your notes. Never send GAMES/PaperPlane/wifi or",
+  "GAMES/PaperPlane/bluetooth: they hold your Wi-Fi password",
+  "and the headphones' pairing."
+ ]
+}

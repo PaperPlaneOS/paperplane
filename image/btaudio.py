@@ -48,7 +48,9 @@ TEST_FILES = ("lib/paperplane/btaudiolog",)
 #    stopped the processes; BlueALSA's service's mappings are logged at each of its starts; bluetoothd runs with its
 #    debug lines for links and audio (btaudiolog in its place, which runs it); the relay writes a counters line every
 #    10 s while it streams;
-#  - the boot record: the measurement's log, ppbt's errors and ppbt's lines of bt.log, the last 200.
+#  - the boot record: the measurement's log, ppbt's errors and ppbt's lines of bt.log, the last 200;
+#  - ppbt's on and off and ppwifi's off: their step times (STEP_HOOKS).
+STOP_LINE = "    testlog_on && \"$LIB/btaudiolog\" stop src=${MY_SRC:-?} </dev/null >/dev/null 2>>\"$RUN_DIR/btaudio.err\"\n"
 HOOKS = (
     ("lib/paperplane/ppbt", "after",
      "    blog \"on done ms=$(( NOW_MS - t0 )) src=$MY_SRC host=$HOST_STEP radio=${RADIO:-loaded} "
@@ -56,7 +58,7 @@ HOOKS = (
      "    testlog_on && setsid \"$LIB/btaudiolog\" run src=$MY_SRC </dev/null >/dev/null 2>>\"$RUN_DIR/btaudio.err\" &\n"),
     ("lib/paperplane/ppbt", "before",
      "    # The relay and BlueALSA's service first: no stream outlives the link (the audio lock: a running __audio ends\n",
-     "    testlog_on && \"$LIB/btaudiolog\" stop src=${MY_SRC:-?} </dev/null >/dev/null 2>>\"$RUN_DIR/btaudio.err\"\n"),
+     STOP_LINE),
     ("lib/paperplane/ppbt", "before",
      "    PPBT_AUDIO_RUN=$AR \"$RELAY\" relay \"$PLUGIN\" </dev/null >>\"$AUDIO_LOG\" 2>>\"$ERR\" &\n",
      "    testlog_on && export PPBT_AUDIO_STATS_MS=10000\n"),
@@ -70,6 +72,67 @@ HOOKS = (
      "        \"$BLUETOOTHD\" -n -f \"$BT_CONF\" --noplugin=\"$NOPLUGIN\" </dev/null >>\"$R/bluetoothd.log\" 2>&1 &\n",
      "        testlog_on && [ -z \"${BTAUDIO_BLUETOOTHD:-}\" ] && { BTAUDIO_BLUETOOTHD=$BLUETOOTHD; "
      "export BTAUDIO_BLUETOOTHD; BLUETOOTHD=$LIB/btaudiolog; }\n"),
+)
+# The step times of Bluetooth's on and off and Wi-Fi's off, on a test boot: kit_step NAME adds NAME:<ms since the step
+# before> to KIT_STEPS, and the on's or off's own line is followed by "on steps ..." or "off steps ..." (bt.log,
+# wifi.log). Each mark's anchor is the line the step ends at (or the next step's first line).
+KIT_STEP = ("# kit_step NAME: the time since the last mark, as NAME:<ms>, onto KIT_STEPS (the kit's step times).\n"
+            "kit_step() { now_ms; KIT_STEPS=\"${KIT_STEPS:-} $1:$(( NOW_MS - ${KIT_T:-$NOW_MS} ))\"; KIT_T=$NOW_MS; }\n\n")
+KIT_START = "    testlog_on && { now_ms; KIT_T=$NOW_MS; KIT_STEPS=; }\n"
+
+
+def _mark(name):
+    return f"    testlog_on && kit_step {name}\n"
+
+
+STEP_HOOKS = (
+    ("lib/paperplane/ppbt", "before", "load_device() {\n", KIT_STEP),
+    # The off: the measurement's own stop, the relay and BlueALSA, the agent (its quit, up to 0.2 s for its exit,
+    # TERM), bluetoothd, D-Bus, the measurement's own flush, the saves, the modules, the host.
+    ("lib/paperplane/ppbt", "after", "    set_state stopping\n", KIT_START),
+    ("lib/paperplane/ppbt", "after", STOP_LINE, _mark("measure")),
+    ("lib/paperplane/ppbt", "after", "    killed=$STOP_KILLED\n", _mark("audio")),
+    ("lib/paperplane/ppbt", "after", "    stop_named \"$T_STOP\" ppbt-agent\n", _mark("agent")),
+    ("lib/paperplane/ppbt", "after", "    stop_named \"$T_STOP\" bluetoothd\n", _mark("bluetoothd")),
+    ("lib/paperplane/ppbt", "after", "    stop_named 5 dbus-daemon\n", _mark("dbus")),
+    ("lib/paperplane/ppbt", "before", "    wait_save\n", _mark("flush")),
+    ("lib/paperplane/ppbt", "after", "    wait_save\n", _mark("save")),
+    ("lib/paperplane/ppbt", "before", "    pids_named $DAEMONS\n", _mark("modules")),
+    ("lib/paperplane/ppbt", "after", "        [ -n \"$kept\" ] || host_release\n", "    " + _mark("host")),
+    ("lib/paperplane/ppbt", "after", "        blog \"off done ms=",
+     "        testlog_on && blog \"off steps$KIT_STEPS\"\n"),
+    ("lib/paperplane/ppbt", "after", "        blog \"off STUCK ms=",
+     "        testlog_on && blog \"off steps$KIT_STEPS\"\n"),
+    # The on: the host, the modules (BT_EN's hold and hci0 in it), D-Bus's socket, the pairings' restore, bluetoothd
+    # and the agent until the adapter is powered, BlueALSA's start.
+    ("lib/paperplane/ppbt", "after", "    blog \"on start src=$MY_SRC\"\n", KIT_START),
+    ("lib/paperplane/ppbt", "after", "    host_need || step=\"host $HOST_STEP\"\n", _mark("host")),
+    ("lib/paperplane/ppbt", "before", "        step=dbus\n", "    " + _mark("modules")),
+    ("lib/paperplane/ppbt", "before", "        restore_pairings\n", "    " + _mark("dbus")),
+    ("lib/paperplane/ppbt", "after", "        restore_pairings\n", "    " + _mark("restore")),
+    ("lib/paperplane/ppbt", "before", "    set_state on\n", _mark("powered")),
+    ("lib/paperplane/ppbt", "after", "    audio_paired && service_start\n", _mark("service")),
+    ("lib/paperplane/ppbt", "after",
+     "    blog \"on done ms=$(( NOW_MS - t0 )) src=$MY_SRC host=$HOST_STEP radio=${RADIO:-loaded} ",
+     "    testlog_on && blog \"on steps$KIT_STEPS\"\n"),
+    # Wi-Fi's off: the file transfer, SSH and the network services, the wait for an insmod or rmmod, wpa_cli and
+    # udhcpc (with the lease's keep), the disconnect, wpa_supplicant, the run files, the interface, the modules, the
+    # last looks.
+    ("lib/paperplane/ppwifi", "before", "load_device() {\n", KIT_STEP),
+    ("lib/paperplane/ppwifi", "before", "    stop_xfer wifi_off\n", KIT_START),
+    ("lib/paperplane/ppwifi", "after", "    stop_netapps wifi_off\n", _mark("services")),
+    ("lib/paperplane/ppwifi", "before", "    sw_keep_lease && dhcp_keep\n", _mark("wait")),
+    ("lib/paperplane/ppwifi", "after", "    stop_named \"$T_STOP_HELPERS\" wpa_cli udhcpc\n", _mark("helpers")),
+    ("lib/paperplane/ppwifi", "before", "    stop_named \"$T_STOP\" wpa_supplicant\n", _mark("disc")),
+    ("lib/paperplane/ppwifi", "after", "    stop_named \"$T_STOP\" wpa_supplicant\n", _mark("wpa")),
+    ("lib/paperplane/ppwifi", "before", "    ip_ms=0\n", _mark("files")),
+    ("lib/paperplane/ppwifi", "before", "    RMMOD_MS=\n", _mark("ip")),
+    ("lib/paperplane/ppwifi", "before", "    put \"$R/link\" \"wpa_state=DOWN\"\n", _mark("modules")),
+    ("lib/paperplane/ppwifi", "before", "    rmmod_ms=${rmmod_ms#,}\n", _mark("last")),
+    ("lib/paperplane/ppwifi", "after", "        wlog \"off done ms=",
+     "        testlog_on && wlog \"off steps$KIT_STEPS\"\n"),
+    ("lib/paperplane/ppwifi", "after", "        wlog \"off STUCK ms=",
+     "        testlog_on && wlog \"off steps$KIT_STEPS\"\n"),
 )
 # The boot record's section for the measurement's log (lib/paperplane/boot-record.sh), beside the soak test's.
 RECORD_HOOK = (
@@ -237,4 +300,4 @@ def add_hooks(stage_dir: str) -> list:
     for rel in TEST_FILES:
         if not os.path.isfile(os.path.join(stage_dir, *rel.split("/"))):
             raise BuildError(f"the Bluetooth audio measurement needs /{rel} on the root (system/)")
-    return common.add_hooks(stage_dir, HOOKS + RECORD_HOOK, "the Bluetooth audio measurement")
+    return common.add_hooks(stage_dir, HOOKS + STEP_HOOKS + RECORD_HOOK, "the Bluetooth audio measurement")

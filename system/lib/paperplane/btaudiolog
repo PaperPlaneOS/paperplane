@@ -10,7 +10,8 @@
 #   btaudiolog maps           after ppbt starts BlueALSA's service: its executable mappings (/proc/PID/maps), once
 #                             its libraries are loaded, so a crash's addresses can be read back to a library
 #   btaudiolog -n ARGS...     in place of bluetoothd (ppbt's hook on a test boot): bluetoothd with ARGS and its debug
-#                             lines for links and audio (DEBUG_FILES)
+#                             lines for links and audio (DEBUG_FILES), each of its lines with the uptime in ms it
+#                             was written at
 #
 # Log: run/paperplane/btaudio.log, "<uptime ms> <event> key=value..." (the test boot's record has it). Bluetooth
 # addresses are masked (xx:xx:xx:xx:xx:xx); bluetoothd's lines that name a device, report a signal strength, or are
@@ -222,6 +223,17 @@ cmd_flush() {
     alog "run end"
 }
 
+# bluetoothd with ARGS, its lines (stdout and stderr) each with the uptime in ms first: bluetoothd's own have no time.
+# At the normal priority before it starts (ppbt's renice reaches only this script's process).
+cmd_bluetoothd() {
+    local l
+    renice 0 -p $$ >/dev/null 2>&1
+    "$BTAUDIO_BLUETOOTHD" --debug="$DEBUG_FILES" "$@" 2>&1 | while IFS= read -r l || [ -n "$l" ]; do
+        now_ms
+        printf '%s %s\n' "$NOW_MS" "$l"
+    done
+}
+
 # The service's executable mappings, once its libraries are there (up to 2 s after its start).
 cmd_maps() {
     local n comm line
@@ -247,6 +259,6 @@ case ${1:-} in
     stop) cmd_stop "${2:-src=?}" ;;
     flush) cmd_flush ;;
     maps) cmd_maps ;;
-    -n) exec "$BTAUDIO_BLUETOOTHD" --debug="$DEBUG_FILES" "$@" ;;
+    -n) cmd_bluetoothd "$@" ;;
     *) echo "usage: btaudiolog run src=SRC | stop src=SRC | flush | maps | -n BLUETOOTHD_ARGS..." >&2; exit 2 ;;
 esac

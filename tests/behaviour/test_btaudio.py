@@ -172,6 +172,25 @@ class Script(unittest.TestCase):
                                 "maps aaaab000-aaaac000 00000000 /usr/bin/bluealsad",
                                 "maps ffff9000-ffffa000 00002000 /usr/lib/aarch64-linux-gnu/libglib-2.0.so.0.8400.4"])
 
+    def test_bluetoothds_lines_carry_the_time_they_were_written_at(self):
+        """In place of bluetoothd (ppbt's hook): bluetoothd with its arguments and the debug files, each of its lines,
+        stdout and stderr, the last one without its newline too, with the uptime in ms first."""
+        t = Fixture(self)
+        t.fx.write("proc/uptime", "12.34 1.00\n")
+        fake = os.path.join(t.bins, "bluetoothd")
+        t.fx.write_exec(fake, f"#!{ds.DASH}\n"
+                              'echo "bluetoothd[9]: Bluetooth daemon 5.82 args=$*"\n'
+                              'echo "bluetoothd[9]: src/adapter.c:adapter_start() adapter /org/bluez/hci0" >&2\n'
+                              'printf "bluetoothd[9]: last"\n')
+        r = t.fx.call([os.path.join(t.fx.lib, "btaudiolog"), "-n", "-f", "main.conf"],
+                      env=dict(t.env(), BTAUDIO_BLUETOOTHD=fake), stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.splitlines(), [
+            "12340 bluetoothd[9]: Bluetooth daemon 5.82 args=--debug=*src/adapter.c:*src/device.c:*profiles/audio/* "
+            "-n -f main.conf",
+            "12340 bluetoothd[9]: src/adapter.c:adapter_start() adapter /org/bluez/hci0",
+            "12340 bluetoothd[9]: last"])
+
     def test_a_later_run_replaces_the_one_before(self):
         t = Fixture(self)
         first = t.spawn_run(src="user")
@@ -188,17 +207,19 @@ class Image(unittest.TestCase):
             with open(os.path.join(SYSTEM, *rel.split("/"))) as fh:
                 self.assertNotIn("btaudiolog", fh.read(), rel)
 
+    SCRIPTS = ("lib/paperplane/ppbt", "lib/paperplane/ppwifi", "lib/paperplane/boot-record.sh")
+
     def hooked(self):
         stage = self.enterContext(tempfile.TemporaryDirectory())
-        for rel in ("lib/paperplane/ppbt", "lib/paperplane/boot-record.sh"):
+        for rel in self.SCRIPTS:
             os.makedirs(os.path.join(stage, os.path.dirname(rel)), exist_ok=True)
             shutil.copy(os.path.join(SYSTEM, *rel.split("/")), os.path.join(stage, *rel.split("/")))
         with self.assertRaisesRegex(common.BuildError, "needs /lib/paperplane/btaudiolog"):
             btaudio.add_hooks(stage)
         shutil.copy(os.path.join(SYSTEM, "lib", "paperplane", "btaudiolog"), os.path.join(stage, "lib", "paperplane"))
-        self.assertEqual(btaudio.add_hooks(stage), ["/lib/paperplane/ppbt"] * 6 + ["/lib/paperplane/boot-record.sh"])
+        self.assertEqual(set(btaudio.add_hooks(stage)), {"/" + rel for rel in self.SCRIPTS})
         out = {}
-        for rel in ("lib/paperplane/ppbt", "lib/paperplane/boot-record.sh"):
+        for rel in self.SCRIPTS:
             with open(os.path.join(stage, *rel.split("/"))) as fh:
                 out[rel] = fh.read()
         return out
@@ -206,7 +227,7 @@ class Image(unittest.TestCase):
     def test_the_hooks_go_where_ppbt_needs_them(self):
         files = self.hooked()
         ppbt = files["lib/paperplane/ppbt"]
-        for rel in ("lib/paperplane/ppbt", "lib/paperplane/boot-record.sh"):
+        for rel in self.SCRIPTS:
             self.assertEqual(subprocess.run([ds.DASH, "-n"], input=files[rel], text=True).returncode, 0, rel)
         # The run after "on done"; its stop first in an off, before the relay's; the relay's counters on test boots.
         self.assertLess(ppbt.index('blog "on done'), ppbt.index('"$LIB/btaudiolog" run src=$MY_SRC'))
@@ -232,6 +253,38 @@ class Image(unittest.TestCase):
         for title in ("bluetooth audio measurement, last 256 KiB", "bluetooth errors (ppbt.err), last 8 KiB",
                       "bluetooth log (ppbt lines), last 200"):
             self.assertIn(f"section '{title}'", record)
+
+    def marks(self, text, start, end):
+        """The step names marked between START and END, in their order."""
+        body = text[text.index(start):]
+        body = body[:body.index(end)]
+        return [line.split("kit_step ", 1)[1] for line in body.splitlines() if "testlog_on && kit_step " in line]
+
+    def test_the_step_times_of_bluetooths_on_and_off_and_wifis_off(self):
+        """Each step of ppbt's on and off and ppwifi's off is marked where it ends, in order, and the times follow the
+        on's or off's own line on a test boot."""
+        files = self.hooked()
+        ppbt, ppwifi = files["lib/paperplane/ppbt"], files["lib/paperplane/ppwifi"]
+        self.assertEqual(self.marks(ppbt, "do_off() {", "\n}\n"),
+                         ["measure", "audio", "agent", "bluetoothd", "dbus", "flush", "save", "modules", "host"])
+        self.assertEqual(self.marks(ppbt, "do_on() {", "\n}\n"),
+                         ["host", "modules", "dbus", "restore", "powered", "service"])
+        self.assertEqual(self.marks(ppwifi, "\ndo_off() {", "\n}\n"),
+                         ["services", "wait", "helpers", "disc", "wpa", "files", "ip", "modules", "last"])
+        for text, start, done, line in ((ppbt, "do_off() {", 'blog "off done ms=', 'blog "off steps$KIT_STEPS"'),
+                                        (ppbt, "do_off() {", 'blog "off STUCK ms=', 'blog "off steps$KIT_STEPS"'),
+                                        (ppbt, "do_on() {", 'blog "on done ms=', 'blog "on steps$KIT_STEPS"'),
+                                        (ppwifi, "\ndo_off() {", 'wlog "off done ms=', 'wlog "off steps$KIT_STEPS"'),
+                                        (ppwifi, "\ndo_off() {", 'wlog "off STUCK ms=', 'wlog "off steps$KIT_STEPS"')):
+            at = text.index(done, text.index(start))
+            self.assertEqual(text[at:].split("\n", 2)[1].strip(), "testlog_on && " + line, done)
+        # The marks' own time: each the ms since the one before, from the step's start.
+        fn = [l for l in ppbt.splitlines() if l.startswith("kit_step() {")]
+        self.assertEqual(len(fn), 1)
+        r = subprocess.run([ds.DASH, "-c", 'n=0; now_ms() { n=$((n + 1)); NOW_MS=$((1000 + n * n * 10)); }\n' + fn[0] +
+                            '\nnow_ms; KIT_T=$NOW_MS; KIT_STEPS=; kit_step audio; kit_step agent; echo "steps$KIT_STEPS"'],
+                           capture_output=True, text=True)
+        self.assertEqual(r.stdout, "steps audio:30 agent:50\n", r.stderr)
 
     def test_the_pins_name_every_program(self):
         pin = {"package": "bluez-alsa", "output": "x", "sha256": "0" * 64, "bytes": 1}
@@ -306,7 +359,7 @@ class Image(unittest.TestCase):
             kit()
 
     def test_the_test_image_kit(self):
-        kit = testkit.load_kit(os.path.join(ds.ROOT, "tests", "kits", "btaudio3-rg-sp"), "rg-sp")
+        kit = testkit.load_kit(os.path.join(ds.ROOT, "tests", "kits", "btaudio4-rg-sp"), "rg-sp")
         self.assertTrue(kit["spec"]["bt_audio_test"])
         self.assertTrue(common.root_extras({"name": "menu"}, kit, {}, "rg-sp")["bt_audio_test"])
 
