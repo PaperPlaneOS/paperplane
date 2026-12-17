@@ -22,8 +22,9 @@
 #   PP_REPO, MENU_REPO      what to clone: a path or URL (default this checkout and ../paperplane-menu beside it)
 #   PP_REV, MENU_REV        the commit to check out (default the source's HEAD)
 #   SEED                    the files to seed from (default ~/.cache/paperplane/sha256)
-#   MENU_VERSION            the version pp-menu reports (default git describe)
-#   MEDIA_VERSION           the version pp-media reports (default git describe)
+#   MENU_VERSION            the version pp-menu reports (default the menu clone's commit as the menu's own build
+#                           takes it: git describe --always --dirty --exclude='*' --abbrev=12, never a tag)
+#   MEDIA_VERSION           the version pp-media reports (default the same)
 #   DEVICES                 the images to build (default a10mini-v4 r36s rg-sp rg34xx rg40xxh)
 # Needs what README.md "Build" lists and, for the menu's theme, its build_theme.py's libraries. Writes only under DIR
 # (and Docker's containers, all --rm), never to a card or a device.
@@ -191,11 +192,11 @@ menu_parts() {
 
 media() {
 	cd "$MENU"
-	PP_VERSION=${MEDIA_VERSION:-$(git describe --always --dirty)} PLATFORM=$1 sh scripts/build_media.sh
+	PP_VERSION=${MEDIA_VERSION:-$(git describe --always --dirty --exclude='*' --abbrev=12)} PLATFORM=$1 sh scripts/build_media.sh
 }
 
 image() {
-	PP_VERSION=${MENU_VERSION:-$(git -C "$MENU" describe --always --dirty)} \
+	PP_VERSION=${MENU_VERSION:-$(git -C "$MENU" describe --always --dirty --exclude='*' --abbrev=12)} \
 		tools/make_image.sh --device "$1" paperplane --rebuild quick --out "$D/images/$1"
 }
 

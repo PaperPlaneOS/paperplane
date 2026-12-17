@@ -548,6 +548,31 @@ class DeviceOverlays(unittest.TestCase):
         self.assertEqual(overlay_shadows(["devices/a/overlay/lib/x", "system/lib/x/y"]), [])
 
 
+class TagFreeVersion(unittest.TestCase):
+    """The menu's version in every build path of tools/ is its commit as the menu's own build takes it (its
+    scripts/build_menu.sh): git describe --always --dirty --exclude='*' --abbrev=12. A plain git describe names the
+    newest tag, so a tag would change the programs' bytes and a fresh clone's image would differ from the normal
+    build's."""
+
+    DESCRIBE = re.compile(r"""describe["',\s]+--always""")
+
+    def test_every_describe_in_tools_is_tag_free(self):
+        found = []
+        tools = os.path.join(ROOT, "tools")
+        for name in sorted(os.listdir(tools)):
+            if not name.endswith((".sh", ".py")) or not os.path.isfile(os.path.join(tools, name)):
+                continue
+            with open(os.path.join(tools, name), encoding="utf-8") as fh:
+                for n, line in enumerate(fh, 1):
+                    if self.DESCRIBE.search(line) and not line.lstrip().startswith("#"):
+                        found.append((f"tools/{name}:{n}", line))
+        self.assertIn("tools/clean_build.sh", {where.split(":")[0] for where, _ in found})
+        for where, line in found:
+            with self.subTest(where=where):
+                self.assertRegex(line, r"""--exclude=['"]?\*""")
+                self.assertIn("--abbrev=12", line)
+
+
 class IndexNotHead(unittest.TestCase):
     """tracked() and index_blobs() on a tiny repository: they follow the index, not HEAD or the files."""
 
