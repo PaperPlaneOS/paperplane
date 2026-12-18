@@ -775,7 +775,7 @@ class BuiltImage(unittest.TestCase):
         self.assertIn("frontend=*) FRONTEND=${word#frontend=}", common)
         self.assertIn('case " $LINE " in *" pp_entry="*) return 0 ;; esac', common)
         logger = self.root_file("/lib/paperplane/boot-record.sh").decode()
-        self.assertIn("pp_entry=*) entry=${word#pp_entry=}", logger)
+        self.assertIn("pp_entry=*) ENTRY=${word#pp_entry=}", logger)
         self.assertIn("/init", self.tree)
         for rel in v4.overlay_files(SYSTEM):
             # system/ has sequence.sh, which names the word in its record lines (the logger reads it and passes the
