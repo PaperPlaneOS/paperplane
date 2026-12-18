@@ -241,9 +241,12 @@ rm -f /r/run/ppnet/held
 "$L/ppnet" follow clock
 ID2=$("$L/ppsync" rest /rest/system/status | sed -n 's/.*"myID": "\([A-Z0-9-]*\)".*/\1/p')
 say "restart same_id=$([ -n "$ID" ] && [ "$ID" = "$ID2" ] && echo yes || echo no) configs_made=$(grep -c 'config made' /r/run/paperplane/sync.log)"
-# ---- the hooks: a sleep (ppwifi suspend) waits for unsent changes, then stops it; no start while asleep
+# ---- the hooks: a sleep (ppwifi suspend) waits for unsent changes, then stops it; no start while asleep. The wait is
+# for connected devices only, so the computer, which reconnects in its own time after the restart, is connected first;
+# the wait's limit is a hang guard here, not the device's 5 s, so a slow host cannot cut the sending short.
+i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
 echo 2 >$G/Saves/sleep.srm
-PPWIFI_DEVICE_CONF=/t/wifi.conf PPWIFI_BIN=/t/wbin "$L/ppwifi" suspend
+PPNET_DRAIN_TENTHS=300 PPWIFI_DEVICE_CONF=/t/wifi.conf PPWIFI_BIN=/t/wbin "$L/ppwifi" suspend
 "$L/ppnet" follow clock
 say "suspend procs=$(procs syncthing) pc_has=$([ -e /tmp/pc/Saves/sleep.srm ] && echo yes || echo no) $(grep ' stop ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
 PPWIFI_DEVICE_CONF=/t/wifi.conf PPWIFI_BIN=/t/wbin "$L/ppwifi" resume
