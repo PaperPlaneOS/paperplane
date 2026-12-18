@@ -1140,7 +1140,7 @@ SYNC_SECRETS = ("FAKEDV", "FAKEID", "Fake Saves", "Mine", "abcd2", "fake1", "/mn
 TS_CASES = (
     ("magicsock: disco: node [AbCdE] d:0123456789abcdef now using 100.101.102.103:41641",
      "magicsock: disco: node [node] d:set now using 100.101.102.103:41641"),
-    ("netmap: self: [AbCdE] auth=machine-authorized u=fake.person@example.com fakebox.fake-tailnet.ts.net.",
+    ("netmap: self: [AbCdE] auth=machine-authorized u=fake.person@mail.example fakebox.fake-tailnet.ts.net.",
      "netmap: self: [node] auth=machine-authorized u=<user> <tailnet>."),
     ("Failed to sign in as fakeperson@github (login:fakeperson@passkey)",
      "Failed to sign in as <user> (login:<user>)"),
@@ -1501,7 +1501,7 @@ class Logger(unittest.TestCase):
                              ["pid=70", "aaaac0000000-aaaac0020000 r-xp 00000000 b3:02 1 /usr/bin/bluealsad"])
 
     # Tailscale's output (run/ppts/tailscaled.log) with stand-in details: none may reach a record.
-    TS_SECRETS = ("fake.person@example.com", "fakeperson@github", "e5a1b2c3d4", "AbCdE", "0123456789abcdef",
+    TS_SECRETS = ("fake.person@mail.example", "fakeperson@github", "e5a1b2c3d4", "AbCdE", "0123456789abcdef",
                   "fake-tailnet", "tail1234", "fakebox", "login.tailscale.com/a/12ab", "100.101.102.103", "fd7a:115c")
 
     def test_record_has_tailscale_s_problems_masked_and_its_log_trimmed(self):
@@ -1516,7 +1516,7 @@ class Logger(unittest.TestCase):
                "2026/12/18 10:00:01 control: RegisterReq: got response; nodeKeyExpired=false, machineAuthorized=true\n"
                "2026/12/18 10:00:02 health(warnable=login-state): error: You are logged out. Log in at: "
                "https://login.tailscale.com/a/12ab\n"
-               "2026/12/18 10:00:03 netmap: self: [AbCdE] auth=machine-authorized u=fake.person@example.com "
+               "2026/12/18 10:00:03 netmap: self: [AbCdE] auth=machine-authorized u=fake.person@mail.example "
                "fakebox.fake-tailnet.ts.net. error: cannot reach\n"
                "2026/12/18 10:00:04 wgengine: Reconfig failed: nodekey:e5a1b2c3d4 discokey:e5a1b2c3d4 [fd7a:115c::1]\n"
                "2026/12/18 10:00:05 control: Failed to sign in as fakeperson@github on tail1234.ts.net\n")

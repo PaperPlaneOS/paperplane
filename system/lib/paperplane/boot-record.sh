@@ -271,8 +271,8 @@ TS_LOG=${PPTS_RUN:-$PAPERPLANE_ROOT/run/ppts}/tailscaled.log
 ts_problems() {
     local size
     [ -e "$TS_LOG" ] || { printf '(absent: Tailscale did not run with its log this boot)\n'; return 0; }
-    set -- $(wc -c <"$TS_LOG")
-    size=${1:-}
+    set -- $(ls -ln "$TS_LOG")
+    size=${5:-}
     if is_uint "$size" && [ "$size" -gt 1048576 ]; then
         tail -c 262144 "$TS_LOG" >"$TS_LOG.tmp" &&
             cat "$TS_LOG.tmp" >"$TS_LOG"
