@@ -1,0 +1,8 @@
+{
+ "format": 1,
+ "label": "artbook",
+ "status": "Test steps, on BOOT beside the image's own README.txt.",
+ "files": [
+  {"name": "ARTBOOK-TEST.txt", "source": "ARTBOOK-TEST.txt", "sha256": "3800abb085b8e9f849a465c92564bb6f09c3b004748085e468ea0565afdadf10"}
+ ]
+}

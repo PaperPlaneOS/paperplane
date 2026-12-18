@@ -1,0 +1,28 @@
+PaperPlane game list test image for the A10 Mini V4
+
+Use a spare card. Every boot writes a test record. Game Boy
+Advance holds 2,000 made-up test games: empty files that do
+not start, most with box art, stars, a year and a synopsis,
+some without.
+
+Boot 1: power on and wait for the menu. The first boot sets
+up the card and copies the test library: it takes longer.
+1. Open Game Boy Advance. Hold Down for 10 s, then Up for
+   10 s. Page with L1 and R1. Note any stutter or lag.
+2. Stop on games with and without stars, year, synopsis and
+   box art. On a long synopsis: it waits about 2 s, scrolls,
+   rests at the end and starts over.
+3. Settings, General, Language: Chinese (the last one). Open
+   the list again: Chinese synopses wrap, and no character
+   is missing or a box. Language back to English.
+4. Power off. From a computer, delete the folder
+   PaperPlane/Cache/Info on GAMES. Power on, open the list:
+   it opens at once, and the stars come back once the info
+   is read again.
+5. Settings, Appearance, Theme: Hangar - List, Art Book Next
+   and Pixel in turn. Compare the same games in each.
+6. Settings, Appearance, Text size: Large. Look at the list
+   and a long synopsis, then set it back.
+
+Bring back BOOT/logs and GAMES/PaperPlane/logs, your notes
+and a photo or two of the list.

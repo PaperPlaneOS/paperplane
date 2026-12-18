@@ -1728,6 +1728,20 @@ class DefaultRefusals(unittest.TestCase):
         self.assertNotIn("slot_test", kit["spec"])
         self.assertTrue(testkit.readme_text(entries).startswith("PaperPlane update test image for the RG SP\n"))
 
+    def test_the_artbook_kit(self):
+        """artbook-rg-sp: a sequence of test boots, plain last, on the default pair; the test library on its root
+        (image/testlibrary.py); a plain ASCII README."""
+        device = h700.load_device_record(h700.load_pins())
+        kit = testkit.load_kit(os.path.join(ROOT, "tests", "kits", "artbook-rg-sp"), "rg-sp")
+        dflt = h700.load_default(os.path.join(ROOT, "devices", "rg-sp", "default.json"), device)
+        entries = testkit.kit_entries(kit, device, h700, dflt["default"])
+        self.assertTrue(entries["options"]["sequence"])
+        self.assertEqual([(e["name"], e["args"], e["boots"]) for e in entries["entries"]],
+                         [("setup", ["pp_testlog=1"], 1), ("test", ["pp_testlog=1"], 2), ("plain", [], 1)])
+        self.assertEqual(sys.modules["image.testlibrary"].wanted(kit), {"system": "GBA", "games": 2000})
+        self.assertTrue(testkit.readme_text(entries).startswith(
+            "PaperPlane game list test image for the RG SP\n\n5 boots."))
+
     def test_the_tester_kits(self):
         """tester-<device> for every H700 device: one entry booted from the system's /boot with the test word only
         (every boot is a test boot; Power as on the plain image), no text menu, reboot, soak or slot test, a plain

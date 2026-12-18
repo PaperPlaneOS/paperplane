@@ -177,6 +177,29 @@ class Kit(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(common.BuildError, "test_library must be"):
                 self.kit({"test_library": value})
 
+    def test_the_test_image_kits(self):
+        kit = testkit.load_kit(os.path.join(ROOT, "tests", "kits", "artbook-rg-sp"), "rg-sp")
+        spec = kit["spec"]
+        self.assertEqual(testlibrary.wanted(kit), SPEC)
+        self.assertEqual([(e["name"], e["args"], e["boots"]) for e in spec["entries"]],
+                         [("setup", ["pp_testlog=1"], 1), ("test", ["pp_testlog=1"], 2), ("plain", [], 1)])
+        readme = testkit.readme_text({"spec": spec, "options": {"sequence": True}, "entries": spec["entries"],
+                                      "where": kit["where"]})
+        self.assertTrue(readme.startswith("PaperPlane game list test image for the RG SP\n\n5 boots."), readme)
+        self.assertLessEqual(max(map(len, readme.splitlines())), 62)
+        kit = testkit.load_kit(os.path.join(ROOT, "tests", "kits", "artbook-rk3326"), "a10mini-v4")
+        self.assertEqual(testlibrary.wanted(kit), SPEC)
+        self.assertEqual(testkit.kit_test_words(kit, testkit.TESTLOG_WORD), (True, [], kit["dir"]))
+        extra = testkit.load_boot_extra(kit["dir"], {"README.txt", "extlinux", "card.txt"})
+        (full, name, _sha), = extra["files"]
+        self.assertEqual((name, extra["label"]), ("ARTBOOK-TEST.txt", "artbook"))
+        with open(full, "rb") as fh:
+            text = fh.read().decode("ascii")
+        self.assertTrue(text.startswith("PaperPlane game list test image for the A10 Mini V4\n"))
+        self.assertLessEqual(max(map(len, text.splitlines())), 62)
+        with self.assertRaisesRegex(common.BuildError, "the kit is for a10mini-v4, not r36s"):
+            testkit.load_kit(kit["dir"], "r36s")
+
 
 class Root(unittest.TestCase):
     def staged(self):

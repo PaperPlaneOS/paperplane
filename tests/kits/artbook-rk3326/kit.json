@@ -1,0 +1,10 @@
+{
+ "format": 1,
+ "name": "artbook-rk3326",
+ "comment": "The RK3326 game list test image: the plain frontend image with pp_testlog=1 and a test library of 2,000 invented GBA games (image/testlibrary.py); its steps are BOOT's ARTBOOK-TEST.txt.",
+ "devices": ["a10mini-v4"],
+ "test_library": {"system": "GBA", "games": 2000},
+ "entries": [
+  {"name": "test", "args": ["pp_testlog=1"]}
+ ]
+}
