@@ -212,13 +212,18 @@ sed -i -e 's|<address>127.0.0.1:8384</address>|<address>127.0.0.1:8385</address>
 STMONITORED=1 STGUIAPIKEY=pc HOME=/tmp /p/syncthing serve --config=/tmp/pc/c --data=/tmp/pc/d --no-browser --no-restart --no-upgrade >/tmp/pc.log 2>&1 &
 PC=$!
 PW="$B/wget -q -T 10 -O - --header X-API-Key:pc"
+# The two linked: each side has started its connection to the other. Syncthing lists a connection as connected from
+# the first messages, before it starts it, so a connection the other side refused (a device it did not know yet, or one
+# it already had a connection to) is listed for a while, unstarted, before it closes.
+started() { grep '"startedAt"' | grep -qv '"0001-'; }
+linked() { "$L/ppsync" rest /rest/system/connections | started && $PW http://127.0.0.1:8385/rest/system/connections | started; }
 i=0; while ! $PW http://127.0.0.1:8385/rest/system/ping >/dev/null 2>&1 && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
 PCID=$($PW http://127.0.0.1:8385/rest/system/status | sed -n 's/.*"myID": "\([A-Z0-9-]*\)".*/\1/p')
 "$L/ppsync" rest /rest/config/devices "{\"deviceID\":\"$PCID\",\"name\":\"pc\",\"addresses\":[\"tcp://127.0.0.1:22001\"]}" >/dev/null
 "$L/ppsync" rest /rest/config/folders "{\"id\":\"saves\",\"label\":\"Saves\",\"path\":\"/r/mnt/games/Saves\",\"devices\":[{\"deviceID\":\"$PCID\"}]}" >/dev/null
 $PW --header Content-Type:application/json --post-data "{\"deviceID\":\"$ID\",\"name\":\"sp\",\"addresses\":[\"tcp://127.0.0.1:22000\"]}" http://127.0.0.1:8385/rest/config/devices >/dev/null
 $PW --header Content-Type:application/json --post-data "{\"id\":\"saves\",\"label\":\"Saves\",\"path\":\"/tmp/pc/Saves\",\"devices\":[{\"deviceID\":\"$ID\"}]}" http://127.0.0.1:8385/rest/config/folders >/dev/null
-i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+i=0; while ! linked && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
 say "paired $("$L/ppsync" rest /rest/system/connections | grep -c '"connected": true')"
 sleep 2
 head -c 3000000 /dev/urandom >$G/Saves/game.srm
@@ -244,7 +249,7 @@ say "restart same_id=$([ -n "$ID" ] && [ "$ID" = "$ID2" ] && echo yes || echo no
 # ---- the hooks: a sleep (ppwifi suspend) waits for unsent changes, then stops it; no start while asleep. The wait is
 # for connected devices only, so the computer, which reconnects in its own time after the restart, is connected first;
 # the wait's limit is a hang guard here, not the device's 5 s, so a slow host cannot cut the sending short.
-i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+i=0; while ! linked && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
 echo 2 >$G/Saves/sleep.srm
 PPNET_DRAIN_TENTHS=300 PPWIFI_DEVICE_CONF=/t/wifi.conf PPWIFI_BIN=/t/wbin "$L/ppwifi" suspend
 "$L/ppnet" follow clock
@@ -259,7 +264,7 @@ say "pptime procs=$(procs syncthing) clock=$([ -e /r/run/ppnet/clock ] && echo 1
 # ---- the screens' file and changes: offers from the computer, one accepted (a label FAT32 refuses in part), one with a
 # space in its ID declined; a usual folder made, paused and run again; the computer forgotten, then paired again when it
 # asks
-i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+i=0; while ! linked && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
 PP() { $PW --header Content-Type:application/json --post-data "$2" http://127.0.0.1:8385$1 >/dev/null; }
 scr() { "$L/ppsync" screen; $B/tr '\t' '|' </r/run/ppsync/screen; }
 mkdir -p /tmp/pc/Roms /tmp/pc/Other; echo rom >/tmp/pc/Roms/game.gba
@@ -297,7 +302,7 @@ i=0; while ! "$L/ppsync" rest /rest/cluster/pending/devices | grep -q "$PCID" &&
 S=$(scr)
 say "forget rc=$rf status=$(echo "$S" | sed -n 's/^status=//p') devices=$(echo "$S" | grep -c '^device|') asking=[$(echo "$S" | grep "^asking|$PCID|" | cut -d'|' -f3-)]"
 "$L/ppsync" act pair "$PCID"; rp=$?
-i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+i=0; while ! linked && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
 S=$(scr)
 say "pair rc=$rp device=[$(echo "$S" | grep "^device|$PCID|" | cut -d'|' -f3-)] asking=$(echo "$S" | grep -c '^asking|') saves_shared=$("$L/ppsync" rest /rest/config/folders/saves | grep -c "\"deviceID\": \"$PCID\"") log=$(grep -c ' change ' /r/run/paperplane/sync.log)"
 # ---- the web page's password changed (another hash in the configuration, as the web page writes it): the screens'
@@ -307,7 +312,7 @@ HOME=/tmp /p/syncthing generate --config=/tmp/pw --data=/tmp/pw --gui-password=o
 NEWPW=$(sed -n 's|^        <password>\(.*\)</password>$|\1|p' /tmp/pw/config.xml)
 sed -i "s|^        <password>.*</password>$|        <password>$NEWPW</password>|" $C
 "$L/ppsync" follow
-i=0; while ! "$L/ppsync" rest /rest/system/connections | grep -q '"connected": true' && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+i=0; while ! linked && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
 S=$(scr)
 say "password-changed hashed=$(grep -c '^        <password>\$2' $C) user=$(echo "$S" | sed -n 's/^user=//p') default_lines=$(echo "$S" | grep -c '^default_password=')"
 # ---- a power-off with a device connected and nothing to send: no wait, and quick
