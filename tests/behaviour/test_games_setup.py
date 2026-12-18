@@ -8,10 +8,15 @@ from sparse card files, never on a real card, with ppgrow built with -DPPGROW_TE
 without Docker or its test image. Not covered: the device's kernel, an SD card's behaviour at a power cut, timing on
 the device.
 
+The library cases run a test kit's gamessetup.sh (image/testlibrary.py: its hooks unpack the kit's library onto GAMES
+after the skeleton) with a small library: on the first boot, after a cut once it was unpacked, and after a cut part way
+(some of it on p3, one file cut short).
+
 PP_NEW_IMAGE=<built image> PP_NEW_ROOTFS=<its staged root, work-dir/rootfs> adds the "image" case: the image on an
 8 GB card, one boot with its own ppgrow and skeleton.
 """
 
+import hashlib
 import os
 import re
 import shutil
@@ -26,6 +31,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, ROOT)  # image/
 from image.boot import rockchip as builder  # noqa: E402
 common = sys.modules["image.common"]
+from image import testlibrary  # noqa: E402
 
 TEST_IMAGE = "a10cfw-gamestest:trixie-1"
 # The custom menu's folders and other names: spaces, brackets, dot folders.
@@ -50,6 +56,8 @@ REFUSALS = {
     "refuse_no_layout": "no layout file",
 }
 OTHERS = ("partial_skeleton", "foreign_files", "timing")
+LIBRARY = ("library", "library_cut", "library_partial")
+LIBRARY_SPEC = {"system": "GBA", "games": 60}
 
 
 def read(path, default=None):
@@ -107,7 +115,17 @@ class GamesSetup(unittest.TestCase):
         dirs = common.check_game_dirs(DIRS)
         common.stage_games_setup(stage, cls.input_pins(), ROOT, b"Games go in Roms.\n", dirs)
         shutil.copytree(os.path.join(stage, common.GAMES_SKEL_DIR), os.path.join(inp, "skel"))
-        cases = list(SIZES) + list(CUTS) + list(REFUSALS) + list(OTHERS)
+        # A test kit's gamessetup.sh with its hooks, and its library.
+        lib_stage = os.path.join(cls.tmp, "lib-stage")
+        os.makedirs(os.path.join(lib_stage, "lib", "paperplane"))
+        shutil.copy(os.path.join(ROOT, "system", *testlibrary.SCRIPT.split("/")),
+                    os.path.join(lib_stage, *testlibrary.SCRIPT.split("/")))
+        testlibrary.stage(lib_stage, LIBRARY_SPEC, ["tar", "gunzip"])
+        os.makedirs(os.path.join(inp, "liblib"))
+        shutil.copy(os.path.join(lib_stage, *testlibrary.SCRIPT.split("/")), os.path.join(inp, "liblib"))
+        shutil.copy(os.path.join(lib_stage, *testlibrary.ARCHIVE.split("/")), os.path.join(inp, "library.tar.gz"))
+        cls.library = testlibrary.make(LIBRARY_SPEC)
+        cases = list(SIZES) + list(CUTS) + list(REFUSALS) + list(OTHERS) + list(LIBRARY)
         mounts = ["-v", f"{inp}:/in:ro", "-v", f"{cls.out}:/out",
                   "-v", f"{os.path.join(ROOT, 'tests', 'behaviour', 'games-setup', 'run_cases.sh')}:/run_cases.sh:ro"]
         if os.environ.get("PP_NEW_IMAGE"):
@@ -271,6 +289,51 @@ class GamesSetup(unittest.TestCase):
                 for name in ("mbr_sha", "p3head_sha", "table"):
                     self.assertEqual(read(self.path(case, "before", name)), read(self.path(case, "after", name)),
                                      f"{case}: {name} changed")
+
+    # ----------------------------------------------------------- library
+
+    def library_files(self):
+        """{path: sha256} of GAMES with the skeleton and the library, as look() lists a card's files."""
+        files = dict(line.split("  ", 1)[::-1] for line in self.skel_files.splitlines())
+        for path, data in self.library["members"]:
+            if data is not None:
+                files["./" + path] = hashlib.sha256(data).hexdigest()
+        return files
+
+    def assert_library(self, case, look):
+        """A finished GAMES with the skeleton and the whole library, nothing else."""
+        self.assert_done_card(case, look)
+        listing = set(self.skel_listing.splitlines()) | {"./" + p for p, _d in self.library["members"]}
+        self.assertEqual(set(read(self.path(case, look, "listing")).splitlines()), listing, case)
+        files = dict(line.split("  ", 1)[::-1] for line in read(self.path(case, look, "files")).splitlines())
+        self.assertEqual(files, self.library_files(), case)
+
+    def test_a_kit_s_library_is_unpacked_after_the_skeleton(self):
+        case = "library"
+        log = read(self.path(case, "boot1", "log"))
+        self.assertIn("result=done", log, self.run_output[-3000:])
+        self.assertLess(log.index("step=skeleton rc=0"), log.index("step=test_library rc=0"))
+        self.assertLess(log.index("step=test_library rc=0"), log.index("step=unmount rc=0"))
+        self.assert_library(case, "after1")
+        self.assertTrue(os.path.exists(self.path(case, "boot2", "nolog")))
+        for name in ("mbr_sha", "listing", "files", "table"):
+            self.assertEqual(read(self.path(case, "after1", name)), read(self.path(case, "after2", name)), name)
+
+    def test_a_cut_after_or_during_the_unpack_keeps_p3_and_unpacks_again(self):
+        for case in ("library_cut", "library_partial"):
+            with self.subTest(case=case):
+                log1 = read(self.path(case, "boot1", "log"))
+                self.assertIn("test stop after", log1)
+                parts = table(read(self.path(case, "after1", "table")))
+                self.assertEqual(parts[3], (4751360, self.final(case) + 2047, "da"), "unfinished marker")
+                log2 = read(self.path(case, "boot2", "log"))
+                self.assertIn("p3fs=ours", log2)
+                self.assertIn("step=only_skeleton rc=1", log2)
+                self.assertNotIn("step=format", log2)
+                self.assertLess(log2.index("step=skeleton rc=0"), log2.index("step=test_library rc=0"))
+                self.assertIn("result=done", log2)
+                self.assert_library(case, "after2")
+                self.assertTrue(os.path.exists(self.path(case, "boot3", "nolog")))
 
     # ------------------------------------------------------------ timing
 

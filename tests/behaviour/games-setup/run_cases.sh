@@ -1,7 +1,8 @@
 #!/bin/bash
 # The cases of tests/behaviour/test_games_setup.py, inside a privileged arm64 container (loop devices).
 # Inputs in /in: busybox (the pinned one), lib/ (system/lib/paperplane), ppgrow (the -DPPGROW_TEST
-# build), layout, skel/. Results in /out/<case>/. Run one case by name, or "all".
+# build), layout, skel/, liblib/gamessetup.sh and library.tar.gz (a test kit's hooked script and its
+# library). Results in /out/<case>/. Run one case by name, or "all".
 #
 # A "boot" attaches the card file to a loop device with partitions (the kernel reads the MBR, as
 # at power-on), makes a fixture root whose /dev/mmcblk0 and /sys/class/block/mmcblk0* are that
@@ -20,6 +21,11 @@ mkdir -p "$BB" /x/lib /x/cards "$MNT"
 cp /in/busybox "$BB/busybox"; chmod 755 "$BB/busybox"
 ln -sf busybox "$BB/sh"
 for s in /in/lib/*; do sed "1s|.*|#!$BB/sh|" "$s" >"/x/lib/${s##*/}"; chmod +x "/x/lib/${s##*/}"; done
+# The test kit's scripts: system/'s with the hooked gamessetup.sh.
+mkdir -p /x/liblib
+cp /x/lib/* /x/liblib/
+sed "1s|.*|#!$BB/sh|" /in/liblib/gamessetup.sh >/x/liblib/gamessetup.sh; chmod +x /x/liblib/gamessetup.sh
+LIBRARY_ENV="PAPERPLANE_LIB=/x/liblib PAPERPLANE_TEST_LIBRARY=/in/library.tar.gz"
 awk '/^games_setup_check\(\) \{/,/^}/' /in/lib/boot.sh >/x/check.sh
 cat >/x/boot-check.sh <<EOF
 . /x/lib/common.sh
@@ -99,7 +105,7 @@ look() {
         dd if=/x/p3 bs=512 count=1 2>/dev/null | od -A d -t x1 -v >"$d/sector0"
         fsck.fat -n -v /x/p3 >"$d/fsck" 2>&1; echo "$?" >"$d/fsck_rc"
         fatlabel /x/p3 >"$d/label" 2>/dev/null
-        if mount -t vfat -o ro /x/p3 "$MNT" 2>"$d/mount_err"; then
+        if mount -t vfat -o ro,utf8 /x/p3 "$MNT" 2>"$d/mount_err"; then
             (cd "$MNT" && find . | LC_ALL=C sort) >"$d/listing"
             (cd "$MNT" && find . -type f -exec sha256sum {} + | LC_ALL=C sort -k2) >"$d/files"
             stat -f -c '%S %b %f' "$MNT" >"$d/statfs"
@@ -189,6 +195,42 @@ case_foreign_files() {  # unfinished (cut before the finish), then files added o
     look "$c" "$o/after1"
     boot "$c"; record_boot "$o" boot2
     look "$c" "$o/after2"
+    rm -f "$c"
+}
+
+case_library() {    # a test kit's setup: the library unpacked after the skeleton; the second boot does nothing
+    local o=/out/$1 c=/x/cards/$1.img
+    new_card "$c" 8G
+    finals "$c"; mkdir -p "$o"; echo "$FINAL" >"$o/final"
+    boot "$c" $LIBRARY_ENV; record_boot "$o" boot1
+    look "$c" "$o/after1"
+    boot "$c" $LIBRARY_ENV; record_boot "$o" boot2
+    look "$c" "$o/after2"
+    rm -f "$c"
+}
+
+# library_cut: a cut once the library is unpacked, before the unmount. library_partial: a cut before the unpack, then
+# part of the library on p3 as a cut during it leaves it (no covers, the gamelist cut short).
+case_library_cut() {
+    local o=/out/$1 c=/x/cards/$1.img maj
+    new_card "$c" 8G
+    finals "$c"; mkdir -p "$o"; echo "$FINAL" >"$o/final"
+    if [ "$1" = library_cut ]; then
+        boot "$c" $LIBRARY_ENV PAPERPLANE_GAMES_STOP=test_library; record_boot "$o" boot1
+    else
+        boot "$c" $LIBRARY_ENV PAPERPLANE_GAMES_STOP=skeleton; record_boot "$o" boot1
+        attach "$c"
+        maj=$(cat "/sys/class/block/${LN}p3/dev"); rm -f /x/p3; mknod /x/p3 b "${maj%%:*}" "${maj#*:}"
+        mount -t vfat -o utf8 /x/p3 "$MNT"
+        "$BB/busybox" tar -xzof /in/library.tar.gz -C "$MNT"
+        rm -rf "$MNT/Roms/GBA/boxart"
+        head -c 100 /in/skel/README.txt >"$MNT/Roms/GBA/gamelist.xml"
+        umount "$MNT"; detach "$c"
+    fi
+    look "$c" "$o/after1"
+    boot "$c" $LIBRARY_ENV; record_boot "$o" boot2
+    look "$c" "$o/after2"
+    boot "$c" $LIBRARY_ENV; record_boot "$o" boot3
     rm -f "$c"
 }
 
@@ -289,6 +331,8 @@ run_case() {
         cut_*) case_cut "$1" ;;
         partial_skeleton) case_partial_skeleton "$1" ;;
         foreign_files) case_foreign_files "$1" ;;
+        library) case_library "$1" ;;
+        library_cut|library_partial) case_library_cut "$1" ;;
         refuse_*) case_refuse "$1" ;;
         timing) case_timing "$1" ;;
         image) case_image "$1" ;;

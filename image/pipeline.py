@@ -23,6 +23,7 @@ from image import common
 from image import release
 from image import root
 from image import testkit
+from image import testlibrary
 
 BuildError = common.BuildError
 # The partition a card makes on its first boot (system/lib/paperplane/gamessetup.sh).
@@ -46,7 +47,7 @@ CODE = ("tools/build_image.py", "tools/elf_deps.py", "tools/fetch.py", "tools/lo
         "image/common.py",
         "image/devicedata.py", "image/games.py", "image/licences.py", "image/netapps.py", "image/pipeline.py",
         "image/ports.py", "image/release.py", "image/root.py", "image/schema.py", "image/testkit.py",
-        "image/wireless.py")
+        "image/testlibrary.py", "image/wireless.py")
 
 
 def code_paths(fam) -> dict:
@@ -101,6 +102,10 @@ def build(fam, args: dict) -> dict:
     frontend = s["frontend"]
     # The text menu and the reboot test only where the image or its test kit asks for them.
     s["root_extras"] = common.root_extras(frontend, s["kit"], facts["facts"], facts["source"])
+    # A test kit's game library for GAMES (image/testlibrary.py), named only when asked for.
+    library = testlibrary.wanted(s["kit"])
+    if library:
+        s["root_extras"][testlibrary.KIT_KEY] = library
     s["word"] = frontend["name"] if frontend else common.BASE_FRONTEND_WORD
     run_step(s, fam.kernel_words)
 
@@ -127,6 +132,9 @@ def build(fam, args: dict) -> dict:
         s["root_extras"]["slot_test_hooks"] = common.add_slot_test_hooks(stage)
     if s["root_extras"].get("bt_audio_test"):
         s["root_extras"]["bt_audio_test_hooks"] = btaudio.add_hooks(stage)
+    if s["root_extras"].get(testlibrary.KIT_KEY):
+        s["root_extras"]["test_library_report"] = testlibrary.stage(stage, s["root_extras"][testlibrary.KIT_KEY],
+                                                                    s["applets"])
     run_step(s, root.stage_base)
     run_step(s, fam.root_files)
     run_step(s, root.stage_root)

@@ -15,6 +15,7 @@ import os
 import re
 
 from image import common
+from image import testlibrary
 from image.common import BuildError, sha256_bytes, sha256_file
 from image.games import frontend_folder
 
@@ -165,7 +166,7 @@ def _is_bool(value) -> bool:
 KIT_FILE = "kit.json"
 KIT_KEYS = {"format", "name", "comment", "devices", "entries", "text_menu", "reboot_test", "soak_test", "readme",
             "kernels", "device_trees", "wireless", "bluetooth", "u_boot_variant", "sequence", "slot_test",
-            "bt_audio_test"}
+            "bt_audio_test", "test_library"}
 # What only an H700 kit gives (its boot sequence of extlinux entries, or with "sequence": false one entry in the
 # system's /boot as the plain image has it); a kit for the RK3326 is one entry of test words and, beside kit.json, the
 # test files for BOOT (BOOT_EXTRA_SPEC).
@@ -179,9 +180,10 @@ def load_kit(kit_dir: str, device: str) -> dict:
     common.root_extras), the RK3326's
     "u_boot_variant" (kit_u_boot_variant), and the H700's "readme" (the
     card's README.txt), "kernels", "device_trees" (default: the device's default pair), "wireless", "bluetooth"
-    (default: as the plain image), "bt_audio_test" (the Bluetooth audio test's files and hooks: image/btaudio.py)}. Refused: no kit.json, not JSON, another format, a key it does not know, a device
-    the kit does not name. Returns {"dir", "where", "spec", "sha256", "name"}; the family reads the rest (kit_entries,
-    kit_test_words)."""
+    (default: as the plain image), "bt_audio_test" (the Bluetooth audio test's files and hooks: image/btaudio.py)}, and
+    any kit's "test_library" (a game library unpacked onto GAMES on the first boot: image/testlibrary.py). Refused: no
+    kit.json, not JSON, another format, a key it does not know or a value it refuses, a device the kit does not name.
+    Returns {"dir", "where", "spec", "sha256", "name"}; the family reads the rest (kit_entries, kit_test_words)."""
     where = os.path.join(kit_dir, KIT_FILE)
     try:
         with open(where, "rb") as fh:
@@ -206,6 +208,8 @@ def load_kit(kit_dir: str, device: str) -> dict:
     for key in ("text_menu", "reboot_test", "soak_test", "slot_test", "bt_audio_test"):
         if key in spec and not isinstance(spec[key], bool):
             raise BuildError(f"{where}: {key} must be true or false")
+    if testlibrary.KIT_KEY in spec:
+        testlibrary.check(spec[testlibrary.KIT_KEY], where)
     if "sequence" in spec and spec["sequence"] is not False:
         raise BuildError(f"{where}: sequence is false or absent (a kit's entries with boots are its sequence)")
     return {"dir": os.path.abspath(kit_dir), "where": where, "spec": spec, "sha256": sha256_bytes(raw),

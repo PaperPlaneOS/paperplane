@@ -449,6 +449,7 @@ class ReleaseFacts(ImageCase):
             os.makedirs(kit)
             with open(os.path.join(kit, "kit.json"), "w") as fh:
                 json.dump({"format": 1, "name": "k", "devices": ["a10mini-v4"], "text_menu": True,
+                           "test_library": {"system": "GBA", "games": 30},
                            "entries": [{"name": "test", "args": ["pp_testlog=1"]}]}, fh)
             twin = builder.build(os.path.join(tmp, "dist"), os.path.join(tmp, "build"), kit_dir=kit, dev_version=3)
             with open(os.path.join(tmp, "dist", twin["image"]), "rb") as fh:
@@ -461,6 +462,16 @@ class ReleaseFacts(ImageCase):
                              "".join(f"{k['public']} {k['name']}\n" for role in ("release", "development")
                                      for k in keys if k["role"] == role))
             self.assertEqual((twin["release"]["version"], twin["release"]["development"]), ("0.0.3", True))
+            # The kit's test library: its archive, and gamessetup.sh with the unpack; the plain root has neither.
+            testlibrary = sys.modules["image.testlibrary"]
+            archive = "/" + testlibrary.ARCHIVE
+            self.assertEqual(fs.read(tree[archive]),
+                             testlibrary.archive(testlibrary.make({"system": "GBA", "games": 30})))
+            self.assertNotIn(archive, self.tree)
+            script = "/" + testlibrary.SCRIPT
+            self.assertIn('"$BUSYBOX" tar -xzof "$TEST_LIBRARY"', fs.read(tree[script]).decode())
+            with open(os.path.join(SYSTEM, testlibrary.SCRIPT), "rb") as fh:
+                self.assertEqual(self.fs.read(self.tree[script]), fh.read())
             self.assertNotEqual(twin["build_id"], self.manifest["build_id"])
             with self.assertRaisesRegex(builder.BuildError, "--dev-version goes with a test image"):
                 builder.build(os.path.join(tmp, "dist2"), os.path.join(tmp, "build2"), dev_version=2)
