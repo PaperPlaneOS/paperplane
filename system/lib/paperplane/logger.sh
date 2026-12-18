@@ -165,19 +165,24 @@ LOG_NO_LOCK=$RUN_DIR/log_no.lock
 
 # One record: the device's own work on BOOT first (boot_write: the SD tuning cache, the panel swap file, a test image's
 # sequence, whose line the record carries), then, when a record is due (common.sh record_on), GAMES's (games_record),
-# and BOOT's record only if GAMES's could not be written. Returns 1 if a due record was written nowhere or BOOT's own
-# work failed.
+# and BOOT's record only if GAMES's could not be written. Each due record's why, place, start (uptime) and length go to
+# RECORD_TIMES, which the next record carries. Returns 1 if a due record was written nowhere or BOOT's own work failed.
+RECORD_TIMES=$RUN_DIR/record_times
 write_record() {
-    local rc
+    local rc s0 t0
     rc=0
     RECORD_FALLBACK=
     RECORD_DONE=
     boot_write "$1" || rc=1
     record_on || return "$rc"
+    uptime_now; s0=$UPTIME_NOW; to_ms "$UPTIME_NOW"; t0=$MS
     games_record "$1"
     if [ -n "$RECORD_FALLBACK" ]; then boot_write "$1" || rc=1; fi
     [ -n "$RECORD_DONE" ] || rc=1
     printf '%s\n' "${RECORD_DONE:-none}" >"$RECORD_WHERE.tmp" 2>/dev/null && mv -f "$RECORD_WHERE.tmp" "$RECORD_WHERE"
+    uptime_now; to_ms "$UPTIME_NOW"
+    printf 'why=%s where=%s start=%s ms=%s\n' "$1" "${RECORD_DONE:-none}" "$s0" "$(( ${MS:-0} - ${t0:-0} ))" \
+        >>"$RECORD_TIMES" 2>/dev/null
     return "$rc"
 }
 
@@ -400,6 +405,9 @@ fi
 # The logger runs for the record, on a device with the SD tuning cache on any boot, or for the panel swap file
 # (start_logger_once starts it for nothing else).
 record_on || sdtune_cache || panel_swap_due || exit 0
+# Off a test boot, at the lowest priority: a game started at power-on (Resume game) runs beside the settled record. A
+# test boot's records keep the priority their timings were measured with.
+testlog_on || renice -n 19 -p $$ >/dev/null 2>&1
 
 # Opened before the first write: a wake-up sent meanwhile stays queued. FIFO data
 # is discarded once the last holder closes it.

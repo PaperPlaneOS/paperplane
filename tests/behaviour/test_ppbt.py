@@ -409,8 +409,10 @@ export FAKE_AUDIO=1
 step on; P on; wait_for bt=on
 step scan; P scan 2; wait_for scan=done; snap a1
 JAB=$(dev_id "Jabra Elite"); echo $JAB >$OUT/jab
+: >$R/run/paperplane/diag
 step pair; P pair $JAB; wait_for op_state=ok; wait_for audio=1; wait_for audio_card=2; wait_log "audio last_saved"; snap a2
 $T/busybox ps -o comm >$OUT/a2/ps.txt; cp $R/proc/modules $OUT/a2/modules
+cp $R/run/ppbt-audio/bluealsad.maps $OUT/a2/maps 2>/dev/null; cat $R/run/ppbt-audio/bluealsad.pid >$OUT/a2/service.pid
 cp $R/mnt/games/PaperPlane/bluetooth/last_audio $OUT/a2/last_audio
 step "put away"; $T/busybox killall -HUP bluetoothd; wait_for audio=0; snap a3
 step "back by themselves"; $T/busybox killall -USR2 bluetoothd; wait_for audio=1; snap a4
@@ -932,6 +934,11 @@ class Scenario(unittest.TestCase):
         jab_calls = [line for line in fake.splitlines() if re.match(r"fake: (pair|connect) 14 ", line)]
         self.assertTrue(jab_calls, fake)
         self.assertTrue(all(line.endswith(" endpoint=1") for line in jab_calls), jab_calls)
+        # With a record due (Diagnostic logs' run file here), BlueALSA's code maps at its first stream, for the record.
+        maps = self.read(out, "a2/maps").splitlines()
+        self.assertEqual(maps[0], "pid=" + self.read(out, "a2/service.pid").strip())
+        self.assertTrue(maps[1:] and all(" r-xp " in m for m in maps[1:]), maps)
+        self.assertTrue(any(m.endswith("/usr/bin/bluealsad") for m in maps[1:]), maps)
         # The device whose stream came last, by name on GAMES for the next boot; never in the log.
         self.assertEqual(self.read(out, "a2/last_audio"), self.name_hex("Jabra Elite") + "\n")
         self.assertNotIn(self.name_hex("Jabra Elite"), log)
@@ -1149,9 +1156,14 @@ class Script(unittest.TestCase):
         self.assertEqual({k: v for k, v in calls.items() if v and k not in
                           ("lib/paperplane/ppwifi", "lib/paperplane/boot.sh", "lib/paperplane/shutdown.sh",
                            "lib/paperplane/boot-record.sh", "lib/paperplane/btaudiolog")}, {})
-        # The record reads ppbt's files (its stop, and its own log lines on a test boot) and runs nothing of it.
+        # The record reads ppbt's files (its stop; in a full record its log lines, its errors, its daemons' output and
+        # BlueALSA's maps) and runs nothing of it.
         self.assertEqual(calls["lib/paperplane/boot-record.sh"],
-                         [b"""if [ -r "$PAPERPLANE_ROOT/etc/ppbt/device.conf" ]; then"""])
+                         [b"BT_RUN=${PPBT_RUN:-$PAPERPLANE_ROOT/run/ppbt}",
+                          b"BT_AUDIO_RUN=${PPBT_AUDIO_RUN:-$PAPERPLANE_ROOT/run/ppbt-audio}",
+                          b'bt_errors() { tail -c 8192 "$RUN_DIR/ppbt.err" | bt_names; }',
+                          b"""if [ -r "$PAPERPLANE_ROOT/etc/ppbt/device.conf" ]; then""",
+                          b"""[ -s "$RUN_DIR/ppbt.err" ] && section 'bluetooth errors (ppbt.err), last 8 KiB' bt_errors"""])
         self.assertEqual(calls["lib/paperplane/ppwifi"][-1], b'if [ -e "$PAPERPLANE_ROOT/run/ppbt/needs_host" ]; then')
         self.assertEqual(calls["lib/paperplane/boot.sh"], [b'[ -r "$PAPERPLANE_ROOT/etc/ppbt/device.conf" ] || return 0',
                                                          b'"$LIB/ppbt" boot </dev/null >/dev/null 2>>"$RUN_DIR/ppbt.err"'])

@@ -8,6 +8,13 @@ A release's heading is `## MAJOR.MINOR.PATCH (YYYY-MM-DD)`, the version in `mani
 ## Unreleased
 
 ### Added
+- **Boot record:** a full record (a test boot's, Diagnostic logs') now also has Bluetooth's lines (ppbt's last 200, the
+  agent's, ppbt's errors, bluetoothd's, D-Bus's and BlueALSA's own output, BlueALSA's code maps at its first stream)
+  without device names or addresses, and Tailscale's problem lines with no login name, key, node, tailnet name or
+  link; every record has the load, memory and largest processes, the menu's settings and the boot's earlier records
+  with their length. An update's trial or fallback start writes a record. Off a test boot the logger runs at nice 19.
+  GAMES's rotation takes the menu's `kernel-<n>.txt` with the records. MAC addresses in BlueZ's object paths
+  (`dev_AA_BB_...`) are masked too.
 - **Update channels:** Stable and Beta. Every build is published first as a GitHub pre-release (Beta) and becomes
   Stable when it is promoted, with the same files. The online check reads the channel's signed index
   (`ppupdate online --channel stable|beta`); the index names the folder its update files are in, so both channels

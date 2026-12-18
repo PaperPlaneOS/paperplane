@@ -116,6 +116,9 @@ echo "insmod $*" >>"$PAPERPLANE_TEST_LOG"
     "killall": """
 echo "killall $*" >>"$PAPERPLANE_TEST_LOG"
 """,
+    "renice": """
+echo "renice $*" >>"$PAPERPLANE_TEST_LOG"
+""",
     "pidof": """
 echo "pidof $*" >>"$PAPERPLANE_TEST_LOG"
 exit 0
@@ -1051,6 +1054,8 @@ MASK_CASES = (
      'CTRL-EVENT-SSID-TEMP-DISABLED id=0 ssid="<ssid>" auth_failures=1 duration=10 reason=WRONG_KEY'),
     ("usb 1-1: RTL8188FU MAC: 0a:1b:2c:3d:4e:5f", "usb 1-1: RTL8188FU MAC: <mac>"),
     ("hci0: controller 10-22-33-44-55-66 found", "hci0: controller <mac> found"),
+    ("bluealsad: /org/bluealsa/hci0/dev_10_22_33_44_55_66/a2dpsrc/sink",       # BlueZ's object path
+     "bluealsad: /org/bluealsa/hci0/dev_<mac>/a2dpsrc/sink"),
     ("udhcpc: broadcasting select for 192.0.2.20...", "udhcpc: broadcasting select for <ip>..."),
     ("udhcpc: lease of 192.0.2.20 obtained from 192.0.2.1, lease time 600",
      "udhcpc: lease of <ip> obtained from <ip>, lease time 600"),
@@ -1129,6 +1134,27 @@ SYNC_CASES = (
 )
 SYNC_SECRETS = ("FAKEDV", "FAKEID", "Fake Saves", "Mine", "abcd2", "fake1", "/mnt/games", "Fake Game", "Fake.gba",
                 "FakeGames", "Fake Phone", "Fake \\", "syncthing.Fake")
+
+# mask_ts (boot-record.sh): Tailscale's lines in, without login names, keys, nodes, tailnet names or links out
+# (addresses are mask_net's). Stand-in values only.
+TS_CASES = (
+    ("magicsock: disco: node [AbCdE] d:0123456789abcdef now using 100.101.102.103:41641",
+     "magicsock: disco: node [node] d:set now using 100.101.102.103:41641"),
+    ("netmap: self: [AbCdE] auth=machine-authorized u=fake.person@example.com fakebox.fake-tailnet.ts.net.",
+     "netmap: self: [node] auth=machine-authorized u=<user> <tailnet>."),
+    ("Failed to sign in as fakeperson@github (login:fakeperson@passkey)",
+     "Failed to sign in as <user> (login:<user>)"),
+    ("wgengine: nodekey:e5a1b2c3d4 machinekey:00aa discokey:ff01 nlpub:abcd privkey:1234 nlpriv:9f",
+     "wgengine: nodekey:set machinekey:set discokey:set nlpub:set privkey:set nlpriv:set"),
+    ("To authenticate, visit: https://login.tailscale.com/a/12ab and http://100.100.100.100/x",
+     "To authenticate, visit: <url> and <url>"),
+    ("dns: resolver fakebox.tail1234.ts.net and old.beta.tailscale.net",
+     "dns: resolver <tailnet> and <tailnet>"),
+    # Not names, keys or links: they stay.
+    ("health(warnable=network-status): error: network down [timeout] d:12",
+     "health(warnable=network-status): error: network down [timeout] d:12"),
+    ("control: Failed to fetch netmap: 503 Service Unavailable", "control: Failed to fetch netmap: 503 Service Unavailable"),
+)
 
 
 def shell_function(name):
@@ -1379,6 +1405,16 @@ class Logger(unittest.TestCase):
         for secret in MASK_SECRETS:
             self.assertNotIn(secret, out.stdout, secret)
 
+    def test_mask_ts_masks_each_form_and_leaves_the_rest(self):
+        """mask_ts line by line (TS_CASES), with the host's sed here (RealBusyBox: the pinned BusyBox's)."""
+        fx = self.fixture()
+        fx.write("mask.sh", shell_function("mask_ts"))
+        fx.write("in.txt", "".join(i + "\n" for i, _ in TS_CASES))
+        out = subprocess.run([DASH, "-c", f'. {fx.root}/mask.sh; BUSYBOX=/usr/bin/env; mask_ts <{fx.root}/in.txt'],
+                             capture_output=True, text=True, timeout=TIMEOUT)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.splitlines(), [o for _, o in TS_CASES])
+
     def test_mask_sync_masks_each_form_and_leaves_the_rest(self):
         """mask_sync line by line (SYNC_CASES), with the host's sed here (RealBusyBox: the pinned BusyBox's)."""
         fx = self.fixture()
@@ -1391,20 +1427,29 @@ class Logger(unittest.TestCase):
         for secret in SYNC_SECRETS:
             self.assertNotIn(secret, out.stdout, secret)
 
-    def test_record_has_ppbt_s_own_bluetooth_lines_on_a_test_boot(self):
-        """A test boot's record on an image with Bluetooth: ppbt's own lines of bt.log (on, off, sleep, wake,
-        power-off: a STUCK's why), the last 40; never the agent's (they name controllers); masked as the rest. Not
-        without the test word."""
-        lines = [f"{100 + i} on start src=user" for i in range(30)] + [
-            "2000 agent start pid=55",
-            '2010 agent connected id=d1 kind=pad bearer=br name="Fake Pad 0a:1b:2c:3d:4e:5f"',
+    def test_record_has_bluetooth_s_lines_without_names_or_addresses(self):
+        """A full record (a test boot's, Diagnostic logs') on an image with Bluetooth: ppbt's own lines of bt.log (on,
+        off, sleep, wake, power-off: a STUCK's why), the last 200; the agent's lines, the last 200, with name= and
+        name_hex= set; ppbt.err; bluetoothd's, D-Bus's and BlueALSA's own output without their lines that can name a
+        device; BlueALSA's code maps. No device's name or address reaches the record in any part. A failure's record
+        alone has none of them."""
+        lines = [f"{100 + i} on start src=user" for i in range(230)] + [
+            "2000 start pid=55",
+            '2010 connected id=d1 kind=pad bearer=br name="Fake Pad 0a:1b:2c:3d:4e:5f"',
+            "2015 pair done id=d1 calls=3 name=\"Fake Pad\"",
             "2020 suspend off ms=1724 connected=1 was_on=1 result=stuck",
             "2030 off STUCK ms=640 src=suspend why=modules=bluetooth",
             "2040 off done ms=270 src=shutdown killed=none reloaded=bluetooth",
             "2050 host_unbind rc=0 unbound=yes", "2060 resume on", "2070 save paired=1 ms=80",
             "2080 lock stale holder=12 broken dir=ppbt/lock", "2090 choice saved=1", "2100 radio no_hci0 try=1 ms=1500",
-            "2110 job gave up why=lock", "2120 restore failed why=unpack", "2130 host_bind ms=200 function=yes"]
-        title = "== bluetooth log (on, off, sleep, wake, power-off), last 40 lines ==\n"
+            "2110 job gave up why=lock", "2120 restore failed why=unpack", "2130 host_bind ms=200 function=yes",
+            "2140 agent RequestConfirmation accepted", "2150 scan done found=2 why=time"]
+        ppbt_words = ("on", "off", "suspend", "resume", "host_bind", "host_unbind", "radio", "restore", "save", "choice",
+                      "lock", "job", "audio")
+        own = [l for l in lines if l.split()[1] in ppbt_words]
+        agent = [l for l in lines if l.split()[1] not in ppbt_words]
+        secrets = ("Fake Pad", "Fake Headphones", "46616b65", "0a:1b:2c:3d:4e:5f", "10_22_33_44_55_66",
+                   "10:22:33:44:55:66", "AA:BB:CC:DD:EE:01")
         for test_word in (True, False):
             fx = self.fixture()
             if not test_word:
@@ -1414,18 +1459,114 @@ class Logger(unittest.TestCase):
             os.makedirs(os.path.join(fx.root, "etc/ppbt"), exist_ok=True)
             fx.write("etc/ppbt/device.conf", "PPBT_MODULES=bluetooth\n")
             fx.write("run/paperplane/bt.log", "".join(l + "\n" for l in lines))
+            fx.write("run/paperplane/ppbt.err", "ppbt: bluetoothctl timed out name_hex=46616b65\n")
+            for d in ("run/ppbt", "run/ppbt-audio"):
+                os.makedirs(os.path.join(fx.root, d), exist_ok=True)
+            fx.write("run/ppbt/bluetoothd.log", "bluetoothd[90]: Bluetooth daemon 5.82\n"
+                     "bluetoothd[90]: src/device.c:device_set_name() Fake Headphones\n"
+                     "bluetoothd[90]: Device AA:BB:CC:DD:EE:01 RSSI -40\n"
+                     "bluetoothd[90]: profiles/audio/avdtp.c: connect to 10:22:33:44:55:66: Connection refused (111)\n")
+            fx.write("run/ppbt/dbus.log", "dbus-daemon[80]: [system] Activating service name='org.bluez.Fake'\n"
+                     "dbus-daemon[80]: [system] Successfully activated\n")
+            fx.write("run/ppbt/bluealsad.log", "bluealsad: /org/bluealsa/hci0/dev_10_22_33_44_55_66/a2dpsrc/sink: "
+                     "Couldn't release transport\nbluealsad: Device alias: Fake Headphones\n")
+            fx.write("run/ppbt-audio/bluealsad.maps", "pid=70\naaaac0000000-aaaac0020000 r-xp 00000000 b3:02 1 "
+                     "/usr/bin/bluealsad\n")
             self.assertEqual(self.once(fx).returncode, 0)
-            with open(os.path.join(self.logs, "boot-00001.txt")) as fh:
-                text = fh.read()
+            text = read_text(os.path.join(self.logs, "boot-00001.txt"))
             self.assertIn("== bluetooth stop at power-off ==", text)
-            self.assertNotIn("Fake Pad", text)
+            for secret in secrets:
+                self.assertNotIn(secret, text, (test_word, secret))
             if not test_word:
                 self.assertIn("\ntestlog=off\nrecord_why=failure (frontend-failed)\n", text)
-                self.assertNotIn(title, text)
+                self.assertNotIn("bluetooth log (", text)
+                self.assertNotIn("agent's log", text)
                 continue
-            part = text[text.index(title) + len(title):]
-            part = part[:part.index("\n== ")]
-            self.assertEqual(part.splitlines(), [l for l in lines if " agent " not in l][-40:])
+
+            def part(title):
+                body = text[text.index(f"== {title} ==\n") + len(title) + 7:]
+                return body[:body.index("\n== ")].splitlines()
+            self.assertEqual(part("bluetooth log (on, off, sleep, wake, power-off, audio), last 200 lines"), own[-200:])
+            self.assertEqual(part("bluetooth agent's log, last 200 lines"),
+                             [l.replace('name="Fake Pad 0a:1b:2c:3d:4e:5f"', "name=set").replace('name="Fake Pad"', "name=set")
+                              for l in agent][-200:])
+            self.assertEqual(part("bluetooth errors (ppbt.err), last 8 KiB"), ["ppbt: bluetoothctl timed out name_hex=set"])
+            self.assertEqual(part("bluetoothd's log, last 16 KiB"),
+                             ["bluetoothd[90]: Bluetooth daemon 5.82",
+                              "bluetoothd[90]: profiles/audio/avdtp.c: connect to <mac>: Connection refused (111)"])
+            self.assertEqual(part("D-Bus's log, last 8 KiB"), ["dbus-daemon[80]: [system] Successfully activated"])
+            self.assertEqual(part("BlueALSA's log, last 8 KiB"),
+                             ["bluealsad: /org/bluealsa/hci0/dev_<mac>/a2dpsrc/sink: Couldn't release transport"])
+            self.assertEqual(part("BlueALSA's code (r-xp maps at its first stream)"),
+                             ["pid=70", "aaaac0000000-aaaac0020000 r-xp 00000000 b3:02 1 /usr/bin/bluealsad"])
+
+    # Tailscale's output (run/ppts/tailscaled.log) with stand-in details: none may reach a record.
+    TS_SECRETS = ("fake.person@example.com", "fakeperson@github", "e5a1b2c3d4", "AbCdE", "0123456789abcdef",
+                  "fake-tailnet", "tail1234", "fakebox", "login.tailscale.com/a/12ab", "100.101.102.103", "fd7a:115c")
+
+    def test_record_has_tailscale_s_problems_masked_and_its_log_trimmed(self):
+        """A full record on an image with the network services: Tailscale's lines that report a problem, the last 40,
+        through mask_ts and mask_net: no login name, key, node, tailnet name, link or address. Past 1 MiB its log on
+        tmpfs keeps its last 256 KiB."""
+        fx = self.fixture()
+        os.makedirs(os.path.join(fx.root, "usr/sbin"), exist_ok=True)
+        fx.write_exec(os.path.join(fx.root, "usr/sbin/tailscaled"), "#!/bin/sh\nexit 0\n")
+        os.makedirs(os.path.join(fx.root, "run/ppts"), exist_ok=True)
+        log = ("2026/12/18 10:00:00 magicsock: disco: node [AbCdE] d:0123456789abcdef now using 100.101.102.103:41641\n"
+               "2026/12/18 10:00:01 control: RegisterReq: got response; nodeKeyExpired=false, machineAuthorized=true\n"
+               "2026/12/18 10:00:02 health(warnable=login-state): error: You are logged out. Log in at: "
+               "https://login.tailscale.com/a/12ab\n"
+               "2026/12/18 10:00:03 netmap: self: [AbCdE] auth=machine-authorized u=fake.person@example.com "
+               "fakebox.fake-tailnet.ts.net. error: cannot reach\n"
+               "2026/12/18 10:00:04 wgengine: Reconfig failed: nodekey:e5a1b2c3d4 discokey:e5a1b2c3d4 [fd7a:115c::1]\n"
+               "2026/12/18 10:00:05 control: Failed to sign in as fakeperson@github on tail1234.ts.net\n")
+        fx.write("run/ppts/tailscaled.log", log)
+        self.assertEqual(self.once(fx).returncode, 0)
+        text = read_text(os.path.join(self.logs, "boot-00001.txt"))
+        title = "== tailscale's problems, last 40 ==\n"
+        part = text[text.index(title) + len(title):]
+        part = part[:part.index("\n== ")]
+        self.assertEqual(part.splitlines(), [
+            "2026/12/18 10:00:02 health(warnable=login-state): error: You are logged out. Log in at: <url>",
+            "2026/12/18 10:00:03 netmap: self: [node] auth=machine-authorized u=<user> <tailnet>. error: cannot reach",
+            "2026/12/18 10:00:04 wgengine: Reconfig failed: nodekey:set discokey:set [<ip>]",
+            "2026/12/18 10:00:05 control: Failed to sign in as <user> on <tailnet>"])
+        for secret in self.TS_SECRETS:
+            self.assertNotIn(secret, text, secret)
+        # Past 1 MiB: the last 256 KiB stay.
+        fx.write("run/ppts/tailscaled.log", "x" * (1048576 + 10) + log)
+        self.assertEqual(self.once(fx, "again").returncode, 0)
+        kept = fx.read("run/ppts/tailscaled.log")
+        self.assertEqual(len(kept), 262144)
+        self.assertTrue(kept.endswith(log))
+        self.assertFalse(fx.exists("run/ppts/tailscaled.log.tmp"))
+
+    def test_record_has_the_load_memory_and_settings(self):
+        """Every record: the load, the CPU's counters, the memory lines and each process over 1 MiB resident (its name,
+        pid and resident KiB); the menu's settings from GAMES, or a line saying it was not there."""
+        fx = self.fixture()
+        fx.write("proc/loadavg", "0.52 0.40 0.31 2/95 1234\n")
+        fx.write("proc/stat", "cpu  100 0 50 900 10 0 2 0 0 0\ncpu0 25 0 12 225 2 0 0 0 0 0\n")
+        fx.write("proc/meminfo", "MemTotal:        1000000 kB\nMemFree:          400000 kB\nMemAvailable:     600000 kB\n"
+                 "Buffers:           10000 kB\nCached:           150000 kB\nCmaTotal:          65536 kB\n")
+        for pid, comm, pages in ((120, "bluetoothd", 1024), (121, "kworker/0:1", 0), (122, "sh", 100)):
+            os.makedirs(os.path.join(fx.root, "proc", str(pid)))
+            fx.write(f"proc/{pid}/comm", comm + "\n")
+            fx.write(f"proc/{pid}/statm", f"5000 {pages} 300 10 0 900 0\n")
+        self.assertEqual(self.once(fx).returncode, 0)
+        text = read_text(os.path.join(self.logs, "boot-00001.txt"))
+        self.assertIn("== load and memory (processes over 1 MiB resident) ==\nloadavg=0.52 0.40 0.31 2/95 1234\n"
+                      "stat=cpu  100 0 50 900 10 0 2 0 0 0\nMemTotal: 1000000 kB\nMemFree: 400000 kB\n"
+                      "MemAvailable: 600000 kB\nCached: 150000 kB\nCmaTotal: 65536 kB\nrss_kib=4096 pid=120 bluetoothd\n\n",
+                      text)
+        self.assertIn("== settings (PaperPlane/settings.txt) ==\n(GAMES not mounted, or no settings yet)\n", text)
+        logs = games_mounted(fx)
+        os.makedirs(logs)
+        with open(os.path.join(os.path.dirname(logs), "settings.txt"), "w") as fh:
+            fh.write("volume=7\nupdate_channel=beta\n")
+        self.assertEqual(self.once(fx, "again").returncode, 0)
+        text = read_text(os.path.join(logs, "system-00001.txt"))
+        self.assertIn("== settings (PaperPlane/settings.txt) ==\nvolume=7\nupdate_channel=beta\n", text)
 
     def test_record_has_no_network_name_mac_or_ip(self):
         """Every part of a record that copies what a program wrote (ppwifi's status, wifi.log, wpa_supplicant's and
@@ -2116,9 +2257,9 @@ class TestBootGate(unittest.TestCase):
         # PP_WIFI_ASK_ADDRESS. And the network services (netapps.sh, ppsync, ppts), which start only after Wi-Fi has a
         # lease: their probe, their programs' logs and Tailscale's login link on GAMES, on a test boot. And the
         # Bluetooth audio measurement (btaudiolog) and the sleep test (sleeptest), each on its kit's image only, which
-        # run only on a test boot.
-        self.assertEqual(askers, ["boot-record.sh", "btaudiolog", "common.sh", "logger.sh", "netapps.sh", "ppsync",
-                                  "ppts", "ppwifi", "shutdown.sh", "sleeptest"])
+        # run only on a test boot; and ppbt, which keeps BlueALSA's code maps for a record at its first stream.
+        self.assertEqual(askers, ["boot-record.sh", "btaudiolog", "common.sh", "logger.sh", "netapps.sh", "ppbt",
+                                  "ppsync", "ppts", "ppwifi", "shutdown.sh", "sleeptest"])
 
     def test_a_plain_boot_writes_no_record_and_reads_no_slot(self):
         for shell in SHELLS:
@@ -2208,6 +2349,25 @@ class TestBootGate(unittest.TestCase):
         time.sleep(0.5)  # window: a second mount would come in this time
         self.assertEqual(sum(c.startswith("mount -t vfat") for c in fx.commands()), 1)
         self.assertFalse(os.path.exists(self.logs))
+
+    def test_the_logger_runs_at_the_lowest_priority_off_a_test_boot(self):
+        """Off a test boot the logger (its daemon: a failure's, Diagnostic logs', the device's own work) runs at nice 19,
+        so a game started at power-on runs beside its record; a test boot's keeps its priority."""
+        for cmdline, niced in ((self.PLAIN, True), (self.PLAIN.replace("\n", " pp_testlog=1\n"), False)):
+            fx = self.fixture(cmdline)
+            fx.write("run/paperplane/sdtune.done", "")
+            fx.write("run/paperplane/failure", "frontend-failed\n")
+            fx.spawn("logger.sh")
+            wait_until(lambda: fx.exists("run/paperplane/record_where"), "the first record")
+            renice = [c for c in fx.commands() if c.startswith("renice")]
+            self.assertEqual(len(renice), 1 if niced else 0, (cmdline, renice))
+            if niced:
+                self.assertRegex(renice[0], r"^renice -n 19 -p \d+$")
+        # Once a record: not niced (a power-off's, a failure's at init).
+        fx = self.fixture()
+        fx.write("run/paperplane/failure", "frontend-failed\n")
+        self.assertEqual(self.once(fx).returncode, 0)
+        self.assertFalse([c for c in fx.commands() if c.startswith("renice")])
 
     def test_a_test_boot_writes_the_record_with_testlog_on(self):
         fx = self.fixture(self.PLAIN.replace("\n", " pp_testlog=1\n"))
@@ -2811,6 +2971,12 @@ class LogFolder(unittest.TestCase):
             self.assertFalse(any(c.startswith(("mount", "umount")) for c in fx.commands()), shell)
             self.assertEqual(fx.read("run/paperplane/record_where"), "games system-00001\n")
             self.assertFalse(os.path.exists(self.boot_logs), shell)
+            # Each record's why, place, start and length (its cost, for the card's measurements); the next carries it.
+            self.assertRegex(fx.read("run/paperplane/record_times"),
+                             r"^why=settled where=games system-00001 start=3\.50 ms=\d+\n$")
+            self.assertEqual(self.once(fx, "wifi").returncode, 0, shell)
+            self.assertRegex(read_text(os.path.join(logs, "system-00001.txt")),
+                             r"\n== records so far this boot ==\nwhy=settled where=games system-00001 start=3\.50 ms=\d+\n\n")
 
     def test_one_log_number_for_the_boot_shared_with_the_menu(self):
         # Taken: the menu's (or an earlier record's) number, the counter left alone.
@@ -2868,6 +3034,28 @@ class LogFolder(unittest.TestCase):
         fx.write("run/paperplane/t_settled", "10.88\n")
         self.assertEqual(self.once(fx).returncode, 0)
         self.assertRegex(fx.read("run/paperplane/games_rotation"),
+                         r"^removed=31 files of 31 boots, kept 100 boots, keep=100 ms=\d+\n$")
+
+    def test_the_menu_s_kernel_files_go_with_the_records(self):
+        """GAMES's rotation keeps the menu's kernel-<n>.txt (its kernel_file.h) of the same boots as the records."""
+        fx = self.fixture()
+        logs = games_mounted(fx)
+        os.makedirs(logs)
+        for n in range(1, 131):
+            for name in (f"system-{n:05d}.txt", f"kernel-{n:05d}.txt"):
+                with open(os.path.join(logs, name), "w") as fh:
+                    fh.write("old\n")
+        with open(os.path.join(logs, "kernel-after-game.txt"), "w") as fh:
+            fh.write("keep\n")
+        fx.write("run/paperplane/log_no", "131\n")
+        fx.write("run/paperplane/t_settled", "10.88\n")
+        self.assertEqual(self.once(fx).returncode, 0)
+        names = os.listdir(logs)
+        for prefix in ("system", "kernel"):
+            kept = sorted(int(n[len(prefix) + 1:-4]) for n in names if re.fullmatch(prefix + r"-\d{5}\.txt", n))
+            self.assertEqual(kept, list(range(32, 131 if prefix == "kernel" else 132)), prefix)
+        self.assertIn("kernel-after-game.txt", names)
+        self.assertRegex(fx.read("run/paperplane/kernel_rotation"),
                          r"^removed=31 files of 31 boots, kept 100 boots, keep=100 ms=\d+\n$")
 
     def test_the_power_off_record_after_games_is_unmounted(self):
@@ -5628,6 +5816,11 @@ class StaticScriptRules(unittest.TestCase):
                     if os.path.basename(path) == "boot-record.sh" and m:
                         self.assertRegex(read_text(path), rf"(?m)^{m.group(1)}=\$RUN_DIR/[a-z_.]+$", m.group(1))
                         continue
+                    # boot-record.sh's trim of Tailscale's log on tmpfs (ts_problems), under ppts's run folder.
+                    if os.path.basename(path) == "boot-record.sh" and target in ('"$TS_LOG.tmp"', '"$TS_LOG"'):
+                        self.assertRegex(read_text(path),
+                                         r"(?m)^TS_LOG=\$\{PPTS_RUN:-\$PAPERPLANE_ROOT/run/ppts\}/tailscaled\.log$")
+                        continue
                     # logger.sh's log number: the menu's counter in the records' folder on GAMES (log_number DIR,
                     # given only write_files' PaperPlane/logs: test_the_log_number_s_counter_is_only_games_logs).
                     if os.path.basename(path) == "logger.sh" and target == '"$1/boot_count.txt"':
@@ -6214,6 +6407,21 @@ exit 0
             {"mask.sh": fn, "in.txt": inp})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), [o for _, o in SYNC_CASES])
+
+    def test_mask_ts_under_busybox_sed(self):
+        """mask_ts with the pinned BusyBox's sed (the device's): TS_CASES as with the host's (Logger)."""
+        fn = os.path.join(tempfile.mkdtemp(prefix="a10mask-"), "mask.sh")
+        self.addCleanup(shutil.rmtree, os.path.dirname(fn), True)
+        with open(fn, "w") as fh:
+            fh.write(shell_function("mask_ts"))
+        inp = fn[:-len("mask.sh")] + "in.txt"
+        with open(inp, "w") as fh:
+            fh.write("".join(i + "\n" for i, _ in TS_CASES))
+        result = self.run_in_container(
+            "cp /in/busybox /x/busybox; . /in/mask.sh; BUSYBOX=/x/busybox; mask_ts </in/in.txt\n",
+            {"mask.sh": fn, "in.txt": inp})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [o for _, o in TS_CASES])
 
     def test_console_step_under_busybox_ash(self):
         result = self.run_in_container(self.CONSOLE_SCENARIO, {

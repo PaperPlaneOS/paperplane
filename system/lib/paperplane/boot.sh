@@ -309,6 +309,8 @@ bootctl_step() {
     [ -e "$RUN_DIR/menu_first_draw" ] && [ ! -e "$RUN_DIR/bootctl" ] || return 0
     read_first_line "$PROC/cmdline"
     case " $LINE " in *" pp_bc="*) ;; *) return 0 ;; esac
+    # A trial or fallback start is in the boot record (common.sh failure_mark: the record is due from then on).
+    case " $LINE " in *" pp_bc=fallback "*) failure_mark update-fallback ;; *) failure_mark update-trial ;; esac
     { "$PAPERPLANE_ROOT/usr/sbin/ppbootctl" boot "$PROC/cmdline" 2>&1; echo "exit $?"; } >"$RUN_DIR/bootctl.tmp"
     mv -f "$RUN_DIR/bootctl.tmp" "$RUN_DIR/bootctl"
     read_first_line "$RUN_DIR/bootctl"

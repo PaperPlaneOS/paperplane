@@ -140,12 +140,7 @@ RECORD_HOOK = (
      "    [ -e \"$RUN_DIR/btaudio.log\" ] && section 'bluetooth audio measurement, last 256 KiB' tail -c 262144 "
      "\"$RUN_DIR/btaudio.log\"\n"
      "    [ -s \"$RUN_DIR/btaudio.err\" ] && section 'bluetooth audio measurement errors, last 8 KiB' tail -c 8192 "
-     "\"$RUN_DIR/btaudio.err\"\n"
-     "    [ -s \"$RUN_DIR/ppbt.err\" ] && section 'bluetooth errors (ppbt.err), last 8 KiB' tail -c 8192 "
-     "\"$RUN_DIR/ppbt.err\"\n"
-     "    bt_lines_200() { grep -E '^[0-9]+ (on|off|suspend|resume|host_bind|host_unbind|radio|restore|save|choice|lock|"
-     "job|audio) ' \"$RUN_DIR/bt.log\" | tail -n 200; }\n"
-     "    [ -e \"$RUN_DIR/bt.log\" ] && section 'bluetooth log (ppbt lines), last 200' bt_lines_200\n"),
+     "\"$RUN_DIR/btaudio.err\"\n"),
 )
 
 

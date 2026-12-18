@@ -963,6 +963,16 @@ relay_start() {
     printf '%s\n' "$!" >"$AR/relay.pid"
     renice 0 -p $! >/dev/null 2>&1
     blog "audio relay start"
+    service_maps
+}
+
+# service_maps: with a boot record due (common.sh record_on), BlueALSA's code addresses for it (boot-record.sh): its
+# r-xp maps, once a run of the service, at its first stream (its libraries are all mapped by then): about 1 ms.
+service_maps() {
+    record_on && running bluealsad || return 0
+    read_first_line "$AR/bluealsad.maps"
+    [ "$LINE" = "pid=$PID" ] && return 0
+    { printf 'pid=%s\n' "$PID"; grep ' r-xp ' "$PIDPROC/$PID/maps"; } >"$AR/bluealsad.maps" 2>/dev/null
 }
 
 # audio_stop: the relay and the service, TERM then KILL (stop_named, within the budget), and the card's file.

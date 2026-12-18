@@ -93,6 +93,14 @@ class BootControlStep(unittest.TestCase):
         with open(status) as fh:
             return fh.read()
 
+    def failures(self) -> str:
+        """What the boot noted as failed (common.sh failure_mark), "" if nothing."""
+        path = os.path.join(self.root, "run/paperplane/failure")
+        if not os.path.exists(path):
+            return ""
+        with open(path) as fh:
+            return fh.read()
+
     def ppupdate_calls(self) -> list:
         if not os.path.exists(self.calls):
             return []
@@ -105,6 +113,7 @@ class BootControlStep(unittest.TestCase):
         self.assertEqual(self.step(), "")
         self.assertEqual(self.card(), before)
         self.assertEqual(self.ppupdate_calls(), [])
+        self.assertEqual(self.failures(), "", "a normal start writes no record for it")
 
     def test_trial_waits_for_the_first_frame_then_marks_good_once(self):
         self.card(record(good=2, trial=4, tries=0, seq=2) + b"\0" * BYTES)
@@ -120,11 +129,14 @@ class BootControlStep(unittest.TestCase):
         self.assertEqual(self.ppupdate_calls(), [f"done {self.root}/mnt/games"])
         with open(os.path.join(self.root, "run/paperplane/update_done")) as fh:
             self.assertEqual(fh.read(), "removed 1\n")
+        # The trial start is in the boot record (the logger writes one from then on: common.sh record_on).
+        self.assertEqual(self.failures(), "update-trial\n")
         # Once per boot: the record is not written again, nor ppupdate run.
         after = self.card()
         self.assertEqual(self.step(), status)
         self.assertEqual(self.card(), after)
         self.assertEqual(len(self.ppupdate_calls()), 1)
+        self.assertEqual(self.failures(), "update-trial\n")
 
     def test_fallback_records_the_failed_trial(self):
         self.card(b"\0" * BYTES + record(good=2, trial=4, tries=0, seq=5))
@@ -133,6 +145,7 @@ class BootControlStep(unittest.TestCase):
         self.assertEqual(self.card()[:BYTES], record(good=2, last=2, seq=6))
         self.assertEqual(self.ppupdate_calls(), [])
         self.assertFalse(os.path.exists(os.path.join(self.root, "run/paperplane/update_done")))
+        self.assertEqual(self.failures(), "update-fallback\n")
 
     def test_a_refusal_is_in_the_status(self):
         before = self.card(record(good=2) + b"\0" * BYTES)

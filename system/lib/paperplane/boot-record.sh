@@ -128,6 +128,41 @@ address_space_values() {
     done
 }
 
+# The load and memory at the record: /proc/loadavg, the CPU's time counters (/proc/stat's cpu line), /proc/meminfo's
+# total, free, available, cached, shared and CMA lines, and each process with over 1 MiB resident (its name, pid and
+# resident KiB from /proc/<pid>/comm and statm: 4 KiB pages on both chips). Reads only, no fork.
+cpu_memory() {
+    local k v u p comm size rss
+    read_first_line "$PROC/loadavg"; printf 'loadavg=%s\n' "$LINE"
+    read_first_line "$PROC/stat"; printf 'stat=%s\n' "$LINE"
+    if [ -r "$PROC/meminfo" ]; then
+        while read -r k v u; do
+            case $k in
+                MemTotal:|MemFree:|MemAvailable:|Cached:|Shmem:|CmaTotal:|CmaFree:) printf '%s %s %s\n' "$k" "$v" "$u" ;;
+            esac
+        done <"$PROC/meminfo"
+    fi
+    for p in "$PROC"/[0-9]*; do
+        read -r size rss _ 2>/dev/null <"$p/statm" || continue
+        is_uint "$rss" && [ "$rss" -ge 256 ] || continue
+        read_first_line "$p/comm"
+        printf 'rss_kib=%s pid=%s %s\n' "$(( rss * 4 ))" "${p##*/}" "$LINE"
+    done
+    return 0
+}
+
+# The menu's settings at the record (GAMES's PaperPlane/settings.txt: no name, address or account is in it), from
+# GAMES where the record found it (logger.sh GAMES_DIR), else where it is mounted.
+settings_file() {
+    local d
+    for d in "${GAMES_DIR:-}" "$GAMES_MNT"; do
+        [ -n "$d" ] && [ -r "$d/PaperPlane/settings.txt" ] || continue
+        head -c 4096 "$d/PaperPlane/settings.txt"
+        return 0
+    done
+    printf '(GAMES not mounted, or no settings yet)\n'
+}
+
 # The value the volume control holds, after the frontend's wrapper. Not on the first
 # frame path: the logger runs later. The diagnostic route has the same files. The device's
 # card and control (PP_RECORD_MIXER "<card> <control>") and amixer's library folders under the
@@ -177,13 +212,40 @@ bt_stop() {
     [ -e "$RUN_DIR/bt_stop" ] || return 0
     grep 'src=shutdown' "$RUN_DIR/bt.log" 2>/dev/null || printf '(no shutdown line in bt.log)\n'
 }
-# Test boots with Bluetooth: ppbt's own lines of bt.log, the last 40 (its on, off, sleep, wake and power-off, with the
-# why of a STUCK, and its audio steps), by their first word. Never the agent's lines ("agent ..."), which name controllers. No line of
-# ppbt's holds a name or an address (test_ppbt); the record is masked as a whole (mask_net).
+# A full record with Bluetooth: ppbt's own lines of bt.log, the last 200 (its on, off, sleep, wake and power-off, with
+# the why of a STUCK, and its audio steps), by their first word. No line of ppbt's holds a name or an address
+# (test_ppbt); the agent's lines, which can name a device, are bt_agent_lines'. The record is masked as a whole
+# (mask_net).
 bt_lines() {
     [ -e "$RUN_DIR/bt.log" ] || { printf '(absent: Bluetooth was not used this boot)\n'; return 0; }
     grep -E '^[0-9]+ (on|off|suspend|resume|host_bind|host_unbind|radio|restore|save|choice|lock|job|audio) ' "$RUN_DIR/bt.log" \
-        | tail -n 40
+        | tail -n 200
+}
+# The agent's lines of bt.log (ppbt-agent's: every line that is not ppbt's own, bt_lines), the last 200, with no
+# device's name: name="..." (the agent writes a name without a double quote) and name_hex= become set; addresses are
+# masked with the record (mask_net).
+BT_RUN=${PPBT_RUN:-$PAPERPLANE_ROOT/run/ppbt}
+BT_AUDIO_RUN=${PPBT_AUDIO_RUN:-$PAPERPLANE_ROOT/run/ppbt-audio}
+bt_agent_lines() {
+    [ -e "$RUN_DIR/bt.log" ] || { printf '(absent: Bluetooth was not used this boot)\n'; return 0; }
+    grep -v -E '^[0-9]+ (on|off|suspend|resume|host_bind|host_unbind|radio|restore|save|choice|lock|job|audio) ' \
+        "$RUN_DIR/bt.log" | tail -n 200 | bt_names
+    return 0
+}
+# bt_names: name="..." and name_hex= values set (a device's name), the rest as it is.
+bt_names() {
+    "$BUSYBOX" sed -E -e 's/(^|[^A-Za-z0-9_])name="[^"]*"/\1name=set/g' \
+        -e 's/(^|[^A-Za-z0-9_])name_hex=[^[:space:]]*/\1name_hex=set/g'
+}
+# ppbt's errors (ppbt.err: its scripts' and programs' error output), the last 8 KiB, without a device's name.
+bt_errors() { tail -c 8192 "$RUN_DIR/ppbt.err" | bt_names; }
+# bt_daemon_log FILE BYTES: the last BYTES of a Bluetooth daemon's own output on tmpfs (bluetoothd, D-Bus, BlueALSA:
+# run/ppbt), without its lines that can name a device (a name, an alias, a signal strength); addresses are masked with
+# the record (mask_net).
+bt_daemon_log() {
+    [ -e "$BT_RUN/$1" ] || { printf '(absent: not started this boot)\n'; return 0; }
+    tail -c "$2" "$BT_RUN/$1" | grep -v -i -E 'name|alias|rssi'
+    return 0
 }
 time_log() { WIFI_ABSENT='no time sync this boot'; wifi_file "$RUN_DIR/time.log" 16384; }
 time_errors() { WIFI_ABSENT='no time sync this boot'; wifi_file "$RUN_DIR/pptime.err" 4096; }
@@ -202,6 +264,38 @@ net_status() {
     printf '\n'
 }
 net_log() { WIFI_ABSENT='not used this boot'; wifi_file "$RUN_DIR/$1" 16384; }
+# Tailscale's own output (run/ppts/tailscaled.log: kept on tmpfs when a record is due, ppts): its last 40 lines that
+# report a problem, through mask_ts; addresses with the record (mask_net). Past 1 MiB the file keeps its last 256 KiB
+# (tailscaled appends, so it writes on at the new end).
+TS_LOG=${PPTS_RUN:-$PAPERPLANE_ROOT/run/ppts}/tailscaled.log
+ts_problems() {
+    local size
+    [ -e "$TS_LOG" ] || { printf '(absent: Tailscale did not run with its log this boot)\n'; return 0; }
+    set -- $(wc -c <"$TS_LOG")
+    size=${1:-}
+    if is_uint "$size" && [ "$size" -gt 1048576 ]; then
+        tail -c 262144 "$TS_LOG" >"$TS_LOG.tmp" &&
+            cat "$TS_LOG.tmp" >"$TS_LOG"
+        rm -f "$TS_LOG.tmp"
+    fi
+    grep -i -E 'error|fail|warn|health|unable|cannot|denied|timeout|timed out|refused|panic' "$TS_LOG" | tail -n 40 |
+        mask_ts
+    return 0
+}
+# mask_ts: Tailscale's lines without what names the person, their tailnet or its machines: an e-mail address or any
+# other word with an @ (a login name) <user>; a node, machine, disco or network-lock key (nodekey:, machinekey:,
+# discokey:, nlpub:, privkey:, with its hex) key:set, and a short one in brackets ([AbCdE], as Tailscale shows a node)
+# [node], or after d: (a disco key's) d:set; a tailnet's DNS name (*.ts.net, *.beta.tailscale.net) <tailnet>; a link
+# <url>. Addresses are left to mask_net, which runs over the whole record.
+mask_ts() {
+    "$BUSYBOX" sed -E \
+        -e 's#https?://[^[:space:]"]+#<url>#g' \
+        -e 's/[^[:space:]"<>(),=:]+@[^[:space:]"<>(),]+/<user>/g' \
+        -e 's/(nodekey|machinekey|discokey|nlpub|privkey|nlpriv):[0-9A-Fa-f]+/\1:set/g' \
+        -e 's/\[[A-Za-z0-9+\/]{5}\]/[node]/g' \
+        -e 's/(^|[^A-Za-z0-9])d:[0-9a-f]{16}/\1d:set/g' \
+        -e 's/[A-Za-z0-9.-]+\.(ts\.net|beta\.tailscale\.net)/<tailnet>/g'
+}
 sync_warnings() {
     cat "$PAPERPLANE_ROOT/run/ppsync/syncthing.log.0" "$PAPERPLANE_ROOT/run/ppsync/syncthing.log" 2>/dev/null |
         grep -E ' (WRN|ERR) ' | tail -n 40 | mask_sync
@@ -652,6 +746,8 @@ compose_txt() {
     [ -e "$RUN_DIR/inputd.err" ] && section 'input daemon errors' cat "$RUN_DIR/inputd.err"
     [ -e "$PANEL_SWAP_STATUS" ] && section 'panel swap file' cat "$PANEL_SWAP_STATUS"
     section 'logger errors' cat "$RUN_DIR/logger.err"
+    # logger.sh write_record: each earlier record of this boot (why, where, uptime at its start, its length in ms).
+    [ -e "$RUN_DIR/record_times" ] && section 'records so far this boot' cat "$RUN_DIR/record_times"
     [ -s "$RUN_DIR/sequence.err" ] && section 'sequence errors' cat "$RUN_DIR/sequence.err"
     [ -e "$RUN_DIR/modules" ] && section 'modules (uptime before, after, rc, path)' cat "$RUN_DIR/modules"
     [ -e "$RUN_DIR/modules.err" ] && section 'module errors' cat "$RUN_DIR/modules.err"
@@ -682,9 +778,18 @@ compose_txt() {
     section 'wifi stop at power-off' wifi_stop
     if [ -r "$PAPERPLANE_ROOT/etc/ppbt/device.conf" ]; then
         section 'bluetooth stop at power-off' bt_stop
-        full_record && section 'bluetooth log (on, off, sleep, wake, power-off), last 40 lines' bt_lines
-        full_record && [ -e "$RUN_DIR/bt-audio.log" ] && section 'bluetooth audio relay log, last 32 KiB' \
-            tail -c 32768 "$RUN_DIR/bt-audio.log"
+        if full_record; then
+            section 'bluetooth log (on, off, sleep, wake, power-off, audio), last 200 lines' bt_lines
+            section "bluetooth agent's log, last 200 lines" bt_agent_lines
+            [ -s "$RUN_DIR/ppbt.err" ] && section 'bluetooth errors (ppbt.err), last 8 KiB' bt_errors
+            [ -e "$RUN_DIR/bt-audio.log" ] && section 'bluetooth audio relay log, last 32 KiB' \
+                tail -c 32768 "$RUN_DIR/bt-audio.log"
+            section "bluetoothd's log, last 16 KiB" bt_daemon_log bluetoothd.log 16384
+            section "D-Bus's log, last 8 KiB" bt_daemon_log dbus.log 8192
+            section "BlueALSA's log, last 8 KiB" bt_daemon_log bluealsad.log 8192
+            [ -s "$BT_AUDIO_RUN/bluealsad.maps" ] && section "BlueALSA's code (r-xp maps at its first stream)" \
+                cat "$BT_AUDIO_RUN/bluealsad.maps"
+        fi
     fi
     section 'time sync log (uptime ms, event), last 16 KiB' time_log
     section 'time sync errors, last 4 KiB' time_errors
@@ -699,9 +804,12 @@ compose_txt() {
         if full_record; then
             section 'network services probe (uptime ms), last 16 KiB' net_log netapps.log
             section 'syncthing warnings and errors, last 40' sync_warnings
+            section "tailscale's problems, last 40" ts_problems
         fi
     fi
     section 'cpu and gpu' cpu_gpu_values
+    section 'load and memory (processes over 1 MiB resident)' cpu_memory
+    section 'settings (PaperPlane/settings.txt)' settings_file
     section 'kernel console levels' cat "$PROC/sys/kernel/printk"
     section 'address space' address_space_values
     section '/proc/asound/cards' cat "$PROC/asound/cards"
@@ -848,7 +956,8 @@ record_failed() {
 # copied as its programs wrote it (ppwifi status, wpa_supplicant's and udhcpc's lines, the file transfer's lines, the
 # kernel's, /proc/bus/input/devices) is masked here: key=value addresses and names become key=set (ssid=, the
 # status's own line, to its end), a quoted network name <ssid> (to the line's last quote: a name may hold a quote or
-# an escaped one), any other MAC address <mac>, any other IPv4 address <ip> (also one a full stop ends) and IPv6
+# an escaped one), any other MAC address <mac> (also with '_' between its pairs, as BlueZ's object paths name a
+# device: dev_AA_BB_...), any other IPv4 address <ip> (also one a full stop ends) and IPv6
 # address <ip>, each twice (two addresses one character apart). The RK3326 kernel's pp_sdtune= word (the SD tuning
 # cache: it holds the card's CID, with its serial number) becomes pp_sdtune=set, in /proc/cmdline, the kernel's
 # "Kernel command line:" line and pstore alike; the kernel and the loader still get the whole word. A ScreenScraper
@@ -869,7 +978,7 @@ mask_net() {
         -e 's/(^|[^A-Za-z0-9_])((connect_)?ssid_hex|bssid|ip|router|dns|addr|gateway|serverid|server_ip)=[0-9A-Fa-f][^[:space:],;]*/\1\2=set/g' \
         -e "s/SSID ?=? ?'.*'/SSID '<ssid>'/g" \
         -e 's/ssid=".*"/ssid="<ssid>"/g' \
-        -e 's/[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}/<mac>/g' \
+        -e 's/[0-9A-Fa-f]{2}([:_-][0-9A-Fa-f]{2}){5}/<mac>/g' \
         -e "s/$v4/\\1<ip>\\3/g" -e "s/$v4/\\1<ip>\\3/g" \
         -e "s/$v6/\\1<ip>\\8/g" -e "s/$v6/\\1<ip>\\8/g"
 }
@@ -919,5 +1028,10 @@ write_files() {
         log_status "saved $BOOT_NAME ($1)"
     fi
     rotate_logs
+    # The menu's kernel-<n>.txt (its kernel_file.h) go with the records of the same boots.
+    if [ "${2:-}" = games ]; then
+        REC_PREFIX=kernel ROTATE_NAME=kernel_rotation
+        rotate_logs
+    fi
     return 0
 }
