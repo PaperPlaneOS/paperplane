@@ -95,8 +95,19 @@ timing_row() {
     row 4 " T2 init ${BOLD}$t2${RST}   T3 menu start ${BOLD}$t3${RST}   first draw ${BOLD}$draw${RST}   uptime ${BOLD}${UPTIME_NOW%%.*} s${RST}"
 }
 
+# logs_hint: LOGS_HINT, the end of a failure's text naming where the boot record went (logger.sh RECORD_WHERE):
+# GAMES, or BOOT when GAMES could not be written; empty before a record is written.
+logs_hint() {
+    read_first_line "$RUN_DIR/record_where"
+    case $LINE in
+        games\ *) LOGS_HINT=' See PaperPlane/logs on GAMES.' ;;
+        boot\ *) LOGS_HINT=' See logs on BOOT.' ;;
+        *) LOGS_HINT= ;;
+    esac
+}
+
 status_rows() {
-    local joy pwr
+    local joy pwr st
     refresh_inputs
     if [ -n "$JOY_NODE" ]; then joy="${OK}$JOY_NODE${RST}"; else joy="${WARN}NOT FOUND${RST}"; fi
     if [ -n "$PWR_NODE" ]; then pwr="${OK}$PWR_NODE${RST}"; else pwr="${WARN}NOT FOUND${RST}"; fi
@@ -110,7 +121,11 @@ status_rows() {
     row 6 " Card log: ${LINE:-pending}"
     read_first_line "$RUN_DIR/frontend_status"
     if [ -n "$LINE" ]; then
-        row 7 " ${WARN}$LINE${RST}"
+        st=$LINE
+        LOGS_HINT=
+        read_first_line "$RUN_DIR/frontend_status_logs"
+        [ -z "$LINE" ] || logs_hint
+        row 7 " ${WARN}$st$LOGS_HINT${RST}"
     fi
     # The reboot test's countdown and result (reboottest), refreshed with the uptime.
     read_first_line "$RUN_DIR/reboot_test_status"
@@ -298,8 +313,11 @@ back_to_frontend() {
 
 # Runs the action. Returns only if it failed, and then the menu keeps working.
 run_shutdown() {
+    local rc
     "$LIB/shutdown.sh" "$1"
-    MESSAGE="$1 failed (rc=$?). See /logs on the BOOT partition."
+    rc=$?
+    logs_hint
+    MESSAGE="$1 failed (rc=$rc).$LOGS_HINT"
     SCREEN=main
     draw_main
 }

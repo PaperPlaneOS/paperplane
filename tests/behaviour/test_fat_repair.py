@@ -96,7 +96,7 @@ class Static(unittest.TestCase):
 
     def test_boot_is_checked_before_the_loggers_first_mount(self):
         body = function(source("logger.sh"), "boot_write")
-        check = body.index('fat_marked_dirty 1 && { "$LIB/fatrepair.sh" BOOT; record_on && RECORD_NOW=1; }')
+        check = body.index('fat_marked_dirty 1 && "$LIB/fatrepair.sh" BOOT; }')
         self.assertLess(body.index("boot_partition"), check)
         self.assertLess(check, body.index('mount -t vfat -o "$BOOT_MODE,noatime"'))
         self.assertIn('[ -n "$FAT_BOOT" ] || { FAT_BOOT=1;', body, "once per logger process")
@@ -308,7 +308,9 @@ class OnLoopDevices(unittest.TestCase):
     def test_boot_is_repaired_quietly(self):
         case = "boot"
         self.assertEqual(self.text(case, "byte65_before").strip(), "1")
-        self.assertEqual(self.text(case, "out"), "record_on\nrecord_now=1\n")
+        # Once per logger process; the repair is noted as a failure, so the record follows (logger.sh write_record).
+        self.assertEqual(self.text(case, "out"), "fat_boot=1\n")
+        self.assertIn("fat-repair-BOOT-", self.text(case, "failure"))
         self.assert_repaired(case, "BOOT")
         self.assertEqual(self.text(case, "tty1"), "", "no screen after the first frame")
         self.assertIn("./logs/boot_count.txt\n", self.text(case, "listing"))

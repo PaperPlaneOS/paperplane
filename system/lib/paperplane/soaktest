@@ -1,6 +1,6 @@
 #!/bin/sh
 # soaktest: the unattended soak loop of a test kit's image (a kit with "soak_test": true), for a boot loader's soak.
-# Each boot is one cycle: the menu's first frame, this boot's record saved on BOOT, a 3 s window, then the normal
+# Each boot is one cycle: the menu's first frame, this boot's record saved, a 3 s window, then the normal
 # power-off (shutdown.sh) and a power-on by the PMIC's RTC alarm about 4 s later; or, when the unit does not start
 # by its alarm, a 4 s pause and a reboot.
 #
@@ -9,8 +9,8 @@
 #   soaktest __watch  internal: the button watcher, in its own session
 #
 # On BOOT (logs/, read back on the host): soak-state.txt, the counter and the run's state, and soak-log.txt,
-# one line per cycle and one per event of the run. Each boot's own record (logs/boot-N.txt) is written by the
-# logger as on any test boot.
+# one line per cycle and one per event of the run. Each boot's own record (GAMES/PaperPlane/logs/system-N.txt) is
+# written by the logger as on any test boot.
 #
 # The run starts by itself on the first boot of the image (no state yet), and again when GAMES holds
 # PaperPlane/soak-again.txt (removed when read). It ends after SOAK_CYCLES power-offs, or at the first button
@@ -197,8 +197,8 @@ wait_first_frame() {
     FRAME=$LINE
 }
 
-# This boot's record, written now (the logger's write for "soak"), synced and BOOT unmounted again. Sets RECORD
-# to boot-NNNNN, or REC_BAD with what went wrong.
+# This boot's record, written now (the logger's write for "soak") and synced. Sets RECORD to its name (system-NNNNN,
+# or boot-NNNNN when it fell back to BOOT), or REC_BAD with what went wrong.
 save_record() {
     local n
     RECORD=; REC_BAD=

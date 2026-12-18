@@ -780,7 +780,7 @@ class StartupScripts(unittest.TestCase):
     """The RK3326 root's /bin/busybox-boot (the small start-up BusyBox, from the build cache) and the shared start-up
     check of init and boot.sh (root.stage_busybox_boot, games.check_startup_scripts), on a small staged root."""
 
-    APPLETS = ["sh", "mount", "sleep", "mkdir"]
+    APPLETS = ["sh", "mount", "sleep", "mkdir", "rm"]
 
     def stage(self, edit=None, link=True):
         tmp = tempfile.mkdtemp(prefix="pp-startup-")

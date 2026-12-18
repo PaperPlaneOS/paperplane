@@ -1677,7 +1677,7 @@ read_test_file() {
 retire_test_file() {
     local k line
     {
-        printf '# ppwifi selftest read this file at uptime %s ms. Results: BOOT/logs/boot-NNNNN.txt, "wifi log".\n' "$NOW_MS"
+        printf '# ppwifi selftest read this file at uptime %s ms. Results: GAMES/PaperPlane/logs/system-NNNNN.txt, "wifi log".\n' "$NOW_MS"
         printf '# To run it again: put the password back, and rename this file to wifi-test.txt.\n'
         while IFS= read -r line || [ -n "$line" ]; do
             k=${line%%=*}

@@ -487,15 +487,21 @@ class LoggerHook(unittest.TestCase):
         # The RG SP's record has the entry's lines in every record (PP_RECORD_ALWAYS entry).
         self.assertIn("    record_has entry && show_marker pp_entry pp_entry\n", text)
         self.assertIn("printf 'sequence=%s\\n' \"${LINE:-not read}\"", text)
-        self.assertIn('"$LIB/sequence.sh" step "$BOOT_MNT/$PP_SEQ_DIR" "$entry" "$drawn" "$setup"', text)
-        # On a test boot with the record; without pp_testlog=1, on a test image at a power-off or restart, the
-        # sequence step alone (tests/behaviour/test_h700_startup.py TestBootOnly runs both); the panel swap file after
-        # a boot that swapped the panel (tests/behaviour/test_diag_shell.py Logger).
+        self.assertIn('"$LIB/sequence.sh" step "$BOOT_MNT/$PP_SEQ_DIR" "$ENTRY" "$drawn" "$setup"', text)
+        # The record's own entry lines on GAMES (games_record) need no BOOT; the sequence's on a test image: at a
+        # power-off or restart its step, with or without pp_testlog=1, and with a record due where the card is, once a
+        # boot, read-only (tests/behaviour/test_h700_startup.py TestBootOnly runs both); the panel swap file after a
+        # boot that swapped the panel (tests/behaviour/test_diag_shell.py Logger). BOOT's record (when GAMES cannot be
+        # written) has them too.
+        self.assertIn("    record_has entry && entry_record\n    if games_target; then\n", logger)
         self.assertIn("        save_sdtune\n        { [ \"${PP_CAP_SEQUENCE:-0}\" = 1 ] || record_has entry; } && sequence_record\n"
                       "        write_files", logger)
-        self.assertIn("    elif [ \"$SEQUENCE_STEP\" = 1 ]; then\n        sequence_record\n", logger)
-        self.assertIn("        case $1 in shutdown-*) [ \"${PP_CAP_SEQUENCE:-0}\" = 1 ] && sequence_card && SEQUENCE_STEP=1 ;; esac\n"
-                      "        [ \"$SEQUENCE_STEP\" = 1 ] || sdtune_cache || panel_swap_due || return 0\n", logger)
+        self.assertIn("    elif [ \"$SEQUENCE_STEP\" != 0 ]; then\n        sequence_record\n", logger)
+        self.assertIn("        if [ \"${PP_CAP_SEQUENCE:-0}\" = 1 ] && sequence_card; then\n            case $1 in\n"
+                      "                shutdown-*) SEQUENCE_STEP=1 ;;\n"
+                      "                *) record_on && [ ! -e \"$RUN_DIR/sequence\" ] && SEQUENCE_STEP=show ;;\n"
+                      "            esac\n        fi\n"
+                      "        [ \"$SEQUENCE_STEP\" != 0 ] || sdtune_cache || panel_swap_due || return 0\n", logger)
 
 
 # U-Boot's records as the stamps loader writes them (loader notes, "The marks"), newest first as in
@@ -696,8 +702,12 @@ class LoaderStamps(unittest.TestCase):
         # (boot-record.sh record_reads, by the RG SP's PP_LOADER_READ).
         self.assertIn('    if [ "$RECORD_NOW" = 1 ]; then\n        record_parts\n        record_reads\n        BOOT_MODE=rw\n',
                       logger)
-        self.assertLess(logger.index("        record_reads\n"), logger.index("    if ! mount -t vfat"),
+        boot_write = logger[logger.index("\nboot_write() {"):]
+        self.assertLess(boot_write.index("        record_reads\n"), boot_write.index("    if ! mount -t vfat"),
                         "read before BOOT is mounted, in the logger's own process")
+        games_record = logger[logger.index("\ngames_record() {"):]
+        self.assertLess(games_record.index("    record_reads\n"), games_record.index("    if games_target; then"),
+                        "read before GAMES is mounted for the record")
         self.assertIn("                case $RECORD_WHY in shutdown-*) read_loader_kind; read_bootstage ;; esac\n", text)
         self.assertIn("    full_record && read_bootstage\n", text)
         self.assertIn("section 'loader boot stages (/proc/device-tree/bootstage)' cat \"$BOOTSTAGE_RECORDS\"", text)

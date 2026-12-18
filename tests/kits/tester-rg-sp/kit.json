@@ -36,8 +36,9 @@
   "hold Power until the unit is off: that is a safe power-off.",
   "Write down the boot number and try the next boot.",
   "",
-  "Afterwards, on a computer, copy off BOOT/logs, the BOOT/extlinux",
-  "folder and GAMES/PaperPlane/logs, and send them with your notes.",
+  "Afterwards, on a computer, copy off GAMES/PaperPlane/logs (and",
+  "BOOT/logs if it is there) and the BOOT/extlinux folder, and",
+  "send them with your notes.",
   "Never send GAMES/PaperPlane/wifi: it holds your Wi-Fi password."
  ]
 }

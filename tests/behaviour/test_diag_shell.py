@@ -79,6 +79,7 @@ STUBS = {
     "mount": """
 echo "mount $*" >>"$PAPERPLANE_TEST_LOG"
 case " $* " in *" -o rw,noatime "*) [ -z "${FAKE_MOUNT_RW_FAIL:-}" ] || exit 1 ;; esac
+case " $* " in *"/run/paperplane-games "*) [ -z "${FAKE_MOUNT_GAMES_FAIL:-}" ] || exit 1 ;; esac
 [ -z "${FAKE_MOUNT_FAIL:-}" ]
 """,
     "umount": """
@@ -294,6 +295,25 @@ def wait_until(predicate, what, timeout=TIMEOUT):
             return result
         time.sleep(0.02)
     raise AssertionError(f"timed out waiting for {what}")
+
+
+GAMES_LINE = "/dev/mmcblk0p3 /mnt/games vfat rw 0 0\n"
+
+
+def games_mounted(fx, mode="rw"):
+    """GAMES mounted at /mnt/games (the menu's mount), as on a device past the menu's start: the records go there.
+    Returns its PaperPlane/logs."""
+    os.makedirs(os.path.join(fx.root, "mnt", "games"), exist_ok=True)
+    fx.write("proc/mounts", "/dev/root / ext4 ro 0 0\ndevtmpfs /dev devtmpfs rw 0 0\n"
+             + GAMES_LINE.replace(" rw ", f" {mode} "))
+    return os.path.join(fx.root, "mnt", "games", "PaperPlane", "logs")
+
+
+def games_partition(fx):
+    """GAMES's partition there but not mounted: the logger mounts it at run/paperplane-games for a record (the host's
+    mount stand-in mounts nothing, so the files land in that folder). Returns its PaperPlane/logs there."""
+    fx.write("dev/mmcblk0p3", "")
+    return os.path.join(fx.root, "run", "paperplane-games", "PaperPlane", "logs")
 
 
 class CommonFunctions(unittest.TestCase):
@@ -773,11 +793,12 @@ exit 2
         screen with the reason; the frontend is not started again."""
         for body, reason in (('printf "menu\\n" >"$PAPERPLANE_REQUEST"\nexit 0',
                               "Frontend 'demo' asked for the text menu, which this image does not have."),
-                             ("exit 3", "Frontend 'demo' failed 3 times, last rc=3. See /logs on BOOT.")):
+                             ("exit 3", "Frontend 'demo' failed 3 times, last rc=3.")):
             fx, proc = self.boot(DASH, "frontend=demo", body + '\necho "frontend ran" >>"$PAPERPLANE_TEST_LOG"',
                                  PAPERPLANE_TEXT_MENU="/nonexistent/menu.sh")
             wait_until(lambda: "PaperPlane could not start" in fx.read("dev/tty1"), "the failure screen")
-            self.assertIn(f"\n\n {reason}\n\n Logs: BOOT partition, /logs/\n", fx.read("dev/tty1"))
+            # The stand-in logger writes no record: no line says where one is.
+            self.assertIn(f"\n\n {reason}\n\n It is safe to turn the device off.\n", fx.read("dev/tty1"))
             self.assertNotIn("inputd started", fx.commands())
             runs = fx.commands().count("frontend ran")
             time.sleep(0.3)
@@ -1123,6 +1144,10 @@ def mask_net_function():
 
 
 class Logger(unittest.TestCase):
+    """The record's parts and BOOT's own work. The fixture has no GAMES partition, so each record here is the one BOOT
+    keeps when GAMES cannot be written (logger.sh write_record): its counter, rotation and mount cycle; class LogFolder
+    has GAMES's and the other reasons for BOOT."""
+
     def fixture(self, shell=DASH):
         fx = Fixture(shell)
         self.addCleanup(fx.cleanup)
@@ -1565,9 +1590,12 @@ printf 'bssid={ap}\\nip={ip}/24\\nrouter={router}\\ndns={dns} {router}\\nconnect
                 text = fh.read()
             for wanted in ("boot_counter=1", f"build_id={BUILD_ID}", "t2_init=3.48",
                            "t3_handoff=3.51", "== /proc/cmdline ==", "root=/dev/mmcblk0p2",
-                           "== dmesg ==", "fake kernel log", "GO-Super Gamepad"):
+                           "== dmesg ==", "fake kernel log", "GO-Super Gamepad",
+                           "\nrecord_target=boot (no GAMES partition) log_no=none\n"):
                 self.assertIn(wanted, text)
-            self.assertEqual(fx.read("run/paperplane/log_status"), "saved boot-00001 (test)\n")
+            self.assertEqual(fx.read("run/paperplane/log_status"),
+                             "saved boot-00001 (test) on BOOT: no GAMES partition\n")
+            self.assertEqual(fx.read("run/paperplane/record_where"), "boot boot-00001\n")
 
     def uboot_disk(self, fx, crc=None):
         """The card as a sparse file: U-Boot T4's first sector in the slot at sector 16384, its header's payload CRC
@@ -1851,9 +1879,10 @@ printf 'bssid={ap}\\nip={ip}/24\\nrouter={router}\\ndns={dns} {router}\\nconnect
             self.assertEqual(self.boot_file(), self.SDTUNE_RECORD)
             self.assertIsNone(self.boot_file("sdtune.tmp"))
             self.assertEqual(fx.read("run/paperplane/sdtune"), "saved\n")
+            # Read-only first for the comparison, then read-write for the save.
             commands = fx.commands()
-            mount = next(i for i, c in enumerate(commands) if c.startswith("mount -t vfat"))
-            umount = next(i for i, c in enumerate(commands) if c.startswith("umount"))
+            mount = next(i for i, c in enumerate(commands) if c.startswith("mount -t vfat -o rw"))
+            umount = next(i for i, c in enumerate(commands) if c.startswith("umount") and i > mount)
             synced = commands.index(f"sync {self.boot_dir}/sdtune.tmp")
             self.assertLess(mount, synced)
             self.assertLess(synced, umount)
@@ -2155,13 +2184,19 @@ class TestBootGate(unittest.TestCase):
         self.assertEqual(self.boot_file(), Logger.SDTUNE_RECORD)
         self.assertEqual(fx.read("run/paperplane/sdtune"), "saved\n")
 
-    def test_a_test_boot_mounts_boot_read_write_once(self):
+    def test_a_test_boot_mounts_boot_only_for_the_cache_and_writes_its_record_to_games(self):
         fx = self.sdtune_fixture(Logger.SDTUNE_RECORD)
         fx.write("proc/cmdline", self.PLAIN.replace("\n", " pp_testlog=1\n"))
+        logs = games_mounted(fx)
         self.assertEqual(self.once(fx).returncode, 0)
-        self.assertEqual([c for c in fx.commands() if c.startswith("mount -t vfat")],
-                         [f"mount -t vfat -o rw,noatime {fx.root}/dev/mmcblk0p1 {self.boot_dir}"])
+        # Read-only for the comparison, read-write only because the cache changed; GAMES is not mounted again.
+        dev = os.path.join(fx.root, "dev", "mmcblk0p1")
+        self.assertEqual([c for c in fx.commands() if c.startswith("mount")],
+                         [f"mount -t vfat -o ro,noatime {dev} {self.boot_dir}",
+                          f"mount -t vfat -o rw,noatime {dev} {self.boot_dir}"])
         self.assertEqual(self.boot_file(), Logger.SDTUNE_RECORD)
+        self.assertEqual(sorted(os.listdir(self.boot_dir)), ["sdtune.bin"], "no record on BOOT")
+        self.assertIn("== sd tuning cache ==\nsaved\n", read_text(os.path.join(logs, "system-00001.txt")))
 
     def test_a_plain_daemon_mounts_once_whatever_wakes_it(self):
         fx = self.fixture()
@@ -2177,18 +2212,21 @@ class TestBootGate(unittest.TestCase):
     def test_a_test_boot_writes_the_record_with_testlog_on(self):
         fx = self.fixture(self.PLAIN.replace("\n", " pp_testlog=1\n"))
         self.uboot_disk(fx)
+        logs = games_mounted(fx)
         self.assertEqual(self.once(fx).returncode, 0)
-        with open(os.path.join(self.logs, "boot-00001.txt")) as fh:
-            text = fh.read()
+        text = read_text(os.path.join(logs, "system-00001.txt"))
         # A test boot's header also has the loader's boot stages (none in the V4's device tree), the card's entry and
         # its sequence (none on this device).
         self.assertRegex(text, r"\nu_boot_slot=crc32:1f323b66\nu_boot_slot_read=[^\n]*\n"
                                r"bootstage=absent \(no /proc/device-tree/bootstage: a loader without stamps\)\n"
                                r"bootstage_read=[^\n]*\npp_entry=none\ntestlog=on\nrecord_why=testlog\n"
-                               r"sequence=none on this device\nfat_dirty=")
-        self.assertTrue(os.path.exists(os.path.join(self.logs, "boot-00001.csv")))
-        with open(os.path.join(self.logs, "boot_count.txt")) as fh:
-            self.assertEqual(fh.read(), "1\n")
+                               r"sequence=none on this device\nfat_dirty=none\nlog_rotation=not yet\n"
+                               r"record_target=games\nclock=")
+        self.assertTrue(os.path.exists(os.path.join(logs, "system-00001.csv")))
+        # The boot's log number, the menu's counter's next, on tmpfs for the menu and the later records.
+        self.assertEqual(read_text(os.path.join(logs, "boot_count.txt")), "1\n")
+        self.assertEqual(fx.read("run/paperplane/log_no"), "1\n")
+        self.assertFalse(os.path.exists(self.logs))
 
     def shutdown(self, fx, action):
         return fx.call([os.path.join(fx.lib, "shutdown.sh"), action], env=fx.env(PAPERPLANE_SHUTDOWN_WATCHDOG="60"),
@@ -2261,32 +2299,61 @@ class FailureRecord(unittest.TestCase):
         path = os.path.join(self.logs, f"boot-{number:05d}.txt")
         return read_text(path) if os.path.exists(path) else ""
 
+    # A stand-in logger that stays, as the real one, and says for its first record and each wake whether the screen
+    # already shows the failure and what failed so far; then writes where its record went (logger.sh RECORD_WHERE):
+    # WHERE.
+    LOGGER = ('record() {\n'
+              '    s=no; grep -q "PaperPlane could not start" "$PAPERPLANE_ROOT/dev/tty1" && s=yes\n'
+              '    echo "logger $1 screen=$s failure=$(tr "\\n" " " <"$PAPERPLANE_ROOT/run/paperplane/failure")" '
+              '>>"$PAPERPLANE_TEST_LOG"\n'
+              '    printf "WHERE\\n" >"$PAPERPLANE_ROOT/run/paperplane/record_where"\n'
+              '}\n'
+              'exec 5<>"$PAPERPLANE_ROOT/run/paperplane/log.fifo"\n'
+              'record initial\n'
+              'while read -r why <&5; do record "$why"; done')
+    SCREEN = (f"\033[0m\033[r\033[2J\033[H\n PaperPlane could not start\n Build: {BUILD_ID}\n\n %s\n\n%s "
+              "It is safe to turn the device off.\n")
+
     def test_the_failure_screen_first_then_the_record_in_the_background(self):
-        # A stand-in logger that stays, as the real one, and says for each wake whether the screen already shows
-        # the failure and what failed so far.
-        logger = (f'exec 5<>"$PAPERPLANE_ROOT/run/paperplane/log.fifo"\n'
-                  'while read -r why <&5; do\n'
-                  '    s=no; grep -q "PaperPlane could not start" "$PAPERPLANE_ROOT/dev/tty1" && s=yes\n'
-                  '    echo "logger $why screen=$s failure=$(tr "\\n" " " <"$PAPERPLANE_ROOT/run/paperplane/failure")" '
-                  '>>"$PAPERPLANE_TEST_LOG"\n'
-                  'done')
         for shell in SHELLS:
             fx = self.fixture(shell, run_dir=False)
             fx.stub_script("menu.sh", "exit 7")
             fx.stub_script("inputd.sh", "exit 0")
-            fx.stub_script("logger.sh", logger)
+            fx.stub_script("logger.sh", self.LOGGER.replace("WHERE", "games system-00012"))
             proc = fx.spawn("boot.sh", PAPERPLANE_RESTART_DELAY="0.2", PAPERPLANE_T2="3.48")
             wait_until(lambda: any(c.startswith("logger fatal") for c in fx.commands()), "the fatal record")
             fatal = [c for c in fx.commands() if c.startswith("logger fatal")]
             # frontend=demo with no such frontend in the image: noted at once, the record follows with the next.
             self.assertEqual(fatal, ["logger fatal screen=yes failure=frontend-not-found menu-exit menu-exit menu-exit "
                                      "menu-exit fatal "], shell)
-            screen = fx.read("dev/tty1")
-            self.assertIn(f"\n PaperPlane could not start\n Build: {BUILD_ID}\n\n Menu failed 5 times in a row, "
-                          "last rc=7. Not restarting.\n\n Logs: BOOT partition, /logs/\n "
-                          "It is safe to turn the device off.\n", screen, shell)
-            self.assertNotIn("A10 DIAG FAILURE", screen)
+            # The screen without where the record is, then, once it is written, again with it.
+            text = "Menu failed 5 times in a row, last rc=7. Not restarting."
+            wanted = (self.SCREEN % (text, "") + self.SCREEN % (text, " Logs: GAMES, PaperPlane/logs\n"))
+            wait_until(lambda: fx.read("dev/tty1").endswith(wanted), "the screen again")
+            self.assertNotIn("A10 DIAG FAILURE", fx.read("dev/tty1"))
             self.assertIsNone(proc.poll(), "boot.sh stays idle")
+
+    def test_the_failure_screen_names_boot_or_nothing(self):
+        """Where the record went: BOOT's logs when GAMES could not be written; no line when it went nowhere (the screen
+        is not drawn again). The fatal stop before the first frame: start_services' mkfifo fails (the FIFOs are
+        there already)."""
+        text = "mkfifo failed under "
+        for where, line in (("boot boot-00003", " Logs: BOOT, logs\n"), ("none", None)):
+            fx = self.fixture()
+            fx.stub_script("menu.sh", "sleep 60")
+            fx.stub_script("inputd.sh", "exit 0")
+            fx.stub_script("logger.sh", self.LOGGER.replace("WHERE", where))
+            fx.spawn("boot.sh", PAPERPLANE_RESTART_DELAY="0", PAPERPLANE_T2="3.48")
+            wait_until(lambda: any(c.startswith("logger ") for c in fx.commands()), "the record")
+            first = self.SCREEN % (text + fx.run, "")
+            if line:
+                wait_until(lambda: fx.read("dev/tty1").endswith(first + self.SCREEN % (text + fx.run, line)),
+                           "the screen again")
+            else:
+                # After the record the boot goes idle (idle_forever's sleep): the screen stays as it was.
+                time.sleep(0.3)  # window: a redraw after the record would come in this time
+                self.assertTrue(fx.read("dev/tty1").endswith(first), where)
+                self.assertNotIn("Logs:", fx.read("dev/tty1"))
 
     def test_without_the_text_menu_the_failure_screen_shows_the_reason(self):
         """An image without menu.sh and inputd.sh (every image but the diagnostic image and a test
@@ -2298,9 +2365,11 @@ class FailureRecord(unittest.TestCase):
                 os.remove(os.path.join(fx.lib, name))
             proc = fx.spawn("boot.sh", PAPERPLANE_RESTART_DELAY="0", PAPERPLANE_T2="3.48")
             wait_until(lambda: "record_why=failure (frontend-not-found,no-text-menu)\n" in self.record(), "the record")
+            # No GAMES partition in this fixture: the record is on BOOT, and the screen says so once it is written.
+            wait_until(lambda: "Logs: BOOT" in fx.read("dev/tty1"), "the screen again")
             screen = fx.read("dev/tty1")
             self.assertIn(f"\n PaperPlane could not start\n Build: {BUILD_ID}\n\n Frontend 'demo' not found in this "
-                          "image.\n\n Logs: BOOT partition, /logs/\n It is safe to turn the device off.\n", screen, shell)
+                          "image.\n\n Logs: BOOT, logs\n It is safe to turn the device off.\n", screen, shell)
             self.assertNotIn("Showing this menu", screen)
             self.assertNotIn("Restart", screen)
             self.assertIsNone(proc.poll(), "boot.sh stays idle")
@@ -2325,13 +2394,16 @@ class FailureRecord(unittest.TestCase):
             why = "failure (frontend-not-found,menu-exit,fatal)"
             wait_until(lambda: f"\nrecord_why={why}\n" in self.record(), "the fatal record")
             text = self.record()
+            # No GAMES partition in this fixture: the record is BOOT's.
+            self.assertIn("\nrecord_target=boot (no GAMES partition) log_no=none\n", text)
             self.assertRegex(text, r"\nu_boot_slot=crc32:1f323b66\nu_boot_slot_read=[^\n]*\ntestlog=off\n"
                                    + re.escape(f"record_why={why}\n") + "fat_dirty=")
             self.assertIn("\nfatal=Menu failed 5 times in a row, last rc=7. Not restarting.\n", text)
             # The .csv follows the .txt in the same write.
             wait_until(lambda: os.path.exists(os.path.join(self.logs, "boot-00001.csv")), "the csv")
-            vfat = {c.split()[4] for c in fx.commands() if c.startswith("mount -t vfat")}
-            self.assertEqual(vfat, {"rw,noatime"}, shell)
+            # BOOT read-only for the SD tuning cache's comparison, read-write for the record.
+            vfat = [c.split()[4] for c in fx.commands() if c.startswith("mount -t vfat")]
+            self.assertEqual(vfat[:2], ["ro,noatime", "rw,noatime"], shell)
 
     def test_a_fatal_stop_before_the_first_frame_writes_the_record_too(self):
         # start_services' mkfifo fails (the FIFOs are there already): fatal before any menu or frontend.
@@ -2413,12 +2485,14 @@ class FailureRecord(unittest.TestCase):
     def test_every_failure_path_notes_what_failed(self):
         """Each failure text of boot.sh is followed by its failure word (the record follows); shutdown.sh's own."""
         boot = read_text(os.path.join(SYSTEM, "lib", "paperplane", "boot.sh"))
-        for text, word in (("show_failure \"$*\"\n    record_failure fatal", "fatal"),
+        self.assertIn('    show_failure "$1"\n    record_failure "$2"\n', boot)
+        for text, word in (("fatal() {\n", 'failure_stop "$*" fatal'),
                            ("is not valid. Showing this menu.\"\n", "failure_mark frontend-not-valid"),
                            ("not found in this image. Showing this menu.\"\n", "failure_mark frontend-not-found"),
-                           ("show_failure \"${LINE:-No frontend set.}\"\n", "record_failure no-text-menu"),
+                           ("LINE=${LINE% Showing this menu.}\n",
+                            'failure_stop "${LINE:-No frontend set.}" no-text-menu'),
                            ("could not start: ${LINE:-no reason given}\"\n", "record_failure frontend-cannot-start"),
-                           ("See /logs on BOOT.\"\n", "record_failure frontend-failed"),
+                           ("last rc=$frontend_rc.\" logs\n", "record_failure frontend-failed"),
                            ("Restart %s of %s...\\n' \\\n            \"$FRONTEND\"", "record_failure frontend-exit"),
                            ("\"$menu_rc\" \"$menu_fails\" \"$MENU_MAX_FAILS\"\n", "record_failure menu-exit")):
             at = boot.index(text)
@@ -2437,15 +2511,15 @@ class FailureRecord(unittest.TestCase):
 
 
 class DiagnosticLogs(unittest.TestCase):
-    """Diagnostic logs (the menu's setting): while it is on the menu keeps /run/paperplane/diag with its log's number,
-    and the logger writes the full record, as a test boot's, to GAMES's PaperPlane/logs as system-<n>.txt and .csv,
-    masked as on BOOT, the newest DIAG_KEEP boots kept. Without the file nothing of it is read or written; a test boot
-    keeps its record on BOOT whatever the file says."""
+    """Diagnostic logs (the menu's setting): while it is on the menu keeps /run/paperplane/diag, and the logger writes
+    the full record, as a test boot's, to GAMES's PaperPlane/logs as system-<n>.txt and .csv (<n> the boot's log number,
+    run/paperplane/log_no), masked, the newest 20 boots kept. Without the file a plain boot's logger reads and writes
+    nothing of it."""
 
     PLAIN = TestBootGate.PLAIN
-    GAMES_LINE = "/dev/mmcblk0p3 /mnt/games vfat rw 0 0\n"
+    GAMES_LINE = GAMES_LINE
 
-    def fixture(self, cmdline=None, number="42", mounted=True, shell=DASH):
+    def fixture(self, cmdline=None, number="42", mounted=True, shell=DASH, diag=True):
         fx = Fixture(shell)
         self.addCleanup(fx.cleanup)
         fx.prepare_run_dir()
@@ -2454,10 +2528,15 @@ class DiagnosticLogs(unittest.TestCase):
         fx.write("run/paperplane/menu_first_draw", "3.55\n")
         if mounted:
             fx.write("proc/mounts", "/dev/root / ext4 ro 0 0\n" + self.GAMES_LINE)
+        else:
+            fx.write("dev/mmcblk0p3", "")
         os.makedirs(os.path.join(fx.root, "mnt", "games"))
+        if diag:
+            fx.write("run/paperplane/diag", (number or "1") + "\n")
         if number is not None:
-            fx.write("run/paperplane/diag", number + "\n")
+            fx.write("run/paperplane/log_no", number + "\n")
         self.games_logs = os.path.join(fx.root, "mnt", "games", "PaperPlane", "logs")
+        self.private_logs = os.path.join(fx.root, "run", "paperplane-games", "PaperPlane", "logs")
         self.boot_logs = os.path.join(fx.root, "run", "paperplane-boot", "logs")
         return fx
 
@@ -2465,16 +2544,17 @@ class DiagnosticLogs(unittest.TestCase):
         return subprocess.run([os.path.join(fx.lib, "logger.sh"), "once", why], env=fx.env(**env),
                               capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
 
-    def record(self, n=42, ext="txt"):
-        return read_text(os.path.join(self.games_logs, f"system-{n:05d}.{ext}"))
+    def record(self, n=42, ext="txt", logs=None):
+        return read_text(os.path.join(logs or self.games_logs, f"system-{n:05d}.{ext}"))
 
     def test_off_writes_nothing_to_games_and_reads_nothing_for_a_record(self):
         for shell in SHELLS:
-            fx = self.fixture(number=None, shell=shell)
+            fx = self.fixture(number=None, shell=shell, diag=False)
             self.assertEqual(self.once(fx).returncode, 0, shell)
             self.assertFalse(os.path.exists(os.path.join(fx.root, "mnt", "games", "PaperPlane")), shell)
             self.assertFalse(os.path.exists(self.boot_logs), shell)
-            for name in ("record.txt", "record.csv", "diag_rotation", "uboot_slot", "clock_mark"):
+            for name in ("record.txt", "record.csv", "games_rotation", "uboot_slot", "clock_mark", "log_no",
+                         "record_where"):
                 self.assertFalse(os.path.exists(os.path.join(fx.run, name)), (shell, name))
             # BOOT only for the SD tuning cache, read-only, as on any plain boot; GAMES never mounted.
             self.assertEqual([c for c in fx.commands() if c.startswith("mount")],
@@ -2490,6 +2570,7 @@ class DiagnosticLogs(unittest.TestCase):
             text = self.record()
             self.assertIn("\nboot_counter=42\n", text)
             self.assertIn("\ntestlog=off\nrecord_why=diagnostic-logs\n", text)
+            self.assertIn("\nrecord_target=games\n", text)
             # A test boot's parts: the loader's, its stages, the LEDs, the test sections and the power state.
             for part in ("\nu_boot_slot=crc32:", "\nbootstage=absent", "== leds (/sys/class/leds, read only) ==",
                          "== clocks: display, video PLL, SD ==", "== power supplies (uevent) ==",
@@ -2499,14 +2580,15 @@ class DiagnosticLogs(unittest.TestCase):
             # Nothing on BOOT but the device's own step; the files synced in place (GAMES stays mounted).
             self.assertFalse(os.path.exists(self.boot_logs), shell)
             commands = fx.commands()
-            self.assertFalse(any(c.startswith(("mount", "umount")) and "/mnt/games" in c for c in commands), shell)
+            self.assertFalse(any(c.startswith(("mount", "umount")) and "games" in c for c in commands), shell)
             self.assertFalse(any(c.startswith("mount -t vfat -o rw") for c in commands), shell)
             self.assertIn(f"sync {self.games_logs}/system-00042.tmp", commands, shell)
             self.assertIn(f"sync {self.games_logs}/system-00042.ctmp", commands, shell)
             self.assertIn(f"sync {self.games_logs}", commands, shell)
             self.assertEqual(fx.read("run/paperplane/log_status"), "saved system-00042 (settled)\n")
+            self.assertEqual(fx.read("run/paperplane/record_where"), "games system-00042\n")
 
-    def test_the_record_is_masked_as_on_boot(self):
+    def test_the_record_is_masked(self):
         fx = self.fixture(self.PLAIN.replace("\n", " pp_sdtune=5453505078000c00,1d00ffee5aa5c3d2,00000000fa6e5e71\n"))
         dmesg = os.path.join(fx.dir, "dmesg.txt")
         with open(dmesg, "w") as fh:
@@ -2519,47 +2601,36 @@ class DiagnosticLogs(unittest.TestCase):
         self.assertIn("pp_sdtune=set", text)
         self.assertIn("<mac>", text)
 
-    def test_a_test_boot_keeps_its_record_on_boot_whatever_the_file_says(self):
-        fx = self.fixture(self.PLAIN.replace("\n", " pp_testlog=1\n"))
-        self.assertEqual(self.once(fx).returncode, 0)
-        self.assertTrue(os.path.exists(os.path.join(self.boot_logs, "boot-00001.txt")))
-        self.assertIn("\nrecord_why=testlog\n", read_text(os.path.join(self.boot_logs, "boot-00001.txt")))
-        self.assertFalse(os.path.exists(os.path.join(fx.root, "mnt", "games", "PaperPlane")))
+    def test_a_test_boot_s_record_goes_to_games_too_whatever_the_file_says(self):
+        for diag in (True, False):
+            fx = self.fixture(self.PLAIN.replace("\n", " pp_testlog=1\n"), diag=diag)
+            self.assertEqual(self.once(fx).returncode, 0)
+            self.assertIn("\ntestlog=on\nrecord_why=testlog\n", self.record())
+            self.assertFalse(os.path.exists(self.boot_logs), diag)
 
-    def test_a_failure_with_the_setting_on_is_on_boot_and_on_games(self):
+    def test_a_failure_with_the_setting_on_is_one_record_on_games(self):
         fx = self.fixture()
         fx.write("run/paperplane/failure", "frontend-failed\n")
         self.assertEqual(self.once(fx, "frontend-exit").returncode, 0)
-        boot = read_text(os.path.join(self.boot_logs, "boot-00001.txt"))
-        self.assertIn("\nrecord_why=diagnostic-logs, failure (frontend-failed)\n", boot)
         self.assertIn("\nrecord_why=diagnostic-logs, failure (frontend-failed)\n", self.record())
+        self.assertFalse(os.path.exists(self.boot_logs))
 
-    def test_without_games_mounted_it_is_mounted_for_the_write_and_unmounted(self):
-        # The power-off or restart record: shutdown.sh has unmounted GAMES before it.
+    def test_without_games_mounted_it_is_mounted_apart_for_the_write_and_unmounted(self):
+        # The power-off or restart record: shutdown.sh has unmounted GAMES before it. Mounted at run/paperplane-games
+        # with mount_games' options, never at /mnt/games.
         fx = self.fixture(mounted=False)
         self.assertEqual(self.once(fx, "shutdown-poweroff").returncode, 0)
-        self.assertIn("record=shutdown-poweroff\n", self.record())
+        self.assertIn("record=shutdown-poweroff\n", self.record(logs=self.private_logs))
         commands = fx.commands()
-        games = f"{fx.root}/mnt/games"
-        mount = commands.index(f"mount -t vfat -o rw,noatime,utf8,iocharset=ascii {fx.root}/dev/mmcblk0p3 {games}")
-        umount = commands.index(f"umount {games}")
+        private = f"{fx.root}/run/paperplane-games"
+        mount = commands.index(f"mount -t vfat -o rw,noatime,utf8,iocharset=ascii {fx.root}/dev/mmcblk0p3 {private}")
+        umount = commands.index(f"umount {private}")
         self.assertLess(mount, umount)
         self.assertIn("sync", commands[mount:umount])
+        self.assertFalse(any("/mnt/games" in c for c in commands if c.startswith(("mount", "umount"))))
         self.assertEqual(fx.read("run/paperplane/games_record_unmount"), "clean\n")
         self.assertFalse(os.path.isdir(os.path.join(fx.run, "log.lock")))
-
-    def test_games_that_cannot_be_mounted_is_reported_and_nothing_hangs(self):
-        fx = self.fixture(mounted=False)
-        self.assertEqual(self.once(fx, "shutdown-poweroff", FAKE_MOUNT_FAIL="1").returncode, 1)
-        self.assertIn("FAILED: cannot mount GAMES", fx.read("run/paperplane/log_status"))
-        self.assertFalse(os.path.isdir(os.path.join(fx.run, "log.lock")))
-
-    def test_a_bad_number_writes_nothing(self):
-        for number in ("", "abc", "12345678901", "-3"):
-            fx = self.fixture(number=number)
-            self.assertEqual(self.once(fx).returncode, 1, number)
-            self.assertFalse(os.path.exists(self.games_logs), number)
-            self.assertIn("FAILED: no log number", fx.read("run/paperplane/log_status"), number)
+        self.assertEqual(fx.read("run/paperplane/record_where"), "games system-00042\n")
 
     def test_rotation_keeps_the_newest_20_boots_and_nothing_else_is_touched(self):
         fx = self.fixture(number="130")
@@ -2579,13 +2650,14 @@ class DiagnosticLogs(unittest.TestCase):
                                                    for n in os.listdir(self.games_logs)) if m})
         # At most 50 boots' records go in one boot (as on BOOT): 129 old ones and this one, so 50 go now.
         self.assertEqual(kept, list(range(51, 131)))
-        self.assertRegex(fx.read("run/paperplane/diag_rotation"), r"^removed=100 files of 50 boots, kept 80 boots, keep=20 ms=\d+\n$")
+        self.assertRegex(fx.read("run/paperplane/games_rotation"),
+                         r"^removed=100 files of 50 boots, kept 80 boots, keep=20 ms=\d+\n$")
         for name in others:
             self.assertTrue(os.path.exists(os.path.join(self.games_logs, name)), name)
         # The next boots finish it: 20 boots, this one among them.
         for n in (131, 132):
-            fx.write("run/paperplane/diag", f"{n}\n")
-            os.unlink(os.path.join(fx.run, "diag_rotation"))
+            fx.write("run/paperplane/log_no", f"{n}\n")
+            os.unlink(os.path.join(fx.run, "games_rotation"))
             self.assertEqual(self.once(fx).returncode, 0)
         kept = sorted({int(m.group(1)) for m in (re.fullmatch(r"system-(\d+)\.(txt|csv)", n)
                                                    for n in os.listdir(self.games_logs)) if m})
@@ -2632,7 +2704,7 @@ class DiagnosticLogs(unittest.TestCase):
         self.assertEqual(fx.commands().count("daemon started"), 1)
 
     def test_wake_without_the_setting_starts_nothing(self):
-        fx = self.fixture(number=None)
+        fx = self.fixture(number=None, diag=False)
         proc = subprocess.run([os.path.join(fx.lib, "logger.sh"), "wake", "diag"], env=fx.env(),
                               capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
         self.assertEqual(proc.returncode, 0)
@@ -2650,6 +2722,187 @@ class DiagnosticLogs(unittest.TestCase):
         self.assertIn("\nDIAG_FILE=$RUN_DIR/diag\n", read_text(os.path.join(lib, "logger.sh")))
         # The logger starts the daemon for the menu in a session of its own.
         self.assertIn('setsid "$LIB/logger.sh" </dev/null', read_text(os.path.join(lib, "logger.sh")))
+
+
+class LogFolder(unittest.TestCase):
+    """One folder for the records: each goes to GAMES's PaperPlane/logs (in place while mounted, else mounted apart at
+    run/paperplane-games), and to BOOT's logs/ only when GAMES cannot be written, with why; one log number per boot,
+    shared with the menu (run/paperplane/log_no); where each went in run/paperplane/record_where."""
+
+    TEST = TestBootGate.PLAIN.replace("\n", " pp_testlog=1\n")
+
+    def fixture(self, shell=DASH):
+        fx = Fixture(shell)
+        self.addCleanup(fx.cleanup)
+        fx.prepare_run_dir()
+        fx.write("proc/cmdline", self.TEST)
+        fx.write("run/paperplane/menu_first_draw", "3.55\n")
+        self.boot_logs = os.path.join(fx.root, "run", "paperplane-boot", "logs")
+        return fx
+
+    def once(self, fx, why="settled", **env):
+        return subprocess.run([os.path.join(fx.lib, "logger.sh"), "once", why], env=fx.env(**env),
+                              capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+
+    def fallback(self, fx, why, **env):
+        """The record on BOOT, with why GAMES could not take it; nothing on GAMES."""
+        self.assertEqual(self.once(fx, **env).returncode, 0, why)
+        text = read_text(os.path.join(self.boot_logs, "boot-00001.txt"))
+        self.assertIn(f"\nrecord_target=boot ({why}) log_no=none\n", text)
+        self.assertTrue(os.path.exists(os.path.join(self.boot_logs, "boot-00001.csv")))
+        self.assertEqual(fx.read("run/paperplane/record_where"), "boot boot-00001\n")
+        self.assertEqual(fx.read("run/paperplane/log_status"), f"saved boot-00001 (settled) on BOOT: {why}\n")
+        for games in ("mnt/games/PaperPlane", "run/paperplane-games/PaperPlane"):
+            self.assertFalse(fx.exists(games), (why, games))
+        return text
+
+    def test_no_games_partition(self):
+        fx = self.fixture()
+        self.fallback(fx, "no GAMES partition")
+        self.assertFalse(any("mmcblk0p3" in c for c in fx.commands()))
+
+    def test_a_games_mount_that_fails(self):
+        fx = self.fixture()
+        games_partition(fx)
+        self.fallback(fx, "cannot mount GAMES", FAKE_MOUNT_GAMES_FAIL="1")
+        self.assertFalse(any(c.startswith("umount") and "paperplane-games" in c for c in fx.commands()))
+
+    def test_games_mounted_read_only(self):
+        # errors=remount-ro after a FAT error, or a power-off's remount: the record is not attempted there.
+        fx = self.fixture()
+        games_mounted(fx, "ro")
+        os.makedirs(os.path.join(fx.root, "mnt", "games", "PaperPlane"))
+        self.assertEqual(self.once(fx).returncode, 0)
+        self.assertIn("\nrecord_target=boot (GAMES is read-only) log_no=none\n",
+                      read_text(os.path.join(self.boot_logs, "boot-00001.txt")))
+        self.assertEqual(os.listdir(os.path.join(fx.root, "mnt", "games", "PaperPlane")), [])
+        self.assertFalse(any("games" in c for c in fx.commands() if c.startswith(("mount", "umount"))))
+
+    def test_a_games_setup_not_finished_is_left_alone(self):
+        # gamessetup.sh's marker: a p3 of odd size is its unfinished setup, never mounted here.
+        fx = self.fixture()
+        games_partition(fx)
+        os.makedirs(os.path.join(fx.root, "sys", "class", "block", "mmcblk0p3"))
+        fx.write("sys/class/block/mmcblk0p3/size", "1000001\n")
+        self.fallback(fx, "GAMES setup not finished")
+        self.assertFalse(any("mmcblk0p3" in c for c in fx.commands()))
+
+    def test_a_write_that_fails_leaves_no_temporary_file_and_goes_to_boot(self):
+        # A full or failing card: cp writes part of the file and fails (ENOSPC, EIO).
+        for name, ext in (("system-00001.txt", "tmp"), ("system-00001.csv", "ctmp")):
+            fx = self.fixture()
+            logs = games_mounted(fx)
+            fx.write_exec(os.path.join(fx.stubs, "cp"),
+                          f'#!{DASH}\ncase $2 in */PaperPlane/logs/*.{ext}) printf partial >"$2"; exit 1 ;; esac\n'
+                          'exec /bin/cp "$@"\n')
+            self.assertEqual(self.once(fx).returncode, 0, name)
+            self.assertFalse([n for n in os.listdir(logs) if n.endswith(("tmp", "ctmp"))], name)
+            self.assertIn(f"\nrecord_target=boot (cannot write {name}) log_no=1\n",
+                          read_text(os.path.join(self.boot_logs, "boot-00001.txt")))
+            self.assertEqual(fx.read("run/paperplane/record_where"), "boot boot-00001\n", name)
+
+    def test_games_mounted_in_place_and_boot_only_for_its_own_work(self):
+        for shell in SHELLS:
+            fx = self.fixture(shell)
+            logs = games_mounted(fx)
+            fx.write("run/paperplane/sdtune.done", "")
+            self.assertEqual(self.once(fx).returncode, 0, shell)
+            self.assertEqual(sorted(os.listdir(logs)), ["boot_count.txt", "system-00001.csv", "system-00001.txt"])
+            self.assertFalse(any(c.startswith(("mount", "umount")) for c in fx.commands()), shell)
+            self.assertEqual(fx.read("run/paperplane/record_where"), "games system-00001\n")
+            self.assertFalse(os.path.exists(self.boot_logs), shell)
+
+    def test_one_log_number_for_the_boot_shared_with_the_menu(self):
+        # Taken: the menu's (or an earlier record's) number, the counter left alone.
+        fx = self.fixture()
+        logs = games_mounted(fx)
+        os.makedirs(logs)
+        fx.write("run/paperplane/log_no", "7\n")
+        with open(os.path.join(logs, "boot_count.txt"), "w") as fh:
+            fh.write("7\n")
+        self.assertEqual(self.once(fx).returncode, 0)
+        self.assertTrue(os.path.exists(os.path.join(logs, "system-00007.txt")))
+        self.assertEqual(read_text(os.path.join(logs, "boot_count.txt")), "7\n")
+        # Not taken: the counter's next, as the menu takes it (src/core/log.c next_boot_no), then kept for the boot.
+        for counter, number in (("41\n", 42), ("007\n", 8), ("x9\n", 1), ("", 1), ("99999\n", 1), (None, 1)):
+            fx = self.fixture()
+            logs = games_mounted(fx)
+            os.makedirs(logs)
+            if counter is not None:
+                with open(os.path.join(logs, "boot_count.txt"), "w") as fh:
+                    fh.write(counter)
+            self.assertEqual(self.once(fx).returncode, 0, counter)
+            self.assertEqual(fx.read("run/paperplane/log_no"), f"{number}\n", counter)
+            self.assertEqual(read_text(os.path.join(logs, "boot_count.txt")), f"{number}\n", counter)
+            self.assertEqual(self.once(fx, "wifi").returncode, 0, counter)
+            self.assertEqual(read_text(os.path.join(logs, "boot_count.txt")), f"{number}\n", "once a boot")
+            self.assertEqual(sorted(n for n in os.listdir(logs) if n.startswith("system-")),
+                             [f"system-{number:05d}.csv", f"system-{number:05d}.txt"], counter)
+            self.assertFalse(os.path.exists(os.path.join(fx.run, "log_no.lock")), counter)
+
+    def test_the_number_s_lock(self):
+        # Held by the menu while it takes the number: once it is written the record takes it.
+        fx = self.fixture()
+        logs = games_mounted(fx)
+        os.mkdir(os.path.join(fx.run, "log_no.lock"))
+        fx.write("run/paperplane/log_no", "5\n")
+        self.assertEqual(self.once(fx).returncode, 0)
+        self.assertTrue(os.path.exists(os.path.join(logs, "system-00005.txt")))
+        # Left by a process that died, with no number: passed after its looks, and left as it was found.
+        fx = self.fixture()
+        logs = games_mounted(fx)
+        os.mkdir(os.path.join(fx.run, "log_no.lock"))
+        self.assertEqual(self.once(fx, PAPERPLANE_LOCK_TRIES="2").returncode, 0)
+        self.assertTrue(os.path.exists(os.path.join(logs, "system-00001.txt")))
+        self.assertEqual(fx.read("run/paperplane/log_no"), "1\n")
+        self.assertTrue(os.path.isdir(os.path.join(fx.run, "log_no.lock")))
+
+    def test_a_test_boot_keeps_100_boots_on_games(self):
+        fx = self.fixture()
+        logs = games_mounted(fx)
+        os.makedirs(logs)
+        for n in range(1, 131):
+            with open(os.path.join(logs, f"system-{n:05d}.txt"), "w") as fh:
+                fh.write("old\n")
+        fx.write("run/paperplane/log_no", "131\n")
+        fx.write("run/paperplane/t_settled", "10.88\n")
+        self.assertEqual(self.once(fx).returncode, 0)
+        self.assertRegex(fx.read("run/paperplane/games_rotation"),
+                         r"^removed=31 files of 31 boots, kept 100 boots, keep=100 ms=\d+\n$")
+
+    def test_the_power_off_record_after_games_is_unmounted(self):
+        # shutdown.sh unmounts GAMES, then the logger mounts it apart for the record; its name in the last kernel line.
+        fx = self.fixture()
+        games_partition(fx)
+        result = fx.call([os.path.join(fx.lib, "shutdown.sh"), "poweroff"],
+                         env=fx.env(PAPERPLANE_SHUTDOWN_WATCHDOG="60"), stdin=subprocess.DEVNULL, text=False)
+        self.assertEqual(result.returncode, 0)
+        logs = os.path.join(fx.root, "run", "paperplane-games", "PaperPlane", "logs")
+        self.assertIn("\nrecord=shutdown-poweroff\n", read_text(os.path.join(logs, "system-00001.txt")))
+        self.assertIn(" record=system-00001", fx.read("dev/kmsg"))
+        commands = fx.commands()
+        self.assertLess(commands.index(f"umount {fx.root}/run/paperplane-games"), commands.index("busybox poweroff -f"))
+
+    def test_init_s_stop_screen_says_where_the_record_is(self):
+        """init after boot.sh ended: the stop screen, the record in the background, then up to 5 s for it, then the
+        screen again with where it is. init's own lines, with the fixture's paths and a stand-in logger."""
+        init = read_text(os.path.join(SYSTEM, "init"))
+        stop = init[init.index("PAPERPLANE_RECORD=1\n"):]
+        for where, line in (("games system-00004", " Logs: GAMES, PaperPlane/logs\n"),
+                            ("boot boot-00002", " Logs: BOOT, logs\n")):
+            fx = self.fixture()
+            fx.stub_script("logger.sh", f'echo "logger $*" >>"$PAPERPLANE_TEST_LOG"\nprintf "{where}\\n" '
+                                        f'>"{fx.run}/record_where"')
+            code = (stop.replace("/run/paperplane", fx.run).replace("/dev/tty1", fx.tty)
+                    .replace("/lib/paperplane/logger.sh", os.path.join(fx.lib, "logger.sh"))
+                    .replace("/bin/busybox ", ""))
+            proc = subprocess.Popen([DASH, "-c", "PAPERPLANE_RC=3\n" + code], env=fx.env(), stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            fx.procs.append(proc)
+            screen = "\033[0m\033[r\033[2J\033[H\n PaperPlane stopped (rc=3).\n%s It is safe to turn the device off.\n"
+            wait_until(lambda: fx.read("dev/tty1") == screen % "" + screen % line, "the screen again")
+            self.assertEqual(fx.read("run/paperplane/failure"), "boot-script-ended\n")
+            self.assertIn("logger once boot-script-ended", fx.commands())
 
 
 class Shutdown(unittest.TestCase):
@@ -3699,8 +3952,10 @@ class RebootTest(unittest.TestCase):
         self.assertTrue(reads, "the test-mode register reads ran")
         in_sd_host = [a for a in reads if 0xff370000 <= int(a, 16) < 0xff374000 or 0xff380000 <= int(a, 16) < 0xff384000]
         self.assertEqual(in_sd_host, [], "never an SD host register: its clock is off while it is idle")
-        with open(os.path.join(fx.root, "run", "paperplane-boot", "logs", "boot-00001.txt")) as fh:
-            record = fh.read()
+        # The record where the logger put it (run/paperplane/record_where): GAMES, mounted in this fixture.
+        where, name = fx.read("run/paperplane/record_where").split()
+        self.assertEqual(where, "games")
+        record = read_text(os.path.join(fx.root, "mnt", "games", "PaperPlane", "logs", name + ".txt"))
         self.assertIn("-- registers (reboot test)\n", record)
         # The real shutdown.sh's and powercut.sh's lines reach Linux 7.2's pstore (new_boot's model) with the token.
         self.new_boot(fx, warm=True)
@@ -3979,11 +4234,11 @@ class RebootTest(unittest.TestCase):
 
     def test_pmic_source_and_records_are_noted(self):
         fx = self.fixture("cycles=2\nsettle_s=0\n")
-        fx.write("run/paperplane/boot_no", "11\n")
+        fx.write("run/paperplane/record_where", "games system-00011\n")
         self.boot(fx)
-        self.assertEqual(self.state(fx)["record"], "boot-00011")
+        self.assertEqual(self.state(fx)["record"], "system-00011")
         self.new_boot(fx, warm=True)
-        fx.write("run/paperplane/boot_no", "12\n")
+        fx.write("run/paperplane/record_where", "boot boot-00012\n")
         dmesg = os.path.join(fx.dir, "dmesg.txt")
         with open(dmesg, "w") as fh:
             fh.write("[    0.206959] rk808 0-0020: source: on=0x80, off=0x04\n")
@@ -4621,6 +4876,9 @@ fi""")
         self.addCleanup(os.close, self.logfifo)
         if self.BACK is not None:
             fx.write("run/paperplane/frontend_back", self.BACK + "\n")
+        if getattr(self, "STATUS", None):
+            fx.write("run/paperplane/frontend_status", self.STATUS + "\n")
+            fx.write("run/paperplane/frontend_status_logs", "logs\n")
         if not self.FACTS:
             os.remove(os.path.join(fx.root, "etc", "paperplane-device"))
         elif getattr(self, "edit_facts", None):
@@ -4813,6 +5071,21 @@ class Menu(MenuCase):
         self.power(100)
         self.see("> Wi-Fi")
 
+    def test_a_failed_power_off_says_where_the_record_is(self):
+        """The record shutdown.sh wrote for the failure (logger.sh RECORD_WHERE) ends the message: GAMES, or BOOT when
+        GAMES could not be written; nothing when none was written."""
+        for _ in range(3):
+            self.power(100)
+        self.see("> Power off")
+        for where, end in (("games system-00003", " See PaperPlane/logs on GAMES."),
+                           ("boot boot-00002", " See logs on BOOT."), ("none", "")):
+            self.fx.stub_script("shutdown.sh", f'printf "{where}\\n" >"$PAPERPLANE_ROOT/run/paperplane/record_where"\n'
+                                               'echo "shutdown.sh $1" >>"$PAPERPLANE_TEST_LOG"; exit 9')
+            self.power(1500)
+            self.see("POWER OFF the device?")
+            self.power(1200)
+            self.see(f"poweroff failed (rc=9).{end}\x1b")
+
     def test_reboot_confirmed_with_a_button(self):
         self.key(545, 1)
         self.key(545, 1)
@@ -4914,6 +5187,23 @@ class Menu(MenuCase):
         self.see("uptime")
         before = self.fx.read("dev/tty1")
         wait_until(lambda: len(self.fx.read("dev/tty1")) > len(before), "tick redraw", 4)
+
+
+class MenuFailureStatus(MenuCase):
+    """A failure's status line (boot.sh frontend_status with logs) ends with where the boot record is (logger.sh
+    RECORD_WHERE), from the first refresh after it is written; nothing before."""
+
+    STATUS = "Frontend 'demo' failed 3 times, last rc=3."
+
+    def test_the_status_line_says_where_the_record_is(self):
+        self.see(self.STATUS + "\x1b")
+        self.fx.write("run/paperplane/record_where", "games system-00008\n")
+        self.see(self.STATUS + " See PaperPlane/logs on GAMES.\x1b")
+        self.fx.write("run/paperplane/record_where", "boot boot-00002\n")
+        self.see(self.STATUS + " See logs on BOOT.\x1b")
+        # A status without the word (boot.sh frontend_status TEXT): as it is.
+        self.fx.write("run/paperplane/frontend_status_logs", "\n")
+        self.see(self.STATUS + "\x1b")
 
 
 class MenuNoTick(MenuCase):
@@ -5056,18 +5346,20 @@ class StaticScriptRules(unittest.TestCase):
         self.assertEqual(lines[10], "read -r T2 _ </proc/uptime")
 
     def test_init_screen_when_the_boot_script_ends(self):
-        """The stop screen's wording: the screen-clearing codes and one-space margin."""
+        """The stop screen's wording: the screen-clearing codes and one-space margin; the line naming where the record
+        is (LogFolder.test_init_s_stop_screen_says_where_the_record_is) before the last."""
         init = read_text(os.path.join(SYSTEM, "init"))
-        self.assertIn("printf '\\033[0m\\033[r\\033[2J\\033[H\\n PaperPlane stopped (rc=%s).\\n It is safe to turn "
-                      "the device off.\\n' \\\n        \"$PAPERPLANE_RC\" >>/dev/tty1 2>/dev/null\n", init)
+        self.assertIn("printf '\\033[0m\\033[r\\033[2J\\033[H\\n PaperPlane stopped (rc=%s).\\n%s It is safe to turn "
+                      "the device off.\\n' \\\n        \"$PAPERPLANE_RC\" \"$PAPERPLANE_LOGS\" >>/dev/tty1 2>/dev/null\n",
+                      init)
 
     def test_no_script_remounts_or_writes_root(self):
         # The only remount is to read-only, of a card partition other than the root: the FAT
-        # dirty-bit guard in shutdown.sh and the logger's BOOT and GAMES fallbacks (Shutdown and Captures
+        # dirty-bit guard in shutdown.sh and the logger's own BOOT and GAMES mounts (Shutdown and Captures
         # tests show the root is never named).
         allowed = {"shutdown.sh": ['bounded 40 mount -o remount,ro "$1"',
                                    'bounded "$left" mount -o remount,ro "$PAPERPLANE_ROOT$path"'],
-                   "logger.sh": ['mount -o remount,ro "$GAMES_MNT"', 'mount -o remount,ro "$BOOT_MNT"'],
+                   "logger.sh": ['mount -o remount,ro "$GAMES_PRIVATE"', 'mount -o remount,ro "$BOOT_MNT"'],
                    "soaktest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }'],
                    "slottest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }'],
                    "sleeptest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }']}
@@ -5149,7 +5441,10 @@ class StaticScriptRules(unittest.TestCase):
             r"^\"?(\$RUN_DIR|\$\{?TTY|\$PAPERPLANE_REQUEST|\$REQUEST_FILE|\$FRONTEND_|\$EXEC_PATH|\$CPUFREQ"
             r"|\$devfreq|\$bl/|\$BOOT_MNT|\$RECORD_|\$BOOT_NO_FILE|\$LOGS_PATH|\$PROC/sys/kernel/printk|\$PAPERPLANE_ROOT/run|\$LOG_FIFO"
             r"|\$\{?BOOT_NO_FILE|&|/dev/|\$INPUT_FIFO|\$TTY|\$SDTUNE_STATUS|\$SDTUNE_DONE|\$PANEL_SWAP_STATUS|\$UBOOT_SLOT"
-            r"|\$KMSG\"|\$UNBIND\"|\$FAILURE_FILE\"|/run/paperplane/failure$)")
+            r"|\$KMSG\"|\$UNBIND\"|\$FAILURE_FILE\"|/run/paperplane/failure$|\$LOG_NO_FILE)")
+        # The boot's log number, on tmpfs (logger.sh).
+        self.assertRegex(read_text(os.path.join(SYSTEM, "lib", "paperplane", "logger.sh")),
+                         r"(?m)^LOG_NO_FILE=\$RUN_DIR/log_no$")
         # What failed, on tmpfs (common.sh; init spells the path out, as it sources nothing).
         with open(os.path.join(SYSTEM, "lib", "paperplane", "common.sh")) as fh:
             common = fh.read()
@@ -5333,7 +5628,20 @@ class StaticScriptRules(unittest.TestCase):
                     if os.path.basename(path) == "boot-record.sh" and m:
                         self.assertRegex(read_text(path), rf"(?m)^{m.group(1)}=\$RUN_DIR/[a-z_.]+$", m.group(1))
                         continue
+                    # logger.sh's log number: the menu's counter in the records' folder on GAMES (log_number DIR,
+                    # given only write_files' PaperPlane/logs: test_the_log_number_s_counter_is_only_games_logs).
+                    if os.path.basename(path) == "logger.sh" and target == '"$1/boot_count.txt"':
+                        continue
                     self.assertRegex(target, allowed, f"{path}: {line}")
+
+    def test_the_log_number_s_counter_is_only_games_logs(self):
+        lib = os.path.join(SYSTEM, "lib", "paperplane")
+        code = "\n".join(l for n in ("logger.sh", "boot-record.sh")
+                         for l in read_text(os.path.join(lib, n)).splitlines() if not l.lstrip().startswith("#"))
+        calls = sorted(set(re.findall(r"\blog_number [^\n]*", code)))
+        self.assertEqual(calls, ['log_number "$REC_DIR"'])
+        self.assertIn('REC_DIR=$GAMES_DIR/PaperPlane/logs REC_PREFIX=system',
+                      read_text(os.path.join(lib, "boot-record.sh")))
 
 
 class RealBusyBox(unittest.TestCase):

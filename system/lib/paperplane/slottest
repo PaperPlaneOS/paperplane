@@ -8,8 +8,8 @@
 #
 # On BOOT (logs/, read back on the host): slottest-state.txt (the next step's number) and slottest-log.txt,
 # one line per boot: the step, the slot started, the pp_bc word, what the boot control step wrote, the record now,
-# and pass or FAIL with the reason. Each boot's own record (logs/boot-N.txt) is written by the logger as on any test
-# boot. A step that fails is logged and the plan goes on.
+# and pass or FAIL with the reason. Each boot's own record (GAMES/PaperPlane/logs/system-N.txt) is written by the
+# logger as on any test boot. A step that fails is logged and the plan goes on.
 #
 # SYSTEM-B is prepared by copying SYSTEM-A's file system (its size from its superblock) to partition 4, then
 # changed for the step: its kernel files zeroed (U-Boot cannot start it: the same start falls back), or its kernel
@@ -145,7 +145,8 @@ wait_bootctl() {
     fi
 }
 
-# This boot's record, written now (the logger's write for "slottest"). Sets RECORD (boot-NNNNN or none).
+# This boot's record, written now (the logger's write for "slottest"). Sets RECORD (system-NNNNN, boot-NNNNN when it
+# fell back to BOOT, or none).
 save_record() {
     local n
     RECORD=none

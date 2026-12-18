@@ -146,7 +146,7 @@ card_partition() {
 }
 
 # pp_testlog=1 on the kernel command line makes a test boot: only then,
-# or after a failure (record_on below), does logger.sh write the boot record to BOOT and shutdown.sh
+# or after a failure (record_on below), does logger.sh write the boot record and shutdown.sh
 # read the power-off or restart state for it. Read once per process, never on the way to a healthy
 # boot's first frame. No fork.
 TESTLOG_STATE=

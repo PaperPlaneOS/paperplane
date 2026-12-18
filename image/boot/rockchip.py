@@ -1312,7 +1312,8 @@ def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra
             "test_words_on_boot": test_words_on_boot,
             "test_words_in_system": test_words_in_system,
             "what": "A test boot (the last pp_testlog= word is exactly pp_testlog=1) writes the boot record "
-                    "to BOOT/logs; a plain boot writes no record, csv or counter there "
+                    "to GAMES's PaperPlane/logs (BOOT/logs only when GAMES cannot be written); a plain boot "
+                    "writes no record, csv or counter "
                     "(system/lib/paperplane/logger.sh, shutdown.sh). Built, not booted.",
         },
         "boot_readme_sha256": sha256_bytes(BOOT_README.encode()),

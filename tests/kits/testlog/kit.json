@@ -1,7 +1,7 @@
 {
  "format": 1,
  "name": "testlog",
- "comment": "The RK3326 test image: the plain image with pp_testlog=1 in its extlinux files, so each boot writes its record to BOOT/logs (system/lib/paperplane/boot-record.sh), and with the text menu and the reboot test on the root (a plain image has neither). tools/make_image.sh --test tests/kits/testlog builds it.",
+ "comment": "The RK3326 test image: the plain image with pp_testlog=1, the text menu and the reboot test.",
  "devices": ["a10mini-v4", "r36s"],
  "text_menu": true,
  "reboot_test": true,

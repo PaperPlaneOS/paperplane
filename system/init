@@ -39,15 +39,32 @@ PAPERPLANE_RC=$?
 # it died or could not start. Show that, keep reaping, and never exit. After
 # the first screen, once, the boot record in the background (a failure writes
 # it on any boot: lib/paperplane/common.sh FAILURE_FILE, whose path is spelled
-# out here, as this file sources nothing).
+# out here, as this file sources nothing), up to 5 s for it (logger.sh
+# RECORD_WHERE, looks 0.1 s apart), then the screen again with where it is.
 PAPERPLANE_RECORD=1
+PAPERPLANE_LOGS=
 while :; do
-    printf '\033[0m\033[r\033[2J\033[H\n PaperPlane stopped (rc=%s).\n It is safe to turn the device off.\n' \
-        "$PAPERPLANE_RC" >>/dev/tty1 2>/dev/null
+    printf '\033[0m\033[r\033[2J\033[H\n PaperPlane stopped (rc=%s).\n%s It is safe to turn the device off.\n' \
+        "$PAPERPLANE_RC" "$PAPERPLANE_LOGS" >>/dev/tty1 2>/dev/null
     if [ -n "$PAPERPLANE_RECORD" ]; then
         PAPERPLANE_RECORD=
+        /bin/busybox rm -f /run/paperplane/record_where
         printf 'boot-script-ended\n' >>/run/paperplane/failure 2>/dev/null
         /lib/paperplane/logger.sh once boot-script-ended </dev/null >/dev/null 2>&1 &
+        PAPERPLANE_T=
+        while [ ! -e /run/paperplane/record_where ] && [ "${#PAPERPLANE_T}" -lt 50 ]; do
+            /bin/busybox sleep 0.1
+            PAPERPLANE_T=.$PAPERPLANE_T
+        done
+        PAPERPLANE_WHERE=
+        read -r PAPERPLANE_WHERE _ </run/paperplane/record_where
+        case $PAPERPLANE_WHERE in
+            games) PAPERPLANE_LOGS=' Logs: GAMES, PaperPlane/logs
+' ;;
+            boot) PAPERPLANE_LOGS=' Logs: BOOT, logs
+' ;;
+        esac
+        [ -n "$PAPERPLANE_LOGS" ] && continue
     fi
     /bin/busybox sleep 3600 || read -r -t 10 _ </dev/tty1
 done

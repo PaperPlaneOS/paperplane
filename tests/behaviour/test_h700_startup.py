@@ -736,7 +736,8 @@ class SoakEntries(unittest.TestCase):
 # run alone against a fake root and BOOT: what the logger does at each record with BOOT mounted.
 SEQUENCE_RECORD = ('. "$PAPERPLANE_LIB/common.sh"; device_facts; SEQUENCE_STATUS=$RUN_DIR/sequence; '
                    'SEQUENCE_DONE=$RUN_DIR/sequence.done; LIB=$PAPERPLANE_LIB; BOOT_MNT=$BOOT_MNT_TEST; '
-                   'eval "$(sed -n \'/^sequence_record() {/,/^}/p\' "$PAPERPLANE_LIB/boot-record.sh")"; '
+                   'eval "$(sed -n \'/^entry_record() {/,/^}/p;/^sequence_record() {/,/^}/p\' '
+                   '"$PAPERPLANE_LIB/boot-record.sh")"; '
                    'RECORD_WHY=$1; sequence_record; cat "$SEQUENCE_STATUS"')
 
 
@@ -1341,6 +1342,10 @@ class TestBootOnly(unittest.TestCase):
             files["run/paperplane-boot/extlinux/sequence.txt"] = f"{first} 2\n{'test' if first == 'plain' else 'plain'} 1\n"
             files["run/paperplane-boot/extlinux/sequence.state"] = (f"{first} 1 0 pending\n"
                                                                  f"{'test' if first == 'plain' else 'plain'} 0 0 pending\n")
+        if case == "testboot":
+            # GAMES mounted by the menu: the records go there.
+            os.makedirs(os.path.join(root, "mnt", "games"))
+            files["proc/mounts"] = "/dev/mmcblk0p3 /mnt/games vfat rw 0 0\n"
         for rel, text in files.items():
             with open(os.path.join(root, rel), "w") as fh:
                 fh.write(text)
@@ -1404,10 +1409,15 @@ class TestBootOnly(unittest.TestCase):
                 self.assertFalse(os.path.exists(os.path.join(run, name)), name)
             self.assertNotIn("logs", {k.split("/")[0] for k in after})
             return
-        self.assertEqual(len(vfat), 3, "the settled record, the loop's initial record and the power-off record")
-        self.assertEqual(after["logs/boot_count.txt"], "1\n")
-        record = after["logs/boot-00001.txt"]
-        self.assertIn("logs/boot-00001.csv", after)
+        # BOOT read-only once for where the card's sequence is (the records' sequence line), read-write at the
+        # power-off for its step; the records (settled, the loop's initial one, the power-off's) on GAMES.
+        self.assertEqual(vfat, [f"mount -t vfat -o ro,noatime {boot_dev} {boot}",
+                                f"mount -t vfat -o rw,noatime {boot_dev} {boot}"])
+        self.assertNotIn("logs", {k.split("/")[0] for k in after})
+        games = self.snapshot(os.path.join(root, "mnt", "games", "PaperPlane", "logs"))
+        self.assertEqual(games["boot_count.txt"], "1\n")
+        record = games["system-00001.txt"]
+        self.assertIn("system-00001.csv", games)
         for line in ("record=shutdown-poweroff\n", "testlog=on\n", "pp_entry=test\n",
                      "sequence=position=1/2 entry=test boots=2/2 counted=yes next=plain switched=yes\n",
                      "\n== state before the power-off or reboot ==\n", "\n== leds (/sys/class/leds, read only) ==\n"):
@@ -1416,7 +1426,7 @@ class TestBootOnly(unittest.TestCase):
         self.assertNotIn("bootstage=not read", record)
         self.assertEqual(after["extlinux/sequence.state"], "test 2 0 done\nplain 0 0 pending\n")
         self.assertTrue(os.path.exists(os.path.join(run, "prereboot.start")))
-        self.assertRegex(kmsg, r"pp_shutdown: poweroff -f now .* record=boot-00001")
+        self.assertRegex(kmsg, r"pp_shutdown: poweroff -f now .* record=system-00001")
 
     def test_under_dash_and_bash(self):
         for shell in ("/bin/dash", "/bin/bash"):

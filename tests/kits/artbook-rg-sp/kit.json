@@ -59,7 +59,7 @@
   "Boots 1 to 4 write test records; boot 5 and later are the",
   "plain image: open the list once more and scroll.",
   "",
-  "Bring back BOOT/logs and GAMES/PaperPlane/logs, your notes",
-  "and a photo or two of the list."
+  "Bring back GAMES/PaperPlane/logs (and BOOT/logs if it is",
+  "there), your notes and a photo or two of the list."
  ]
 }

@@ -1,14 +1,13 @@
 #!/bin/sh
-# Failure evidence on the card, on a test boot (pp_testlog=1), after a failure or with Diagnostic logs
-# on (common.sh record_on) only. Without a record a boot still does its device's own work here: the SD tuning
-# cache (PP_CAP_SDTUNE, save_sdtune), with BOOT read-only unless the cache changed, the panel swap
-# file after a boot that swapped the panel (common.sh panel_swap_due, save_panel_swap), and a test
-# card's sequence step at a power-off or restart (PP_CAP_SEQUENCE); see boot_write. Started after
-# the first frame. Each record is built on tmpfs and then copied in one short mount, write, sync,
-# unmount cycle on BOOT, so p1 is never mounted while idle and a sudden power-off cannot catch it
-# mid-idle; with Diagnostic logs on it goes to GAMES instead (games_record). The root filesystem is never
-# remounted or written. The record's own code is boot-record.sh, sourced only when a record is written or a
-# sequence steps (record_parts).
+# The boot record, on a test boot (pp_testlog=1), after a failure or with Diagnostic logs on (common.sh record_on)
+# only, to GAMES's PaperPlane/logs, or to BOOT's logs/ when GAMES cannot be written (write_record). Without a record a
+# boot still does its device's own work on BOOT here: the SD tuning cache (PP_CAP_SDTUNE, save_sdtune), with BOOT
+# read-only unless the cache changed, the panel swap file after a boot that swapped the panel (common.sh
+# panel_swap_due, save_panel_swap), and a test image's sequence step at a power-off or restart (PP_CAP_SEQUENCE); see
+# boot_write. Started after the first frame. Each record is built on tmpfs and then copied: on GAMES in place while it
+# is mounted, else in one short mount, write, sync, unmount cycle, as on BOOT, so a partition this mounts is never
+# left mounted while idle. The root filesystem is never remounted or written. The record's own code is
+# boot-record.sh, sourced only when a record is written or a sequence steps (record_parts).
 #
 # Usage: logger.sh            write the record, then rewrite it on each wake-up
 #        logger.sh once WHY   write the record once and exit
@@ -20,10 +19,9 @@ LIB=${PAPERPLANE_LIB:-/lib/paperplane}
 # The device's facts: the SD tuning cache, the sequence, the loader and the record's device parts.
 device_facts
 
-# Diagnostic logs (the menu's setting, off by default): while it is on, the menu keeps this file on tmpfs, one line,
-# its own log's number for this boot; never on a test boot. The record then has every part, as on a test boot
-# (boot-record.sh full_record), and goes to GAMES (games_record). common.sh record_on asks for it by its path, only
-# after the first frame: one stat of tmpfs.
+# Diagnostic logs (the menu's setting): while it is on, the menu keeps this file on tmpfs; never on a test boot. Its
+# presence is what counts: the record is then due and has every part, as on a test boot (boot-record.sh full_record).
+# common.sh record_on asks for it by its path, only after the first frame: one stat of tmpfs.
 DIAG_FILE=$RUN_DIR/diag
 LOCK_TRIES=${PAPERPLANE_LOCK_TRIES:-50}
 # SD tuning cache (kernel patch 1010). The loader hands BOOT's file to the next boot.
@@ -149,94 +147,169 @@ record_parts() {
     . "$LIB/boot-record.sh"
 }
 
-# One record, wherever it goes: BOOT's part (boot_write), then GAMES's with Diagnostic logs on (DIAG_FILE).
-# BOOT has the record on a test boot or after a failure, as without the setting (the failure screen names BOOT's
-# logs); GAMES has it whenever the setting is on, so the folder a user sends holds a failure's too. A test boot's
-# record stays on BOOT only (the menu writes no DIAG_FILE on one, and it would not count here).
+# Where a record goes. Every record (a test boot's, a failure's, one with Diagnostic logs on) goes to GAMES's
+# PaperPlane/logs as system-<n>.txt and .csv, <n> this boot's log number (log_number), beside the menu's boot-<n>.txt:
+# in place while GAMES is mounted read-write at /mnt/games; otherwise (no frontend mounted it, or shutdown.sh has
+# unmounted it) mounted at GAMES_PRIVATE for the write, synced and unmounted, never at /mnt/games. A second mount of
+# the partition shares the kernel's superblock with the first (fs/super.c get_tree_bdev), so the menu may mount
+# /mnt/games meanwhile; the options are mount_games' (common.sh), as the first mount's are the superblock's. BOOT's
+# logs/boot-<m> only when GAMES cannot be written (RECORD_FALLBACK says why): no p3, its first-boot setup not finished,
+# mounted read-only, a failed mount, a failed write. RECORD_WHERE, after each record, says where it went: "games
+# system-<n>", "boot boot-<m>" or "none", for the failure screens (boot.sh, init, menu.sh) and the reboot test.
+GAMES_PRIVATE=$PAPERPLANE_ROOT/run/paperplane-games
+GAMES_MOUNT_OPTS=rw,noatime,utf8,iocharset=ascii
+RECORD_WHERE=$RUN_DIR/record_where
+# This boot's log number, shared with the menu (its src/core/log.c takes it the same way, under the same lock).
+LOG_NO_FILE=$RUN_DIR/log_no
+LOG_NO_LOCK=$RUN_DIR/log_no.lock
+
+# One record: the device's own work on BOOT first (boot_write: the SD tuning cache, the panel swap file, a test image's
+# sequence, whose line the record carries), then, when a record is due (common.sh record_on), GAMES's (games_record),
+# and BOOT's record only if GAMES's could not be written. Returns 1 if a due record was written nowhere or BOOT's own
+# work failed.
 write_record() {
     local rc
-    GAMES_RECORD=0
-    if ! testlog_on && [ -e "$DIAG_FILE" ]; then GAMES_RECORD=1; fi
-    boot_write "$1"
-    rc=$?
-    if [ "$GAMES_RECORD" = 1 ]; then games_record "$1" || rc=1; fi
+    rc=0
+    RECORD_FALLBACK=
+    RECORD_DONE=
+    boot_write "$1" || rc=1
+    record_on || return "$rc"
+    games_record "$1"
+    if [ -n "$RECORD_FALLBACK" ]; then boot_write "$1" || rc=1; fi
+    [ -n "$RECORD_DONE" ] || rc=1
+    printf '%s\n' "${RECORD_DONE:-none}" >"$RECORD_WHERE.tmp" 2>/dev/null && mv -f "$RECORD_WHERE.tmp" "$RECORD_WHERE"
     return "$rc"
 }
 
-# The record with Diagnostic logs on: every part, as on a test boot (boot-record.sh full_record), in GAMES's
-# PaperPlane/logs as system-<n>.txt and .csv, <n> the menu's log number in DIAG_FILE, beside the menu's own
-# boot-<n>.txt. Written in place while GAMES is mounted (the menu mounted it); once it is not (the power-off or restart
-# record, after shutdown.sh's unmount), in one mount, write, sync, unmount cycle, as BOOT's. Rotation: boot-record.sh
-# rotate_logs, DIAG_KEEP boots.
+# log_no_read: LOG_NO from LOG_NO_FILE, once the menu or a record has taken it; else empty and 1. No fork.
+log_no_read() {
+    read_first_line "$LOG_NO_FILE"
+    LOG_NO=$LINE
+    case $LOG_NO in ''|*[!0-9]*|??????*) LOG_NO=; return 1 ;; esac
+    while [ "${LOG_NO#0}" != "$LOG_NO" ]; do LOG_NO=${LOG_NO#0}; done
+    [ -n "$LOG_NO" ]
+}
+
+# log_number DIR: LOG_NO, this boot's one log number: LOG_NO_FILE if the menu or an earlier record took it, else the
+# next after DIR's boot_count.txt (GAMES's PaperPlane/logs, the menu's counter), written back, then to LOG_NO_FILE,
+# under LOG_NO_LOCK. A counter that is missing or damaged counts as 0, as the menu reads it. A lock left by a process
+# that died is passed after LOCK_TRIES looks.
+log_number() {
+    local n tries held
+    log_no_read && return 0
+    tries=0
+    held=1
+    while ! mkdir "$LOG_NO_LOCK" 2>/dev/null; do
+        tries=$(( tries + 1 ))
+        [ "$tries" -lt "$LOCK_TRIES" ] || { held=0; break; }
+        sleep 0.1
+    done
+    if ! log_no_read; then
+        read_first_line "$1/boot_count.txt"
+        n=${LINE%%[!0-9]*}
+        while [ "${n#0}" != "$n" ]; do n=${n#0}; done
+        case $n in ''|??????*) n=0 ;; esac
+        [ "$n" -le 99998 ] || n=0
+        LOG_NO=$(( n + 1 ))
+        printf '%s\n' "$LOG_NO" >"$1/boot_count.txt" 2>/dev/null
+        printf '%s\n' "$LOG_NO" >"$LOG_NO_FILE.tmp" && mv -f "$LOG_NO_FILE.tmp" "$LOG_NO_FILE"
+    fi
+    [ "$held" = 0 ] || rmdir "$LOG_NO_LOCK" 2>/dev/null
+    return 0
+}
+
+# games_target: GAMES_DIR, GAMES mounted read-write for the record, with GAMES_OWN=1 when mounted here; or
+# RECORD_FALLBACK, why it cannot be. A p3 of odd size is a first-boot setup not finished (gamessetup.sh): left alone.
+games_target() {
+    local dev path fs opts rest found
+    GAMES_OWN=0
+    GAMES_DIR=
+    found=
+    if [ -r "$PROC/mounts" ]; then
+        while read -r dev path fs opts rest; do
+            [ "$path" = /mnt/games ] && { found=$opts; break; }
+        done <"$PROC/mounts"
+    fi
+    if [ -n "$found" ]; then
+        case ",$found," in *,ro,*) RECORD_FALLBACK='GAMES is read-only'; return 1 ;; esac
+        GAMES_DIR=$GAMES_MNT
+        return 0
+    fi
+    card_partition 3
+    [ -e "$PART_DEV" ] || { RECORD_FALLBACK='no GAMES partition'; return 1; }
+    read_first_line "$SYS/class/block/${PART_DEV##*/}/size"
+    case $LINE in *[13579]) RECORD_FALLBACK='GAMES setup not finished'; return 1 ;; esac
+    mkdir -p "$GAMES_PRIVATE" 2>/dev/null
+    if ! mount -t vfat -o "$GAMES_MOUNT_OPTS" "$PART_DEV" "$GAMES_PRIVATE"; then
+        RECORD_FALLBACK='cannot mount GAMES'
+        return 1
+    fi
+    GAMES_OWN=1
+    GAMES_DIR=$GAMES_PRIVATE
+}
+
+# The record on GAMES (games_target, then boot-record.sh write_files). RECORD_DONE on success; RECORD_FALLBACK when
+# it could not be written there. A lock that timed out leaves both empty: BOOT would wait for the same lock.
 games_record() {
-    local n own rc
-    read_first_line "$DIAG_FILE"
-    n=$LINE
-    case $n in
-        ''|*[!0-9]*|??????????*) log_status "FAILED: no log number in $DIAG_FILE"; return 1 ;;
-    esac
-    while [ "${n#0}" != "$n" ]; do n=${n#0}; done
     acquire_lock || { log_status "FAILED: log lock timed out"; return 1; }
     RECORD_WHY=$1
     boot_partition
     record_parts
     record_reads
-    own=0
-    if ! is_mounted /mnt/games; then
-        if ! mount_games; then
-            log_status "FAILED: cannot mount GAMES"
-            release_lock
-            return 1
-        fi
-        own=1
-    fi
-    BOOT_NO=${n:-0}
-    BOOT_NAME=$(printf 'system-%05d' "$BOOT_NO")
-    write_files "$1" games
-    rc=$?
-    if [ "$own" = 1 ]; then
-        sync
-        if umount "$GAMES_MNT"; then
-            printf 'clean\n' >"$RUN_DIR/games_record_unmount"
-        else
-            mount -o remount,ro "$GAMES_MNT"
-            umount -l "$GAMES_MNT"
-            printf 'busy, remount,ro then lazy unmount\n' >"$RUN_DIR/games_record_unmount"
-        fi
+    record_has entry && entry_record
+    if games_target; then
+        write_files "$1" games || RECORD_FALLBACK=${WRITE_FAILED:-cannot write GAMES}
+        [ "$GAMES_OWN" = 0 ] || games_unmount
     fi
     release_lock
-    return "$rc"
+    [ -z "$RECORD_FALLBACK" ]
 }
 
-# boot_record_due: the record on BOOT: a test boot, or a failure this boot (common.sh record_on without Diagnostic
-# logs, whose record goes to GAMES: games_record). No fork.
+# GAMES mounted here for a record: synced and unmounted; if busy, read-only first, then a lazy unmount, as BOOT's.
+games_unmount() {
+    sync
+    if umount "$GAMES_PRIVATE"; then
+        printf 'clean\n' >"$RUN_DIR/games_record_unmount"
+    else
+        mount -o remount,ro "$GAMES_PRIVATE"
+        umount -l "$GAMES_PRIVATE"
+        printf 'busy, remount,ro then lazy unmount\n' >"$RUN_DIR/games_record_unmount"
+    fi
+}
+
+# boot_record_due: the record on BOOT: only when GAMES's could not be written this time (RECORD_FALLBACK). No fork.
 boot_record_due() {
-    testlog_on || [ -e "$FAILURE_FILE" ]
+    [ -n "$RECORD_FALLBACK" ]
 }
 
 boot_write() {
-    # The boot record on BOOT only on a test boot or after a failure (boot_record_due), asked once per
-    # write: a failure noted meanwhile is in the next one (record_failure wakes it). Otherwise nothing
-    # of the record is read or written, and BOOT is mounted only for the device's own work:
+    # The record on BOOT only when GAMES's could not be written (boot_record_due). Otherwise nothing of the record is
+    # written, and BOOT is mounted only for the device's own work:
     # - the SD tuning cache (PP_CAP_SDTUNE): until it is saved, or found unchanged, once per boot
     #   (save_sdtune), then not at all. Read-only, and read-write only if the cache changed
     #   (boot_writable), so a boot whose cache is unchanged never has BOOT mounted read-write;
-    # - a test image's sequence step (PP_CAP_SEQUENCE, pp_entry= on the command line) at a power-off or
-    #   restart, read-write, so the card still moves to its next entry;
+    # - a test image's sequence (PP_CAP_SEQUENCE, pp_entry= on the command line): its step at a power-off or restart,
+    #   read-write, so the card still moves to its next entry; with a record due, where the card is, read once per
+    #   boot (SEQUENCE_STATUS), for the record's sequence= line;
     # - the panel swap file after a boot that swapped the panel (panel_swap_due), read-write, once.
     RECORD_NOW=0
     SEQUENCE_STEP=0
     if boot_record_due; then
         RECORD_NOW=1
     else
-        case $1 in shutdown-*) [ "${PP_CAP_SEQUENCE:-0}" = 1 ] && sequence_card && SEQUENCE_STEP=1 ;; esac
-        [ "$SEQUENCE_STEP" = 1 ] || sdtune_cache || panel_swap_due || return 0
+        if [ "${PP_CAP_SEQUENCE:-0}" = 1 ] && sequence_card; then
+            case $1 in
+                shutdown-*) SEQUENCE_STEP=1 ;;
+                *) record_on && [ ! -e "$RUN_DIR/sequence" ] && SEQUENCE_STEP=show ;;
+            esac
+        fi
+        [ "$SEQUENCE_STEP" != 0 ] || sdtune_cache || panel_swap_due || return 0
     fi
     acquire_lock || { log_status "FAILED: log lock timed out"; return 1; }
     mkdir -p "$BOOT_MNT" 2>/dev/null
     boot_partition
-    # A dirty BOOT is repaired before this process first mounts it.
-    [ -n "$FAT_BOOT" ] || { FAT_BOOT=1; fat_marked_dirty 1 && { "$LIB/fatrepair.sh" BOOT; record_on && RECORD_NOW=1; }; }
+    # A dirty BOOT is repaired before this process first mounts it (the repair notes a failure: the record follows).
+    [ -n "$FAT_BOOT" ] || { FAT_BOOT=1; fat_marked_dirty 1 && "$LIB/fatrepair.sh" BOOT; }
     RECORD_WHY=$1
     if [ "$RECORD_NOW" = 1 ]; then
         record_parts
@@ -247,6 +320,9 @@ boot_write() {
         BOOT_MODE=rw
     elif panel_swap_due; then
         BOOT_MODE=rw
+    elif [ "$SEQUENCE_STEP" = show ]; then
+        record_parts
+        BOOT_MODE=ro
     elif [ -e "$SDTUNE_DONE" ]; then
         release_lock
         return 0
@@ -266,10 +342,12 @@ boot_write() {
         { [ "${PP_CAP_SEQUENCE:-0}" = 1 ] || record_has entry; } && sequence_record
         write_files "$1"
         write_rc=$?
-    elif [ "$SEQUENCE_STEP" = 1 ]; then
+        [ "$write_rc" != 0 ] || RECORD_DONE="boot $BOOT_NAME"
+    elif [ "$SEQUENCE_STEP" != 0 ]; then
         sequence_record
         save_panel_swap
-        log_status "sequence step only ($1, no pp_testlog=1)"
+        sdtune_cache && save_sdtune
+        record_on || log_status "sequence step only ($1, no pp_testlog=1)"
     else
         sdtune_cache && save_sdtune
         save_panel_swap
@@ -302,7 +380,8 @@ BOOT_NAME=
 BOOT_MODE=
 FAT_BOOT=
 RECORD_NOW=0
-GAMES_RECORD=0
+RECORD_FALLBACK=
+RECORD_DONE=
 
 if [ "${1:-}" = once ]; then
     write_record "${2:-once}"

@@ -388,7 +388,7 @@
  "overlay_args": [
   {
    "arg": "pp_testlog=1",
-   "why": "Makes a boot a test boot: the logger writes the boot record to BOOT with its test-only sections and the menu adds its own test-only lines; without it a record is written only after a failure.",
+   "why": "Makes a boot a test boot: the logger writes the boot record to GAMES with its test-only sections and the menu adds its own test-only lines; without it a record is written only after a failure.",
    "evidence": "lib/paperplane/common.sh testlog_on and start_logger_once, shutdown.sh, logger.sh write_record, boot-record.sh compose_txt, ppwifi dhcp_ask; Linux 7.2 init/main.c unknown_bootoption."
   }
  ],

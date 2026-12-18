@@ -87,7 +87,7 @@ repair_boot() {
     attach "$card"
     node 1 "$LOOP"
     grep -A 1 '^    # A dirty BOOT is repaired' /in/lib/logger.sh | tail -n 1 >/x/logger-check.sh
-    run_env "$BB/sh" -c '. /x/lib/common.sh; record_on() { echo record_on; }; FAT_BOOT=; . /x/logger-check.sh; echo "record_now=${RECORD_NOW:-0}"' \
+    run_env "$BB/sh" -c '. /x/lib/common.sh; FAT_BOOT=; . /x/logger-check.sh; echo "fat_boot=$FAT_BOOT"' \
         >/x/boot.out 2>&1
     BOOT_RC=$?
     detach_all

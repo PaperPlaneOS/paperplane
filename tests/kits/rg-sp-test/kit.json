@@ -48,7 +48,7 @@
   "Boot 4: Bluetooth on, the pad connects. Start the game with",
   "the pad, sleep and wake once. Back to the menu. Hold Power to",
   "power off.",
-  "Boot 5 and later: the plain image. Bring back BOOT/logs and",
-  "GAMES/PaperPlane/logs."
+  "Boot 5 and later: the plain image. Bring back",
+  "GAMES/PaperPlane/logs (and BOOT/logs if it is there)."
  ]
 }

@@ -47,8 +47,9 @@
   "   paperplane). Note any stutter, and whether the copy",
   "   finished.",
   "",
-  "Then copy off BOOT/logs and GAMES/PaperPlane/logs, and send",
-  "them with your notes. Never send GAMES/PaperPlane/wifi or",
+  "Then copy off GAMES/PaperPlane/logs (and BOOT/logs if it is",
+  "there), and send them with your notes. Never send",
+  "GAMES/PaperPlane/wifi or",
   "GAMES/PaperPlane/bluetooth: they hold your Wi-Fi password",
   "and the headphones' pairing."
  ]

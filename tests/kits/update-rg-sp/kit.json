@@ -10,9 +10,9 @@
  "readme": [
   "PaperPlane update test image for the RG SP",
   "",
-  "Every start writes its record to BOOT/logs. The menu ignores",
-  "the Power button: holding it until the screen goes dark cuts",
-  "the power. Power off from the menu.",
+  "Every start writes its record to GAMES/PaperPlane/logs. The",
+  "menu ignores the Power button: holding it until the screen",
+  "goes dark cuts the power. Power off from the menu.",
   "",
   "The first boot sets up the card and takes longer."
  ]

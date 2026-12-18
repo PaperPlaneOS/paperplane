@@ -47,8 +47,9 @@
   "power off from the menu.",
   "Boot 4: Scraper: Start says Resume. Press it, wait for the",
   "end. Language back to English, Overwrite Off. Power off.",
-  "Boot 5 and later: the plain image. Bring back BOOT/logs,",
-  "GAMES/PaperPlane/logs, GAMES/PaperPlane/scraper and the",
+  "Boot 5 and later: the plain image. Bring back",
+  "GAMES/PaperPlane/logs (and BOOT/logs if it is there),",
+  "GAMES/PaperPlane/scraper and the",
   "gamelist.xml of Roms/GBA and Roms/MD, with your notes and a",
   "photo of a game list. Never send PaperPlane/accounts: it",
   "holds your password."

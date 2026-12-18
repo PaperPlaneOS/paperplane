@@ -283,17 +283,23 @@ write_state() {
     } >"$RT_STATE.tmp" 2>/dev/null && mv -f "$RT_STATE.tmp" "$RT_STATE"
 }
 
-# This boot's card log name, once the logger has picked it (up to RT_RECORD_WAIT).
+# record_name: RECORD, this boot's record's name (system-NNNNN on GAMES, boot-NNNNN on BOOT) once the logger has
+# written it (logger.sh RECORD_WHERE), else empty. No fork.
+record_name() {
+    read_first_line "$RUN_DIR/record_where"
+    RECORD=${LINE#* }
+    case $LINE in games\ *|boot\ *) ;; *) RECORD= ;; esac
+}
+
+# This boot's card log name, once the logger has written it (up to RT_RECORD_WAIT).
 this_record() {
     local n
     n=0
-    RECORD=
-    while [ ! -r "$RUN_DIR/boot_no" ] && [ "$n" -lt "$RT_RECORD_WAIT" ]; do
+    while [ ! -r "$RUN_DIR/record_where" ] && [ "$n" -lt "$RT_RECORD_WAIT" ]; do
         sleep 0.1
         n=$(( n + 1 ))
     done
-    read_first_line "$RUN_DIR/boot_no"
-    is_uint "$LINE" && RECORD=$(printf 'boot-%05d' "$LINE")
+    record_name
 }
 
 # ------------------------------------------------------------ hang detection
@@ -471,7 +477,7 @@ finish_test() {
         printf '# PaperPlane reboot test, ended %s: %s\n' "${NOW_UTC:-?}" "$why"
         printf '# summary: %s\n' "$SUMMARY"
         printf '# To run it again: rename this file to reboot-test.txt (and put the password back,\n'
-        printf '# if the network is not saved yet). Each boot record is BOOT/logs/boot-NNNNN.txt.\n'
+        printf '# if the network is not saved yet). Each boot record is GAMES/PaperPlane/logs/system-NNNNN.txt.\n'
         if [ -r "$RT_TEST" ]; then
             while IFS= read -r line || [ -n "$line" ]; do
                 case $line in '#'*) ;; *) printf '%s\n' "$line" ;; esac
@@ -727,9 +733,7 @@ do_reboot() {
         to_ms "$REBOOT_UP"
         [ -n "$t3" ] && [ -n "$MS" ] && AT_MS=$(( MS - t3 ))
     fi
-    read_first_line "$RUN_DIR/boot_no"
-    RECORD=
-    is_uint "$LINE" && RECORD=$(printf 'boot-%05d' "$LINE")
+    record_name
     now_utc; REBOOT_AT=$NOW_UTC; REBOOT_EPOCH=$NOW_EPOCH
     TOKEN="$CYCLE-${REBOOT_EPOCH:-0}-$$"
     if [ -e "$RUN_DIR/t_settled" ]; then SETTLED=fired; else SETTLED=not_yet; fi
@@ -846,9 +850,9 @@ plan_boot() {
         CYCLE=1
     else
         RUN_ID=$ST_RUN
-        # The logger picks this boot's record number at the settled timer; an early test boot
+        # The logger writes this boot's record at the settled timer; an early test boot
         # doesn't wait for it.
-        if [ -n "$RT_AFTER" ]; then RECORD=; read_first_line "$RUN_DIR/boot_no"; is_uint "$LINE" && RECORD=$(printf 'boot-%05d' "$LINE")
+        if [ -n "$RT_AFTER" ]; then record_name
         else this_record; fi
         if [ "$ST_PHASE" = rebooting ]; then
             classify

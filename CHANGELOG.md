@@ -17,6 +17,11 @@ A release's heading is `## MAJOR.MINOR.PATCH (YYYY-MM-DD)`, the version in `mani
   made on the offline volume signs updates as well as the first.
 
 ### Changed
+- **Logs in one folder:** every boot record (a test boot's, a failure's, Diagnostic logs') goes to GAMES's
+  `PaperPlane/logs` as `system-<n>.txt` and `.csv`, `<n>` the boot's log number, which the menu's `boot-<n>.txt` of
+  the same boot shares; BOOT's `logs/` only when GAMES cannot be written (no GAMES partition, its first-boot setup not
+  finished, mounted read-only, a failed mount or write), with why. The failure screens say where once the record is
+  written: "Logs: GAMES, PaperPlane/logs" or "Logs: BOOT, logs". The soak and slot tests' own files stay on BOOT.
 - **Versions:** `MAJOR.MINOR.PATCH`, each 0-999 (was `YYYY.MM.N`). Test images are `0.0.N`, below every release.
 - **Index format 2:** `PPINDEX 2` with a `base=` line; the release file names `UPDATE_STABLE`, `UPDATE_BETA` and
   `UPDATE_FILES` instead of one `UPDATE_URL`. A test image's `--update-url` names a test server whose layout

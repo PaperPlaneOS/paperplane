@@ -40,23 +40,46 @@ idle_forever() {
     done
 }
 
+# The failure screen; LOGS_LINE, when set, names where the boot record is (failure_stop).
 show_failure() {
     read_first_line "$BUILD_ID_FILE"
-    printf '\033[0m\033[r\033[2J\033[H\n PaperPlane could not start\n Build: %s\n\n %s\n\n Logs: BOOT partition, /logs/\n It is safe to turn the device off.\n' \
-        "$LINE" "$1" >>"$TTY" 2>/dev/null
+    printf '\033[0m\033[r\033[2J\033[H\n PaperPlane could not start\n Build: %s\n\n %s\n\n%s It is safe to turn the device off.\n' \
+        "$LINE" "$1" "${LOGS_LINE:-}" >>"$TTY" 2>/dev/null
     if [ -r "$RUN_DIR/menu.err" ]; then
         printf '\n Last menu errors:\n' >>"$TTY" 2>/dev/null
         tail -n 8 "$RUN_DIR/menu.err" >>"$TTY" 2>/dev/null
     fi
 }
 
-# The screen first, then the boot record (any boot: common.sh record_failure), in the background.
+# failure_stop TEXT WHAT: the failure screen first, then the boot record (any boot: common.sh record_failure), in the
+# background; up to 5 s (looks 0.1 s apart) for it to be written (logger.sh RECORD_WHERE), then the screen again with
+# where it is: GAMES, or BOOT when GAMES could not be written; as it was if none was written. Then idle.
+failure_stop() {
+    local n
+    rm -f "$RUN_DIR/record_where"
+    LOGS_LINE=
+    show_failure "$1"
+    record_failure "$2"
+    n=0
+    while [ ! -e "$RUN_DIR/record_where" ] && [ "$n" -lt 50 ]; do
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    read_first_line "$RUN_DIR/record_where"
+    case $LINE in
+        games\ *) LOGS_LINE=' Logs: GAMES, PaperPlane/logs
+' ;;
+        boot\ *) LOGS_LINE=' Logs: BOOT, logs
+' ;;
+    esac
+    [ -z "$LOGS_LINE" ] || show_failure "$1"
+    idle_forever
+}
+
 fatal() {
     note "FATAL: $*"
     printf '%s\n' "$*" >"$RUN_DIR/fatal" 2>/dev/null
-    show_failure "$*"
-    record_failure fatal
-    idle_forever
+    failure_stop "$*" fatal
 }
 
 # Kernel messages stop reaching tty0 from here on, so nothing is left on the console
@@ -362,9 +385,12 @@ find_frontend() {
     return 0
 }
 
+# frontend_status TEXT [logs]: the text menu's status line; with logs, the menu ends it with where the boot record is
+# (menu.sh logs_hint).
 frontend_status() {
     note "$1"
     printf '%s\n' "$1" >"$RUN_DIR/frontend_status" 2>/dev/null
+    printf '%s\n' "${2:-}" >"$RUN_DIR/frontend_status_logs" 2>/dev/null
 }
 
 # The frontend gets its own session, so everything it started can be signalled as
@@ -426,7 +452,7 @@ supervise_frontend() {
                 set_stage "$LINE"
                 # A failure is recorded by shutdown.sh itself, as for every caller.
                 "$LIB/shutdown.sh" "$LINE"
-                frontend_status "$LINE failed (rc=$?). See /logs on the BOOT partition."
+                frontend_status "$LINE failed (rc=$?)." logs
                 return 0
                 ;;
             menu)
@@ -453,7 +479,7 @@ supervise_frontend() {
         fails=$(( fails + 1 ))
         note "frontend $FRONTEND exited rc=$frontend_rc at uptime $UPTIME_NOW (failure $fails of $FRONTEND_MAX_FAILS)"
         if [ "$fails" -ge "$FRONTEND_MAX_FAILS" ]; then
-            frontend_status "Frontend '$FRONTEND' failed $fails times, last rc=$frontend_rc. See /logs on BOOT."
+            frontend_status "Frontend '$FRONTEND' failed $fails times, last rc=$frontend_rc." logs
             record_failure frontend-failed
             return 0
         fi
@@ -522,9 +548,7 @@ supervise_menu() {
         set_stage no-text-menu
         read_first_line "$RUN_DIR/frontend_status"
         LINE=${LINE% Showing this menu.}
-        show_failure "${LINE:-No frontend set.}"
-        record_failure no-text-menu
-        idle_forever
+        failure_stop "${LINE:-No frontend set.}" no-text-menu
     fi
     start_inputd
     menu_fails=0
