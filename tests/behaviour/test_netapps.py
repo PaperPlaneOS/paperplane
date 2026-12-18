@@ -569,10 +569,11 @@ class Services(unittest.TestCase):
     def test_a_power_off_with_nothing_to_send_is_quick(self):
         kv = self.kv("poweroff-connected")
         self.assertEqual((kv["procs"], kv["devices"], kv["waited"]), ("0", "1", "0"))
-        self.assertLess(int(kv["total"]), 1500)
+        self.assertLess(int(kv["total"]), 5000)  # bound: not the drain's wait (PPNET_DRAIN_TENTHS=50 there, 5 s)
         kv = self.kv("poweroff")
-        self.assertEqual((kv["running"], kv["sync"], kv["ts"], kv["devices"]), ("1+1", "0", "0", "0"))
-        self.assertLess(int(kv["total"]), 1000)
+        self.assertEqual((kv["running"], kv["sync"], kv["ts"], kv["devices"], kv["waited"]),
+                         ("1+1", "0", "0", "0", "0"))
+        self.assertLess(int(kv["total"]), 5000)  # bound: not the drain's wait (PPNET_DRAIN_TENTHS=50 there, 5 s)
 
     def test_games_unmounts_after_a_power_off_with_both_services_on(self):
         kv = self.kv("poweroff")
