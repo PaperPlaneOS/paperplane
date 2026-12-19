@@ -39,8 +39,8 @@ PAPERPLANE_RC=$?
 # it died or could not start. Show that, keep reaping, and never exit. After
 # the first screen, once, the boot record in the background (a failure writes
 # it on any boot: lib/paperplane/common.sh FAILURE_FILE, whose path is spelled
-# out here, as this file sources nothing), up to 5 s for it (logger.sh
-# RECORD_WHERE, looks 0.1 s apart), then the screen again with where it is.
+# out here, as this file sources nothing), then the screen again with where
+# the record went.
 PAPERPLANE_RECORD=1
 PAPERPLANE_LOGS=
 while :; do

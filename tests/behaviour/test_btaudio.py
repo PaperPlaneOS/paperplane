@@ -249,7 +249,6 @@ class Image(unittest.TestCase):
         wrap = ppbt.index("BLUETOOTHD=$LIB/btaudiolog;")
         self.assertLess(wrap, ppbt.index('"$BLUETOOTHD" -n -f'))
         self.assertLess(ppbt.index("do_on() {"), wrap)
-        # The measurement's own log; Bluetooth's errors and its 200 lines are in every full record (boot-record.sh).
         record = files["lib/paperplane/boot-record.sh"]
         for title in ("bluetooth audio measurement, last 256 KiB", "bluetooth audio measurement errors, last 8 KiB",
                       "bluetooth errors (ppbt.err), last 8 KiB",

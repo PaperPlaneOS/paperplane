@@ -1,10 +1,8 @@
 #!/bin/sh
 # Power-off and reboot, for the menu, the frontend supervisor and the kernel's /sbin/poweroff helper.
 #
-# Order: tell the frontend to stop, flush and unmount the game partition, write the boot record (on a test boot,
-# pp_testlog=1, after a failure or with Diagnostic logs on: common.sh record_on) to GAMES, which the logger mounts again
-# for it, or to BOOT if GAMES cannot be written (logger.sh write_record), power off. Root is read-only and never
-# touched. A
+# Order: tell the frontend to stop, flush and unmount the game partition, write the boot record (the logger mounts
+# GAMES again for it), power off. Root is read-only and never touched. A
 # hang in any step ends at the watchdog, whose -f action still syncs. A reboot on an image with the SD power cut
 # (/etc/paperplane-sd-powercut) ends in powercut.sh, run from a tmpfs copy.
 #
@@ -653,7 +651,6 @@ fi
 card_guard
 # The last line before the action, for a warm reboot's pstore: how long since the record.
 if [ "$settled_at_start" = 0 ] && [ -e "$RUN_DIR/t_settled" ]; then SETTLED_WHEN=during; fi
-# Where the logger put this boot's record (logger.sh RECORD_WHERE): its name, or none.
 read_first_line "$RUN_DIR/record_where"
 record=${LINE#* }
 case $LINE in games\ *|boot\ *) ;; *) record= ;; esac

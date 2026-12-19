@@ -22,8 +22,7 @@ from image.games import frontend_folder
 # A kernel or test word: one plain word, letters, digits, _ . , : - / and one "=" (U-Boot's extlinux APPEND: no "$",
 # quote or space comes from a record).
 ARG_WORD = re.compile(r"([a-z][a-z0-9_.-]{0,40})(=[A-Za-z0-9_./,:-]{1,64})?")
-# The test word every test image of the RK3326 carries in its extlinux files (the one test word the RK3326 takes: each
-# boot writes its record to GAMES's PaperPlane/logs).
+# The test word every test image of the RK3326 carries in its extlinux files (the one test word the RK3326 takes).
 TESTLOG_WORD = "pp_testlog=1"
 TESTLOG_CHOICES = ("on", "off")
 # A kit's name and an entry's name: lower-case letters, digits and -.

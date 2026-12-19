@@ -2,10 +2,10 @@
  "comment": "Bytes of each script on the path to the first frame; a file may not grow past its figure plus margin_bytes.",
  "margin_bytes": 0,
  "files": {
-  "init": 2822,
-  "lib/paperplane/boot.sh": 24653,
+  "init": 2770,
+  "lib/paperplane/boot.sh": 24290,
   "lib/paperplane/common.sh": 12328,
-  "lib/paperplane/menu.sh": 16190,
+  "lib/paperplane/menu.sh": 16076,
   "lib/paperplane/inputd.sh": 2824
  }
 }

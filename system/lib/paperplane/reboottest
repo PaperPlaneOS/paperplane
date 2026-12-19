@@ -283,15 +283,12 @@ write_state() {
     } >"$RT_STATE.tmp" 2>/dev/null && mv -f "$RT_STATE.tmp" "$RT_STATE"
 }
 
-# record_name: RECORD, this boot's record's name (system-NNNNN on GAMES, boot-NNNNN on BOOT) once the logger has
-# written it (logger.sh RECORD_WHERE), else empty. No fork.
 record_name() {
     read_first_line "$RUN_DIR/record_where"
     RECORD=${LINE#* }
     case $LINE in games\ *|boot\ *) ;; *) RECORD= ;; esac
 }
 
-# This boot's card log name, once the logger has written it (up to RT_RECORD_WAIT).
 this_record() {
     local n
     n=0

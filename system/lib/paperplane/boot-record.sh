@@ -1,8 +1,7 @@
 # Sourced by logger.sh (record_parts) after common.sh and the device's facts, only when a record is
 # written or a test boot's sequence steps (one logger for every device; a boot that only checks the
-# SD tuning cache never parses this file). The record: its reads, its text and csv, its rotation on GAMES, or its
-# counter and rotation on BOOT when it falls back there (logger.sh write_record). POSIX sh plus `local`; reads only,
-# after the first frame, but for the record's own files on GAMES, BOOT and tmpfs.
+# SD tuning cache never parses this file). The record: its reads, its text and csv, and their rotation. POSIX sh plus
+# `local`; reads only, after the first frame, but for the record's own files.
 #
 # Device parts come from the facts (common.sh device_facts): the loader (PP_LOADER_KIND, PP_LOADER_READ),
 # the sequence (PP_CAP_SEQUENCE, PP_SEQ_DIR), the record's device files (PP_RECORD_*). A test boot's
@@ -15,9 +14,7 @@ PSTORE_MAX_BYTES=262144
 RECORD_TXT=$RUN_DIR/record.txt
 RECORD_CSV=$RUN_DIR/record.csv
 BOOT_NO_FILE=$RUN_DIR/boot_no
-# Rotation (rotate_logs): GAMES's PaperPlane/logs keeps the newest GAMES_KEEP boots' system records (a few hundred KiB
-# each), a test boot's ROTATE_KEEP; BOOT's logs/, where a record goes only when GAMES cannot be written, the newest
-# ROTATE_KEEP boots' records by number.
+# Boots kept by rotate_logs: GAMES_KEEP on GAMES, ROTATE_KEEP on BOOT (the fallback) and on test boots.
 ROTATE_KEEP=100
 GAMES_KEEP=20
 # An image with the soak test (soaktest, a test kit's) keeps a whole run's records: 250 cycles and the boots around it.
@@ -128,9 +125,7 @@ address_space_values() {
     done
 }
 
-# The load and memory at the record: /proc/loadavg, the CPU's time counters (/proc/stat's cpu line), /proc/meminfo's
-# total, free, available, cached, shared and CMA lines, and each process with over 1 MiB resident (its name, pid and
-# resident KiB from /proc/<pid>/comm and statm: 4 KiB pages on both chips). Reads only, no fork.
+# statm counts 4 KiB pages on both chips.
 cpu_memory() {
     local k v u p comm size rss
     read_first_line "$PROC/loadavg"; printf 'loadavg=%s\n' "$LINE"
@@ -151,8 +146,7 @@ cpu_memory() {
     return 0
 }
 
-# The menu's settings at the record (GAMES's PaperPlane/settings.txt: no name, address or account is in it), from
-# GAMES where the record found it (logger.sh GAMES_DIR), else where it is mounted.
+# settings.txt holds no name, address or account, so it goes in unmasked.
 settings_file() {
     local d
     for d in "${GAMES_DIR:-}" "$GAMES_MNT"; do
@@ -212,36 +206,28 @@ bt_stop() {
     [ -e "$RUN_DIR/bt_stop" ] || return 0
     grep 'src=shutdown' "$RUN_DIR/bt.log" 2>/dev/null || printf '(no shutdown line in bt.log)\n'
 }
-# A full record with Bluetooth: ppbt's own lines of bt.log, the last 200 (its on, off, sleep, wake and power-off, with
-# the why of a STUCK, and its audio steps), by their first word. No line of ppbt's holds a name or an address
-# (test_ppbt); the agent's lines, which can name a device, are bt_agent_lines'. The record is masked as a whole
-# (mask_net).
+# ppbt's own lines, picked by their first word. They never hold a name; the agent's lines can (bt_agent_lines).
 bt_lines() {
     [ -e "$RUN_DIR/bt.log" ] || { printf '(absent: Bluetooth was not used this boot)\n'; return 0; }
     grep -E '^[0-9]+ (on|off|suspend|resume|host_bind|host_unbind|radio|restore|save|choice|lock|job|audio) ' "$RUN_DIR/bt.log" \
         | tail -n 200
 }
-# The agent's lines of bt.log (ppbt-agent's: every line that is not ppbt's own, bt_lines), the last 200, with no
-# device's name: name="..." (the agent writes a name without a double quote) and name_hex= become set; addresses are
-# masked with the record (mask_net).
 BT_RUN=${PPBT_RUN:-$PAPERPLANE_ROOT/run/ppbt}
 BT_AUDIO_RUN=${PPBT_AUDIO_RUN:-$PAPERPLANE_ROOT/run/ppbt-audio}
+# Every line that is not ppbt's own (bt_lines), with device names removed.
 bt_agent_lines() {
     [ -e "$RUN_DIR/bt.log" ] || { printf '(absent: Bluetooth was not used this boot)\n'; return 0; }
     grep -v -E '^[0-9]+ (on|off|suspend|resume|host_bind|host_unbind|radio|restore|save|choice|lock|job|audio) ' \
         "$RUN_DIR/bt.log" | tail -n 200 | bt_names
     return 0
 }
-# bt_names: name="..." and name_hex= values set (a device's name), the rest as it is.
+# The agent never writes a double quote inside a name, so name="..." ends at the next one.
 bt_names() {
     "$BUSYBOX" sed -E -e 's/(^|[^A-Za-z0-9_])name="[^"]*"/\1name=set/g' \
         -e 's/(^|[^A-Za-z0-9_])name_hex=[^[:space:]]*/\1name_hex=set/g'
 }
-# ppbt's errors (ppbt.err: its scripts' and programs' error output), the last 8 KiB, without a device's name.
 bt_errors() { tail -c 8192 "$RUN_DIR/ppbt.err" | bt_names; }
-# bt_daemon_log FILE BYTES: the last BYTES of a Bluetooth daemon's own output on tmpfs (bluetoothd, D-Bus, BlueALSA:
-# run/ppbt), without its lines that can name a device (a name, an alias, a signal strength); addresses are masked with
-# the record (mask_net).
+# bt_daemon_log FILE BYTES. Any line mentioning a name, alias or RSSI is dropped whole.
 bt_daemon_log() {
     [ -e "$BT_RUN/$1" ] || { printf '(absent: not started this boot)\n'; return 0; }
     tail -c "$2" "$BT_RUN/$1" | grep -v -i -E 'name|alias|rssi'
@@ -264,10 +250,8 @@ net_status() {
     printf '\n'
 }
 net_log() { WIFI_ABSENT='not used this boot'; wifi_file "$RUN_DIR/$1" 16384; }
-# Tailscale's own output (run/ppts/tailscaled.log: kept on tmpfs when a record is due, ppts): its last 40 lines that
-# report a problem, through mask_ts; addresses with the record (mask_net). Past 1 MiB the file keeps its last 256 KiB
-# (tailscaled appends, so it writes on at the new end).
 TS_LOG=${PPTS_RUN:-$PAPERPLANE_ROOT/run/ppts}/tailscaled.log
+# Also trims the log on tmpfs. tailscaled writes in append mode, so it carries on at the new end.
 ts_problems() {
     local size
     [ -e "$TS_LOG" ] || { printf '(absent: Tailscale did not run with its log this boot)\n'; return 0; }
@@ -282,11 +266,7 @@ ts_problems() {
         mask_ts
     return 0
 }
-# mask_ts: Tailscale's lines without what names the person, their tailnet or its machines: an e-mail address or any
-# other word with an @ (a login name) <user>; a node, machine, disco or network-lock key (nodekey:, machinekey:,
-# discokey:, nlpub:, privkey:, with its hex) key:set, and a short one in brackets ([AbCdE], as Tailscale shows a node)
-# [node], or after d: (a disco key's) d:set; a tailnet's DNS name (*.ts.net, *.beta.tailscale.net) <tailnet>; a link
-# <url>. Addresses are left to mask_net, which runs over the whole record.
+# Removes logins, keys, short node IDs, tailnet names and links. Addresses are left to mask_net.
 mask_ts() {
     "$BUSYBOX" sed -E \
         -e 's#https?://[^[:space:]"]+#<url>#g' \
@@ -517,9 +497,6 @@ record_reads() {
     return 0
 }
 
-# entry_record: the card's entry (pp_entry= on the kernel command line, "none" without), for every record that has
-# the entry part (ENTRY, empty without); without a sequence (PP_CAP_SEQUENCE) its line too: "none on this device".
-# No mount.
 entry_record() {
     local word
     ENTRY=
@@ -531,9 +508,7 @@ entry_record() {
     [ "${PP_CAP_SEQUENCE:-0}" = 1 ] || printf 'none on this device\n' >"$SEQUENCE_STATUS"
 }
 
-# sequence_record: on a device with a sequence (PP_CAP_SEQUENCE) the boot sequence (sequence.sh, in BOOT's
-# PP_SEQ_DIR): at the power-off or reboot, once per boot, it counts this boot and may move the card to its next entry;
-# otherwise it only reads where the card is. Its line goes in the record. BOOT is mounted (logger.sh boot_write).
+# Needs BOOT mounted. Only the power-off or reboot record steps the sequence, once per boot; others only read it.
 sequence_record() {
     local drawn setup
     entry_record
@@ -659,8 +634,7 @@ record_why_line() {
     printf 'record_why=%s\n' "${why:-none}"
 }
 
-# record_target=: where this record is written: games (GAMES's PaperPlane/logs), or boot with why GAMES could not be
-# written (logger.sh RECORD_FALLBACK) and the boot's log number (logger.sh log_no_read; none if not taken yet). No fork.
+# On BOOT the log number ties the record to the menu's boot-<n>.txt on GAMES.
 record_target_line() {
     if [ -n "${RECORD_FALLBACK:-}" ]; then
         log_no_read
@@ -746,7 +720,6 @@ compose_txt() {
     [ -e "$RUN_DIR/inputd.err" ] && section 'input daemon errors' cat "$RUN_DIR/inputd.err"
     [ -e "$PANEL_SWAP_STATUS" ] && section 'panel swap file' cat "$PANEL_SWAP_STATUS"
     section 'logger errors' cat "$RUN_DIR/logger.err"
-    # logger.sh write_record: each earlier record of this boot (why, where, uptime at its start, its length in ms).
     [ -e "$RUN_DIR/record_times" ] && section 'records so far this boot' cat "$RUN_DIR/record_times"
     [ -s "$RUN_DIR/sequence.err" ] && section 'sequence errors' cat "$RUN_DIR/sequence.err"
     [ -e "$RUN_DIR/modules" ] && section 'modules (uptime before, after, rc, path)' cat "$RUN_DIR/modules"
@@ -885,16 +858,15 @@ record_no() {
     REC_NO=${v:-0}
 }
 
-# Log rotation, once per boot: GAMES's PaperPlane/logs keeps the system-N records of the newest GAMES_KEEP boots by
-# number, this boot's always among them; BOOT/logs the records (boot-N.txt and .csv) of the newest ROTATE_KEEP
-# (write_files sets REC_DIR, REC_PREFIX, REC_KEEP and ROTATE_NAME). Only at the settled write: t_settled
+# Log rotation, once per boot: keeps the newest REC_KEEP boots' REC_PREFIX-N records in REC_DIR, this boot's always
+# among them (write_files sets REC_DIR, REC_PREFIX, REC_KEEP and ROTATE_NAME). Only at the settled write: t_settled
 # is there (10 s into boot.sh's timer, after the first frame), and never once a power-off or
 # reboot is under way. At most ROTATE_MAX_BOOTS boots' records go in one boot, so a card with
 # many more is cleaned over a few boots and BOOT stays mounted only briefly. Nothing else in logs/
 # is touched: boot_count.txt, a .tmp or .ctmp left by a torn write, any other file. Numbering
 # can't repeat: allocate_boot_no takes the higher of the counter and the highest record, and the
-# highest records are the ones kept (on GAMES the boot's log number, which only goes up). The result, in ROTATE_NAME
-# (games_rotation or log_rotation) on tmpfs, is in the next record.
+# highest records are the ones kept (on GAMES the log number, which only goes up). The result, in ROTATE_NAME on
+# tmpfs, is in the next record.
 rotate_logs() {
     local f nos n k lo hi mid c v removed t0
     [ -e "$RUN_DIR/$ROTATE_NAME" ] && return 0
@@ -944,7 +916,7 @@ rotate_logs() {
         "$(( n - k + 1 ))" "$REC_KEEP" "$(( ${MS:-0} - ${t0:-0} ))" >"$RUN_DIR/$ROTATE_NAME"
 }
 
-# record_failed WHY: a write that failed, in the status and in WRITE_FAILED (logger.sh's fallback reason).
+# WRITE_FAILED becomes the reason logger.sh gives for falling back to BOOT.
 record_failed() {
     WRITE_FAILED="$1"
     log_status "FAILED: $1"
@@ -956,8 +928,8 @@ record_failed() {
 # copied as its programs wrote it (ppwifi status, wpa_supplicant's and udhcpc's lines, the file transfer's lines, the
 # kernel's, /proc/bus/input/devices) is masked here: key=value addresses and names become key=set (ssid=, the
 # status's own line, to its end), a quoted network name <ssid> (to the line's last quote: a name may hold a quote or
-# an escaped one), any other MAC address <mac> (also with '_' between its pairs, as BlueZ's object paths name a
-# device: dev_AA_BB_...), any other IPv4 address <ip> (also one a full stop ends) and IPv6
+# an escaped one), any other MAC address <mac> (also with '_' separators, as in BlueZ object paths), any other IPv4
+# address <ip> (also one a full stop ends) and IPv6
 # address <ip>, each twice (two addresses one character apart). The RK3326 kernel's pp_sdtune= word (the SD tuning
 # cache: it holds the card's CID, with its serial number) becomes pp_sdtune=set, in /proc/cmdline, the kernel's
 # "Kernel command line:" line and pstore alike; the kernel and the loader still get the whole word. A ScreenScraper
@@ -983,10 +955,8 @@ mask_net() {
         -e "s/$v6/\\1<ip>\\8/g" -e "s/$v6/\\1<ip>\\8/g"
 }
 
-# write_files WHY [games]: the record's text and csv, with games in GAMES's PaperPlane/logs (logger.sh GAMES_DIR) as
-# system-<n>, <n> the boot's log number (logger.sh log_number), else in BOOT's logs/ as boot-<m> (allocate_boot_no).
-# Each file under a temporary name, then renamed; on GAMES each synced, then the folder (BOOT's caller syncs and
-# unmounts). A failed write removes its temporary file and says why in WRITE_FAILED.
+# write_files WHY [games]: system-<log number> on GAMES, else boot-<n> on BOOT. Written under a temporary name and
+# renamed, so a pulled card never leaves half a record; GAMES stays mounted, so its files are synced here.
 write_files() {
     local fsync
     fsync=
@@ -1028,7 +998,7 @@ write_files() {
         log_status "saved $BOOT_NAME ($1)"
     fi
     rotate_logs
-    # The menu's kernel-<n>.txt (its kernel_file.h) go with the records of the same boots.
+    # The menu's kernel-<n>.txt files go with the records of the same boots.
     if [ "${2:-}" = games ]; then
         REC_PREFIX=kernel ROTATE_NAME=kernel_rotation
         rotate_logs

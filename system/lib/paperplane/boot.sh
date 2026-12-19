@@ -40,7 +40,6 @@ idle_forever() {
     done
 }
 
-# The failure screen; LOGS_LINE, when set, names where the boot record is (failure_stop).
 show_failure() {
     read_first_line "$BUILD_ID_FILE"
     printf '\033[0m\033[r\033[2J\033[H\n PaperPlane could not start\n Build: %s\n\n %s\n\n%s It is safe to turn the device off.\n' \
@@ -51,9 +50,8 @@ show_failure() {
     fi
 }
 
-# failure_stop TEXT WHAT: the failure screen first, then the boot record (any boot: common.sh record_failure), in the
-# background; up to 5 s (looks 0.1 s apart) for it to be written (logger.sh RECORD_WHERE), then the screen again with
-# where it is: GAMES, or BOOT when GAMES could not be written; as it was if none was written. Then idle.
+# failure_stop TEXT WHAT: the screen comes first; the record can take seconds, so the screen is drawn again once it
+# says where the logs went.
 failure_stop() {
     local n
     rm -f "$RUN_DIR/record_where"
@@ -309,7 +307,7 @@ bootctl_step() {
     [ -e "$RUN_DIR/menu_first_draw" ] && [ ! -e "$RUN_DIR/bootctl" ] || return 0
     read_first_line "$PROC/cmdline"
     case " $LINE " in *" pp_bc="*) ;; *) return 0 ;; esac
-    # A trial or fallback start is in the boot record (common.sh failure_mark: the record is due from then on).
+    # Marked as a failure so that a trial or fallback start always gets a boot record.
     case " $LINE " in *" pp_bc=fallback "*) failure_mark update-fallback ;; *) failure_mark update-trial ;; esac
     { "$PAPERPLANE_ROOT/usr/sbin/ppbootctl" boot "$PROC/cmdline" 2>&1; echo "exit $?"; } >"$RUN_DIR/bootctl.tmp"
     mv -f "$RUN_DIR/bootctl.tmp" "$RUN_DIR/bootctl"
@@ -387,8 +385,7 @@ find_frontend() {
     return 0
 }
 
-# frontend_status TEXT [logs]: the text menu's status line; with logs, the menu ends it with where the boot record is
-# (menu.sh logs_hint).
+# frontend_status TEXT [logs]: with logs, menu.sh adds where the record went (logs_hint).
 frontend_status() {
     note "$1"
     printf '%s\n' "$1" >"$RUN_DIR/frontend_status" 2>/dev/null

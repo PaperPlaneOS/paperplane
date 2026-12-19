@@ -191,9 +191,7 @@ cmd_start() {
     tun_ready || { failed no_tun; return 1; }
     mkdir -p "$GAMES_DIR" 2>/dev/null
     rm -f "$SOCK"
-    # Its log on tmpfs when a boot record is due (common.sh record_on: a test boot, a failure, Diagnostic logs; the
-    # record keeps its problem lines, masked: boot-record.sh ts_problems), and never uploaded. GOMAXPROCS and
-    # GOMEMLIMIT keep it small beside a game.
+    # The log stays on tmpfs and is never uploaded. GOMAXPROCS and GOMEMLIMIT keep it small beside a game.
     export TS_LOGS_DIR="$R/logs" HOME="$R" GOMAXPROCS="${PPTS_GOMAXPROCS:-1}" GOMEMLIMIT="${PPTS_GOMEMLIMIT:-48MiB}"
     out=/dev/null
     record_on && out=$R/tailscaled.log

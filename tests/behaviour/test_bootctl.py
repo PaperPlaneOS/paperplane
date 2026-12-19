@@ -94,7 +94,7 @@ class BootControlStep(unittest.TestCase):
             return fh.read()
 
     def failures(self) -> str:
-        """What the boot noted as failed (common.sh failure_mark), "" if nothing."""
+        """What failure_mark recorded, or "" if nothing."""
         path = os.path.join(self.root, "run/paperplane/failure")
         if not os.path.exists(path):
             return ""
@@ -129,7 +129,7 @@ class BootControlStep(unittest.TestCase):
         self.assertEqual(self.ppupdate_calls(), [f"done {self.root}/mnt/games"])
         with open(os.path.join(self.root, "run/paperplane/update_done")) as fh:
             self.assertEqual(fh.read(), "removed 1\n")
-        # The trial start is in the boot record (the logger writes one from then on: common.sh record_on).
+        # Marked as a failure, so the trial start gets a record.
         self.assertEqual(self.failures(), "update-trial\n")
         # Once per boot: the record is not written again, nor ppupdate run.
         after = self.card()

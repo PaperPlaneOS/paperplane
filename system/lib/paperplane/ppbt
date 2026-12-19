@@ -966,8 +966,7 @@ relay_start() {
     service_maps
 }
 
-# service_maps: with a boot record due (common.sh record_on), BlueALSA's code addresses for it (boot-record.sh): its
-# r-xp maps, once a run of the service, at its first stream (its libraries are all mapped by then): about 1 ms.
+# BlueALSA's code addresses for the boot record, taken at its first stream, when all its libraries are mapped.
 service_maps() {
     record_on && running bluealsad || return 0
     read_first_line "$AR/bluealsad.maps"

@@ -308,7 +308,7 @@ class OnLoopDevices(unittest.TestCase):
     def test_boot_is_repaired_quietly(self):
         case = "boot"
         self.assertEqual(self.text(case, "byte65_before").strip(), "1")
-        # Once per logger process; the repair is noted as a failure, so the record follows (logger.sh write_record).
+        # Once per logger process; the repair counts as a failure, so a record follows.
         self.assertEqual(self.text(case, "out"), "fat_boot=1\n")
         self.assertIn("fat-repair-BOOT-", self.text(case, "failure"))
         self.assert_repaired(case, "BOOT")

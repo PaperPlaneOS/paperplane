@@ -488,11 +488,7 @@ class LoggerHook(unittest.TestCase):
         self.assertIn("    record_has entry && show_marker pp_entry pp_entry\n", text)
         self.assertIn("printf 'sequence=%s\\n' \"${LINE:-not read}\"", text)
         self.assertIn('"$LIB/sequence.sh" step "$BOOT_MNT/$PP_SEQ_DIR" "$ENTRY" "$drawn" "$setup"', text)
-        # The record's own entry lines on GAMES (games_record) need no BOOT; the sequence's on a test image: at a
-        # power-off or restart its step, with or without pp_testlog=1, and with a record due where the card is, once a
-        # boot, read-only (tests/behaviour/test_h700_startup.py TestBootOnly runs both); the panel swap file after a
-        # boot that swapped the panel (tests/behaviour/test_diag_shell.py Logger). BOOT's record (when GAMES cannot be
-        # written) has them too.
+        # The entry lines need no BOOT; only the sequence step and its read do.
         self.assertIn("    record_has entry && entry_record\n    if games_target; then\n", logger)
         self.assertIn("        save_sdtune\n        { [ \"${PP_CAP_SEQUENCE:-0}\" = 1 ] || record_has entry; } && sequence_record\n"
                       "        write_files", logger)

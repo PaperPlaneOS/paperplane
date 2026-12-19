@@ -934,7 +934,7 @@ class Scenario(unittest.TestCase):
         jab_calls = [line for line in fake.splitlines() if re.match(r"fake: (pair|connect) 14 ", line)]
         self.assertTrue(jab_calls, fake)
         self.assertTrue(all(line.endswith(" endpoint=1") for line in jab_calls), jab_calls)
-        # With a record due (Diagnostic logs' run file here), BlueALSA's code maps at its first stream, for the record.
+        # A record is due here (Diagnostic logs' run file), so the maps are kept.
         maps = self.read(out, "a2/maps").splitlines()
         self.assertEqual(maps[0], "pid=" + self.read(out, "a2/service.pid").strip())
         self.assertTrue(maps[1:] and all(" r-xp " in m for m in maps[1:]), maps)
@@ -1156,8 +1156,7 @@ class Script(unittest.TestCase):
         self.assertEqual({k: v for k, v in calls.items() if v and k not in
                           ("lib/paperplane/ppwifi", "lib/paperplane/boot.sh", "lib/paperplane/shutdown.sh",
                            "lib/paperplane/boot-record.sh", "lib/paperplane/btaudiolog")}, {})
-        # The record reads ppbt's files (its stop; in a full record its log lines, its errors, its daemons' output and
-        # BlueALSA's maps) and runs nothing of it.
+        # The record only reads ppbt's files; it runs nothing of ppbt.
         self.assertEqual(calls["lib/paperplane/boot-record.sh"],
                          [b"BT_RUN=${PPBT_RUN:-$PAPERPLANE_ROOT/run/ppbt}",
                           b"BT_AUDIO_RUN=${PPBT_AUDIO_RUN:-$PAPERPLANE_ROOT/run/ppbt-audio}",

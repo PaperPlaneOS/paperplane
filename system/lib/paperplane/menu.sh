@@ -95,8 +95,7 @@ timing_row() {
     row 4 " T2 init ${BOLD}$t2${RST}   T3 menu start ${BOLD}$t3${RST}   first draw ${BOLD}$draw${RST}   uptime ${BOLD}${UPTIME_NOW%%.*} s${RST}"
 }
 
-# logs_hint: LOGS_HINT, the end of a failure's text naming where the boot record went (logger.sh RECORD_WHERE):
-# GAMES, or BOOT when GAMES could not be written; empty before a record is written.
+# Read on every redraw: the record is written after the failure text first shows.
 logs_hint() {
     read_first_line "$RUN_DIR/record_where"
     case $LINE in

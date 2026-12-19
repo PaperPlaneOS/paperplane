@@ -1343,7 +1343,6 @@ class TestBootOnly(unittest.TestCase):
             files["run/paperplane-boot/extlinux/sequence.state"] = (f"{first} 1 0 pending\n"
                                                                  f"{'test' if first == 'plain' else 'plain'} 0 0 pending\n")
         if case == "testboot":
-            # GAMES mounted by the menu: the records go there.
             os.makedirs(os.path.join(root, "mnt", "games"))
             files["proc/mounts"] = "/dev/mmcblk0p3 /mnt/games vfat rw 0 0\n"
         for rel, text in files.items():
@@ -1409,8 +1408,7 @@ class TestBootOnly(unittest.TestCase):
                 self.assertFalse(os.path.exists(os.path.join(run, name)), name)
             self.assertNotIn("logs", {k.split("/")[0] for k in after})
             return
-        # BOOT read-only once for where the card's sequence is (the records' sequence line), read-write at the
-        # power-off for its step; the records (settled, the loop's initial one, the power-off's) on GAMES.
+        # BOOT read-only once to read the sequence for the records, read-write only for the power-off step.
         self.assertEqual(vfat, [f"mount -t vfat -o ro,noatime {boot_dev} {boot}",
                                 f"mount -t vfat -o rw,noatime {boot_dev} {boot}"])
         self.assertNotIn("logs", {k.split("/")[0] for k in after})
