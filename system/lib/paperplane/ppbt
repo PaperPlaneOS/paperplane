@@ -1137,7 +1137,7 @@ unload_pass() {
 # its unload (by someone else, such as the test record's module timing loading bluetooth again during the off) gets
 # one more pass, logged reloaded=.
 do_off() {
-    local t0 why killed again m ag kept
+    local t0 why killed again m ag kept last
     now_ms; t0=$NOW_MS
     set_state stopping
     why=; killed=; PINS=-
@@ -1189,7 +1189,8 @@ do_off() {
         OFF_RESULT=off
         set_state off
         [ -n "$kept" ] || host_release
-        blog "off done ms=$(( NOW_MS - t0 )) src=${MY_SRC:-?} killed=${killed:-none}${again:+ reloaded=$again}${kept:+ modules=kept}${kept:- pins=$PINS}"
+        if [ -n "$kept" ]; then last="modules=kept"; else last="pins=$PINS"; fi
+        blog "off done ms=$(( NOW_MS - t0 )) src=${MY_SRC:-?} killed=${killed:-none}${again:+ reloaded=$again} $last"
     else
         OFF_RESULT=stuck
         set_state stuck
