@@ -181,7 +181,7 @@
     "range_note": "Sectors 64-32767: the rkbin DDR blob and miniloader (idbloader, sector 64), sectors 2048-4566 as ArkOS4Clone 20261008 has them, the U-Boot slot (sectors 16384-24575, the piece u_boot_slot: the slot image of the device's U-Boot variant, u_boot.variants, built by tools/build_loader_rk3326.sh) and the BL31-only trust image (sector 24576, prebuilt/bootloader/trust.img). The builder checks the range against the variant's loader_range_sha256; range_sha256 is the default variant T4's."
   },
   "u_boot": {
-    "note": "The RK3326 U-Boot: mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline: recipe loader.json, built by tools/build_loader_rk3326.sh <loader> into work/loader-build/rk3326/<loader>/, outputs pinned in loader-mainline/pins.json), one build for the A10 Mini V4 and the R36S, in the card's U-Boot slot behind the rkbin DDR blob and miniloader, with the BL31-only trust image. Its built-in boot command boots /boot/extlinux/extlinux.conf in the system partition the card's boot control record names (ppslot), then BOOT's extlinux/extlinux.conf. variants: the builds a device (boot.u_boot.variant) or a test kit (u_boot_variant) can name. docs/design/rk3326-loader.md describes the chain, the patches and the variants.",
+    "note": "The RK3326 U-Boot: mainline U-Boot v2026.01 proper (chips/rk3326/loader-mainline), one build for every RK3326 device, which boots the system partition the card's boot control record names.",
     "variants": {
       "T4": {
         "pins_file": "chips/rk3326/loader-mainline/pins.json",

@@ -322,6 +322,13 @@ class Committed(unittest.TestCase):
                 if found != IDENTITY and not found.endswith((".invalid", ".example")):
                     self.fail(f"{path}: address {found}")
 
+    def test_no_private_doc_paths(self):
+        # The private docs' folders; public text points at docs/ pages instead.
+        private = re.compile(r"(?<![\w./-])docs/(design|devices|guides|testers|history)/")
+        blobs = index_blobs(self.ours())
+        found = [p for p, data in blobs.items() if b"\0" not in data and private.search(data.decode("utf-8", "replace"))]
+        self.assertEqual(found, [])
+
     def test_required_files(self):
         for name in ("README.md", "LICENSE", "LICENSES/GPL-2.0-only.txt", "LICENSES/GPL-2.0-or-later.txt",
                      "THIRD_PARTY.md", "prebuilt/README.md"):
