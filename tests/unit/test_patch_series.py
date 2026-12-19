@@ -102,7 +102,7 @@ class Series(unittest.TestCase):
                     self.assertTrue(o["path"].split("/")[-1] in first or o["path"] in first, first)
                     if "sha256_as_published" in o:
                         self.assertEqual(sha(rest), o["sha256_as_published"])
-        self.assertEqual(imported, 21)
+        self.assertEqual(imported, 22)
 
     def test_imported_patches_name_their_licence_and_project(self):
         """Every imported patch's Origin: line names its licence, and THIRD_PARTY.md names every project patches are

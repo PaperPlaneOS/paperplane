@@ -33,6 +33,8 @@ IDENTITY = "xpank@" + "outlook.com"
 # authors' addresses (From: and Signed-off-by: lines), which stay. Only the address check is
 # lifted for them; local paths and the other checks still apply.
 AUTHORS_KEPT = (
+    # Upstream Linux commits kept as published, with their authors' addresses.
+    "packages/linux/patches/0005-regulator-core-use-system_freezable_wq-for-init-complete-work.patch",
     "chips/h700/kernel/patches/",
     "chips/rk3326/kernel/patches/",
     "devices/rg-sp/dts/",

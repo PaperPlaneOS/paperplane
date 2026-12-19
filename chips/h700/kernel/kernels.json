@@ -342,6 +342,13 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "2022-i2c-mv64xxx-mark-the-adapter-suspended-in-noirq-suspend.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
     }
   ],
   "kernels": {

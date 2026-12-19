@@ -1,0 +1,66 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] i2c: mv64xxx: mark the adapter suspended in noirq suspend
+
+The noirq suspend callback runtime-suspends the controller (reset
+asserted, clocks off), but the adapter is never marked suspended, so the
+I2C core still passes transfers to it. A transfer that arrives after that
+point writes START into a gated block with interrupts off, waits out two
+adapter timeouts (2 s) holding the bus lock, then reports "I2C bus
+locked" and -ETIMEDOUT. Resume callbacks of the devices on that bus wait
+for the lock, which delays the whole system resume.
+
+Mark the adapter suspended before powering the controller down and
+resumed once it is back, as i2c-imx does, so the core refuses such a
+transfer with -ESHUTDOWN at once.
+
+--- a/drivers/i2c/busses/i2c-mv64xxx.c
++++ b/drivers/i2c/busses/i2c-mv64xxx.c
+@@ -971,8 +971,37 @@
+ 	mv64xxx_i2c_hw_init(drv_data);
+ 
+ 	return 0;
++}
++
++static int __maybe_unused mv64xxx_i2c_suspend_noirq(struct device *dev)
++{
++	struct mv64xxx_i2c_data *drv_data = dev_get_drvdata(dev);
++	int ret;
++
++	/* Fail late transfers at once; the controller is about to be gated. */
++	i2c_mark_adapter_suspended(&drv_data->adapter);
++
++	ret = pm_runtime_force_suspend(dev);
++	if (ret)
++		i2c_mark_adapter_resumed(&drv_data->adapter);
++
++	return ret;
+ }
+ 
++static int __maybe_unused mv64xxx_i2c_resume_noirq(struct device *dev)
++{
++	struct mv64xxx_i2c_data *drv_data = dev_get_drvdata(dev);
++	int ret;
++
++	ret = pm_runtime_force_resume(dev);
++	if (ret)
++		return ret;
++
++	i2c_mark_adapter_resumed(&drv_data->adapter);
++
++	return 0;
++}
++
+ static int
+ mv64xxx_i2c_probe(struct platform_device *pd)
+ {
+@@ -1091,8 +1120,8 @@
+ static const struct dev_pm_ops mv64xxx_i2c_pm_ops = {
+ 	SET_RUNTIME_PM_OPS(mv64xxx_i2c_runtime_suspend,
+ 			   mv64xxx_i2c_runtime_resume, NULL)
+-	SET_NOIRQ_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend,
+-				      pm_runtime_force_resume)
++	SET_NOIRQ_SYSTEM_SLEEP_PM_OPS(mv64xxx_i2c_suspend_noirq,
++				      mv64xxx_i2c_resume_noirq)
+ };
+ 
+ static struct platform_driver mv64xxx_i2c_driver = {

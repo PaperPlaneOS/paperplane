@@ -89,7 +89,8 @@ class Recipes(unittest.TestCase):
         shared = [e["file"] for e in load("packages", "linux", "package.json")["patches"]]
         self.assertEqual(shared, ["0001-init-log-arm-counter-at-kernel-start.patch", "0002-module-vermagic-pp1.patch",
                                   "0003-video-logo-the-paperplane-logo-as-a-file.patch",
-                                  "0004-input-joystick-shared-analog-stick-shaping.patch"])
+                                  "0004-input-joystick-shared-analog-stick-shaping.patch",
+                              "0005-regulator-core-use-system_freezable_wq-for-init-complete-work.patch"])
         for chip in CHIPS:
             patches = [(x[1], x[3]) for x in words(chip) if x[0] == "patch"]
             own = [e["file"] for e in load("chips", chip, "kernel", "kernels.json")["patches"]]
@@ -238,7 +239,7 @@ class Recipes(unittest.TestCase):
                           "rg40xxv-hdmi-wifi-gpu", "rg40xxv-v2-hdmi-wifi-gpu", "rgcubexx-hdmi-wifi-gpu"])
         self.assertEqual([x[1:] for x in words("rk3326") if x[0] == "tree"], [["chip", "r36s-g7"], ["chip", "a10mini-v4-g7"]])
         self.assertEqual(kr.pins_for("rk3326", "g7")["Image"][0],
-                         "7cd76c0342c25fba87f9174766a9a6376844e6103aa1f68db08a208f6172d376")
+                         "36fbae5e6cf10d5a5fd1568db52b54aa4a7cb8b1e2914bd3f867020cc41a7310")
 
     def test_h700_kernel_pins_have_one_place(self):
         """h1, built for every device, is pinned once, in the chip-wide part every device part

@@ -41,6 +41,17 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "0005-regulator-core-use-system_freezable_wq-for-init-complete-work.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "Linux",
+        "project": "torvalds/linux",
+        "commit": "03eab318cedd6ae34ecd34533cd986edf5237164",
+        "path": "drivers/regulator/core.c",
+        "sha256_as_published": "0da82b66b793562364d14c1b5f9f4edf7e134225a68ade3cfbc51331a7ff233e"
+      }
     }
   ]
 }
