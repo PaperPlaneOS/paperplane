@@ -12,9 +12,10 @@ without /proc.
 Checks (each failure is listed under BAD, exit 1): the first frame is reached; the pp_start stamps appear only on a
 test boot, all of them and in order; every exec is /init, the interpreter, one of its applets, boot.sh or the stand-in;
 every command before the first frame is a builtin, a function or an applet in the pinned applet table, and boot.sh's
-list equals tests/fixtures/first-frame/census.json; none reads the device's facts; without /proc, nothing touches it
-before init mounts it; a plain and a test boot leave the same /run files. Exit 2 when Docker, the container image or
-the busybox-boot binary is missing. Writes only under --out (or a temporary folder) and in the container.
+list equals tests/fixtures/first-frame/census.json (the services subshell's is within its set); none reads the device's
+facts; without /proc, nothing touches it before init mounts it; a plain and a test boot leave the same /run files.
+Exit 2 when Docker, the container image or the busybox-boot binary is missing. Writes only under --out (or a temporary
+folder) and in the container.
 """
 
 import argparse
@@ -519,8 +520,9 @@ def analyse(out, info) -> tuple:
                     bad.append(f"{run}: boot.sh's applets {got} are not the census's {census[device]['boot.sh']}")
                 svc = sorted({n for k, n in classify(parts["services"], builtins, functions) if k == "applet"})
                 report.append("  services subshell's applets: " + " ".join(svc))
-                if svc != census[device]["other processes"]:
-                    bad.append(f"{run}: the services subshell's applets {svc} are not the census's")
+                # The subshell races the frontend's start, so by the first frame it may not have run them all yet.
+                if not set(svc) <= set(census[device]["other processes"]):
+                    bad.append(f"{run}: the services subshell's applets {svc} are not among the census's")
         a = norm(drop_timer_files(text(os.path.join(out, f"{device}-plain-B", "trace", "run-files.txt"))))
         b = norm(drop_timer_files(text(os.path.join(out, f"{device}-test-B", "trace", "run-files.txt"))))
         if a != b:
