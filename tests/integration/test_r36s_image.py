@@ -167,7 +167,7 @@ class DefaultRecord(unittest.TestCase):
         kp = pins["kernel"]
         self.assertEqual(default["kernel"]["image_sha256"], kp["pins"][kp["image"]])
         self.assertEqual(default["kernel"]["image_sha256"],
-                         "36fbae5e6cf10d5a5fd1568db52b54aa4a7cb8b1e2914bd3f867020cc41a7310")
+                         "a75049dc7989325dd007e83866ca8391d46b15c40a69173de842a830e7d8fa76")
         self.assertEqual(default["kernel"]["release"], kp["uname_r"][kp["image"]])
         self.assertEqual(default["kernel"]["format"], boot["kernel_format"])
         self.assertEqual(default["device_tree"]["file"], builder.kernel_tree_name(pins))

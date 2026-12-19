@@ -239,7 +239,7 @@ class Recipes(unittest.TestCase):
                           "rg40xxv-hdmi-wifi-gpu", "rg40xxv-v2-hdmi-wifi-gpu", "rgcubexx-hdmi-wifi-gpu"])
         self.assertEqual([x[1:] for x in words("rk3326") if x[0] == "tree"], [["chip", "r36s-g7"], ["chip", "a10mini-v4-g7"]])
         self.assertEqual(kr.pins_for("rk3326", "g7")["Image"][0],
-                         "36fbae5e6cf10d5a5fd1568db52b54aa4a7cb8b1e2914bd3f867020cc41a7310")
+                         "a75049dc7989325dd007e83866ca8391d46b15c40a69173de842a830e7d8fa76")
 
     def test_h700_kernel_pins_have_one_place(self):
         """h1, built for every device, is pinned once, in the chip-wide part every device part
