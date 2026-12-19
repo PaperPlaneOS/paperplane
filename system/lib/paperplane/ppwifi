@@ -37,6 +37,7 @@ R=${PPWIFI_RUN:-$PAPERPLANE_ROOT/run/ppwifi}
 LOG=$RUN_DIR/wifi.log
 ERR=$RUN_DIR/ppwifi.err
 LOCK=$R/lock
+CHIP_LOCK=$R/chip
 CTRL=$R/wpa
 # The file transfer (ppxfer): stopped first whenever Wi-Fi goes off.
 XFER_RUN=${PPXFER_RUN:-$PAPERPLANE_ROOT/run/ppxfer}
@@ -63,6 +64,10 @@ T_LOCK_USER=${PPWIFI_T_LOCK_USER:-600}
 T_LOCK_SLEEP=${PPWIFI_T_LOCK_SLEEP:-40}
 T_INSMOD=${PPWIFI_T_INSMOD:-80}
 T_IFACE=${PPWIFI_T_IFACE:-80}
+# The SDIO function's probe is bound again at once up to PROBE_TRIES times when it failed at the insmod.
+PROBE_TRIES=${PPWIFI_PROBE_TRIES:-2}
+# The longest wait for the chip lock (chip_take).
+T_CHIP=${PPWIFI_T_CHIP:-100}
 T_CMD=${PPWIFI_T_CMD:-30}
 # Bringing the interface up powers the chip on, loads its firmware and calibrates the radio.
 T_UP=${PPWIFI_T_UP:-100}
@@ -636,36 +641,71 @@ battery_sample() {
 # ------------------------------------------------------------------- the lock
 
 # A directory, made atomically, with the holder's pid in it. A holder that is gone leaves a
-# stale lock, which the next taker breaks. take_lock TENTHS.
-take_lock() {
-    local n
+# stale lock, which the next taker breaks. lock_dir DIR TENTHS [superseded]: with a third word a superseded job
+# stops waiting. LOCK_WAITED: the tenths it waited.
+lock_dir() {
+    local n tag
     n=0
-    while ! mkdir "$LOCK" 2>/dev/null; do
-        read_first_line "$LOCK/pid"
+    tag=
+    [ "$1" = "$LOCK" ] || tag=" dir=${1##*/}"
+    while ! mkdir "$1" 2>/dev/null; do
+        read_first_line "$1/pid"
         if is_uint "$LINE"; then
             if ! alive "$LINE"; then
-                rm -rf "$LOCK"
-                wlog "lock stale holder=$LINE broken"
+                rm -rf "$1"
+                wlog "lock stale holder=$LINE broken$tag"
                 continue
             fi
         elif [ "$n" -ge 20 ] && [ $(( n % 20 )) -eq 0 ]; then
             # Made but never filled in: its maker died between mkdir and the write.
-            rm -rf "$LOCK"
+            rm -rf "$1"
             continue
         fi
-        [ "$n" -ge "$1" ] && return 1
+        [ "$n" -ge "$2" ] && return 1
+        [ -n "${3:-}" ] && superseded && return 1
         sleep 0.1
         n=$(( n + 1 ))
     done
-    printf '%s\n' "$$" >"$LOCK/pid"
-    HAVE_LOCK=1
+    printf '%s\n' "$$" >"$1/pid"
+    LOCK_WAITED=$n
     return 0
 }
 
+# take_lock TENTHS.
+take_lock() {
+    lock_dir "$LOCK" "$1" || return 1
+    HAVE_LOCK=1
+}
+
 unlock() {
+    chip_drop
     [ "${HAVE_LOCK:-0}" = 1 ] || return 0
     rm -rf "$LOCK"
     HAVE_LOCK=0
+}
+
+# The chip lock: an SDIO probe while the RTL8821CS's Bluetooth enable line is driven low can fail, so the chip's
+# power-up and probe hold the lock ppbt holds while it drives that line. Only with an SDIO host; a wait past T_CHIP, or
+# a superseded job, goes on without it.
+chip_take() {
+    local t
+    [ -n "${PPWIFI_SDIO_HOST:-}" ] || return 0
+    now_ms; t=$NOW_MS
+    if lock_dir "$CHIP_LOCK" "$T_CHIP" superseded; then
+        HAVE_CHIP=1
+        [ "$LOCK_WAITED" -gt 0 ] || return 0
+        now_ms
+        wlog "chip_lock waited ms=$(( NOW_MS - t ))"
+    else
+        now_ms
+        wlog "chip_lock skipped ms=$(( NOW_MS - t )) holder=${LINE:-?}"
+    fi
+}
+
+chip_drop() {
+    [ "${HAVE_CHIP:-0}" = 1 ] || return 0
+    rm -rf "$CHIP_LOCK"
+    HAVE_CHIP=0
 }
 
 # The holder acts on a CONNECTED that came while it held the lock (dhcp_check), lets go, and
@@ -915,9 +955,11 @@ do_on() {
     rm -f "$R/dhcp_due"
     set_state starting
     wlog "on start src=$MY_SRC modules=$PPWIFI_MODULES"
+    chip_take
     # An unbound SDIO Wi-Fi host is bound first, and its SDIO function waited for (host_bind_on;
     # nothing without PPWIFI_SDIO_HOST).
     if ! host_bind_on; then
+        chip_drop
         now_ms
         set_error "on: host bind"
         wlog "on FAILED step=\"host bind\" ms=$(( NOW_MS - t0 )) src=$MY_SRC"
@@ -947,6 +989,7 @@ do_on() {
         fi
         step=
     done
+    [ -z "$step" ] && probe_rebind
     if [ -z "$step" ]; then
         # The USB device and then the interface appear by themselves once the host
         # controller and the driver are in. No udev here: the driver binds when it registers.
@@ -1009,6 +1052,7 @@ do_on() {
         now_ms
         wlog "link up rc=$rc ms=$(( NOW_MS - t ))"
     fi
+    chip_drop
     if [ -z "$step" ] && ! superseded; then
         step=wpa_supplicant
         mkdir -p "$CTRL"
@@ -2413,14 +2457,35 @@ host_unbind() {
     fi
 }
 
-# The SDIO function of the chip (its modalias holds PPWIFI_SDIO_MATCH), as the probe retry finds it.
+# The SDIO function of the chip (its modalias holds PPWIFI_SDIO_MATCH), as the probe retry finds it: SDIO_FN.
 sdio_function() {
     local d
+    SDIO_FN=
     for d in "$SYS"/bus/sdio/devices/*; do
         read_first_line "$d/modalias"
-        case $LINE in sdio:c*"$PPWIFI_SDIO_MATCH"*) return 0 ;; esac
+        case $LINE in sdio:c*"$PPWIFI_SDIO_MATCH"*) SDIO_FN=$d; return 0 ;; esac
     done
     return 1
+}
+
+# probe_rebind: the driver's probe runs inside its insmod, so an SDIO function still without a driver after the insmods
+# had its probe fail, and the first probe after Bluetooth was on can fail where the next works. Bound again at once, up
+# to PROBE_TRIES times; a write that does not end fails the on. One line, only when it ran.
+probe_rebind() {
+    local t tries
+    [ -n "${PPWIFI_SDIO_MATCH:-}" ] && [ -n "${PPWIFI_SDIO_DRIVER:-}" ] || return 0
+    sdio_function && [ ! -e "$SDIO_FN/driver" ] || return 0
+    now_ms; t=$NOW_MS
+    tries=0
+    RC=-
+    TIMED_OUT=0
+    while [ "$tries" -lt "$PROBE_TRIES" ] && [ ! -e "$SDIO_FN/driver" ] && ! superseded; do
+        tries=$(( tries + 1 ))
+        sysfs_write "$T_INSMOD" "${SDIO_FN##*/}" "$SYS/bus/sdio/drivers/$PPWIFI_SDIO_DRIVER/bind"
+        [ "$TIMED_OUT" = 1 ] && { step="probe rebind timed out"; break; }
+    done
+    now_ms
+    wlog "probe_rebind dev=${SDIO_FN##*/} driver=$PPWIFI_SDIO_DRIVER tries=$tries rc=$RC ms=$(( NOW_MS - t )) bound=$([ -e "$SDIO_FN/driver" ] && echo yes || echo no)"
 }
 
 # host_bind_on: do_on, before the modules. A bound host (or none in this device tree): nothing, no
@@ -2566,6 +2631,7 @@ cmd=${1:-status}
 load_device
 DEADLINE=0
 HAVE_LOCK=0
+HAVE_CHIP=0
 
 # Both files live on tmpfs for the whole uptime: each is cut to its last 128 KiB once it
 # passes 256 KiB, at the start of a job. The card log copies the last 64 KiB.

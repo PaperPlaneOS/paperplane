@@ -329,6 +329,200 @@ done
 
 
 
+# The immediate rebind and the chip lock, run as they are (ppwifi sourced with PPWIFI_SOURCE_ONLY=1) against a stand-in
+# sysfs. The stand-in for the shell that makes the sysfs writes plays the driver core: a write of the function's name
+# to the driver's bind file probes it, and the first FAKE/bind_fails of these probes fail too (no driver link). Each
+# case starts as the insmod's failed probe leaves it: the function there without a driver. FAKE/hang: the write never
+# returns.
+REBIND_KSH = r"""#!/bin/sh
+f=$5
+case $f in
+    */bus/sdio/drivers/*/bind)
+        [ -e "$FAKE/hang" ] && exec sleep 600
+        n=$(cat "$FAKE/bind_n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$FAKE/bind_n"
+        if [ "$n" -le "$(cat "$FAKE/bind_fails" 2>/dev/null || echo 0)" ]; then exit 19; fi
+        mkdir -p "$SYSD/bus/sdio/devices/$4/driver"
+        ;;
+esac
+exit 0
+"""
+REBIND_SCRIPT = r"""
+. "$PAPERPLANE_LIB/ppwifi"
+IFACE=wlan0; PPWIFI_SDIO_MATCH=v024CdC821; PPWIFI_SDIO_DRIVER=rtw88_8821cs; PPWIFI_SDIO_HOST=4021000.mmc
+export SYSD="$SYS"
+superseded() { [ -e "$FAKE/superseded" ]; }
+HAVE_LOCK=0 HAVE_CHIP=0 DEADLINE=0
+mkdir -p "$RUN_DIR" "$R"
+case $CASE in
+    chip_*)
+        case $CASE in
+            chip_held|chip_stale) mkdir "$CHIP_LOCK"; echo "$HOLDER" >"$CHIP_LOCK/pid" ;;
+            chip_nohost) PPWIFI_SDIO_HOST= ;;
+        esac
+        chip_take
+        echo "have=$HAVE_CHIP holder=$(cat "$CHIP_LOCK/pid" 2>/dev/null || echo none)"
+        unlock
+        echo "after=$(cat "$CHIP_LOCK/pid" 2>/dev/null || echo none)"
+        ;;
+    *)
+        step=
+        probe_rebind
+        echo "step=$step"
+        echo "binds=$(cat "$FAKE/bind_n" 2>/dev/null || echo 0)"
+        ;;
+esac
+echo "log:"
+cat "$RUN_DIR/wifi.log" 2>/dev/null || :
+"""
+# case: (rebinds that fail, function bound before (None: no function), other files in FAKE)
+REBIND_CASES = {"once": (0, False, ()), "twice": (1, False, ()), "always": (9, False, ()), "bound": (0, True, ()),
+                "nofn": (0, None, ()), "superseded": (0, False, ("superseded",)), "chip_free": (0, False, ()),
+                "chip_held": (0, False, ()), "chip_stale": (0, False, ()), "chip_nohost": (0, False, ()),
+                "chip_superseded": (0, False, ("superseded",))}
+LIVE, DEAD = "4242", "4243"   # pids the stand-in /proc knows as running, and not at all
+
+
+class ProbeRebindAndChipLock(unittest.TestCase):
+    """probe_rebind: an SDIO function left without a driver by the insmod's probe is bound again at once, at most
+    PROBE_TRIES (2) times, and nothing at all happens when the probe worked. chip_take: the lock ppbt holds while it
+    drives the chip's Bluetooth enable line; a wait past T_CHIP or a superseded job goes on without it, a dead holder's
+    lock is broken, and a device without an SDIO host never touches it. Under dash here, under the image's BusyBox in
+    Docker (there also a bind write that never returns: the on fails, bounded)."""
+
+    def make(self, base, case):
+        fails, bound, flags = REBIND_CASES.get(case, (0, False, ("hang",)))
+        root = os.path.join(base, case)
+        fake = os.path.join(root, "fake")
+        for d in ("run/paperplane", "proc/" + LIVE, "sys/bus/sdio/devices", "sys/bus/sdio/drivers/rtw88_8821cs",
+                  "fake/bin"):
+            os.makedirs(os.path.join(root, d))
+        with open(os.path.join(root, "proc", "uptime"), "w") as fh:
+            fh.write("12.34 50.00\n")
+        with open(os.path.join(root, "proc", LIVE, "stat"), "w") as fh:
+            fh.write(LIVE + " (ppbt) S 1 1 1\n")
+        if bound is not None:
+            fn = os.path.join(root, "sys", "bus", "sdio", "devices", "mmc2:0001:1")
+            os.makedirs(fn)
+            with open(os.path.join(fn, "modalias"), "w") as fh:
+                fh.write("sdio:c07v024CdC821\n")
+            if bound:
+                os.makedirs(os.path.join(fn, "driver"))
+        with open(os.path.join(fake, "bind_fails"), "w") as fh:
+            fh.write(f"{fails}\n")
+        for flag in flags:
+            open(os.path.join(fake, flag), "w").close()
+        path = os.path.join(fake, "bin", "ksh")
+        with open(path, "w") as fh:
+            fh.write(REBIND_KSH)
+        os.chmod(path, 0o755)
+        return root
+
+    def env(self, root, case):
+        return {"PAPERPLANE_ROOT": root, "PAPERPLANE_LIB": RUN_LIB, "PPWIFI_SOURCE_ONLY": "1",
+                "FAKE": os.path.join(root, "fake"), "PPWIFI_SH": os.path.join(root, "fake", "bin", "ksh"),
+                "PPWIFI_T_INSMOD": "5", "PPWIFI_T_CHIP": "3", "PPWIFI_PIDPROC": os.path.join(root, "proc"),
+                "HOLDER": DEAD if case == "chip_stale" else LIVE, "CASE": case}
+
+    def check(self, case, out):
+        head, log = out.split("log:\n", 1)
+        lines = [re.sub(r"\bms=\d+", "ms=N", l.split(" ", 1)[1]) for l in log.splitlines()]
+        rebind = "probe_rebind dev=mmc2:0001:1 driver=rtw88_8821cs tries={} rc={} ms=N bound={}"
+        if case == "once":
+            self.assertEqual(lines, [rebind.format(1, 0, "yes")])
+            self.assertEqual(head, "step=\nbinds=1\n")
+        elif case == "twice":
+            self.assertEqual(lines, [rebind.format(2, 0, "yes")])
+            self.assertEqual(head, "step=\nbinds=2\n")
+        elif case == "always":
+            self.assertRegex(lines[0], r"^probe_rebind dev=mmc2:0001:1 driver=rtw88_8821cs tries=2 rc=[1-9]\d* ms=N bound=no$")
+            self.assertEqual(len(lines), 1)
+            self.assertEqual(head, "step=\nbinds=2\n", "bounded; the slow retry is do_on's")
+        elif case in ("bound", "nofn"):
+            self.assertEqual(lines, [], "the probe worked (or no such chip): no write, no line")
+            self.assertEqual(head, "step=\nbinds=0\n")
+        elif case == "superseded":
+            self.assertEqual(lines, [rebind.format(0, "-", "no")])
+            self.assertEqual(head, "step=\nbinds=0\n")
+        elif case == "hang":
+            self.assertRegex(lines[0], r"^probe_rebind dev=mmc2:0001:1 driver=rtw88_8821cs tries=1 rc=12[45] ms=N bound=no$")
+            self.assertTrue(head.startswith("step=probe rebind timed out\n"), head)
+        elif case == "chip_free":
+            self.assertRegex(head, r"^have=1 holder=\d+\nafter=none\n$")
+            self.assertEqual(lines, [])
+        elif case == "chip_held":
+            self.assertEqual(head, f"have=0 holder={LIVE}\nafter={LIVE}\n", "not taken, and not dropped either")
+            self.assertEqual(lines, [f"chip_lock skipped ms=N holder={LIVE}"])
+        elif case == "chip_stale":
+            self.assertRegex(head, r"^have=1 holder=\d+\nafter=none\n$")
+            self.assertNotIn(f"holder={DEAD}\n", head)
+            self.assertEqual(lines, [f"lock stale holder={DEAD} broken dir=chip"])
+        elif case == "chip_nohost":
+            self.assertEqual(head, "have=0 holder=none\nafter=none\n")
+            self.assertEqual(lines, [])
+        elif case == "chip_superseded":
+            self.assertEqual(head, "have=1 holder=" + head.split("holder=", 1)[1].split("\n")[0] + "\nafter=none\n",
+                             "free: taken at once, superseded or not")
+
+    def test_under_dash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for case in REBIND_CASES:
+                root = self.make(tmp, case)
+                env = dict(self.env(root, case), PAPERPLANE_PATH="/bin:/usr/bin", PATH="/bin:/usr/bin")
+                r = subprocess.run(["/bin/dash", "-c", REBIND_SCRIPT], env=env, capture_output=True, text=True,
+                                   timeout=60, stdin=subprocess.DEVNULL)
+                self.assertEqual(r.returncode, 0, case + r.stdout + r.stderr)
+                with self.subTest(case=case):
+                    self.check(case, r.stdout)
+
+    def test_a_held_lock_superseded_stops_the_wait(self):
+        """A sleep's request while the on waits for the chip lock: it stops waiting at once (no T_CHIP here would
+        end the wait: hang guard 600 s)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.make(tmp, "chip_superseded")
+            env = dict(self.env(root, "chip_held"), PAPERPLANE_PATH="/bin:/usr/bin", PATH="/bin:/usr/bin",
+                       PPWIFI_T_CHIP="6000")
+            r = subprocess.run(["/bin/dash", "-c", REBIND_SCRIPT], env=env, capture_output=True, text=True,
+                               timeout=60, stdin=subprocess.DEVNULL)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(r.stdout.split("log:\n")[0], f"have=0 holder={LIVE}\nafter={LIVE}\n")
+
+    def test_under_the_images_busybox(self):
+        if not docker_ready():
+            raise unittest.SkipTest(f"no docker or {DOCKER_IMAGE}")
+        script = r"""
+BB=/x/bb; mkdir -p $BB; cp /in/busybox $BB/busybox; $BB/busybox --install -s $BB
+for c in $CASES; do
+    cp -r /in/$c /x/$c
+    sed -i "1s|.*|#!$BB/sh|" /x/$c/fake/bin/ksh
+    pp=/x/$c/proc; [ "$c" = hang ] && pp=/proc
+    echo "== $c"
+    PAPERPLANE_ROOT=/x/$c PAPERPLANE_LIB=/in/lib PAPERPLANE_PATH=$BB PATH=$BB PPWIFI_SOURCE_ONLY=1 FAKE=/x/$c/fake \
+        PPWIFI_SH=/x/$c/fake/bin/ksh PPWIFI_T_INSMOD=5 PPWIFI_T_CHIP=3 PPWIFI_PIDPROC=$pp HOLDER=$(cat /in/$c.holder) \
+        CASE=$c $BB/sh -c "$1"
+done
+"""
+        cases = tuple(REBIND_CASES) + ("hang",)
+        with tempfile.TemporaryDirectory() as tmp:
+            inp = os.path.join(tmp, "in")
+            os.makedirs(os.path.join(inp, "lib"))
+            pinned_busybox(os.path.join(inp, "busybox"))
+            for name in ("common.sh", "ppwifi"):
+                shutil.copy(os.path.join(RUN_LIB, name), os.path.join(inp, "lib"))
+            for case in cases:
+                self.make(inp, case)
+                with open(os.path.join(inp, case + ".holder"), "w") as fh:
+                    fh.write(self.env("", case)["HOLDER"])
+            r = subprocess.run(["docker", "run", "--rm", "--pull=never", "--platform", "linux/arm64", "--network",
+                                "none", "--tmpfs", "/x:exec", "--name", f"pp-h700-rebind-{os.getpid()}", "-e",
+                                "CASES=" + " ".join(cases), "-v", f"{inp}:/in:ro", DOCKER_IMAGE, "/in/busybox", "sh",
+                                "-c", script, "t", REBIND_SCRIPT], capture_output=True, text=True, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        parts = dict(p.split("\n", 1) for p in r.stdout.split("== ")[1:])
+        for case in cases:
+            with self.subTest(case=case):
+                self.check(case, parts[case])
+
+
 # The switches' and the SDIO host's functions run as they are (ppwifi sourced with PPWIFI_SOURCE_ONLY=1,
 # the RG SP's facts on the root: start_udhcpc asks sw_ask_address) against a
 # stand-in root: a stand-in wpa_cli (answers from files), a stand-in udhcpc (records its words, writes

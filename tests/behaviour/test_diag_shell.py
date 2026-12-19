@@ -5719,13 +5719,15 @@ class StaticScriptRules(unittest.TestCase):
             self.assertRegex(fh.read(), r"(?m)^KMSG=\$DEV/kmsg$")
         with open(os.path.join(ROOT, "devices", "a10mini-v4", "hooks.sh")) as fh:
             self.assertNotIn("RK8XX_DBG=", fh.read(), "Linux 7.2: the V4's hooks write no RK817 debug file")
-        # ppwifi's own names: its tmpfs folder and log (checked below to be on run/), and on
-        # GAMES the network list's rewrite and the retired test file. put() is given only those.
-        wifi_allowed = re.compile(r'^"?(\$R/|\$LOCK/|\$LOG"|\$ERR"|\$out"|\$tmp"|\$TEST_DONE\.tmp"|\$1\.tmp\.|\$f\.trim")')
+        # ppwifi's own names: its tmpfs folder and log (checked below to be on run/), the locks' pid (lock_dir "$1": its
+        # lock or the chip lock, both in that folder), and on GAMES the network list's rewrite and the retired test file.
+        # put() is given only those.
+        wifi_allowed = re.compile(r'^"?(\$R/|\$LOCK/|\$1/pid"|\$LOG"|\$ERR"|\$out"|\$tmp"|\$TEST_DONE\.tmp"|\$1\.tmp\.|'
+                                  r'\$f\.trim")')
         with open(os.path.join(SYSTEM, "lib", "paperplane", "ppwifi")) as fh:
             ppwifi = fh.read()
         for name, where in (("R", r"\$\{PPWIFI_RUN:-\$PAPERPLANE_ROOT/run/ppwifi\}"), ("LOG", r"\$RUN_DIR/wifi\.log"),
-                            ("ERR", r"\$RUN_DIR/ppwifi\.err"), ("LOCK", r"\$R/lock"),
+                            ("ERR", r"\$RUN_DIR/ppwifi\.err"), ("LOCK", r"\$R/lock"), ("CHIP_LOCK", r"\$R/chip"),
                             ("GAMES_DIR", r"\$GAMES_MNT/PaperPlane/wifi"), ("CONF", r"\$GAMES_DIR/wpa_supplicant\.conf"),
                             ("TEST_DONE", r"\$GAMES_MNT/PaperPlane/wifi-test-done\.txt")):
             self.assertRegex(ppwifi, rf"(?m)^{name}={where}$", name)

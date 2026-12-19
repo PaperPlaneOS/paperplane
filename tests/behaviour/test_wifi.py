@@ -129,7 +129,12 @@ case $name in
     dwc2) mkdir -p "$PAPERPLANE_ROOT/sys/bus/usb/devices/1-1"
           echo 0bda >"$PAPERPLANE_ROOT/sys/bus/usb/devices/1-1/idVendor"
           echo f179 >"$PAPERPLANE_ROOT/sys/bus/usb/devices/1-1/idProduct" ;;
-    rtl8xxxu|rtw88_8821cs) [ -n "${FAKE_NO_IFACE:-}" ] || mkdir -p "$PAPERPLANE_ROOT/sys/class/net/wlan0" ;;
+    # The driver's probe runs in its insmod: the interface and, with an SDIO function there, the function bound.
+    rtl8xxxu|rtw88_8821cs)
+        if [ -z "${FAKE_NO_IFACE:-}" ]; then
+            mkdir -p "$PAPERPLANE_ROOT/sys/class/net/wlan0"
+            [ -d "$PAPERPLANE_ROOT/sys/bus/sdio/devices/mmc2:0001:1" ] && mkdir -p "$PAPERPLANE_ROOT/sys/bus/sdio/devices/mmc2:0001:1/driver"
+        fi ;;
 esac
 exit 0
 ''',
@@ -143,6 +148,7 @@ while read -r m rest; do [ "$m" = "$name" ] && found=1; done <"$PAPERPLANE_ROOT/
 [ "$found" = 1 ] || { echo "NOTLOADED rmmod $name" >>"$TLOG"; exit 1; }
 grep -v "^$name " "$PAPERPLANE_ROOT/proc/modules" >"$PAPERPLANE_ROOT/proc/modules.t"
 mv "$PAPERPLANE_ROOT/proc/modules.t" "$PAPERPLANE_ROOT/proc/modules"
+case $name in rtl8xxxu|rtw88_8821cs) rm -rf "$PAPERPLANE_ROOT/sys/bus/sdio/devices/mmc2:0001:1/driver" ;; esac
 rm -rf "$PAPERPLANE_ROOT/sys/module/$name"
 case $name in
     rtl8xxxu|rtw88_8821cs) rm -rf "$PAPERPLANE_ROOT/sys/class/net/wlan0" ;;
@@ -2368,6 +2374,7 @@ echo "sysfs $v > ${f#$PAPERPLANE_ROOT}" >>"$TLOG"
 printf '%s\n' "$v" >"$f"
 dev=$PAPERPLANE_ROOT/sys/bus/platform/devices/$v
 case $f in
+    */bus/sdio/drivers/*) ;;
     */unbind) rm -f "$dev/driver"; rm -rf "$PAPERPLANE_ROOT/sys/bus/sdio/devices/mmc2:0001:1" ;;
     */bind) ln -s ../../drivers/sunxi-mmc "$dev/driver"
             mkdir -p "$PAPERPLANE_ROOT/sys/bus/sdio/devices/mmc2:0001:1"
@@ -2587,15 +2594,23 @@ exit 0
 
     def test_sdio_keys_set_unbind_and_bind(self):
         """With the RG SP's SDIO keys: a person's off unbinds the host (after the modules), the next on binds it first,
-        a sleep leaves it, a boot with Wi-Fi saved off unbinds it in a job, and an on whose interface never comes binds
-        the SDIO function once (the probe retry): the host's unbind and bind in that order."""
+        a sleep leaves it, a boot with Wi-Fi saved off unbinds it in a job, and an on whose probe fails binds the SDIO
+        function again at once twice (the probes fail here too), then once more after the interface's wait (the probe
+        retry): the host's unbind and bind in that order. The chip lock is held through each on's power-up only."""
         self.set_facts(on=SWITCHES)
         got = self.sdio_round()
         unbind = "sysfs 4021000.mmc > /sys/bus/platform/drivers/sunxi-mmc/unbind"
         bind = "sysfs 4021000.mmc > /sys/bus/platform/drivers/sunxi-mmc/bind"
+        rebind = "sysfs mmc2:0001:1 > /sys/bus/sdio/drivers/rtw88_8821cs/bind"
         self.assertEqual([c for c in got["commands"] if c.startswith("sysfs")],
-                         [unbind, bind, unbind, bind, unbind, bind])
-        self.assertIn("probe_retry dev=mmc2:0001:1 driver=rtw88_8821cs rc=0 ms=N iface=no", got["log"])
+                         [unbind, bind, unbind, bind, unbind, bind, rebind, rebind])
+        rebound = "probe_rebind dev=mmc2:0001:1 driver=rtw88_8821cs tries=2 rc=0 ms=N bound=no"
+        retry = "probe_retry dev=mmc2:0001:1 driver=rtw88_8821cs rc=0 ms=N iface=no"
+        self.assertLess(got["log"].index(rebound), got["log"].index(retry))
+        log = "\n".join(got["log"])
+        self.assertEqual(log.count("probe_rebind"), 1, "the ons whose probe worked: nothing")
+        self.assertNotIn("chip_lock", log)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "run/ppwifi/chip")))
 
     # ------------------- the V4's own facts: lease kept, address asked, channel first off
 
