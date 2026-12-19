@@ -123,10 +123,10 @@
     "sdk": "glibc",
     "set": "sdk/glibc/sets/portlibs.json",
     "dockerfile": "sdk/glibc/Dockerfile",
-    "dockerfile_sha256": "9bf9c949acbd938f13c3a1788e20bf60e3e34442f0a647161b2973961ea09410",
+    "dockerfile_sha256": "0f2c803d08cff677222a6b2cf1961d5c4cbe124876d4bf68dcd771ced77cd08d",
     "debian_snapshot": "20261101T000000Z",
-    "image_tag": "pp-sdk-glibc-portlibs:182259d711ea",
-    "image_id": "sha256:638d8a7fa288d9d3bb9e60948a7d2f263288790b55bddc427dfdb6691ccbf26f",
+    "image_tag": "pp-sdk-glibc-portlibs:838ff47b159d",
+    "image_id": "sha256:a614ad5f8f34d5b83a59af4c40d167833a76e99a9e66dfc230f7097b56e6ea75",
     "network": "none",
     "cpu_flags": "-O2 -mcpu=cortex-a53"
   },

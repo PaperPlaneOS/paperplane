@@ -28,8 +28,8 @@
     "dockerfile_sha256": "0f2c803d08cff677222a6b2cf1961d5c4cbe124876d4bf68dcd771ced77cd08d",
     "base_image": "debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2",
     "debian_snapshot": "20261101T000000Z",
-    "image_tag": "pp-sdk-glibc-games:a073c733b878",
-    "image_id": "sha256:db13837f5f146b1d1ff2606ed4c928137f5323e29c6fa40dcc35332fb802d2ee",
+    "image_tag": "pp-sdk-glibc-games:26a8c518e50f",
+    "image_id": "sha256:cdc02a10abf5c7cd9f9e29f757c0493e5ef5f326b715ec5d904f8f4122c3b2ca",
     "platform": "linux/arm64 (native on an arm64 host)"
   },
   "toolchain": {
