@@ -5131,7 +5131,12 @@ fi""")
             if at >= 0:
                 self.offset = at
                 return
-            self.assertIsNone(self.proc.poll(), f"menu exited while waiting for {text!r}")
+            if self.proc.poll() is not None:
+                # Its last words may have come between the read and the poll.
+                at = self.fx.read("dev/tty1").find(text, self.offset)
+                self.assertGreaterEqual(at, 0, f"menu exited while waiting for {text!r}")
+                self.offset = at
+                return
             time.sleep(0.02)
         tail = self.fx.read("dev/tty1")[self.offset:][-400:]
         raise AssertionError(f"did not see {text!r}; recent output: {tail!r}")
