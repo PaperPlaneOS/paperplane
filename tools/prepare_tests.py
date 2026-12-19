@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Prepares this checkout and the menu's for both repositories' full test tiers.
 
   python3 -I tools/prepare_tests.py [--menu DIR] [--logs DIR] [--lock FILE] [--check-inputs] [--dry-run]

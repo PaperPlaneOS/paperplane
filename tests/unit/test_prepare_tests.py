@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """tools/prepare_tests.py: what it would build for a checkout, and that it covers every built input the tests read.
 
 Run with: python3 -I tests/unit/test_prepare_tests.py
