@@ -1015,10 +1015,11 @@ running() {
 service_start() {
     running bluealsad && return 0
     mkdir -p "$AR/lib"
+    # Said first: the agent logs the service's endpoint as soon as the service is up.
+    blog "audio service start"
     "$BLUEALSAD" $BLUEALSAD_ARGS </dev/null >>"$R/bluealsad.log" 2>&1 &
     printf '%s\n' "$!" >"$AR/bluealsad.pid"
     renice 0 -p $! >/dev/null 2>&1
-    blog "audio service start"
 }
 
 # The loopback sound card, one stream each way (pcm_substreams=1), loaded once a boot. Sets CARD: its number, from
