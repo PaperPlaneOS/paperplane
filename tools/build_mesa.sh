@@ -440,7 +440,7 @@ data = {
     "container": {"sdk": "glibc", "set": "sdk/glibc/sets/games.json", "dockerfile": os.path.relpath(dockerfile, root),
                   "dockerfile_sha256": sha(dockerfile),
                   "base_image": base, "debian_snapshot": snap, "image_tag": image,
-                  "image_id": image_id, "platform": "linux/arm64 (native on an arm64 host)"},
+                  "platform": "linux/arm64 (native on an arm64 host)"},
     "toolchain": {k: info.get(k) for k in ("gcc", "ld", "meson", "ninja", "python", "llvm_config")},
     "build_env": {"SOURCE_DATE_EPOCH": int(epoch), "build_path": f"/build/mesa-{version}",
                   "cpu_flags": cpu_flags, "network": "none"},
@@ -476,14 +476,14 @@ data = {
                         "$XDG_CACHE_HOME/mesa_shader_cache, else $HOME/.cache/...; "
                         "MESA_SHADER_CACHE_DISABLE=true turns it off",
     },
-    "build_seconds": {"stage1": int(info["stage1_seconds"]), "stage2": int(info["stage2_seconds"]),
-                      "total": int(info["elapsed_seconds"])},
     "built_twice_identical": all(same.values()),
     "second_build": dict(same, differing_files=differ),
 }
 with open(manifest, "w") as fh:
     json.dump(data, fh, indent=2)
     fh.write("\n")
+print(f"SDK image {image} ({image_id}); build seconds: stage 1 {info['stage1_seconds']}, stage 2 "
+      f"{info['stage2_seconds']}, total {info['elapsed_seconds']}")
 print("identical:", same, "differing:", differ)
 if not all(same.values()):
     sys.exit("the two builds differ")

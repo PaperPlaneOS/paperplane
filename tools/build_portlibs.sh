@@ -294,7 +294,7 @@ record = {
                  "--enable-nonfree; FFmpeg's LICENSE.md)"},
     "container": {"sdk": "glibc", "set": "sdk/glibc/sets/portlibs.json", "dockerfile": "sdk/glibc/Dockerfile",
                   "dockerfile_sha256": docker_sha, "debian_snapshot": snapshot, "image_tag": image,
-                  "image_id": image_id, "network": "none", "cpu_flags": cpu},
+                  "network": "none", "cpu_flags": cpu},
     "install": {"files": files, "links": links, "bytes": sum(f["size"] for f in files)},
     "second_build": {"identical": identical == "true", "differences": sorted(a ^ b)[:20],
                      "how": "two containers at the same time, same inputs; files.txt compared"},
@@ -302,6 +302,7 @@ record = {
 with open(manifest, "w") as fh:
     json.dump(record, fh, indent=2)
     fh.write("\n")
+print(f"SDK image {image} ({image_id})")
 print(f"manifest: {len(files)} files, {len(links)} links, {record['install']['bytes']} bytes, identical {identical}")
 if identical != "true":
     sys.exit("the two builds differ")
