@@ -783,6 +783,16 @@ exit 2
             wait_until(lambda: expected in fx.commands(), expected)
             self.assertNotIn("menu started", fx.commands())
 
+    def test_a_power_off_request_leaves_the_record_to_shutdown_sh(self):
+        # A record started at the frontend's exit would race shutdown.sh's GAMES unmount.
+        for request in ("poweroff", "reboot"):
+            body = f'printf "{request}\\n" >"$PAPERPLANE_REQUEST"\nexit 0'
+            fx, _ = self.boot(DASH, "frontend=demo pp_testlog=1", body)
+            wait_until(lambda: f"shutdown {request}" in fx.commands(), request)
+            self.assertFalse([c for c in fx.commands() if c.startswith("logger")], request)
+        fx, _ = self.boot(DASH, "frontend=demo pp_testlog=1", self.LOG_RUN + "\nexit 0")
+        wait_until(lambda: any(c.startswith("logger") for c in fx.commands()), "the record of any other exit")
+
     def test_menu_request_opens_the_menu_without_a_failure(self):
         fx, _ = self.boot(DASH, "frontend=demo", 'printf "menu\\n" >"$PAPERPLANE_REQUEST"\nexit 0')
         wait_until(lambda: "menu started" in fx.commands(), "menu")
@@ -3034,6 +3044,39 @@ class LogFolder(unittest.TestCase):
         self.assertIn(" record=system-00001", fx.read("dev/kmsg"))
         commands = fx.commands()
         self.assertLess(commands.index(f"umount {fx.root}/run/paperplane-games"), commands.index("busybox poweroff -f"))
+
+    def test_a_record_in_flight_is_not_cut_by_the_power_off_unmount(self):
+        fx = self.fixture()
+        logs = games_mounted(fx)
+        lock = os.path.join(fx.run, "log.lock")
+        os.mkdir(lock)  # a record the logger daemon is writing to /mnt/games
+        proc = subprocess.Popen([os.path.join(fx.lib, "shutdown.sh"), "poweroff"],
+                                env=fx.env(PAPERPLANE_SHUTDOWN_WATCHDOG="60"), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        fx.procs.append(proc)
+        wait_until(lambda: fx.exists("dev/kmsg") and "waiting for a record in flight" in fx.read("dev/kmsg"), "the wait")
+        with open(fx.log, "a") as fh:
+            fh.write("record done\n")
+        os.rmdir(lock)
+        self.assertEqual(proc.wait(timeout=TIMEOUT), 0)
+        commands = fx.commands()
+        self.assertLess(commands.index("record done"), commands.index(f"umount {fx.root}/mnt/games"))
+        self.assertIn("record in flight done after", fx.read("dev/kmsg"))
+        self.assertEqual(fx.read("run/paperplane/record_where"), "games system-00001\n")
+        self.assertIn("\nrecord=shutdown-poweroff\n", read_text(os.path.join(logs, "system-00001.txt")))
+        self.assertFalse(os.path.exists(lock))
+
+    def test_a_record_that_never_ends_does_not_hold_the_power_off(self):
+        fx = self.fixture()
+        games_mounted(fx)
+        os.mkdir(os.path.join(fx.run, "log.lock"))
+        result = fx.call([os.path.join(fx.lib, "shutdown.sh"), "poweroff"],
+                         env=fx.env(PAPERPLANE_SHUTDOWN_WATCHDOG="60", PAPERPLANE_RECORD_WAIT_TRIES="2",
+                                    PAPERPLANE_LOCK_TRIES="2"), stdin=subprocess.DEVNULL, text=False)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("unmounting anyway", fx.read("dev/kmsg"))
+        self.assertIn(f"umount {fx.root}/mnt/games", fx.commands())
+        self.assertIn("busybox poweroff -f", fx.commands())
 
     def test_init_s_stop_screen_says_where_the_record_is(self):
         """init's own lines, run with the fixture's paths and a stand-in logger."""

@@ -3,7 +3,7 @@
  "margin_bytes": 0,
  "files": {
   "init": 2770,
-  "lib/paperplane/boot.sh": 24290,
+  "lib/paperplane/boot.sh": 24480,
   "lib/paperplane/common.sh": 12328,
   "lib/paperplane/menu.sh": 16076,
   "lib/paperplane/inputd.sh": 2824

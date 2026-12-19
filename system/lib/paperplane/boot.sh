@@ -420,7 +420,7 @@ run_frontend_once() {
 # menu request leaves FRONTEND_BACK behind: after a failure, or a frontend that can't start,
 # the menu offers no way back, so Back can never loop into a frontend that does not run.
 supervise_frontend() {
-    local fails
+    local fails request
     fails=0
     rm -f "$FRONTEND_BACK"
     printf '%s\n' "$FRONTEND" >"$RUN_DIR/frontend"
@@ -442,16 +442,16 @@ supervise_frontend() {
         uptime_now
         frontend_ended=${UPTIME_NOW%%.*}
         printf '%s %s\n' "$UPTIME_NOW" "$frontend_rc" >>"$RUN_DIR/frontend_exits"
-        start_logger_once
-        wake_logger frontend-exit
-
         read_first_line "$REQUEST_FILE"
-        case $LINE in
+        request=$LINE
+        # shutdown.sh writes the power-off or reboot record; one started here would race its GAMES unmount.
+        case $request in poweroff|reboot) ;; *) start_logger_once; wake_logger frontend-exit ;; esac
+        case $request in
             poweroff|reboot)
-                set_stage "$LINE"
+                set_stage "$request"
                 # A failure is recorded by shutdown.sh itself, as for every caller.
-                "$LIB/shutdown.sh" "$LINE"
-                frontend_status "$LINE failed (rc=$?)." logs
+                "$LIB/shutdown.sh" "$request"
+                frontend_status "$request failed (rc=$?)." logs
                 return 0
                 ;;
             menu)

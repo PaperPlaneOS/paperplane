@@ -26,6 +26,8 @@ GAME_COMMS=${PAPERPLANE_GAME_COMMS:-retroarch}
 CAPTURE_TRIES=${PAPERPLANE_CAPTURE_TRIES:-40}
 # The card check before -f: about 2 s in all, in looks 0.05 s apart (card_guard).
 GUARD_STEPS=${PAPERPLANE_GUARD_STEPS:-40}
+# Looks 0.1 s apart for a record in flight before GAMES is unmounted (lock_records).
+RECORD_WAIT_TRIES=${PAPERPLANE_RECORD_WAIT_TRIES:-30}
 # The sum of the steps' own limits is longer than the watchdog: after its start, a game's 5 s save wait (5.1 s), the
 # file transfer 1.25 s and SSH 1.1 s, the network services' wait and stops (stop_netapps, at most 8.5 s), then
 # Bluetooth's 6 s and Wi-Fi's 5 s side by side (21.95 s), then GAMES 2 s and its syncs, the captures
@@ -519,6 +521,23 @@ EOF
     kmsg "pp_shutdown: GAMES mounts: left=$n lazy=$lazy failed=$failed loops=$loops"
 }
 
+# A record the logger started earlier may still be writing to /mnt/games. Holding the log lock over the unmount waits
+# for it, and any record started later finds GAMES unmounted and mounts it itself.
+lock_records() {
+    local n
+    n=0
+    while ! mkdir "$LOG_LOCK" 2>/dev/null; do
+        [ "$n" = 0 ] && kmsg "pp_shutdown: waiting for a record in flight"
+        n=$(( n + 1 ))
+        if [ "$n" -ge "$RECORD_WAIT_TRIES" ]; then
+            kmsg "pp_shutdown: record still in flight after $n looks, unmounting anyway"
+            return 1
+        fi
+        sleep 0.1
+    done
+    [ "$n" = 0 ] || kmsg "pp_shutdown: record in flight done after $n looks"
+}
+
 unmount_games() {
     is_mounted /mnt/games || return 0
     sync
@@ -623,7 +642,10 @@ if [ "$action" = poweroff ] && [ -e "$RUN_DIR/reboottest.active" ]; then
     "$LIB/reboottest" poweroff </dev/null >/dev/null 2>>"$RUN_DIR/reboottest.err"
 fi
 unmount_port_mounts
+lock_records
+locked=$?
 unmount_games
+[ "$locked" != 0 ] || rmdir "$LOG_LOCK" 2>/dev/null
 # Whether boot.sh's settled timer (10 s: logger, the reboot test's Wi-Fi) fired before or during this.
 if [ "$settled_at_start" = 1 ]; then SETTLED_WHEN=before
 elif [ -e "$RUN_DIR/t_settled" ]; then SETTLED_WHEN=during
