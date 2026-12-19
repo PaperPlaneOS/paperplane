@@ -130,6 +130,8 @@ def build(fam, args: dict) -> dict:
         s["root_extras"]["soak_hooks"] = common.add_soak_hooks(stage)
     if s["root_extras"].get("slot_test"):
         s["root_extras"]["slot_test_hooks"] = common.add_slot_test_hooks(stage)
+    if s["root_extras"].get("sleep_test"):
+        s["root_extras"]["sleep_test_hooks"] = common.add_sleep_test_hooks(stage)
     if s["root_extras"].get("bt_audio_test"):
         s["root_extras"]["bt_audio_test_hooks"] = btaudio.add_hooks(stage)
     if s["root_extras"].get(testlibrary.KIT_KEY):

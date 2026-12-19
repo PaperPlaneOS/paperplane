@@ -1,0 +1,196 @@
+#!/bin/sh
+# sleeptest: the timed sleeps of a test kit's image (a kit with "sleep_test": true). On each test boot it suspends
+# to RAM at one uptime of AT_LIST (the next one each boot) with an RTC wake alarm ALARM_S ahead, then once more at
+# CONTROL_MS, saves the boot's record and restarts, for BOOTS boots; the last one stays in the menu.
+#
+#   sleeptest boot    from boot.sh's services timer, in the background, on every boot of an image that carries it
+#
+# On BOOT (logs/, read back on the host): sleeptest-state.txt (the next boot's number) and sleeptest-log.txt,
+# one line per boot: the planned uptime, each sleep's start, return and result, the RTC used, the record, and every
+# regulator's state at the end. The kernel's own lines for each sleep are in the boot's record (logs/boot-N.txt).
+
+LIB=${PAPERPLANE_LIB:-/lib/paperplane}
+. "$LIB/common.sh"
+
+PLAN_MS=${SLEEPTEST_PLAN_MS:-20000}
+AT_LIST=${SLEEPTEST_AT:-"30600 30900 31200 31500 31800"}
+CONTROL_MS=${SLEEPTEST_CONTROL_MS:-40000}
+END_MS=${SLEEPTEST_END_MS:-50000}
+ALARM_S=${SLEEPTEST_ALARM_S:-5}
+BOOTS=${SLEEPTEST_BOOTS:-15}
+# Waits, in tenths of a second: the record, BOOT's lock.
+RECORD_WAIT=${SLEEPTEST_RECORD_WAIT:-300}
+LOCK_WAIT=${SLEEPTEST_LOCK_WAIT:-100}
+
+STATE=$BOOT_MNT/logs/sleeptest-state.txt
+LOG=$BOOT_MNT/logs/sleeptest-log.txt
+NOTES=$RUN_DIR/sleeptest.log
+
+sleep_note() {
+    uptime_now
+    printf '%s %s\n' "$UPTIME_NOW" "$*" >>"$NOTES" 2>/dev/null
+}
+
+# BOOT read-write for a short write, under the logger's lock. Returns 1 if it can't.
+boot_open() {
+    local n
+    n=0
+    while ! mkdir "$LOG_LOCK" 2>/dev/null; do
+        n=$(( n + 1 ))
+        [ "$n" -lt "$LOCK_WAIT" ] || { sleep_note "BOOT: the log lock stayed taken"; return 1; }
+        sleep 0.1
+    done
+    card_partition 1
+    mkdir -p "$BOOT_MNT" 2>/dev/null
+    if ! mount -t vfat -o rw,noatime "$PART_DEV" "$BOOT_MNT"; then
+        sleep_note "BOOT: cannot mount $PART_DEV"
+        rmdir "$LOG_LOCK" 2>/dev/null
+        return 1
+    fi
+    mkdir -p "$BOOT_MNT/logs" 2>/dev/null
+    return 0
+}
+
+boot_close() {
+    sync
+    umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }
+    sync
+    rmdir "$LOG_LOCK" 2>/dev/null
+}
+
+# until_ms MS: returns once the uptime reaches MS (in ms).
+until_ms() {
+    local left s f
+    uptime_now
+    to_ms "$UPTIME_NOW"
+    [ -n "$MS" ] || return 0
+    left=$(( $1 - MS ))
+    [ "$left" -gt 0 ] || return 0
+    s=$(( left / 1000 ))
+    f=$(( left % 1000 ))
+    case ${#f} in 1) f=00$f ;; 2) f=0$f ;; esac
+    sleep "$s.$f"
+}
+
+# Sets RTC to the first RTC that can wake the unit; empty if none. The H700's own RTC is rtc1 (rtc0, the PCF8563,
+# cannot wake it); the RK3326 has only rtc0.
+find_rtc() {
+    local r
+    RTC=
+    for r in rtc1 rtc0; do
+        [ -w "$SYS/class/rtc/$r/wakealarm" ] && { RTC=$r; return 0; }
+    done
+}
+
+# sleep_once AT_MS: suspend to RAM at uptime AT_MS with the wake alarm set. Sets SLEPT to "start return result".
+sleep_once() {
+    local start rc
+    until_ms "$1"
+    if [ -n "$RTC" ]; then
+        printf '0\n' >"$SYS/class/rtc/$RTC/wakealarm" 2>/dev/null
+        printf '+%s\n' "$ALARM_S" >"$SYS/class/rtc/$RTC/wakealarm" 2>/dev/null || sleep_note "alarm on $RTC refused"
+    fi
+    uptime_now
+    start=$UPTIME_NOW
+    printf 'mem\n' 2>/dev/null >"$SYS/power/state"
+    rc=$?
+    uptime_now
+    SLEPT="$start $UPTIME_NOW rc=$rc"
+    sleep_note "sleep at $1: $SLEPT"
+}
+
+# Every regulator's name=state, one line.
+regulators() {
+    local d name state
+    REGS=
+    for d in "$SYS"/class/regulator/*; do
+        read_first_line "$d/state"
+        state=$LINE
+        [ -n "$state" ] || continue
+        read_first_line "$d/name"
+        name=$LINE
+        REGS="$REGS ${name:-${d##*/}}=$state"
+    done
+    REGS=${REGS# }
+}
+
+# This boot's record, written now (the logger's write for "sleeptest"). Sets RECORD (boot-NNNNN or none).
+save_record() {
+    local n
+    RECORD=none
+    exec 6<>"$LOG_FIFO"
+    start_logger_once
+    wake_logger sleeptest
+    n=0
+    while [ "$n" -lt "$RECORD_WAIT" ]; do
+        read_first_line "$RUN_DIR/log_status"
+        case $LINE in
+            'saved '*'(initial)') ;;
+            'saved '*)
+                if [ ! -d "$LOG_LOCK" ]; then
+                    RECORD=${LINE#saved }
+                    RECORD=${RECORD%% *}
+                    break
+                fi ;;
+            FAILED*) RECORD="failed: $LINE"; break ;;
+        esac
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    exec 6>&-
+}
+
+# planned_at N: sets AT to boot N's uptime for the first sleep, AT_LIST's entries in turn.
+planned_at() {
+    local n
+    n=$1
+    set -- $AT_LIST
+    shift "$(( n % $# ))"
+    AT=$1
+}
+
+cmd_boot() {
+    local boot at first second
+    testlog_on || return 0
+    # Clear of the start-up and its records.
+    until_ms "$PLAN_MS"
+    boot_open || return 1
+    boot=0
+    [ -r "$STATE" ] && { read_first_line "$STATE"; boot=${LINE#boot=}; }
+    case $boot in ''|*[!0-9]*) boot=0 ;; esac
+    if [ "$boot" -ge "$BOOTS" ]; then
+        boot_close
+        sleep_note "all $BOOTS boots done"
+        return 0
+    fi
+    printf 'boot=%s\n' "$(( boot + 1 ))" >"$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
+    boot_close
+
+    planned_at "$boot"
+    at=$AT
+    find_rtc
+    sleep_once "$at"
+    first=$SLEPT
+    sleep_once "$CONTROL_MS"
+    second=$SLEPT
+    until_ms "$END_MS"
+    regulators
+    save_record
+    boot_open || return 1
+    printf 'boot=%s at_ms=%s sleep=[%s] control=[%s] rtc=%s record=%s regulators=[%s]\n' "$(( boot + 1 ))" "$at" \
+        "$first" "$second" "${RTC:-none}" "$RECORD" "$REGS" >>"$LOG"
+    boot_close
+
+    [ "$(( boot + 1 ))" -lt "$BOOTS" ] || { sleep_note "last boot: staying in the menu"; return 0; }
+    [ -e "$RUN_DIR/shutting_down" ] && { sleep_note "a power-off or restart is already under way"; return 0; }
+    "$LIB/shutdown.sh" reboot </dev/null >/dev/null 2>>"$RUN_DIR/sleeptest.err"
+    return 0
+}
+
+[ "${SLEEPTEST_SOURCE_ONLY:-}" = 1 ] && return 0
+
+umask 077
+case ${1:-} in
+    boot) cmd_boot; exit $? ;;
+    *) printf 'usage: sleeptest boot\n' >&2; exit 2 ;;
+esac

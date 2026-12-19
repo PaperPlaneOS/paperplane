@@ -280,6 +280,17 @@
    "limit": 120
   },
   {
+   "name": "test_sleeptest",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_sleeptest.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_run_suites",
    "argv": [
     "python3",

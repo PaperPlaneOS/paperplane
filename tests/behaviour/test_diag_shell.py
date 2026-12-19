@@ -167,9 +167,9 @@ class Fixture:
             fh.write(hooks)
 
         for name in os.listdir(os.path.join(SYSTEM, "lib", "paperplane")):
-            # The soak and slot tests and the Bluetooth audio measurement are only on their kits' images: their own
-            # tests (test_soak.py, test_bootctl.py, test_btaudio.py) install them.
-            if name in (".DS_Store", "soaktest", "slottest", "btaudiolog"):
+            # The soak, slot and sleep tests and the Bluetooth audio measurement are only on their kits' images: their
+            # own tests (test_soak.py, test_bootctl.py, test_sleeptest.py, test_btaudio.py) install them.
+            if name in (".DS_Store", "soaktest", "slottest", "sleeptest", "btaudiolog"):
                 continue
             with open(os.path.join(SYSTEM, "lib", "paperplane", name)) as fh:
                 self.install_script(name, fh.read())
@@ -2086,9 +2086,10 @@ class TestBootGate(unittest.TestCase):
         # for both devices: dhcp_ask_start counts the discovers on a test boot, behind the device's
         # PP_WIFI_ASK_ADDRESS. And the network services (netapps.sh, ppsync, ppts), which start only after Wi-Fi has a
         # lease: their probe, their programs' logs and Tailscale's login link on GAMES, on a test boot. And the
-        # Bluetooth audio measurement (btaudiolog, on its kit's image only), which runs only on a test boot.
+        # Bluetooth audio measurement (btaudiolog) and the sleep test (sleeptest), each on its kit's image only, which
+        # run only on a test boot.
         self.assertEqual(askers, ["boot-record.sh", "btaudiolog", "common.sh", "logger.sh", "netapps.sh", "ppsync",
-                                  "ppts", "ppwifi", "shutdown.sh"])
+                                  "ppts", "ppwifi", "shutdown.sh", "sleeptest"])
 
     def test_a_plain_boot_writes_no_record_and_reads_no_slot(self):
         for shell in SHELLS:
@@ -5068,7 +5069,8 @@ class StaticScriptRules(unittest.TestCase):
                                    'bounded "$left" mount -o remount,ro "$PAPERPLANE_ROOT$path"'],
                    "logger.sh": ['mount -o remount,ro "$GAMES_MNT"', 'mount -o remount,ro "$BOOT_MNT"'],
                    "soaktest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }'],
-                   "slottest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }']}
+                   "slottest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }'],
+                   "sleeptest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }']}
         for path in self.scripts():
             found = []
             for line in self.code_lines(path):
@@ -5191,6 +5193,15 @@ class StaticScriptRules(unittest.TestCase):
         for name, where in (("NOTES", r"\$RUN_DIR/slottest\.log"), ("STATE", r"\$BOOT_MNT/logs/slottest-state\.txt"),
                             ("LOG", r"\$BOOT_MNT/logs/slottest-log\.txt")):
             self.assertRegex(slottest, rf"(?m)^{name}={where}$", name)
+        # sleeptest's own names, as slottest's, and the two sysfs files of a sleep: the RTC's wake alarm and the
+        # power state.
+        sleep_allowed = re.compile(r'^"?(\$NOTES"|\$STATE\.tmp"|\$LOG"|\$SYS/class/rtc/\$RTC/wakealarm"|'
+                                   r'\$SYS/power/state")')
+        with open(os.path.join(SYSTEM, "lib", "paperplane", "sleeptest")) as fh:
+            sleeptest = fh.read()
+        for name, where in (("NOTES", r"\$RUN_DIR/sleeptest\.log"), ("STATE", r"\$BOOT_MNT/logs/sleeptest-state\.txt"),
+                            ("LOG", r"\$BOOT_MNT/logs/sleeptest-log\.txt")):
+            self.assertRegex(sleeptest, rf"(?m)^{name}={where}$", name)
         with open(os.path.join(SYSTEM, "lib", "paperplane", "common.sh")) as fh:
             self.assertRegex(fh.read(), r"(?m)^KMSG=\$DEV/kmsg$")
         with open(os.path.join(ROOT, "devices", "a10mini-v4", "hooks.sh")) as fh:
@@ -5294,6 +5305,8 @@ class StaticScriptRules(unittest.TestCase):
                     if os.path.basename(path) == "soaktest" and soak_allowed.match(target):
                         continue
                     if os.path.basename(path) == "slottest" and slot_allowed.match(target):
+                        continue
+                    if os.path.basename(path) == "sleeptest" and sleep_allowed.match(target):
                         continue
                     if os.path.basename(path) == "btaudiolog" and bta_allowed.match(target):
                         continue

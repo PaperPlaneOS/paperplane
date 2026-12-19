@@ -1149,14 +1149,18 @@ SOAK_TEST_FILES = ("lib/paperplane/soaktest",)
 # The slot test (slottest: the boot control record's trial starts and fallbacks, run by boot.sh) in a test kit that
 # asks for it ("slot_test": true), on either chip.
 SLOT_TEST_FILES = ("lib/paperplane/slottest",)
+# The sleep test (sleeptest: timed sleeps with an RTC wake, run by boot.sh) in a test kit that asks for it
+# ("sleep_test": true), on either chip.
+SLEEP_TEST_FILES = ("lib/paperplane/sleeptest",)
 # The Bluetooth audio measurement (btaudiolog, with its hooks: image/btaudio.py) in an H700 test kit that asks for it
 # ("bt_audio_test": true).
 BT_AUDIO_TEST_FILES = ("lib/paperplane/btaudiolog",)
 
 
 def root_extras(frontend, kit, facts: dict, where: str) -> dict:
-    """{"text_menu", "reboot_test", "soak_test", "slot_test", "bt_audio_test"}: which of system/'s optional parts this
-    image carries. The slot test: a kit's "slot_test": true. The Bluetooth audio measurement: a kit's "bt_audio_test": true,
+    """{"text_menu", "reboot_test", "soak_test", "slot_test", "sleep_test", "bt_audio_test"}: which of system/'s optional
+    parts this image carries. The slot test: a kit's "slot_test": true. The sleep test: a kit's "sleep_test": true, with
+    pp_testlog=1 on every entry (it runs only on a test boot). The Bluetooth audio measurement: a kit's "bt_audio_test": true,
     with a frontend and pp_testlog=1 on every entry (it runs only on a test boot). The text
     menu: an image without a frontend (the diagnostic image), or a test kit's "text_menu": true; the reboot test: a
     kit's "reboot_test": true, on a device with the capability reboot_test, with the text menu; the soak test: a kit's
@@ -1191,6 +1195,11 @@ def root_extras(frontend, kit, facts: dict, where: str) -> dict:
     # Named only when asked for, so every other image's identity (its build id) stays as it was.
     if bt_audio_test:
         extras["bt_audio_test"] = True
+    if spec.get("sleep_test") is True:
+        if not entries or not all("pp_testlog=1" in (e.get("args") or []) for e in entries):
+            raise BuildError(f"{kit['where']}: sleep_test needs pp_testlog=1 on every entry (the test runs only on a "
+                             "test boot)")
+        extras["sleep_test"] = True
     return extras
 
 
@@ -1216,6 +1225,13 @@ SLOT_TEST_HOOKS = (
 )
 
 
+# The sleep test's call, which only an image with the sleep test carries (add_sleep_test_hooks): boot.sh's services
+# timer starts it after the reboot test's early step.
+SLEEP_TEST_HOOKS = (
+    ("lib/paperplane/boot.sh", "after", "    reboot_test_early\n", "    \"$LIB/sleeptest\" boot &\n"),
+)
+
+
 def add_soak_hooks(stage: str) -> list:
     """Inserts SOAK_TEST_HOOKS into the staged root's scripts (an image whose root_extras has the soak test). Returns
     the scripts changed, for the manifest."""
@@ -1229,6 +1245,15 @@ def add_slot_test_hooks(stage: str) -> list:
         if not os.path.isfile(os.path.join(stage, *rel.split("/"))):
             raise BuildError(f"the slot test needs /{rel} on the root (system/)")
     return add_hooks(stage, SLOT_TEST_HOOKS, "the slot test")
+
+
+def add_sleep_test_hooks(stage: str) -> list:
+    """Inserts SLEEP_TEST_HOOKS into the staged root's scripts (an image whose root_extras has the sleep test), whose
+    sleeptest must be on the root. Returns the scripts changed, for the manifest."""
+    for rel in SLEEP_TEST_FILES:
+        if not os.path.isfile(os.path.join(stage, *rel.split("/"))):
+            raise BuildError(f"the sleep test needs /{rel} on the root (system/)")
+    return add_hooks(stage, SLEEP_TEST_HOOKS, "the sleep test")
 
 
 def add_hooks(stage: str, hooks: tuple, what: str) -> list:
@@ -1254,6 +1279,7 @@ def root_skip(extras: dict) -> tuple:
     return ((() if extras["text_menu"] else TEXT_MENU_FILES) + (() if extras["reboot_test"] else REBOOT_TEST_FILES)
             + (() if extras.get("soak_test") else SOAK_TEST_FILES)
             + (() if extras.get("slot_test") else SLOT_TEST_FILES)
+            + (() if extras.get("sleep_test") else SLEEP_TEST_FILES)
             + (() if extras.get("bt_audio_test") else BT_AUDIO_TEST_FILES))
 
 

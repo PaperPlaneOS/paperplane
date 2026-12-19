@@ -700,10 +700,10 @@ class Ext4Root(ImageCase):
             self.assertEqual(self.fs.inode(ino)["acl"], 0, path)
 
     def test_scripts_match_system_byte_for_byte_and_modes(self):
-        # The diagnostic image: system/ with the text menu, without the reboot, soak, slot and Bluetooth audio tests
-        # (a test kit's).
+        # The diagnostic image: system/ with the text menu, without the reboot, soak, slot, sleep and Bluetooth audio
+        # tests (a test kit's).
         kit_only = (common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES + common.SLOT_TEST_FILES
-                    + common.BT_AUDIO_TEST_FILES)
+                    + common.SLEEP_TEST_FILES + common.BT_AUDIO_TEST_FILES)
         for rel in kit_only:
             self.assertNotIn("/" + rel, self.tree)
         for rel in common.TEXT_MENU_FILES:
@@ -2067,13 +2067,16 @@ class RootExtras(unittest.TestCase):
                          dict(none, soak_test=True))
         self.assertEqual(common.root_extras(frontend, self.kit(slot_test=True), self.FACTS, "d"),
                          dict(none, slot_test=True))
+        self.assertEqual(common.root_extras(frontend, self.kit(sleep_test=True, entries=self.TESTLOG), self.FACTS, "d"),
+                         dict(none, sleep_test=True))
         self.assertEqual(common.root_skip(none), ("lib/paperplane/menu.sh", "lib/paperplane/inputd.sh",
                                                   "lib/paperplane/reboottest", "lib/paperplane/soaktest",
-                                                  "lib/paperplane/slottest", "lib/paperplane/btaudiolog"))
+                                                  "lib/paperplane/slottest", "lib/paperplane/sleeptest",
+                                                  "lib/paperplane/btaudiolog"))
         self.assertEqual(common.root_skip({"text_menu": True, "reboot_test": True, "soak_test": True,
-                                           "slot_test": True, "bt_audio_test": True}), ())
+                                           "slot_test": True, "sleep_test": True, "bt_audio_test": True}), ())
         for rel in (common.TEXT_MENU_FILES + common.REBOOT_TEST_FILES + common.SOAK_TEST_FILES
-                    + common.SLOT_TEST_FILES + common.BT_AUDIO_TEST_FILES):
+                    + common.SLOT_TEST_FILES + common.SLEEP_TEST_FILES + common.BT_AUDIO_TEST_FILES):
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "system", rel)), rel)
 
     def test_refusals(self):
@@ -2092,6 +2095,8 @@ class RootExtras(unittest.TestCase):
                                        (frontend, {"entries": self.TESTLOG}, dict(self.FACTS, PP_CAP_REBOOT_TEST="0"))):
             with self.subTest(spec=spec), self.assertRaisesRegex(common.BuildError, "soak_test needs"):
                 common.root_extras(frontend_, self.kit(soak_test=True, **spec), facts, "d")
+        with self.assertRaisesRegex(common.BuildError, "sleep_test needs pp_testlog=1"):
+            common.root_extras(frontend, self.kit(sleep_test=True, entries=[{"name": "t", "args": []}]), self.FACTS, "d")
 
     def test_the_kits(self):
         with open(os.path.join(ROOT, "tests", "kits", "testlog", "kit.json")) as fh:
