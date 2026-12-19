@@ -140,10 +140,14 @@ class Cache(CacheCase):
     def test_debian_pool_files_try_the_mirror_first(self):
         snap = "https://snapshot.debian.org/archive/debian/20261101T000000Z"
         self.assertEqual(fetch.with_mirrors([f"{snap}/pool/main/z/zlib/z.deb"]),
-                         ["https://deb.debian.org/debian/pool/main/z/zlib/z.deb", f"{snap}/pool/main/z/zlib/z.deb"])
+                         ["https://deb.debian.org/debian/pool/main/z/zlib/z.deb", f"{snap}/pool/main/z/zlib/z.deb",
+                          "https://snapshot.debian.org/archive/debian-archive/20261101T000000Z/debian/pool/main/z/zlib/"
+                          "z.deb"])
         sec = "https://snapshot.debian.org/archive/debian-security/20261101T000000Z/pool/updates/main/e/x.deb"
-        self.assertEqual(fetch.with_mirrors([sec])[0],
-                         "https://security.debian.org/debian-security/pool/updates/main/e/x.deb")
+        self.assertEqual(fetch.with_mirrors([sec]),
+                         ["https://security.debian.org/debian-security/pool/updates/main/e/x.deb", sec,
+                          "https://snapshot.debian.org/archive/debian-archive/20261101T000000Z/debian-security/"
+                          "pool/updates/main/e/x.deb"])
         self.assertEqual(fetch.with_mirrors([f"{snap}/dists/trixie/InRelease"]), [f"{snap}/dists/trixie/InRelease"])
 
     def test_seed_by_name_suffix_and_size_and_never_a_wifi_folder(self):

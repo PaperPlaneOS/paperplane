@@ -37,7 +37,7 @@ HEX64 = re.compile(r"[0-9a-f]{64}")
 SNAPSHOT_BASE = "https://snapshot.debian.org/archive"
 DEBIAN_MIRROR = "https://deb.debian.org/debian"
 SECURITY_MIRROR = "https://security.debian.org/debian-security"
-SNAPSHOT_POOL = re.compile(r"https?://snapshot\.debian\.org/archive/(debian|debian-security)/\d{8}T\d{6}Z/(pool/.+)")
+SNAPSHOT_POOL = re.compile(r"(https?://snapshot\.debian\.org/archive)/(debian|debian-security)/(\d{8}T\d{6}Z)/(pool/.+)")
 CHUNK = 1 << 20
 
 
@@ -110,13 +110,18 @@ def store(src: str, sha256: str = None) -> str:
 
 def with_mirrors(urls):
     """A snapshot pool file is tried first at Debian's mirror (snapshot.debian.org can be slow; a pool file there
-    is the same file while the mirror keeps that version, and the hash decides), then at the snapshot."""
+    is the same file while the mirror keeps that version, and the hash decides), then at the snapshot, then in the
+    snapshot's debian-archive."""
     out = []
     for url in urls:
         m = SNAPSHOT_POOL.fullmatch(url)
         if m:
-            out.append(f"{DEBIAN_MIRROR if m.group(1) == 'debian' else SECURITY_MIRROR}/{m.group(2)}")
+            snap, archive, date, pool = m.groups()
+            out.append(f"{DEBIAN_MIRROR if archive == 'debian' else SECURITY_MIRROR}/{pool}")
         out.append(url)
+        if m:
+            # Once Debian archives a release, its pool files leave the snapshot's own archive at later dates.
+            out.append(f"{snap}/debian-archive/{date}/{archive}/{pool}")
     return list(dict.fromkeys(out))
 
 
