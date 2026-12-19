@@ -182,34 +182,35 @@ class Keys(unittest.TestCase):
             before = fh.read()
         # the repository's listing is in the form add-key writes
         self.assertEqual(mu.keys_json_text(json.loads(before)), before)
-        p = subprocess.run([sys.executable, "-I", TOOL, "keygen", self.tmp, "--name", "release-2"],
+        p = subprocess.run([sys.executable, "-I", TOOL, "keygen", self.tmp, "--name", "release-3"],
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
-        with open(os.path.join(self.tmp, "release-2.pub")) as fh:
+        with open(os.path.join(self.tmp, "release-3.pub")) as fh:
             public = fh.read()
-        p = self.add_key(keys_json, "--name", "release-2", "--role", "release", "--public", public)
+        p = self.add_key(keys_json, "--name", "release-3", "--role", "release", "--public", public)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn(f"added release-2 (release) {public.strip()}", p.stdout)
+        self.assertIn(f"added release-3 (release) {public.strip()}", p.stdout)
         with open(keys_json) as fh:
             after = fh.read()
         doc = json.loads(after)
         self.assertEqual([(k["name"], k["role"]) for k in doc["keys"]],
-                         [("release-1", "release"), ("release-2", "release"), ("development", "development")])
-        self.assertEqual(doc["keys"][1]["public"], public.strip())
+                         [("release-1", "release"), ("release-2", "release"), ("release-3", "release"),
+                          ("development", "development")])
+        self.assertEqual(doc["keys"][2]["public"], public.strip())
         self.assertEqual({k: v for k, v in doc.items() if k != "keys"},
                          {k: v for k, v in json.loads(before).items() if k != "keys"})
         self.assertEqual(mu.keys_json_text(doc), after)
         self.assertEqual(stat.S_IMODE(os.stat(keys_json).st_mode), 0o644)
-        # both release keys sign a release; the listing reads as the image builder reads it
+        # every release key signs a release; the listing reads as the image builder reads it
         roles = mu.key_roles(keys_json)
-        self.assertEqual(roles[public.strip()], ("release-2", "release"))
+        self.assertEqual(roles[public.strip()], ("release-3", "release"))
         sys.path.insert(0, ROOT)
         from image import release as image_release
         root = os.path.join(self.tmp, "repo")
         os.makedirs(os.path.join(root, "manifest"))
         shutil.copy(keys_json, os.path.join(root, "manifest", "update-keys.json"))
         found = image_release.load_keys(root)["keys"]
-        self.assertEqual(image_release.keys_text(found, False).splitlines()[1], f"{public.strip()} release-2")
+        self.assertEqual(image_release.keys_text(found, False).splitlines()[2], f"{public.strip()} release-3")
 
     def test_add_key_refusals(self):
         keys_json = os.path.join(self.tmp, "update-keys.json")

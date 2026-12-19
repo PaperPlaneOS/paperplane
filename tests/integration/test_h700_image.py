@@ -545,7 +545,7 @@ class KitWithoutSequence(unittest.TestCase):
         # (image/release.py).
         self.assertEqual((self.manifest["release"]["version"], self.manifest["release"]["development"]),
                          ("0.0.1", True))
-        self.assertEqual(self.manifest["release"]["update_keys"]["trusted"], ["release-1", "development"])
+        self.assertEqual(self.manifest["release"]["update_keys"]["trusted"], ["release-1", "release-2", "development"])
         self.assertIn("extlinux", {x.lower() for x in self.dirs}, "the panel swap file's folder")
         self.assertEqual(self.manifest["entries_file"]["options"],
                          {"first_entry_own_file": False, "pp_entry_word": True, "sequence": False})
@@ -1381,7 +1381,7 @@ class DefaultImage(unittest.TestCase):
         release = self.manifest["release"]
         # The release key only (manifest/update-keys.json), never the development key.
         self.assertEqual((release["development"], release["device"], release["chip"], release["update_keys"]["trusted"]),
-                         (False, "rg-sp", "h700", ["release-1"]))
+                         (False, "rg-sp", "h700", ["release-1", "release-2"]))
         # The project's https update URLs (manifest/release.json), never a test server's.
         self.assertEqual(release["update"], sys.modules["image.release"].load_update_urls(False)["release_json"])
         self.assertTrue(all(url.startswith("https://") for url in release["update"].values()))

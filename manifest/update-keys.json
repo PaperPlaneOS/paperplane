@@ -3,6 +3,7 @@
   "comment": "The update keys the image trusts (image/release.py writes /etc/paperplane-update-keys, ppupdate reads it): release keys in every image, development keys only in a test image; public is the Ed25519 public key in hex, its private half never in the repository.",
   "keys": [
     {"name": "release-1", "role": "release", "public": "41e60850238c84d39066763b2c7b074ab8926bf44de20e8fdfb1d90b6ba8fea7"},
+    {"name": "release-2", "role": "release", "public": "7d885d537591dab0fcb6fdd449cdd693a15ab46c3cc620abc83738ee43c459fa"},
     {"name": "development", "role": "development", "public": "443c701cdd7fb29a00db90b5805eb96c1fa66e482ee627d19be088acd7226fb5"}
   ]
 }

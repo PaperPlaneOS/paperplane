@@ -26,6 +26,7 @@ import make_update  # noqa: E402
 BuildError = release.BuildError
 DEV = "443c701cdd7fb29a00db90b5805eb96c1fa66e482ee627d19be088acd7226fb5"
 RELEASE_1 = "41e60850238c84d39066763b2c7b074ab8926bf44de20e8fdfb1d90b6ba8fea7"
+RELEASE_2 = "7d885d537591dab0fcb6fdd449cdd693a15ab46c3cc620abc83738ee43c459fa"
 REL = "1" * 64
 STABLE = "https://github.com/PaperPlaneOS/paperplane/releases/latest/download/paperplane.index"
 BETA = "https://paperplaneos.github.io/updates/beta.index"
@@ -238,12 +239,14 @@ class UpdateUrls(Scratch):
 
 
 class Keys(Scratch):
-    def test_the_repository_lists_release_1_and_the_development_key(self):
+    def test_the_repository_lists_both_release_keys_and_the_development_key(self):
         found = release.load_keys()
         self.assertEqual([(k["name"], k["role"], k["public"]) for k in found["keys"]],
-                         [("release-1", "release", RELEASE_1), ("development", "development", DEV)])
-        self.assertEqual(release.keys_text(found["keys"], False), f"{RELEASE_1} release-1\n")
-        self.assertEqual(release.keys_text(found["keys"], True), f"{RELEASE_1} release-1\n{DEV} development\n")
+                         [("release-1", "release", RELEASE_1), ("release-2", "release", RELEASE_2),
+                          ("development", "development", DEV)])
+        self.assertEqual(release.keys_text(found["keys"], False), f"{RELEASE_1} release-1\n{RELEASE_2} release-2\n")
+        self.assertEqual(release.keys_text(found["keys"], True),
+                         f"{RELEASE_1} release-1\n{RELEASE_2} release-2\n{DEV} development\n")
 
     def test_plain_trusts_release_keys_only(self):
         keys = self.keys(("dev", "development", DEV), ("rel", "release", REL))["keys"]
