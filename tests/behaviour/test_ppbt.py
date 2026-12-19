@@ -131,9 +131,11 @@ cp /conf/device.conf $R/etc/ppbt/device.conf
 : >$R/proc/modules
 echo "/dev/mmcblk0p3 /mnt/games vfat rw 0 0" >$R/proc/mounts
 mkdir -p $R/proc/sys/kernel; echo 7.2.0-pp1-test >$R/proc/sys/kernel/osrelease
-mkdir -p $R/sys/class/bluetooth $R/sys/class/gpio/gpiochip0 $R/sys/class/gpio/gpio211
+# BT_EN (211) and device-wake (209): their direction files stand for the pins' state, kept across unexport.
+mkdir -p $R/sys/class/bluetooth $R/sys/class/gpio/gpiochip0 $R/sys/class/gpio/gpio211 $R/sys/class/gpio/gpio209
 echo 300b000.pinctrl >$R/sys/class/gpio/gpiochip0/label; echo 0 >$R/sys/class/gpio/gpiochip0/base
 : >$R/sys/class/gpio/export; : >$R/sys/class/gpio/unexport; : >$R/sys/class/gpio/gpio211/direction
+: >$R/sys/class/gpio/gpio209/direction
 DRV=$R/sys/bus/platform/drivers/sunxi-mmc; HOSTDEV=$R/sys/bus/platform/devices/4021000.mmc
 mkdir -p $DRV $HOSTDEV $R/sys/bus/sdio/devices/mmc2:0001:1
 echo "sdio:c07v024CdC821" >$R/sys/bus/sdio/devices/mmc2:0001:1/modalias
@@ -148,6 +150,8 @@ cat >$T/fake-insmod <<'EOF'
 #!/bin/bash
 n=$(basename "$1" .ko | tr - _)
 echo "insmod $n enable=$(cat /t/root/sys/class/gpio/gpio211/direction)" >>/out/kernel.log
+# Who held ppwifi's chip lock as the radio module loaded.
+[ "$n" = hci_uart ] && echo "radio chip_lock=$(cat /t/root/run/ppwifi/chip/pid 2>/dev/null || echo none)" >>/out/kernel.log
 # The loopback card: card 2, id Loopback (after the codec and the TV's card).
 [ "$n" = snd_aloop ] && { echo "insmod snd_aloop $2" >>/out/kernel.log; mkdir -p /t/root/proc/asound/card2; echo Loopback >/t/root/proc/asound/card2/id; }
 echo "$n 16384 0 - Live 0x0" >>/t/root/proc/modules
@@ -165,7 +169,12 @@ echo "rmmod $1" >>/out/kernel.log
 # FAKE_RMMOD_DELAY=<seconds>: each rmmod takes that long before it unloads (a driver's remove that is slow).
 [ -n "${FAKE_RMMOD_DELAY:-}" ] && sleep "$FAKE_RMMOD_DELAY"
 grep -v "^$1 " /t/root/proc/modules >/t/m.tmp; cat /t/m.tmp >/t/root/proc/modules
-[ "$1" = hci_uart ] && rm -rf /t/root/sys/class/bluetooth/hci0
+# hci_h5's close drives BT_EN and device-wake low, and the driver lets them go as they are.
+if [ "$1" = hci_uart ]; then
+  rm -rf /t/root/sys/class/bluetooth/hci0
+  echo low >/t/root/sys/class/gpio/gpio211/direction; echo low >/t/root/sys/class/gpio/gpio209/direction
+  echo "radio_off chip_lock=$(cat /t/root/run/ppwifi/chip/pid 2>/dev/null || echo none)" >>/out/kernel.log
+fi
 # FAKE_RMMOD_RELOAD="<module> <other>": this rmmod of <module> loads <other> again, once (someone else's modprobe during
 # an off, such as module loading bringing bluetooth back during a sleep's off).
 if [ -n "${FAKE_RMMOD_RELOAD:-}" ] && [ "$1" = "${FAKE_RMMOD_RELOAD%% *}" ] && [ ! -e /t/reloaded ]; then
@@ -550,6 +559,55 @@ finish
 """
 
 
+# The chip lock and the pins. hold: the lock held by a live process, as ppwifi's on holds it while it powers the chip
+# up and probes it; let_go marks the moment in kernel.log. Bluetooth's on and its wake's on load the radio module (and
+# so drive the enable line) only once the lock is theirs; every off lets BT_EN and device-wake go, as inputs.
+CHIP = r"""
+EN=$R/sys/class/gpio/gpio211/direction; WK=$R/sys/class/gpio/gpio209/direction
+hold() { sleep 600 </dev/null >/dev/null 2>&1 & H=$!; mkdir $R/run/ppwifi/chip; echo $H >$R/run/ppwifi/chip/pid
+  echo $H >>$OUT/holders; }
+let_go() { echo "chip let go" >>$OUT/kernel.log; rm -rf $R/run/ppwifi/chip; kill $H; }
+# wait_kernel TEXT COUNT: until kernel.log has COUNT lines starting with TEXT.
+wait_kernel() { [ -n "$dead" ] && return 1; local n=0 c; while [ $n -lt 600 ]; do c=$(grep -c "^$1" $OUT/kernel.log 2>/dev/null)
+  [ "${c:-0}" -ge "$2" ] && return 0; sleep 0.1; n=$((n + 1)); done; echo "TIMEOUT waiting for $1 x$2" >>$OUT/steps; dead=1; return 1; }
+step "off lets the pins go"; P on; wait_for bt=on; P off; wait_for bt=off; wait_log "off done"; cat $EN $WK >$OUT/pins.off
+step "on waits for the chip lock"; hold; P on; wait_kernel "insmod btrtl" 2; let_go; wait_for bt=on
+step "the wake waits too"; P suspend; cat $EN $WK >$OUT/pins.sleep; hold; P resume; wait_kernel "insmod btrtl" 3; let_go
+wait_for bt=on; wait_log "on done" 3
+finish
+"""
+
+# The host unbound and ppwifi's lock held by a Wi-Fi on (as at a wake after a sleep that released the host): once that
+# on has bound the host, Bluetooth's on goes ahead without waiting for the rest of it (ppwifi's lock still held).
+WIFI_BINDS = r"""
+HOSTDEV=$R/sys/bus/platform/devices/4021000.mmc; DRV=$R/sys/bus/platform/drivers/sunxi-mmc
+rm -f $HOSTDEV/driver
+mkdir $R/run/ppwifi/lock; sleep 600 </dev/null >/dev/null 2>&1 & HOLD=$!; echo $HOLD >$R/run/ppwifi/lock/pid
+step "on while a Wi-Fi on holds its lock"; P on
+n=0; while [ $n -lt 600 ] && [ ! -e $R/run/ppbt/needs_host ]; do sleep 0.1; n=$((n + 1)); done
+ln -s $DRV $HOSTDEV/driver
+wait_for bt=on; wait_log "on done"
+[ -d $R/run/ppwifi/lock ] && echo held >$OUT/wifi.lock
+kill $HOLD; rm -rf $R/run/ppwifi/lock
+finish
+"""
+
+# A sleep's off beside ppwifi's suspend (PPBT_WIFI_PID): Wi-Fi reads on until that ends, and the host is released only
+# after it. The stand-in never takes ppwifi's lock, as in the moment before ppwifi's suspend takes it.
+WIFI_PID = r"""
+ST=$R/run/ppwifi/state
+step on; P on; wait_for bt=on
+step "sleep beside ppwifi's suspend"
+( echo on >$ST; while [ ! -e /t/wifi_go ]; do sleep 0.05; done; echo off >$ST ) </dev/null >/dev/null 2>&1 & W=$!
+PPBT_WIFI_PID=$W P suspend & S=$!
+n=0; while [ $n -lt 600 ] && ! grep -qx "rmmod serial_base" $OUT/kernel.log 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
+echo "wifi suspend ends" >>$OUT/kernel.log; : >/t/wifi_go
+wait $S; echo "rc=$?" >$OUT/suspend.rc
+[ -e $R/sys/bus/platform/devices/4021000.mmc/driver ] && echo bound >$OUT/host || echo unbound >$OUT/host
+finish
+"""
+
+
 @unittest.skipUnless(docker_ready(), "needs Docker and the games container")
 @needs.skip_unless(inputs_ready(), "the Bluetooth inputs (work/h700-bt-libs, work/ppbt-agent)")
 class Scenario(unittest.TestCase):
@@ -858,6 +916,55 @@ class Scenario(unittest.TestCase):
         self.assertEqual(self.read(out, "z3.enabled"), "0\n")
         self.assertEqual(log.count("suspend off"), 2)  # nothing logged for the sleep while off
 
+    def test_the_enable_line_waits_for_wi_fi_s_chip_lock_and_every_off_lets_the_pins_go(self):
+        """Wi-Fi's power-up and probe hold the chip lock: Bluetooth's on, and its on at a wake, load the radio module
+        (BT_EN driven) only once the lock is theirs. Every off unloads the radio module under the lock, then leaves
+        BT_EN and device-wake as inputs (a cold boot's state), not driven low."""
+        out = self.run_scenario("chip", CHIP)
+        steps = self.read(out, "steps")
+        self.assertNotIn("TIMEOUT", steps, steps + self.read(out, "bt.log"))
+        log = self.read(out, "bt.log")
+        kernel = self.read(out, "kernel.log").splitlines()
+        holders = self.read(out, "holders").split()
+        self.assertEqual(len(holders), 2)
+        self.assertEqual(self.read(out, "pins.off"), "in\nin\n")
+        self.assertEqual(self.read(out, "pins.sleep"), "in\nin\n")
+        self.assertRegex(log, r"off done ms=\d+ src=user killed=\S+ pins=in\n")
+        self.assertRegex(log, r"off done ms=\d+ src=suspend killed=\S+ pins=in\n")
+        radio = [l.split("=", 1)[1] for l in kernel if l.startswith("radio chip_lock=")]
+        offs = [l.split("=", 1)[1] for l in kernel if l.startswith("radio_off chip_lock=")]
+        self.assertEqual(len(radio), 3, kernel)
+        self.assertEqual(len(offs), 2, kernel)
+        for pid in radio + offs:
+            self.assertTrue(pid.isdigit() and pid not in holders, (pid, holders, kernel))  # ppbt's own hold
+        lets = [i for i, l in enumerate(kernel) if l == "chip let go"]
+        loads = [i for i, l in enumerate(kernel) if l.startswith("radio chip_lock=")]
+        self.assertEqual(len(lets), 2)
+        self.assertLess(lets[0], loads[1])
+        self.assertLess(lets[1], loads[2])
+        self.assertEqual(log.count("chip_lock waited ms="), 2, log)
+        self.assertRegex(log, r"on done ms=\d+ src=resume ")
+
+    def test_bluetooth_s_on_goes_ahead_once_wi_fi_has_bound_the_host(self):
+        out = self.run_scenario("wifi-binds", WIFI_BINDS)
+        steps = self.read(out, "steps")
+        self.assertNotIn("TIMEOUT", steps, steps + self.read(out, "bt.log"))
+        log = self.read(out, "bt.log")
+        self.assertRegex(log, r"on done ms=\d+ src=user host=(bound_by_wifi|bound) ")
+        self.assertNotIn("bind", self.read(out, "kernel.log").split(), "Bluetooth bound nothing itself")
+        self.assertEqual(self.read(out, "wifi.lock"), "held\n")
+
+    def test_a_sleep_s_host_release_comes_after_ppwifi_s_suspend(self):
+        out = self.run_scenario("wifi-pid", WIFI_PID)
+        steps = self.read(out, "steps")
+        self.assertNotIn("TIMEOUT", steps, steps + self.read(out, "bt.log"))
+        log = self.read(out, "bt.log")
+        self.assertEqual(self.read(out, "suspend.rc").strip(), "rc=0", log)
+        self.assertEqual(self.read(out, "host").strip(), "unbound", log)
+        self.assertIn("host_unbind rc=0 unbound=yes", log)
+        kernel = self.read(out, "kernel.log").splitlines()
+        self.assertLess(kernel.index("wifi suspend ends"), kernel.index("unbind"), kernel)
+
     def test_a_sleep_whose_budget_a_slow_step_spent_still_ends_off(self):
         out = self.run_scenario("sleep-spent", SLEEP_SPENT)
         steps = self.read(out, "steps")
@@ -877,7 +984,7 @@ class Scenario(unittest.TestCase):
         log = self.read(out, "bt.log")
         self.assertIn("reload bluetooth", self.read(out, "kernel.log"))
         self.assertEqual(self.read(out, "suspend.rc").strip(), "rc=0", log)
-        self.assertRegex(log, r"off done ms=\d+ src=suspend killed=\S+ reloaded=bluetooth\n")
+        self.assertRegex(log, r"off done ms=\d+ src=suspend killed=\S+ reloaded=bluetooth pins=in\n")
         self.assertEqual(self.read(out, "z1/modules"), "")
         kernel = self.read(out, "kernel.log").splitlines()
         self.assertEqual(kernel[kernel.index("reload bluetooth") + 1:].count("rmmod bluetooth"), 1, kernel)

@@ -163,6 +163,11 @@
      "pin": "PG19",
      "low_ms": 1000
     },
+    "device_wake": {
+     "chip": "300b000.pinctrl",
+     "offset": 209,
+     "pin": "PG17"
+    },
     "radio_module": "hci_uart",
     "modules": [
      {

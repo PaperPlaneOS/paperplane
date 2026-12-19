@@ -27,10 +27,10 @@
 # played before the sleep (the agent, once BlueALSA's endpoint is there).
 #
 # Rules (ppwifi's): one lock serialises on and off; every step has a time limit; a failed or timed-out "on" ends
-# fully off. "Off" means no Bluetooth process and every Bluetooth module unloaded, in reverse load order; unloading
-# hci_uart drops the chip's enable pin. A power-off's off stops the processes only: the modules and the Wi-Fi host
-# stay as they are until the power goes, and a restart's kernel starts without them (the next on holds the chip's
-# enable pin low first, as after any power-up). Bluetooth is off at every start until a person, or the frontend's
+# fully off. "Off" means no Bluetooth process and every Bluetooth module unloaded, in reverse load order, and the chip's
+# enable and device-wake pins not driven (pins_release). A power-off's off stops the processes only: the modules and the
+# Wi-Fi host stay as they are until the power goes, and a restart's kernel starts without them (the next on holds the
+# chip's enable pin low first, as after any power-up). Bluetooth is off at every start until a person, or the frontend's
 # "boot", turns it on. Each change is one line in run/paperplane/bt.log. No address is ever logged; a name only for the
 # user's own paired devices.
 
@@ -47,6 +47,8 @@ LOCK=$R/lock
 # ppwifi's lock and files: the Wi-Fi SDIO host powers the whole chip, Bluetooth too.
 WIFI_R=${PPWIFI_RUN:-$PAPERPLANE_ROOT/run/ppwifi}
 WIFI_LOCK=$WIFI_R/lock
+# The chip lock (ppwifi's chip_take): Wi-Fi's power-up and probe, and the moves of the Bluetooth enable line here.
+CHIP_LOCK=$WIFI_R/chip
 GAMES_DIR=$GAMES_MNT/PaperPlane/bluetooth
 PAIRINGS=$GAMES_DIR/pairings.tar
 # A person's last on or off, 1 or 0: what "boot" reads to turn Bluetooth on again.
@@ -81,6 +83,7 @@ NOPLUGIN=bap,bass,vcp,mcp,micp,ccp,csip,tmap,gmap,asha,network,sap,midi
 # Time limits, in tenths of a second.
 T_LOCK=${PPBT_T_LOCK:-300}
 T_WIFI_LOCK=${PPBT_T_WIFI_LOCK:-300}
+T_CHIP=${PPBT_T_CHIP:-100}
 T_INSMOD=${PPBT_T_INSMOD:-80}
 T_RMMOD=${PPBT_T_RMMOD:-50}
 T_HOST=${PPBT_T_HOST:-50}
@@ -227,6 +230,8 @@ load_device() {
     PPBT_ENABLE_CHIP=
     PPBT_ENABLE_OFFSET=
     PPBT_ENABLE_LOW_MS=1000
+    PPBT_WAKE_CHIP=
+    PPBT_WAKE_OFFSET=
     . "$DEVICE_CONF"
     if [ -z "$PPBT_MODULES" ] || [ -z "$PPBT_RADIO_MODULE" ] || [ ! -x "$BLUETOOTHD" ] || [ ! -x "$DBUS_DAEMON" ] ||
             [ ! -x "$AGENT" ]; then
@@ -426,7 +431,7 @@ write_summary() {
 # ------------------------------------------------------------------ the locks
 
 # ppbt's lock: ppwifi's form (a directory made with mkdir, the holder's pid inside; a lock whose holder is gone is
-# broken by the next taker). take_lock DIR TENTHS.
+# broken by the next taker). take_lock DIR TENTHS [superseded]: with a third word a superseded job stops waiting.
 take_lock() {
     local n
     n=0
@@ -443,14 +448,42 @@ take_lock() {
             continue
         fi
         [ "$n" -ge "$2" ] && return 1
+        [ -n "${3:-}" ] && superseded && return 1
         sleep 0.1
         n=$(( n + 1 ))
     done
     printf '%s\n' "$$" >"$1/pid"
+    LOCK_WAITED=$n
     return 0
 }
 
 drop_lock() { rm -rf "$1"; }
+
+# chip_take [superseded]: the chip lock, so that the enable line never moves while Wi-Fi powers the chip up and probes
+# it (a probe then can fail). Within the budget; past T_CHIP, or superseded, the step goes on without it. One line, only
+# when it waited: chip_lock.
+chip_take() {
+    local t
+    HAVE_CHIP=0
+    host_dev || return 0
+    now_ms; t=$NOW_MS
+    cap "$T_CHIP"
+    if take_lock "$CHIP_LOCK" "$CAP" ${1:+superseded}; then
+        HAVE_CHIP=1
+        [ "$LOCK_WAITED" -gt 0 ] || return 0
+        now_ms
+        blog "chip_lock waited ms=$(( NOW_MS - t ))"
+    else
+        now_ms
+        blog "chip_lock skipped ms=$(( NOW_MS - t )) holder=${LINE:-?}"
+    fi
+}
+
+chip_drop() {
+    [ "${HAVE_CHIP:-0}" = 1 ] || return 0
+    drop_lock "$CHIP_LOCK"
+    HAVE_CHIP=0
+}
 
 # ------------------------------------------------------------------ the Wi-Fi host (shared with ppwifi)
 #
@@ -505,17 +538,25 @@ sdio_function() {
 }
 
 # host_need: before the modules. Bound already: nothing to bind. Unbound: bound with the driver folder ppwifi kept at
-# its unbind (run/ppwifi/host_driver), then up to T_HOST_FUNC for the SDIO function. Returns 1 when it can't.
+# its unbind (run/ppwifi/host_driver), then up to T_HOST_FUNC for the SDIO function. Returns 1 when it can't. A Wi-Fi
+# on that binds the host while this waits for ppwifi's lock ends the wait (bound_by_wifi): the chip lock keeps the
+# radio's start out of that on's power-up.
 host_need() {
     local t drv n fn
     : >"$R/needs_host"
     host_dev || { HOST_STEP=none; return 0; }
     if [ -e "$HOST_DEV/driver" ]; then HOST_STEP=bound; return 0; fi
-    if ! take_lock "$WIFI_LOCK" "$T_WIFI_LOCK"; then
-        blog "host_bind failed why=wifi_busy"
-        HOST_STEP=wifi_busy
-        return 1
-    fi
+    n=0
+    while ! take_lock "$WIFI_LOCK" 0; do
+        if [ -e "$HOST_DEV/driver" ]; then HOST_STEP=bound_by_wifi; return 0; fi
+        if [ "$n" -ge "$T_WIFI_LOCK" ]; then
+            blog "host_bind failed why=wifi_busy"
+            HOST_STEP=wifi_busy
+            return 1
+        fi
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
     read_first_line "$WIFI_R/host_driver"; drv=$LINE
     if [ -e "$HOST_DEV/driver" ]; then
         drop_lock "$WIFI_LOCK"
@@ -560,11 +601,18 @@ host_need() {
 # host_release: end of an off. Unbound when Wi-Fi is off and not starting and ppwifi knows the host's driver folder
 # (run/ppwifi/host_driver, written at its own unbinds; without it ppwifi could not bind the host again, so it stays).
 host_release() {
-    local drv st w
+    local drv st w n
     rm -f "$R/needs_host" "$R/host_by_ppbt"
     host_bound || return 0
     # A spent budget leaves the host bound: nothing waits then.
     if spent; then blog "host_unbind skipped why=time"; return 0; fi
+    # At a sleep the frontend runs ppwifi's suspend beside this one and names it (PPBT_WIFI_PID): Wi-Fi's state is read
+    # once that has ended.
+    if [ "${MY_SRC:-}" = suspend ] && is_uint "${PPBT_WIFI_PID:-}"; then
+        cap "$T_WIFI_LOCK"
+        n=0
+        while alive "$PPBT_WIFI_PID" && [ "$n" -lt $(( CAP * 2 )) ]; do sleep 0.05; n=$(( n + 1 )); done
+    fi
     cap "$T_WIFI_LOCK"
     take_lock "$WIFI_LOCK" "$CAP" || { blog "host_unbind skipped why=wifi_busy"; return 0; }
     read_first_line "$WIFI_R/state"; st=${LINE:-off}
@@ -591,16 +639,11 @@ host_release() {
 # low for PPBT_ENABLE_LOW_MS through the kernel's sysfs GPIO, then released, before hci_uart takes it. Without it the
 # first hci_uart load after a power-up gets no answer. A line already held (by hci_uart): nothing.
 enable_low() {
-    local c base num label ms
+    local num ms
     ENABLE=skipped
     [ -n "${PPBT_ENABLE_CHIP:-}" ] && is_uint "${PPBT_ENABLE_OFFSET:-}" || return 0
-    base=
-    for c in "$SYS"/class/gpio/gpiochip*; do
-        read_first_line "$c/label"; label=$LINE
-        if [ "$label" = "$PPBT_ENABLE_CHIP" ]; then read_first_line "$c/base"; base=$LINE; break; fi
-    done
-    is_uint "$base" || { ENABLE=no_chip; return 0; }
-    num=$(( base + PPBT_ENABLE_OFFSET ))
+    gpio_num "$PPBT_ENABLE_CHIP" "$PPBT_ENABLE_OFFSET" || { ENABLE=no_chip; return 0; }
+    num=$GPIO_NUM
     [ -e "$SYS/class/gpio/gpio$num" ] || printf '%s\n' "$num" >"$SYS/class/gpio/export" 2>>"$ERR"
     if ! printf 'low\n' >"$SYS/class/gpio/gpio$num/direction" 2>>"$ERR"; then
         ENABLE=busy
@@ -611,6 +654,42 @@ enable_low() {
     sleep "$(( ms / 1000 )).$(( ms % 1000 / 100 ))"
     printf '%s\n' "$num" >"$SYS/class/gpio/unexport" 2>>"$ERR"
     ENABLE=low_${ms}ms
+}
+
+# gpio_num CHIP OFFSET: GPIO_NUM, the line's number in the sysfs GPIO interface (its chip's base plus OFFSET).
+gpio_num() {
+    local c
+    GPIO_NUM=
+    for c in "$SYS"/class/gpio/gpiochip*; do
+        read_first_line "$c/label"
+        [ "$LINE" = "$1" ] || continue
+        read_first_line "$c/base"
+        is_uint "$LINE" && is_uint "$2" && GPIO_NUM=$(( LINE + $2 ))
+        break
+    done
+    [ -n "$GPIO_NUM" ]
+}
+
+# pin_input CHIP OFFSET: the line made an input and let go. False when it can't be had (still held by a driver).
+pin_input() {
+    local ok
+    gpio_num "$1" "$2" || return 1
+    [ -e "$SYS/class/gpio/gpio$GPIO_NUM" ] || printf '%s\n' "$GPIO_NUM" >"$SYS/class/gpio/export" 2>>"$ERR"
+    ok=1
+    printf 'in\n' >"$SYS/class/gpio/gpio$GPIO_NUM/direction" 2>>"$ERR" || ok=0
+    [ -e "$SYS/class/gpio/gpio$GPIO_NUM" ] && printf '%s\n' "$GPIO_NUM" >"$SYS/class/gpio/unexport" 2>>"$ERR"
+    [ "$ok" = 1 ]
+}
+
+# pins_release: after the radio module's unload, which leaves BT_EN and device-wake driven low; Wi-Fi's next probe can
+# fail while BT_EN is low. Both are left as a cold boot leaves them, not driven. PINS: in, busy (one could not be had)
+# or - (none named).
+pins_release() {
+    PINS=-
+    [ -n "${PPBT_ENABLE_CHIP:-}" ] || return 0
+    PINS=in
+    pin_input "$PPBT_ENABLE_CHIP" "$PPBT_ENABLE_OFFSET" || PINS=busy
+    if [ -n "${PPBT_WAKE_CHIP:-}" ]; then pin_input "$PPBT_WAKE_CHIP" "$PPBT_WAKE_OFFSET" || PINS=busy; fi
 }
 
 hci_up() { [ -e "$SYS/class/bluetooth/hci0" ]; }
@@ -668,17 +747,22 @@ radio_start() {
         [ "$m" = "$PPBT_RADIO_MODULE" ] && { f=$1; break; }
         shift
     done
+    chip_take superseded
+    superseded && { chip_drop; RADIO=cancelled; return 1; }
     enable_low
     now_ms; t=$NOW_MS
-    insmod_one "$f" "$PPBT_RADIO_MODULE" || { RADIO=failed; return 1; }
+    insmod_one "$f" "$PPBT_RADIO_MODULE" || { chip_drop; RADIO=failed; return 1; }
+    chip_drop
     if wait_hci "$T_HCI"; then
         RADIO=first
     else
         superseded && { RADIO=cancelled; return 1; }
         blog "radio no_hci0 try=1 ms=$(( T_HCI * 100 ))"
-        rmmod_one "$PPBT_RADIO_MODULE" || { RADIO=failed; return 1; }
+        chip_take superseded
+        rmmod_one "$PPBT_RADIO_MODULE" || { chip_drop; RADIO=failed; return 1; }
         sleep 0.3
-        insmod_one "$f" "$PPBT_RADIO_MODULE" || { RADIO=failed; return 1; }
+        insmod_one "$f" "$PPBT_RADIO_MODULE" || { chip_drop; RADIO=failed; return 1; }
+        chip_drop
         if wait_hci "$T_HCI"; then RADIO=reload; else RADIO=failed; return 1; fi
     fi
     now_ms; HCI_MS=$(( NOW_MS - t ))
@@ -1056,7 +1140,7 @@ do_off() {
     local t0 why killed again m ag kept
     now_ms; t0=$NOW_MS
     set_state stopping
-    why=; killed=
+    why=; killed=; PINS=-
     # The relay and BlueALSA's service first: no stream outlives the link (the audio lock: a running __audio ends
     # first, and one after this sees the state).
     cap 10; take_lock "$R/audio.lock" "$CAP" || rm -rf "$R/audio.lock"
@@ -1085,6 +1169,7 @@ do_off() {
         kept=1
         LOADED=
     else
+        chip_take
         unload_pass
         why=$UNLOAD_WHY
         if [ -z "$why" ] && [ -n "$LOADED" ]; then
@@ -1093,6 +1178,8 @@ do_off() {
             unload_pass
             why=$UNLOAD_WHY
         fi
+        pins_release
+        chip_drop
     fi
     pids_named $DAEMONS
     put "$R/scan_status" "scan=idle found=0"
@@ -1102,7 +1189,7 @@ do_off() {
         OFF_RESULT=off
         set_state off
         [ -n "$kept" ] || host_release
-        blog "off done ms=$(( NOW_MS - t0 )) src=${MY_SRC:-?} killed=${killed:-none}${again:+ reloaded=$again}${kept:+ modules=kept}"
+        blog "off done ms=$(( NOW_MS - t0 )) src=${MY_SRC:-?} killed=${killed:-none}${again:+ reloaded=$again}${kept:+ modules=kept}${kept:- pins=$PINS}"
     else
         OFF_RESULT=stuck
         set_state stuck
@@ -1313,7 +1400,7 @@ do_suspend() {
         blog "suspend gave_up why=lock ms=$(( NOW_MS - t0 )) connected=${n:-0}"
         return 1
     fi
-    # ppwifi's lock, for the host's release at the end of the off: ppwifi's own suspend has finished by now.
+    # ppwifi's lock, for the host's release at the end of the off, which comes after ppwifi's own suspend (host_release).
     cap 20; T_WIFI_LOCK=$CAP
     OFF_RESULT=off
     read_state

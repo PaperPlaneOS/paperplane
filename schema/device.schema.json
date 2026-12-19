@@ -272,7 +272,7 @@
           "anyOf": [
             {"const": false},
             {"type": "object", "additionalProperties": false,
-             "required": ["chip", "uart", "host_shared", "enable", "radio_module", "modules", "firmware_files"],
+             "required": ["chip", "uart", "host_shared", "enable", "device_wake", "radio_module", "modules", "firmware_files"],
              "properties": {
                "chip": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,32}$"},
                "uart": {"type": "string", "pattern": "^[0-9a-f]{1,8}\\.serial$"},
@@ -283,6 +283,11 @@
                                          "offset": {"type": "integer", "minimum": 0, "maximum": 1023},
                                          "pin": {"type": "string", "pattern": "^P[A-Z][0-9]{1,2}$"},
                                          "low_ms": {"type": "integer", "minimum": 1, "maximum": 5000}}},
+               "device_wake": {"type": "object", "additionalProperties": false,
+                               "required": ["chip", "offset", "pin"],
+                               "properties": {"chip": {"type": "string", "pattern": "^[0-9a-f]{1,8}\\.pinctrl$"},
+                                              "offset": {"type": "integer", "minimum": 0, "maximum": 1023},
+                                              "pin": {"type": "string", "pattern": "^P[A-Z][0-9]{1,2}$"}}},
                "radio_module": {"type": "string", "pattern": "^[A-Za-z0-9_]{1,56}$"},
                "modules": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/module"}},
                "firmware_files": {"type": "array", "minItems": 1, "uniqueItems": true,

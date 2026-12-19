@@ -20,7 +20,7 @@ BuildError = common.BuildError
 inside = common.inside
 sha256_bytes = common.sha256_bytes
 
-BT_KEYS = {"chip", "uart", "host_shared", "enable", "radio_module", "modules", "firmware_files"}
+BT_KEYS = {"chip", "uart", "host_shared", "enable", "device_wake", "radio_module", "modules", "firmware_files"}
 BT_PROGRAMS = ("usr/libexec/bluetooth/bluetoothd", "usr/bin/dbus-daemon")
 BT_AGENT_PATH = "usr/sbin/ppbt-agent"
 BT_DEVICE_CONF = "etc/ppbt/device.conf"
@@ -54,9 +54,15 @@ def load_record(wireless: dict, firmware_manifest: str) -> dict:
             0 <= enable["offset"] < 1024 and re.fullmatch(r"P[A-Z][0-9]{1,2}", str(enable["pin"])) and
             isinstance(enable["low_ms"], int) and 0 < enable["low_ms"] <= 5000):
         bad("enable: {chip (like 300b000.pinctrl), offset (its line), pin (like PG19), low_ms (1-5000)}")
-    bank, line = ord(enable["pin"][1]) - ord("A"), int(enable["pin"][2:])
-    if bank * 32 + line != enable["offset"]:
-        bad(f"enable: {enable['pin']} is line {bank * 32 + line} of the pin controller, not {enable['offset']}")
+    wake = bt.get("device_wake")
+    if not (isinstance(wake, dict) and set(wake) == {"chip", "offset", "pin"} and GPIO_CHIP.fullmatch(str(wake["chip"])) and
+            isinstance(wake["offset"], int) and 0 <= wake["offset"] < 1024 and
+            re.fullmatch(r"P[A-Z][0-9]{1,2}", str(wake["pin"]))):
+        bad("device_wake: {chip (like 300b000.pinctrl), offset (its line), pin (like PG17)}")
+    for key, pin in (("enable", enable), ("device_wake", wake)):
+        bank, line = ord(pin["pin"][1]) - ord("A"), int(pin["pin"][2:])
+        if bank * 32 + line != pin["offset"]:
+            bad(f"{key}: {pin['pin']} is line {bank * 32 + line} of the pin controller, not {pin['offset']}")
     modules = bt.get("modules")
     if not isinstance(modules, list) or not modules:
         bad("modules must list the modules in load order")
@@ -172,6 +178,9 @@ def device_conf(wifi_record: dict, bt: dict, trees: dict) -> str:
         f"PPBT_ENABLE_CHIP={rec['enable']['chip']}",
         f"PPBT_ENABLE_OFFSET={rec['enable']['offset']}",
         f"PPBT_ENABLE_LOW_MS={rec['enable']['low_ms']}",
+        "# Device-wake: with BT_EN, left undriven after the radio module's unload.",
+        f"PPBT_WAKE_CHIP={rec['device_wake']['chip']}",
+        f"PPBT_WAKE_OFFSET={rec['device_wake']['offset']}",
         f"PPBT_RADIO_MODULE={rec['radio_module']}",
         "PPBT_RELEASE=",
         'read -r PPBT_RELEASE _ 2>/dev/null <"${PROC:-/proc}/sys/kernel/osrelease" || :',
