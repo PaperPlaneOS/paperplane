@@ -283,7 +283,7 @@ class Committed(unittest.TestCase):
             self.assertNotIn("__pycache__", path)
             self.assertNotEqual(os.path.basename(path), ".DS_Store", path)
         self.assertNotIn("TODO.md", self.paths)
-        self.assertFalse([p for p in self.paths if p.startswith("docs/")])
+        self.assertFalse([p for p in self.paths if p == "private" or p.startswith("private/")])
 
     def test_no_finished_images_or_games(self):
         bad = ("*.img.xz", "*.7z*", "*.iso", "*.gba", "*.gbc", "*.sfc", "*.nes", "*.mp4", "*.chd", "*.cue")

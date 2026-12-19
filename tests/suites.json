@@ -324,6 +324,17 @@
    "limit": 120
   },
   {
+   "name": "test_prepare_tests",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_prepare_tests.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_diag_image",
    "argv": [
     "python3",
