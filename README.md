@@ -55,11 +55,11 @@ From the SoC's timer start at power-on (boot ROM included) to the menu's first f
 | Anbernic RG34XXSP | Allwinner H700 | In testing |
 | Anbernic RG40XXV | Allwinner H700 | In testing |
 | Anbernic RG35XXSP | Allwinner H700 | In testing |
-| Anbernic RG28XX | Allwinner H700 | In testing |
+| Anbernic RG28XX | Allwinner H700 | Planned |
 | Anbernic RG35XX Plus | Allwinner H700 | In testing |
 | Anbernic RG35XXH | Allwinner H700 | In testing |
 | Anbernic RG CubeXX | Allwinner H700 | In testing |
-| Miyoo Flip | Rockchip RK3566 | In testing |
+| Miyoo Flip | Rockchip RK3566 | Planned |
 
 ROMs and BIOS files are not included.
 
@@ -108,8 +108,11 @@ Both are off until switched on in Settings > Network. They run while Wi-Fi is co
 
 ## Build
 
+The developer documentation is in [`docs/`](docs/README.md), and how to contribute in
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 Requirements: a Mac with Apple silicon, Docker, Python 3.12 or later, git, the Xcode command line tools and
-`brew install e2fsprogs mtools lz4`. Linux hosts are not supported yet.
+`brew install e2fsprogs mtools lz4 ffmpeg freetype librsvg`. Linux hosts are not supported yet.
 
 ```sh
 git clone https://github.com/PaperPlaneOS/paperplane.git

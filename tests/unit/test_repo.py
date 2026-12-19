@@ -322,6 +322,19 @@ class Committed(unittest.TestCase):
                 if found != IDENTITY and not found.endswith((".invalid", ".example")):
                     self.fail(f"{path}: address {found}")
 
+    def test_doc_links_name_tracked_files(self):
+        docs = [p for p in self.paths if p.endswith(".md") and (p.startswith("docs/") or "/" not in p)]
+        blobs = index_blobs(docs)
+        broken = []
+        for path in docs:
+            for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", blobs[path].decode("utf-8")):
+                if "://" in target:
+                    continue
+                full = os.path.normpath(os.path.join(os.path.dirname(path), target))
+                if full not in self.paths and not any(p.startswith(full + "/") for p in self.paths):
+                    broken.append(f"{path}: {target}")
+        self.assertEqual(broken, [])
+
     def test_no_private_doc_paths(self):
         # The private docs' folders; public text points at docs/ pages instead.
         private = re.compile(r"(?<![\w./-])docs/(design|devices|guides|testers|history)/")
@@ -331,7 +344,7 @@ class Committed(unittest.TestCase):
 
     def test_required_files(self):
         for name in ("README.md", "LICENSE", "LICENSES/GPL-2.0-only.txt", "LICENSES/GPL-2.0-or-later.txt",
-                     "THIRD_PARTY.md", "prebuilt/README.md"):
+                     "THIRD_PARTY.md", "prebuilt/README.md", "CONTRIBUTING.md", "docs/README.md"):
             self.assertIn(name, self.paths)
         # LICENSE is the FSF's GPL-3.0 text (the project's own code); LICENSES/ holds the GPL-2.0 text for the kernel
         # and U-Boot parts. Both byte for byte as the FSF publishes them.

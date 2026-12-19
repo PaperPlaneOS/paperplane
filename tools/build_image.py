@@ -13,7 +13,7 @@ errors).
 
 A --frontend folder inside a git checkout that has the frontend entry point (scripts/frontend.sh) is checked first with
 that checkout's `frontend.sh verify FOLDER`: a folder that is not current is refused, with the check's lines, before any
-image work. A folder outside any checkout is taken as it is (docs/guides/frontends.md). The manifest's built_from names
+image work. A folder outside any checkout is taken as it is (docs/frontends.md). The manifest's built_from names
 the commits the build came from: this checkout's and the frontend checkout's (recorded beside the image, not in it).
 """
 
@@ -85,7 +85,7 @@ def select(device: str):
     return module
 
 
-# The frontend's entry point in its checkout (docs/guides/frontends.md, "The entry point").
+# The frontend's entry point in its checkout (docs/frontends.md, "The entry point").
 FRONTEND_ENTRY = os.path.join("scripts", "frontend.sh")
 
 
