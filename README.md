@@ -36,8 +36,8 @@ From the SoC's timer start at power-on (boot ROM included) to the menu's first f
     <td><img src=".github/readme/screenshots/art-book-next.png" alt="Art Book Next theme"></td>
   </tr>
   <tr>
-    <td><img src=".github/readme/screenshots/settings.png" alt="Settings"></td>
-    <td><img src=".github/readme/screenshots/game-list.png" alt="Game list with box art"></td>
+    <td><img src=".github/readme/screenshots/cart.png" alt="Cart theme"></td>
+    <td><img src=".github/readme/screenshots/pixel.png" alt="Pixel theme"></td>
   </tr>
 </table>
 
@@ -90,7 +90,7 @@ Both are off until switched on in Settings > Network. They run while Wi-Fi is co
 
 | | RK3326 | Allwinner H700 |
 | --- | --- | --- |
-| Kernel | Mainline Linux 7.2, 23 patches | Mainline Linux 7.2, 20 patches |
+| Kernel | Mainline Linux 7.2 | Mainline Linux 7.2 |
 | Boot loader | U-Boot 2026.01, rkbin BL31 | U-Boot 2026.01, TF-A 2.12 |
 | GPU | Mali-G31, Mesa 26.2 Panfrost | Mali-G31, Mesa 26.2 Panfrost |
 | Wi-Fi and Bluetooth | RTL8188FU or RTL8188EUS (Wi-Fi) | RTL8821CS (Wi-Fi and Bluetooth) |
