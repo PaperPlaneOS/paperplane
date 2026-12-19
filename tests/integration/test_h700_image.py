@@ -789,9 +789,9 @@ class BuiltImage(unittest.TestCase):
 
     def test_root_holds_system_with_the_overlay(self):
         overlay = {rel for rel, _m in v4.overlay_files(OVERLAY)}
-        # A frontend image: no text menu, no reboot, soak or slot test, no Bluetooth audio measurement.
+        # A frontend image: no text menu, no reboot, soak, slot or sleep test, no Bluetooth audio measurement.
         absent = (v4.TEXT_MENU_FILES + v4.REBOOT_TEST_FILES + v4.SOAK_TEST_FILES + v4.SLOT_TEST_FILES
-                  + v4.BT_AUDIO_TEST_FILES)
+                  + v4.SLEEP_TEST_FILES + v4.BT_AUDIO_TEST_FILES)
         for rel in absent:
             self.assertNotIn("/" + rel, self.tree)
         for rel, _mode in v4.overlay_files(SYSTEM):
@@ -2807,18 +2807,19 @@ class HdmiBluetoothKernels(unittest.TestCase):
         ROCKNIX's 0127 (2016), PaperPlane's (2017: the RGB output's panel orientation before registration), ROCKNIX's
         joypad driver for the stick models (2018), PaperPlane's dw-hdmi fix (2019: a force cleared by a "detect"
         reaches the driver, so its unplug interrupts are not left masked), then PaperPlane's codec shutdown (2020: the
-        speaker amplifier off, then the card powered down, before a power-off or reboot) and the joypad driver's
-        learnt stick centre and range (2021)."""
+        speaker amplifier off, then the card powered down, before a power-off or reboot), the joypad driver's
+        learnt stick centre and range (2021) and i2c-mv64xxx refusing transfers while suspended (2022)."""
         data = json.load(open(os.path.join(ROOT, "chips", "h700", "kernel", "kernels.json")))
         series = [(e["file"], e["fuzz"]) for e in data["patches"]]
-        self.assertEqual(series[-8:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
+        self.assertEqual(series[-9:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
                                        ("2015-hid-nintendo-register-the-input-device-last.patch", 0),
                                        ("2016-enable-mmc1-for-RG35XX-2024.patch", 2),
                                        ("2017-drm-sun4i-rgb-set-the-panel-orientation-before-registration.patch", 0),
                                        ("2018-input-joystick-add-the-rocknix-singleadc-joypad-driver.patch", 0),
                                        ("2019-drm-bridge-dw-hdmi-drop-a-stale-force-on-detect.patch", 0),
                                        ("2020-asoc-sun4i-codec-speaker-amplifier-off-at-shutdown.patch", 0),
-                                       ("2021-input-rocknix-singleadc-joypad-learnt-stick-centre-and-range.patch", 0)])
+                                       ("2021-input-rocknix-singleadc-joypad-learnt-stick-centre-and-range.patch", 0),
+                                       ("2022-i2c-mv64xxx-mark-the-adapter-suspended-in-noirq-suspend.patch", 0)])
 
 
 class SharedH700Kernel(unittest.TestCase):
