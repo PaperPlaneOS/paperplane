@@ -51,6 +51,21 @@ class Coverage(unittest.TestCase):
         self.assertTrue(any(name.startswith("loader-h700-") for name in pinned))
         self.assertTrue(all(inp.pins for inp in pinned.values()))
 
+    def test_the_clean_build_builds_every_input_built_here(self):
+        steps = set()
+        with open(os.path.join(ROOT, "tools", "clean_build.sh")) as fh:
+            for line in fh:
+                p = line.split()
+                if p[:1] != ["step"] or len(p) < 3:
+                    continue
+                if p[2] == "debs":
+                    steps.add(f"LIBS_MANIFEST=$PWD/{p[3]} OUT_ROOT=$PWD/{p[4]} tools/fetch_debian_set.sh")
+                else:
+                    steps.add(" ".join(p[2:]))
+        for inp in prepare_tests.inputs(ROOT):
+            # A builder run without arguments builds all its variants.
+            self.assertTrue(inp.command in steps or inp.command.split()[0] in steps, inp.name)
+
 
 class DryRun(unittest.TestCase):
     """A scratch checkout: links to this one's data and tools, an empty work/, and a menu with only the files the

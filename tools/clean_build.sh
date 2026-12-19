@@ -220,6 +220,7 @@ step debs-ports debs packages/debian-sets/ports-libs.json work/h700-ports-libs
 step debs-mesa-build debs packages/mesa/build-debs.json work/mesa-build-debs
 step debs-gl-build debs packages/debian-sets/gl-build-debs.json work/gl-build-debs
 step debs-bt debs packages/debian-sets/bt-libs.json work/h700-bt-libs
+step debs-btaudio debs packages/debian-sets/btaudio-libs.json work/h700-btaudio-libs
 step debs-ppbt-build debs packages/ppbt-agent/build-debs.json work/ppbt-agent/sysroot
 step kernel-rk3326 tools/build_kernel.sh rk3326 g7
 step kernel-h700 tools/build_kernel.sh h700 h1
