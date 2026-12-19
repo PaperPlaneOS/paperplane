@@ -247,6 +247,17 @@
    "limit": 120
   },
   {
+   "name": "test_mke2fs",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_mke2fs.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 60
+  },
+  {
    "name": "test_root_room",
    "argv": [
     "python3",

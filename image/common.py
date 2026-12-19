@@ -233,12 +233,50 @@ def check_output_file(path: str) -> str:
 
 
 def find_tool(name: str) -> str:
+    if name == "mke2fs":
+        return find_mke2fs()
     found = shutil.which(name) or shutil.which(name, path=os.pathsep.join(EXTRA_TOOL_DIRS))
     if not found:
         hint = {"lz4": "brew install lz4 (needed for --kernel lz4)",
                 "cc": "xcode-select --install (a C compiler checks the LZ4 kernel with U-Boot's decoder)"}
-        raise BuildError(f"{name} not found. On a Mac: {hint.get(name, 'brew install e2fsprogs mtools')}")
+        raise BuildError(f"{name} not found. On a Mac: {hint.get(name, 'brew install mtools')}")
     return found
+
+
+# The root's bytes depend on mke2fs's version (1.47.3 changed what -d writes in directories), so the build takes one.
+MKE2FS_VERSION = "1.47.4"
+MKE2FS_DIRS = ("/opt/homebrew/opt/e2fsprogs/sbin", "/usr/local/opt/e2fsprogs/sbin")
+
+
+def mke2fs_version(path: str) -> str:
+    """"mke2fs 1.47.4, library 1.47.4" from `mke2fs -V`, or what it printed instead."""
+    try:
+        r = subprocess.run([path, "-V"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"not runnable: {exc}"
+    text = r.stdout + r.stderr
+    prog = re.search(r"^mke2fs (\S+)", text, re.M)
+    lib = re.search(r"EXT2FS Library version (\S+)", text)
+    if not (prog and lib):
+        return " ".join(text.split())[:80] or f"exit {r.returncode}"
+    return f"mke2fs {prog.group(1)}, library {lib.group(1)}"
+
+
+def find_mke2fs() -> str:
+    """The first mke2fs of e2fsprogs MKE2FS_VERSION: Homebrew's first, then PATH's, then EXTRA_TOOL_DIRS'."""
+    want = f"mke2fs {MKE2FS_VERSION}, library {MKE2FS_VERSION}"
+    dirs = list(MKE2FS_DIRS) + os.environ.get("PATH", "").split(os.pathsep) + list(EXTRA_TOOL_DIRS)
+    found = []
+    for d in dict.fromkeys(d for d in dirs if d):
+        path = os.path.join(d, "mke2fs")
+        if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+            continue
+        version = mke2fs_version(path)
+        if version == want:
+            return path
+        found.append(f"{path}: {version}")
+    raise BuildError(f"needs the mke2fs of e2fsprogs {MKE2FS_VERSION} (on a Mac: brew install e2fsprogs); found "
+                     + ("; ".join(found) if found else "none"))
 
 
 def download_verified(url: str, path: str, sha256: str) -> None:
