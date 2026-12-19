@@ -2280,7 +2280,7 @@ class TestBootGate(unittest.TestCase):
         # for both devices: dhcp_ask_start counts the discovers on a test boot, behind the device's
         # PP_WIFI_ASK_ADDRESS. And the network services (netapps.sh, ppsync, ppts), which start only after Wi-Fi has a
         # lease: their probe, their programs' logs and Tailscale's login link on GAMES, on a test boot. And the
-        # Bluetooth audio measurement (btaudiolog) and the sleep test (sleeptest), test boots only; and ppbt's BlueALSA maps.
+        # btaudiolog and sleeptest run on test boots only; ppbt keeps BlueALSA's maps.
         self.assertEqual(askers, ["boot-record.sh", "btaudiolog", "common.sh", "logger.sh", "netapps.sh", "ppbt",
                                   "ppsync", "ppts", "ppwifi", "shutdown.sh", "sleeptest"])
 
