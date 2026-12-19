@@ -7,7 +7,7 @@
 #
 # On BOOT (logs/, read back on the host): sleeptest-state.txt (the next boot's number) and sleeptest-log.txt,
 # one line per boot: the planned uptime, each sleep's start, return and result, the RTC used, the record, and every
-# regulator's state at the end. The kernel's own lines for each sleep are in the boot's record (logs/boot-N.txt).
+# regulator's state at the end. The kernel's own lines for each sleep are in the boot's record.
 
 LIB=${PAPERPLANE_LIB:-/lib/paperplane}
 . "$LIB/common.sh"
@@ -114,7 +114,7 @@ regulators() {
     REGS=${REGS# }
 }
 
-# This boot's record, written now (the logger's write for "sleeptest"). Sets RECORD (boot-NNNNN or none).
+# This boot's record, written now (the logger's write for "sleeptest"). Sets RECORD (the record's name, or none).
 save_record() {
     local n
     RECORD=none
