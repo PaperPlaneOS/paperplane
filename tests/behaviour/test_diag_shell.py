@@ -1097,10 +1097,40 @@ MASK_CASES = (
      "&sspassword=set&crc=1A2B3C4D"),
     ("sspassword=FakePw2 kept", "sspassword=set kept"),
     ("mydevid=x sspassword= devid=&ssid=", "mydevid=x sspassword= devid=&ssid="),
+    # Input devices a person can name (Bluetooth, USB, uinput), as the RG SP's kernel logs them; built-in ones stay.
+    ("<6>[   58.131684] input: Fake Buds 2 (AVRCP) as /devices/virtual/input/input5",
+     "<6>[   58.131684] input: <name> (AVRCP) as /devices/virtual/input/input5"),
+    ("<6>[   92.863282] nintendo 0005:057E:2009.0001: : BLUETOOTH HID v80.01 Gamepad [Fake Pad (Blue)] on "
+     "10:22:33:44:55:66",
+     "<6>[   92.863282] nintendo 0005:057E:2009.0001: : BLUETOOTH HID v80.01 Gamepad [<name>] on <mac>"),
+    ("<6>[   93.201251] input: Fake Pad (IMU) as /devices/platform/soc/5000400.serial/5000400.serial:0/"
+     "5000400.serial:0.0/serial0/serial0-0/bluetooth/hci0/hci0:2/0005:057E:2009.0001/input/input7",
+     "<6>[   93.201251] input: <name> (IMU) as /devices/platform/soc/5000400.serial/5000400.serial:0/"
+     "5000400.serial:0.0/serial0/serial0-0/bluetooth/hci0/hci0:2/0005:057E:2009.0001/input/input7"),
+    ("<6>[   93.201537] input: Fake Pad as /devices/platform/soc/5000400.serial/5000400.serial:0/5000400.serial:0.0/"
+     "serial0/serial0-0/bluetooth/hci0/hci0:2/0005:057E:2009.0001/input/input6",
+     "<6>[   93.201537] input: <name> as /devices/platform/soc/5000400.serial/5000400.serial:0/5000400.serial:0.0/"
+     "serial0/serial0-0/bluetooth/hci0/hci0:2/0005:057E:2009.0001/input/input6"),
+    ("<6>[  140.5] input: Fake USB Stick as /devices/platform/soc/5200000.usb/usb1/1-1/1-1:1.0/0003:1234:5678.0003/"
+     "input/input9",
+     "<6>[  140.5] input: <name> as /devices/platform/soc/5200000.usb/usb1/1-1/1-1:1.0/0003:1234:5678.0003/input/input9"),
+    ("<6>[  140.5] hid-generic 0003:1234:5678.0003: input,hidraw0: USB HID v1.11 Gamepad [Fake USB Stick] on "
+     "usb-5200000.usb-1/input0",
+     "<6>[  140.5] hid-generic 0003:1234:5678.0003: input,hidraw0: USB HID v1.11 Gamepad [<name>] on "
+     "usb-5200000.usb-1/input0"),
+    ("<6>[    0.541948] input: gpio-keys-gamepad as /devices/platform/gpio-keys-gamepad/input/input2",
+     "<6>[    0.541948] input: gpio-keys-gamepad as /devices/platform/gpio-keys-gamepad/input/input2"),
+    ("<6>[    0.156893] input: H616 Audio Codec Headphone Jack as /devices/platform/soc/5096000.codec/sound/card0/input1",
+     "<6>[    0.156893] input: H616 Audio Codec Headphone Jack as /devices/platform/soc/5096000.codec/sound/card0/input1"),
+    # /proc/bus/input/devices: the name after a Bluetooth, USB or virtual bus line.
+    ("I: Bus=0005 Vendor=057e Product=2009 Version=8001", "I: Bus=0005 Vendor=057e Product=2009 Version=8001"),
+    ('N: Name="Fake Pad"', 'N: Name="<name>"'),
+    ("I: Bus=0019 Vendor=0001 Product=0001 Version=0100", "I: Bus=0019 Vendor=0001 Product=0001 Version=0100"),
+    ('N: Name="gpio-keys-gamepad"', 'N: Name="gpio-keys-gamepad"'),
 )
 MASK_SECRETS = ("Fake Cafe", "Bob", "46616b65", "0a:1b:2c", "02:00:00", "10-22-33", "192.0.2", "198.51.100",
                 "203.0.113", "fe80", "2001", "5453505078", "1d00ffee", "fa6e5e71", "FakeDev", "FakeUser", "Fake%40Pw1",
-                "FakePw2")
+                "FakePw2", "Fake Pad", "Fake Buds", "Fake USB")
 
 
 # boot-record.sh mask_sync: Syncthing's warnings and errors as Syncthing writes them (time, level, message, then the

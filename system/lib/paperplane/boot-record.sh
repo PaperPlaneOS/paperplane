@@ -935,14 +935,20 @@ record_failed() {
 # "Kernel command line:" line and pstore alike; the kernel and the loader still get the whole word. A ScreenScraper
 # request's account details (the menu's scraper never logs one; a second line of defence) become set: its
 # sspassword=, devpassword= and devid= values and a query's ?ssid= or &ssid=. A value that is not a name or an address
-# (none, -, empty) stays. One sed over the record on tmpfs (BusyBox's, by its path: the root
+# (none, -, empty) stays. Input devices a person can rename (Bluetooth, USB, uinput, told apart by bus or sysfs path)
+# show as <name>; built-in ones keep theirs. One sed over the record on tmpfs (BusyBox's, by its path: the root
 # links no sed). The menu masks its kernel log on GAMES by the same rules (its src/features/net_mask.c).
 mask_net() {
-    local v4 v6 h
+    local v4 v6 h dev
     v4='(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}(\.*([^0-9.]|$))'
     h='[0-9A-Fa-f]{1,4}'
     v6="(^|[^0-9A-Za-z:])(($h:){7}$h|($h(:$h)*)?::($h(:$h)*)?)([^0-9A-Za-z:]|\$)"
+    dev='as /devices/(virtual/|[^[:space:]]*/(bluetooth|usb[0-9]*)/)'
     "$BUSYBOX" sed -E \
+        -e '/^I: Bus=000[356] /{n;s/^N: Name=".*"$/N: Name="<name>"/;}' \
+        -e "s#(input: ).+ (\\([A-Za-z]+\\)) $dev#\\1<name> \\2 as /devices/\\3#" \
+        -e "s#(input: )[^<].* $dev#\\1<name> as /devices/\\2#" \
+        -e 's#(HID v[0-9.]+ [^[]*\[)[^]]+(\] on )#\1<name>\2#' \
         -e 's/^(ssid|bssid)=.+/\1=set/' \
         -e 's/(^|[^A-Za-z0-9_])pp_sdtune=[^[:space:]]+/\1pp_sdtune=set/g' \
         -e 's/(^|[^A-Za-z0-9_])(sspassword|devpassword|devid)=[^[:space:]&]+/\1\2=set/g' \
