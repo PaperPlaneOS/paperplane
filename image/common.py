@@ -237,7 +237,7 @@ def find_tool(name: str) -> str:
     if not found:
         hint = {"lz4": "brew install lz4 (needed for --kernel lz4)",
                 "cc": "xcode-select --install (a C compiler checks the LZ4 kernel with U-Boot's decoder)"}
-        raise BuildError(f"{name} not found. On a Mac: {hint.get(name, 'brew install e2fsprogs mtools dtc')}")
+        raise BuildError(f"{name} not found. On a Mac: {hint.get(name, 'brew install e2fsprogs mtools')}")
     return found
 
 
