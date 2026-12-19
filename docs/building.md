@@ -11,7 +11,8 @@ network access. The host copies files, makes the file systems and checks hashes.
 - Docker with arm64 containers (Docker Desktop).
 - Python 3.12 or later. The tools use only the standard library; run each with `python3 -I`.
 - git and the Xcode command line tools (`xcode-select --install`).
-- `brew install e2fsprogs mtools lz4`, and for the menu's build `brew install ffmpeg freetype librsvg`.
+- `brew install e2fsprogs mtools lz4`, and for the menu's build `brew install ffmpeg freetype librsvg`. The image
+  builder uses only the `mke2fs` of e2fsprogs 1.47.4, because the root file system's bytes depend on its version.
 - The menu's checkout beside this one, as `../paperplane-menu`, or its path in `PAPERPLANE_MENU`.
 
 ```sh
@@ -129,7 +130,9 @@ The Snes9x, PicoDrive and ParaLLEl N64 cores and the Art Book Next theme are for
 `PP_NONCOMMERCIAL=0` in the environment, the menu's build leaves out every part with such terms; the menu's
 `scripts/frontend.sh` lists them.
 
-The menu's Scraper needs a developer key file at build time. A build without it omits the Scraper.
+The menu's Scraper needs a ScreenScraper developer key at build time, in the file named by `PP_SS_ENV` (default
+`~/.config/paperplane/screenscraper.env`); the menu's `scripts/ss_key.py` describes its format. A build without it
+omits the Scraper.
 
 ## Reproducibility
 

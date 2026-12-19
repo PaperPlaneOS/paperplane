@@ -103,7 +103,7 @@ Both are off until switched on in Settings > Network. They run while Wi-Fi is co
 - **PSP:** standalone PPSSPP (SDL3, KMS) by default, on the device's screen and the TV; RetroArch's PPSSPP core in
   Settings > PSP emulator.
 - **Services:** wpa_supplicant, Dropbear, BlueZ, Tailscale, Syncthing.
-- **Build:** 466 upstream files pinned by URL and SHA-256, built in Docker containers with no network access. Lock
+- **Build:** 503 upstream files pinned by URL and SHA-256, built in Docker containers with no network access. Lock
   files record the expected hash of every package and are checked on each rebuild.
 
 ## Build
