@@ -241,7 +241,7 @@ class Tracker:
     def scan(self):
         t = time.time()
         rows = self.table()
-        if SCAN_LOG:  # when each look began: a test's stand-in waits for one after its children started
+        if SCAN_LOG:  # when each look began, so that a test's stand-in can wait for one that saw its children
             with open(SCAN_LOG, "a") as fh:
                 fh.write(f"{t}\n")
         with self.lock:

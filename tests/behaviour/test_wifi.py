@@ -199,7 +199,8 @@ freq=$FAKE_FREQ
         echo >>"$FAKE/assoc" ;;
     connect)
         id=$3
-        # The states after the first come one a look (wpa_cli status, FAKE/wpa_next), so ppwifi sees each.
+        # The states after the first come one per wpa_cli status call (FAKE/wpa_next), so ppwifi's polls see each one,
+        # however late they come.
         if [ -n "${FAKE_WRONG_PSK:-}" ]; then
             # The 4-way handshake that never ends, then WRONG_KEY's temporary disable.
             printf '4WAY_HANDSHAKE\nDISCONNECTED %s\n' "$id" >"$FAKE/wpa_next"

@@ -126,7 +126,8 @@ scp -S /usr/bin/dbclient root@127.0.0.1:/tmp/src.txt /tmp/back.txt && say "scp-f
 say "sftp $( (printf '\000\000\000\005\001\000\000\000\003'; sleep 1) | dbclient -y -s root@127.0.0.1 sftp 2>/dev/null | od -An -tx1 | head -1 | tr -s ' ')"
 dbclient -y -T root@127.0.0.1 'sleep 300' >/dev/null 2>&1 &
 n() { ps -o comm | grep -c "^$1\$"; }
-i=0; while [ "$(n sleep)" -lt 1 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done  # the session's sleep is up
+# Until the session's sleep 300 runs.
+i=0; while [ "$(n sleep)" -lt 1 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
 say "sleeps-before $(n sleep)"
 $L/ppssh stop test
 i=0; while [ "$(n sleep)$(n dropbear)" != 00 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done

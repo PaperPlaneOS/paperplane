@@ -3435,7 +3435,8 @@ class Shutdown(unittest.TestCase):
         line = fx.read("run/paperplane/frontend_stop")
         self.assertTrue(line.startswith("game=1 waited_tries=") and line.endswith(" of 50 killed=0\n"), line)
         cmds = fx.commands()
-        self.assertLess(cmds.index("game closed"), cmds.index("busybox poweroff -f"), cmds)  # the wait saw it close
+        # Shutdown waited for it to close.
+        self.assertLess(cmds.index("game closed"), cmds.index("busybox poweroff -f"), cmds)
 
     def test_a_session_that_closes_at_once_waits_nothing_extra(self):
         fx = self.fixture()
