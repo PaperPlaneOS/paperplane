@@ -143,6 +143,9 @@ name=$1
 echo "rmmod $name" >>"$TLOG"
 eval "h=\${FAKE_RMMOD_HANG_$name:-}"; [ -n "$h" ] && while :; do sleep 1; done
 eval "d=\${FAKE_RMMOD_SLEEP_$name:-0}"; sleep "$d"
+# FAKE_RMMOD_GATE_<module>: the unload ends once the test makes that file.
+eval "g=\${FAKE_RMMOD_GATE_$name:-}"; i=0
+while [ -n "$g" ] && [ ! -e "$g" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i + 1)); done
 found=0
 while read -r m rest; do [ "$m" = "$name" ] && found=1; done <"$PAPERPLANE_ROOT/proc/modules"
 [ "$found" = 1 ] || { echo "NOTLOADED rmmod $name" >>"$TLOG"; exit 1; }
@@ -181,6 +184,8 @@ exit 0
     # load found two wpa_supplicant and logged killed=wpa_supplicant,wpa_supplicant).
     "fake-later": r'''
 sleep "$1"
+# FAKE_ASSOC_GATE: not before the test makes that file.
+i=0; while [ -n "${FAKE_ASSOC_GATE:-}" ] && [ ! -e "$FAKE_ASSOC_GATE" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i + 1)); done
 case $2 in
     pick) fake_pick ;;
     assoc)
@@ -194,14 +199,14 @@ freq=$FAKE_FREQ
         echo >>"$FAKE/assoc" ;;
     connect)
         id=$3
+        # The states after the first come one a look (wpa_cli status, FAKE/wpa_next), so ppwifi sees each.
         if [ -n "${FAKE_WRONG_PSK:-}" ]; then
             # The 4-way handshake that never ends, then WRONG_KEY's temporary disable.
-            printf 'wpa_state=ASSOCIATING\n' >"$FAKE/wpa_status"; sleep 0.3
-            printf 'wpa_state=4WAY_HANDSHAKE\n' >"$FAKE/wpa_status"; sleep 1.2
-            printf 'wpa_state=DISCONNECTED\n' >"$FAKE/wpa_status"; : >"$FAKE/temp_disabled.$id"
+            printf '4WAY_HANDSHAKE\nDISCONNECTED %s\n' "$id" >"$FAKE/wpa_next"
+            printf 'wpa_state=ASSOCIATING\n' >"$FAKE/wpa_status"
         elif [ -n "${FAKE_REFUSE:-}" ]; then
-            printf 'wpa_state=ASSOCIATING\n' >"$FAKE/wpa_status"; sleep 0.8
-            printf 'wpa_state=DISCONNECTED\n' >"$FAKE/wpa_status"; : >"$FAKE/temp_disabled.$id"
+            printf 'DISCONNECTED %s\n' "$id" >"$FAKE/wpa_next"
+            printf 'wpa_state=ASSOCIATING\n' >"$FAKE/wpa_status"
         elif [ -z "${FAKE_NO_ASSOC:-}" ]; then
             printf 'wpa_state=COMPLETED\nid=%s\nssid=net\n' "$id" >"$FAKE/wpa_status"
             echo >>"$FAKE/assoc"
@@ -327,7 +332,16 @@ case $cmd in set_network) [ "$2" = psk ] && echo "wpa_cli set_network $1 psk (hi
     *) echo "wpa_cli $cmd $*" >>"$TLOG" ;; esac
 touch "$FAKE/networks"
 case $cmd in
-    status) cat "$FAKE/wpa_status" 2>/dev/null || echo wpa_state=SCANNING ;;
+    status)
+        cat "$FAKE/wpa_status" 2>/dev/null || echo wpa_state=SCANNING
+        # The next state, if one waits: "STATE [ID]", ID's network temporarily disabled with it.
+        if [ -s "$FAKE/wpa_next" ]; then
+            { read -r st dis; rest=$(cat); } <"$FAKE/wpa_next"
+            if [ -n "$rest" ]; then printf '%s\n' "$rest" >"$FAKE/wpa_next.new"; mv "$FAKE/wpa_next.new" "$FAKE/wpa_next"
+            else rm -f "$FAKE/wpa_next"; fi
+            printf 'wpa_state=%s\n' "$st" >"$FAKE/wpa_status"
+            [ -z "$dis" ] || : >"$FAKE/temp_disabled.$dis"
+        fi ;;
     scan)
         # Its results go through the same choice, connected or not (events.c: own scan results, then
         # wpas_select_network_from_last_scan; another network block means a move to it).
@@ -1954,9 +1968,7 @@ mkdir() {
     def test_wrong_password_is_reported_and_not_kept(self):
         self.on()
         hexname = b"cafe".hex()
-        # T_ASSOC (ppwifi's looks) far off: the stand-in's handshake runs on the host's clock, and this test is about
-        # the reason, not the time limit (a loaded host made it "timeout").
-        self.ppwifi("connect_hex", hexname, "wrongpass1", env={"FAKE_WRONG_PSK": "1", "PPWIFI_T_ASSOC": "600"})
+        self.ppwifi("connect_hex", hexname, "wrongpass1", env={"FAKE_WRONG_PSK": "1"})
         sm = self.wait_connect()
         self.assertEqual((sm["connect"], sm["connect_reason"], sm["connect_ssid_hex"]),
                          ("failed", "wrong_password", hexname))
@@ -1973,7 +1985,7 @@ mkdir() {
 
     def test_refused_without_a_handshake_is_not_a_wrong_password(self):
         self.on()
-        self.ppwifi("connect_hex", b"cafe".hex(), "password1", env={"FAKE_REFUSE": "1", "PPWIFI_T_ASSOC": "600"})
+        self.ppwifi("connect_hex", b"cafe".hex(), "password1", env={"FAKE_REFUSE": "1"})
         sm = self.wait_connect()
         self.assertEqual((sm["connect"], sm["connect_reason"]), ("failed", "refused"))
 
@@ -2104,11 +2116,13 @@ mkdir() {
 
     def test_dhcp_starts_at_connected_not_at_on(self):
         self.save_network()
-        self.ppwifi("on", env={"FAKE_ASSOC_DELAY": "3"})
+        gate = os.path.join(self.root, "fake", "assoc_go")
+        self.ppwifi("on", env={"FAKE_ASSOC_GATE": self.cpath(gate)})
         self.wait_settled("on")
         self.assertNotIn("udhcpc start", self.cmds(), "nothing at on")
         self.assertEqual(self.pids("udhcpc"), [])
         self.assertEqual(len(self.pids("wpa_cli")), 1)
+        self.put(gate)
         log = self.wait_log("dhcp start")
         self.assertLess(log.index("on done"), log.index(" connected "))
         self.assertLess(log.index(" connected "), log.index(" dhcp start"))
@@ -2208,8 +2222,8 @@ read_first_line $R/udhcpc_start; put $R/dhcp_due $(( LINE + $1 )); dhcp_check
         self.ppwifi("on")
         self.wait_log("dhcp start")
         self.assert_on(dhcp=True)
-        env = {"FAKE_RMMOD_SLEEP_rtl8xxxu": "1.5"}
-        self.ppwifi("off", env=env)
+        gate = os.path.join(self.root, "fake", "rmmod_go")
+        self.ppwifi("off", env={"FAKE_RMMOD_GATE_rtl8xxxu": self.cpath(gate)})
         end = time.time() + 60  # hang guard
         while time.time() < end and "rmmod rtl8xxxu" not in self.cmds():
             time.sleep(0.05)
@@ -2217,6 +2231,7 @@ read_first_line $R/udhcpc_start; put $R/dhcp_due $(( LINE + $1 )); dhcp_check
         # During: the off holds the lock, so the CONNECTED is only marked ...
         self.event("CONNECTED")
         self.assertTrue(os.path.exists(os.path.join(self.root, "run/ppwifi/dhcp_due")))
+        self.put(gate)
         self.wait_settled("off")
         # ... and the off's own drop_lock drops it.
         self.assert_fully_off()
