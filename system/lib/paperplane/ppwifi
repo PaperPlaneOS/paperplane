@@ -1042,6 +1042,7 @@ do_on() {
         fi
         now_ms; iface_ms=$(( NOW_MS - t0 ))
         [ -z "$step" ] && wlog "iface $IFACE ms=$iface_ms usb_ms=${usb_ms:-?}"
+        testlog_on && usb_ids_log
     fi
     if [ -z "$step" ]; then
         step="ip link up"
@@ -1103,6 +1104,18 @@ do_on() {
     # second (chan_after_on).
     sw_channel_first && chan_after_on
     return 0
+}
+
+# Test boots: every USB device's id, so a Wi-Fi chip the device data does not name still shows in the log.
+usb_ids_log() {
+    local d v p ids=
+    for d in "$SYS"/bus/usb/devices/*; do
+        read_first_line "$d/idVendor"; v=$LINE
+        [ -n "$v" ] || continue
+        read_first_line "$d/idProduct"; p=$LINE
+        ids="$ids${ids:+,}${d##*/}=$v:$p"
+    done
+    wlog "usb ids=${ids:-none}"
 }
 
 usb_present() {

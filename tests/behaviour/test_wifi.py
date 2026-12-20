@@ -1856,6 +1856,28 @@ mkdir() {
         self.ppwifi("off")
         self.wait_settled("off")
 
+    def usb_ids(self):
+        return [l.split(" ", 1)[1] for l in self.log().splitlines() if l.split(" ", 2)[1:2] == ["usb"]]
+
+    def test_a_test_boot_logs_the_usb_ids_also_when_no_interface_comes(self):
+        # A chip the device data does not name: no interface, and its id is still in the log.
+        self.put(os.path.join(self.root, "proc", "cmdline"), "root=/dev/mmcblk0p2 frontend=paperplane pp_testlog=1\n")
+        self.ppwifi("on", env={"FAKE_NO_IFACE": "1"})
+        self.wait_settled("off")
+        self.assertEqual(self.usb_ids(), ["usb ids=1-1=0bda:f179"])
+        self.ppwifi("on")
+        self.wait_settled("on")
+        self.assertEqual(self.usb_ids(), ["usb ids=1-1=0bda:f179"] * 2)
+        self.ppwifi("off")
+        self.wait_settled("off")
+
+    def test_a_plain_boot_logs_no_usb_ids(self):
+        self.ppwifi("on")
+        self.wait_settled("on")
+        self.assertEqual(self.usb_ids(), [])
+        self.ppwifi("off")
+        self.wait_settled("off")
+
     def chip_on(self, device):
         """ppwifi's on on a test boot with the device.conf the device's builder writes (its wireless section, one
         kernel). Returns the record and the insmod command lines."""
