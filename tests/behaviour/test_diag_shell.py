@@ -2489,6 +2489,7 @@ class FailureRecord(unittest.TestCase):
               '    printf "WHERE\\n" >"$PAPERPLANE_ROOT/run/paperplane/record_where"\n'
               '}\n'
               'exec 5<>"$PAPERPLANE_ROOT/run/paperplane/log.fifo"\n'
+              ': >"$PAPERPLANE_ROOT/run/paperplane/logger-open"\n'
               'record initial\n'
               'while read -r why <&5; do record "$why"; done')
     SCREEN = (f"\033[0m\033[r\033[2J\033[H\n PaperPlane could not start\n Build: {BUILD_ID}\n\n %s\n\n%s "
@@ -2497,7 +2498,12 @@ class FailureRecord(unittest.TestCase):
     def test_the_failure_screen_first_then_the_record_in_the_background(self):
         for shell in SHELLS:
             fx = self.fixture(shell, run_dir=False)
-            fx.stub_script("menu.sh", "exit 7")
+            # Each menu run ends once the logger has its FIFO open (a wake sent before that is dropped) and has written
+            # the last run's record, so the fatal wake finds it idle and its record comes within boot.sh's wait.
+            fx.stub_script("menu.sh", 'n=$(cat "$PAPERPLANE_ROOT/m" 2>/dev/null || echo 0); echo $((n + 1)) >"$PAPERPLANE_ROOT/m"\n'
+                                      'i=0; while { [ ! -e "$PAPERPLANE_ROOT/run/paperplane/logger-open" ] || '
+                                      '[ "$(grep -c "^logger menu-exit" "$PAPERPLANE_TEST_LOG")" -lt "$n" ]; } && '
+                                      '[ $i -lt 600 ]; do sleep 0.05; i=$((i + 1)); done\nexit 7')
             fx.stub_script("inputd.sh", "exit 0")
             fx.stub_script("logger.sh", self.LOGGER.replace("WHERE", "games system-00012"))
             proc = fx.spawn("boot.sh", PAPERPLANE_RESTART_DELAY="0.2", PAPERPLANE_T2="3.48")
