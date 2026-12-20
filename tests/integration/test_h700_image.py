@@ -1779,11 +1779,11 @@ class DefaultRefusals(unittest.TestCase):
         (every boot is a test boot; Power as on the plain image), no text menu, reboot, soak or slot test, a plain
         ASCII README that names the device. A candidate-only device's README has the first-boot test steps."""
         device = h700.load_device_record(h700.load_pins())
-        candidates = ("rg28xx", "rg34xx-sp", "rg35xx-h", "rg35xx-plus", "rg35xx-pro", "rg35xx-sp", "rg40xxv", "rgcubexx")
+        candidates = ("rg34xx-sp", "rg35xx-h", "rg35xx-plus", "rg35xx-pro", "rg35xx-sp", "rg40xxv", "rgcubexx")
         h700_devices = sorted(d for d in os.listdir(os.path.join(ROOT, "devices"))
                               if os.path.isfile(os.path.join(ROOT, "devices", d, "device.json"))
                               and json.load(open(os.path.join(ROOT, "devices", d, "device.json")))["chip"] == "h700")
-        self.assertEqual(h700_devices, sorted(("rg-sp", "rg34xx", "rg40xxh") + candidates))
+        self.assertEqual(h700_devices, sorted(("rg-sp", "rg28xx", "rg34xx", "rg40xxh") + candidates))
         for name in h700_devices:
             with self.subTest(device=name):
                 kit = testkit.load_kit(os.path.join(ROOT, "tests", "kits", f"tester-{name}"), name)

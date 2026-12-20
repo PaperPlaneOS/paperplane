@@ -15,7 +15,7 @@ the device's state:
 | Anbernic RG SP | `rg-sp` | H700 | 720 x 480 | Supported |
 | Anbernic RG34XX | `rg34xx` | H700 | 720 x 480 | Supported |
 | Anbernic RG40XXH | `rg40xxh` | H700 | 640 x 480 | Supported |
-| Anbernic RG28XX | `rg28xx` | H700 | 640 x 480 (480 x 640 panel, turned) | In testing |
+| Anbernic RG28XX | `rg28xx` | H700 | 640 x 480 (480 x 640 panel, turned) | Supported |
 | Anbernic RG34XX SP | `rg34xx-sp` | H700 | 720 x 480 | In testing |
 | Anbernic RG35XX H | `rg35xx-h` | H700 | 640 x 480 | In testing |
 | Anbernic RG35XX Plus | `rg35xx-plus` | H700 | 640 x 480 | In testing |
