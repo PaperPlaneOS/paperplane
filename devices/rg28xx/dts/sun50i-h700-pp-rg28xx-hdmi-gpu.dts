@@ -23,6 +23,16 @@
 	compatible = "anbernic,rg28xx-panel", "panel-mipi-dpi-spi";
 };
 
+/* The stock firmware keeps aldo3 and avcc always on. Nothing here claims aldo3, and avcc's only user is the PG bank,
+ * unused without Wi-Fi, so the unused-regulator cleanup would switch both off and the unit hangs. */
+&reg_aldo3 {
+	regulator-always-on;
+};
+
+&reg_aldo4 {
+	regulator-always-on;
+};
+
 /* Stated so the image builder's memory.vdd_dram_mv check sees the LPDDR4 value the SPL sets. */
 &reg_dcdc3 {
 	regulator-min-microvolt = <1100000>;
