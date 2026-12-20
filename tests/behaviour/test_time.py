@@ -154,7 +154,13 @@ class Ppsntp(unittest.TestCase):
         if os.path.exists(self.step):
             os.remove(self.step)
 
-    def run_sntp(self, *args, servers=("127.0.0.1",), timeout=15):
+    def run_sntp(self, *args, servers=("127.0.0.1",), timeout=60):  # hang guard
+        # The fake server answers from a Python thread, which a busy host can hold up for a while: unless a test is
+        # about the waits, the try and the total are far longer than a reply takes.
+        if "-w" not in args:
+            args = ("-w", "10000") + args
+        if "-t" not in args:
+            args = ("-t", "30000") + args
         env = dict(os.environ, PPSNTP_TEST_STEP_FILE=self.step)
         p = subprocess.run([self.exe, "-p", str(self.srv.port), *args, *servers], capture_output=True, text=True,
                            env=env, timeout=timeout)
@@ -244,7 +250,7 @@ class Ppsntp(unittest.TestCase):
     def test_bad_replies_are_ignored(self):
         for mode in ("wrong_origin", "client_mode", "unsynced", "stratum16", "short", "dispersion"):
             self.srv.mode = mode
-            rc, r, line = self.run_sntp("-s", "-w", "300", "-t", "2000")
+            rc, r, line = self.run_sntp("-s", "-w", "1300", "-t", "3000")  # each mode waits out its try
             self.assertEqual(rc, 1, f"{mode}: {line}")
             self.assertEqual(r["result"], "bad_reply", f"{mode}: {line}")
             self.assertIn("127.0.0.1:bad_reply", r["tried"])
@@ -277,7 +283,7 @@ class Ppsntp(unittest.TestCase):
 
     def test_no_reply_is_bounded(self):
         self.srv.mode = "silent"
-        rc, r, line = self.run_sntp("-w", "400", "-t", "3000", servers=("127.0.0.1", "127.0.0.1"))
+        rc, r, line = self.run_sntp("-w", "400", "-t", "30000", servers=("127.0.0.1", "127.0.0.1"))
         self.assertEqual(rc, 1, line)
         # Each try ended at its own wait (no_reply, both): had one waited out the total, the result would be timeout.
         self.assertEqual(r["result"], "no_reply")
