@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""tools/run_suites.py: every process a job starts ends with the job; a job past its time limit ends as TIMEOUT, with
-its Docker containers; --fail-fast stops the run at the first failure; the preflight stops a run whose built inputs
+"""tools/run_suites.py: every process a job starts ends with the job; a job past its time limit ends as TIMEOUT; a job
+ended early ends with its Docker containers; --fail-fast stops the run at the first failure; the preflight stops a run whose built inputs
 are missing before anything runs; progress.txt has each result line as it comes. And this repository's
 tests/suites.json: every step and job has a time limit, and the image builders' work/ inputs are preflight inputs.
 Run with: python3 -I tests/unit/test_run_suites.py
@@ -34,7 +34,22 @@ subprocess.Popen(["sh", "-c", "trap '' TERM; exec sleep {MARK}.1"])
 subprocess.Popen([sys.executable, "-I", "-c", "import os, time; os.setsid(); os.execvp('sleep', ['sleep', '{MARK}.2'])"])
 # 3. An orphan of an orphan.
 subprocess.Popen(["sh", "-c", "(sleep {MARK}.3 &) ; exit 0"])
-time.sleep(1.5)  # the runner's tracker sees them while their parents still live
+# The runner's tracker sees them while their parents still live: a look at the process table after all three run.
+def running():
+    out = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True).stdout
+    return all(f"sleep {MARK}.{{k}}" in out for k in (1, 2, 3))
+def last_scan():
+    try:
+        with open(os.environ["PP_RUN_SUITES_SCAN_LOG"]) as fh:
+            return max(float(t) for t in fh.read().split())
+    except (FileNotFoundError, ValueError):
+        return 0
+end = time.time() + 30  # hang guard
+while not running() and time.time() < end:
+    time.sleep(0.02)
+after = time.time()
+while last_scan() <= after and time.time() < end:
+    time.sleep(0.02)
 print("OK")
 """
 # A stand-in written to the job's TMPDIR and run from there, detached at once (its own session, its parent gone
@@ -50,6 +65,11 @@ if os.fork() == 0:
     if os.fork() == 0:
         os.execvp("sh", ["sh", stub])
     os._exit(0)
+# Not before the stand-in runs under its own path: that is what the runner looks for after the job.
+import subprocess, time
+end = time.time() + 30  # hang guard
+while stub not in subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True).stdout and time.time() < end:
+    time.sleep(0.02)
 print("OK")
 """
 
@@ -85,8 +105,9 @@ class LeftoversEnd(unittest.TestCase):
         subprocess.run(["rm", "-rf", "--", self.repo])
 
     def test_a_jobs_leftovers_end_with_it(self):
+        env = dict(os.environ, PP_RUN_SUITES_SCAN_LOG=os.path.join(self.repo, "scans"))
         r = subprocess.run([sys.executable, "-I", RUNNER, "--repo", self.repo, "--tier", "fast"],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=60, env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         # A leftover KILLed at the job's end can still be listed for a moment after the runner exits (hang guard: 30 s).
         end = time.time() + 30
@@ -165,6 +186,9 @@ class TimeLimit(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         r, _ = run(self.repo, "--limit-scale", "0")
         self.assertEqual(r.returncode, 0, r.stdout)
+        spec["jobs"][0]["argv"][2] = f"sleep {MARK}.7"  # past any limit
+        with open(os.path.join(self.repo, "tests", "suites.json"), "w") as fh:
+            json.dump(spec, fh)
         r, _ = run(self.repo)
         self.assertRegex(r.stdout, r"a rc=TIMEOUT (?:[1-9]|\d\d+)s \(limit 1s\)")
 
@@ -202,16 +226,20 @@ def containers_running(text):
 @unittest.skipUnless(IMAGE, "needs Docker and the musl SDK's image (tools/sdk.py image musl)")
 class Containers(unittest.TestCase):
     """A job's containers end with it: by the label the job's docker adds, or by --name when the job's PATH lost
-    the runner's docker."""
+    the runner's docker. The jobs are ended by --fail-fast once their containers run (a time limit could come first
+    on a busy Docker)."""
 
     def setUp(self):
         self.name = f"pp-run-suites-test-{os.getpid()}"
         drun = f"docker run --rm --pull=never --network none --platform linux/arm64"
-        self.repo = make_repo({"j": 3, "out": "out", "jobs": [
+        up = " && ".join(f"docker ps --no-trunc --format '{{{{.Command}}}}' | grep -q 'sleep {MARK}{k}'" for k in (1, 2))
+        self.repo = make_repo({"j": 4, "out": "out", "jobs": [
             job("named", f"PATH=/usr/bin:/bin:/usr/local/bin:$PATH {drun} --name {self.name} {IMAGE} sleep {MARK}1",
-                limit=6),
-            job("labelled", f"{drun} {IMAGE} sleep {MARK}2", limit=6),
-            job("detached", f"{drun} -d {IMAGE} sleep {MARK}3 >/dev/null; echo OK", limit=60)]})
+                limit=100),
+            job("labelled", f"{drun} {IMAGE} sleep {MARK}2", limit=100),
+            job("detached", f"{drun} -d {IMAGE} sleep {MARK}3 >/dev/null; echo OK", limit=60),
+            job("trigger", f"until {{ {up}; }} && grep -q '^detached rc=0' out/fast/progress.txt; do sleep 0.2; done; "
+                           "exit 1", limit=60)]})
 
     def tearDown(self):
         for mark in (1, 2, 3):
@@ -220,11 +248,12 @@ class Containers(unittest.TestCase):
         shutil.rmtree(self.repo, ignore_errors=True)
 
     def test_a_jobs_containers_are_stopped_with_it(self):
-        r, secs = run(self.repo, timeout=120)
+        r, secs = run(self.repo, "--fail-fast", timeout=120)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertLess(secs, 110)  # hang guard: the run ends at the jobs' limits, not with their containers' sleeps
-        self.assertRegex(r.stdout, r"named rc=TIMEOUT \d+s \(limit 6s\) .*\[stopped 1 container\(s\), see the log\]")
-        self.assertRegex(r.stdout, r"labelled rc=TIMEOUT \d+s \(limit 6s\) .*\[stopped 1 container\(s\)")
+        self.assertLess(secs, 110)  # hang guard: the run ends at the trigger, not with the containers' sleeps
+        self.assertRegex(r.stdout, r"trigger rc=1 ")
+        self.assertRegex(r.stdout, r"named rc=STOPPED \d+s .*\[stopped 1 container\(s\), see the log\]")
+        self.assertRegex(r.stdout, r"labelled rc=STOPPED \d+s .*\[stopped 1 container\(s\)")
         self.assertRegex(r.stdout, r"detached rc=0 \d+s OK \[stopped 1 container\(s\), see the log\]")
         # docker stop's container is gone (--rm) within a moment (hang guard: 60 s).
         end = time.time() + 60

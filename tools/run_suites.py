@@ -212,6 +212,9 @@ def run_shard(path, k, n, weights_path, split, skip=""):
 
 # ---- every process a job starts ends with it ----
 
+SCAN_LOG = os.environ.get("PP_RUN_SUITES_SCAN_LOG")
+
+
 class Tracker:
     """Watches the process table (one `ps` every POLL_S for all jobs) and keeps, for each running job, every
     process descended from it, with its start time. A process whose parent ended is still known by the time
@@ -236,7 +239,11 @@ class Tracker:
         return rows
 
     def scan(self):
+        t = time.time()
         rows = self.table()
+        if SCAN_LOG:  # when each look began: a test's stand-in waits for one after its children started
+            with open(SCAN_LOG, "a") as fh:
+                fh.write(f"{t}\n")
         with self.lock:
             for root, seen in self.roots.items():
                 grew = True
