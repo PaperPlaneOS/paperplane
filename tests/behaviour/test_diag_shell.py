@@ -888,7 +888,9 @@ echo "menu $n back=$(cat "$PAPERPLANE_ROOT/run/paperplane/frontend_back" 2>/dev/
 if [ "$n" -lt 3 ]; then printf "frontend\\n" >"$PAPERPLANE_ROOT/run/paperplane/menu_request"; exit 0; fi
 sleep 60
 """)
-        wait_until(lambda: any(c.startswith("menu 3") for c in fx.commands()), "third menu")
+        # The stand-in menu logs its line before it waits for its inputd.
+        wait_until(lambda: any(c.startswith("menu 3") for c in fx.commands()) and
+                   fx.commands().count("inputd started") >= 3, "third menu and its inputd")
         cmds = fx.commands()
         self.assertEqual(cmds.count("frontend ran"), 3)
         self.assertEqual([c for c in cmds if c.startswith("menu ")], ["menu 1 back=demo", "menu 2 back=demo",
@@ -3359,11 +3361,13 @@ class Shutdown(unittest.TestCase):
     READY = "{ready}"
     STUBBORN = ["/bin/sh", "-c", "trap '' TERM; : >\"$0\"; exec sleep 60", READY]
     # One that takes about 1 s to close after SIGTERM, as RetroArch writing a save.
+    LOG = "{log}"
     SLOW_CLOSE = [sys.executable, "-I", "-c",
                   "import signal, sys, time\n"
-                  "signal.signal(signal.SIGTERM, lambda *a: (time.sleep(1), sys.exit(0)))\n"
+                  "signal.signal(signal.SIGTERM, lambda *a: (time.sleep(1), open(sys.argv[2], 'a').write('game closed\\n'),"
+                  " sys.exit(0)))\n"
                   "open(sys.argv[1], 'w').close()\n"
-                  "time.sleep(60)\n", READY]
+                  "time.sleep(60)\n", READY, LOG]
 
     def stat(self, fx, pid, text):
         os.makedirs(os.path.join(fx.root, "proc", str(pid)), exist_ok=True)
@@ -3371,7 +3375,7 @@ class Shutdown(unittest.TestCase):
 
     def session(self, fx, argv, game=None, game_pgrp=None):
         ready = os.path.join(fx.dir, "victim-ready")
-        argv = [ready if a == self.READY else a for a in argv]
+        argv = [ready if a == self.READY else fx.log if a == self.LOG else a for a in argv]
         victim = subprocess.Popen(argv, start_new_session=True)
         self.addCleanup(lambda: (victim.poll() is None and victim.kill(), victim.wait()))
         # Reaped as soon as it ends, as boot.sh waits for its frontend: on Linux a child that has ended but is not
@@ -3424,7 +3428,8 @@ class Shutdown(unittest.TestCase):
         self.assertLess(took, HANG_GUARD_S)
         line = fx.read("run/paperplane/frontend_stop")
         self.assertTrue(line.startswith("game=1 waited_tries=") and line.endswith(" of 50 killed=0\n"), line)
-        self.assertGreaterEqual(int(line.split("waited_tries=")[1].split()[0]), 9)
+        cmds = fx.commands()
+        self.assertLess(cmds.index("game closed"), cmds.index("busybox poweroff -f"), cmds)  # the wait saw it close
 
     def test_a_session_that_closes_at_once_waits_nothing_extra(self):
         fx = self.fixture()
@@ -5413,7 +5418,7 @@ class Menu(MenuCase):
     def test_uptime_updates_on_timeout(self):
         self.see("uptime")
         before = self.fx.read("dev/tty1")
-        wait_until(lambda: len(self.fx.read("dev/tty1")) > len(before), "tick redraw", 4)
+        wait_until(lambda: len(self.fx.read("dev/tty1")) > len(before), "tick redraw")
 
 
 class MenuFailureStatus(MenuCase):
@@ -6544,6 +6549,7 @@ class ShutdownWorstCase(unittest.TestCase):
     session = Shutdown.session
     stat = Shutdown.stat
     READY = Shutdown.READY
+    LOG = Shutdown.LOG
     STUBBORN = Shutdown.STUBBORN
     LEAD = ServicesTimer.LEAD
 

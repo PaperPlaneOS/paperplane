@@ -220,21 +220,24 @@ linked() { "$L/ppsync" rest /rest/system/connections | started && $PW http://127
 i=0; while ! $PW http://127.0.0.1:8385/rest/system/ping >/dev/null 2>&1 && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
 PCID=$($PW http://127.0.0.1:8385/rest/system/status | sed -n 's/.*"myID": "\([A-Z0-9-]*\)".*/\1/p')
 "$L/ppsync" rest /rest/config/devices "{\"deviceID\":\"$PCID\",\"name\":\"pc\",\"addresses\":[\"tcp://127.0.0.1:22001\"]}" >/dev/null
-"$L/ppsync" rest /rest/config/folders "{\"id\":\"saves\",\"label\":\"Saves\",\"path\":\"/r/mnt/games/Saves\",\"devices\":[{\"deviceID\":\"$PCID\"}]}" >/dev/null
+# No watcher, no timed rescan: what reaches the computer was sent by ppsync's own scans.
+"$L/ppsync" rest /rest/config/folders "{\"id\":\"saves\",\"label\":\"Saves\",\"path\":\"/r/mnt/games/Saves\",\"fsWatcherEnabled\":false,\"rescanIntervalS\":3600,\"devices\":[{\"deviceID\":\"$PCID\"}]}" >/dev/null
 $PW --header Content-Type:application/json --post-data "{\"deviceID\":\"$ID\",\"name\":\"sp\",\"addresses\":[\"tcp://127.0.0.1:22000\"]}" http://127.0.0.1:8385/rest/config/devices >/dev/null
 $PW --header Content-Type:application/json --post-data "{\"id\":\"saves\",\"label\":\"Saves\",\"path\":\"/tmp/pc/Saves\",\"devices\":[{\"deviceID\":\"$ID\"}]}" http://127.0.0.1:8385/rest/config/folders >/dev/null
 i=0; while ! linked && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
 say "paired $("$L/ppsync" rest /rest/system/connections | grep -c '"connected": true')"
-sleep 2
+idle() { "$L/ppsync" rest '/rest/db/status?folder=saves' | grep -q '"state": "idle"' &&
+         $PW 'http://127.0.0.1:8385/rest/db/status?folder=saves' | grep -q '"state": "idle"'; }
+i=0; while ! idle && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done
 head -c 3000000 /dev/urandom >$G/Saves/game.srm
-"$L/ppsync" drain 100
+"$L/ppsync" drain 300  # its limit a hang guard: the drain ends once nothing is left to send
 say "drain-sent pc_has=$(cmp -s $G/Saves/game.srm /tmp/pc/Saves/game.srm && echo yes || echo no) $(grep ' drain ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
 "$L/ppsync" drain 100
 say "drain-idle $(grep ' drain ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
 echo 1 >$G/Saves/small.srm
 "$L/ppsync" scan game_exit
-i=0; while [ ! -e /tmp/pc/Saves/small.srm ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
-say "scan pc_has=$([ -e /tmp/pc/Saves/small.srm ] && echo yes || echo no) tenths=$i"
+i=0; while [ ! -e /tmp/pc/Saves/small.srm ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+say "scan pc_has=$([ -e /tmp/pc/Saves/small.srm ] && echo yes || echo no)"
 # ---- frozen: no drain wait, and a stop still ends it at once
 SP=$(cat /r/run/ppsync/pid)
 echo $$ >/r/run/ppnet/held; kill -STOP -$SP
@@ -349,9 +352,8 @@ say "stubborn ms=$((t1 - t0)) procs=$(procs syncthing) $(grep ' stop ' /r/run/pa
 # ---- Tailscale: start after the clock, preferences, files, a held game, the auth key, stop
 "$L/ppts" on
 i=0; while [ ! -S /r/run/ppts/tailscaled.sock ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
-i=0; while ! grep -q 'backend=' /r/run/ppts/summary 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+i=0; while ! grep -q 'backend=NeedsLogin' /r/run/ppts/summary 2>/dev/null && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
 T="/p/tailscale --socket=/r/run/ppts/tailscaled.sock"
-sleep 1
 say "ts-on [$(st ppts)] procs=$(procs tailscaled)"
 say "ts-prefs $($T get 2>/dev/null | grep -E '^(hostname|accept-dns|accept-routes|ssh|auto-update|webclient) ' | tr -s ' ' | tr '\n' ',')"
 say "ts-files state=$([ -e $G/PaperPlane/tailscale/tailscaled.state ] && echo 1) var=$([ -d /r/run/ppts/var ] && echo 1) logs=$(ls /r/run/ppts/logs 2>/dev/null | wc -l) tun=$(ip link show tailscale0 >/dev/null 2>&1 && echo 1 || echo 0)"
@@ -547,9 +549,8 @@ class Services(unittest.TestCase):
         self.assertEqual((idle["waited"], idle["left"]), ("0", "0"))  # no wait, by the drain's own count
 
     def test_rescan_sends_a_new_save_at_once(self):
-        scan = self.kv("scan")
-        self.assertEqual(scan["pc_has"], "yes")
-        self.assertLess(int(scan["tenths"]), 50, "well before the watcher's 10 s delay")
+        # The folder has no watcher and no timed rescan: only the scan can have sent it.
+        self.assertEqual(self.kv("scan")["pc_has"], "yes")
 
     def test_a_frozen_service_stops_at_once_without_the_wait(self):
         kv = self.kv("frozen-stop")

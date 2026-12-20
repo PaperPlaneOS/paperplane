@@ -129,8 +129,8 @@ class Box:
         self.ip = self.sh("ip -4 -o addr show eth0 | sed -e 's/.*inet //' -e 's|/.*||'").stdout.strip()
         assert re.match(r"^\d+\.\d+\.\d+\.\d+$", self.ip), self.ip
         # Docker Desktop can list the published port a moment after the container already runs (seen with many
-        # containers starting at once): asked again for up to 5 s.
-        for _ in range(50):
+        # containers starting at once): asked again for up to 30 s.
+        for _ in range(300):
             out = subprocess.run(["docker", "port", self.name, "80"], capture_output=True, text=True, check=True).stdout
             if out.strip():
                 break

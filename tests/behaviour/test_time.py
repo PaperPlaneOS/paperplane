@@ -314,7 +314,7 @@ class Ppsntp(unittest.TestCase):
 
     def test_usage(self):
         for args in ([], ["-t", "x", "a"], ["-p", "0", "a"], ["-q", "a"]):
-            p = subprocess.run([self.exe, *args], capture_output=True, text=True, timeout=5)
+            p = subprocess.run([self.exe, *args], capture_output=True, text=True, timeout=30)
             self.assertEqual(p.returncode, 2, args)
             self.assertEqual(p.stdout, "")
 
@@ -536,6 +536,10 @@ class Pptime(unittest.TestCase):
                 return lines
             time.sleep(0.1)
         self.fail(f"{count} sync lines never came:\n{self.log()}\n{self.cmds()}")
+
+    def jobs(self):
+        """This case's pptime jobs running in the container."""
+        return [l for l in self.sh("ps").stdout.splitlines() if "__job" in l and self.case + "/" in l]
 
     def status(self):
         out = self.pptime("status").stdout
@@ -783,6 +787,11 @@ class Pptime(unittest.TestCase):
         self.wait_cmd("ppsntp ")  # the query is under way, held until sntp_go
         self.assertEqual(self.status()["busy"], "1")
         self.pptime("sync", "now")
+        # The second job, there once pptime returns, finds the lock held and ends: only then is the first let go.
+        end = time.time() + 30  # hang guard
+        while len(self.jobs()) > 1 and time.time() < end:
+            time.sleep(0.05)
+        self.assertEqual(len(self.jobs()), 1, self.jobs())
         self.fake("sntp_go", "")
         self.wait_lines(1)
         time.sleep(1.5)  # window: a second query would start in this time

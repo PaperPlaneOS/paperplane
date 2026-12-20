@@ -229,7 +229,7 @@ finish() { cp $R/run/paperplane/bt.log $OUT/bt.log 2>/dev/null; cp $R/run/ppbt/b
 FULL = r'''
 step "status off"; snap s0
 step on; P on; wait_for bt=on; snap s1
-step scan; P scan 2; sleep 0.8; snap s2a; wait_for scan=done; snap s2
+step scan; P scan 2; wait_for scan=running; snap s2a; wait_for scan=done; snap s2
 PRO=$(dev_id "Pro Controller"); BUSY=$(dev_id "Busy Pad"); echo "$PRO $BUSY" >$OUT/ids
 step pair; P pair $PRO; wait_for op_state=ok; snap s3
 step "pair fails"; P pair $BUSY; wait_for op_state=failed; snap s4
