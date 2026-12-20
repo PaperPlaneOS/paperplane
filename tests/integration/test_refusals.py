@@ -148,6 +148,18 @@ class Kits(Tmp):
             testkit.load_kit(self.kit(good), "no-such-device")
 
 
+class Candidate(Tmp):
+    def test_candidate_is_refused_on_the_rk3326(self):
+        out = os.path.join(self.tmp, "never")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = build_image.main(["--device", "r36s", "--candidate", "--out", out,
+                                     "--work-dir", os.path.join(self.tmp, "never-work")])
+        self.assertEqual(code, 2)
+        self.assertIn("Build refused: --candidate: the RK3326 build does not boot a candidate pair", err.getvalue())
+        self.assertFalse(os.path.exists(out) or os.path.exists(os.path.join(self.tmp, "never-work")))
+
+
 class StaleFrontend(Tmp):
     """A frontend folder its checkout does not call current (scripts/frontend.sh verify) is refused before any image
     work; a current one passes, and a folder outside such a checkout is taken as it is. A stand-in checkout's verify

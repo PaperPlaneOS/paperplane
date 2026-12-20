@@ -2,14 +2,15 @@
 """Build a PaperPlane SD card image for one device.
 
 Run with: python3 -I tools/build_image.py --device NAME [--frontend DIR] [--test KIT [--dev-version N] [--update-url URL]]
-          [--out DIR] [--work-dir DIR]
+          [--candidate] [--out DIR] [--work-dir DIR]
 
 NAME is a folder of devices/. Its device.json names the chip, whose chip.json names the boot module (image/boot/), and
 the device's own pins (a file of manifest/; a device without them is refused). Every input comes from the device's
 data, pins and default.json, never from the command line. A plain image takes manifest/release.json's version and
 update URLs; a test image the development version 0.0.N (--dev-version N, default 1) and release.json's update URLs
-or the ones under --update-url, a test server's address (image/release.py). tools/make_image.sh runs it. Exit codes: 0 built, 2 refused (and argument
-errors).
+or the ones under --update-url, a test server's address (image/release.py). A device with no default yet has a plain
+image only with --candidate, on its candidate pair (H700). tools/make_image.sh runs it. Exit codes: 0 built, 2 refused
+(and argument errors).
 
 A --frontend folder inside a git checkout that has the frontend entry point (scripts/frontend.sh) is checked first with
 that checkout's `frontend.sh verify FOLDER`: a folder that is not current is refused, with the check's lines, before any
@@ -147,7 +148,7 @@ def built_from(root: str, frontend_dir: str = None) -> dict:
 
 
 def run(device: str, out_dir: str = None, work_dir: str = None, frontend_dir: str = None, kit_dir: str = None,
-        dev_version: int = None, update_url: str = None) -> int:
+        dev_version: int = None, update_url: str = None, candidate: bool = False) -> int:
     """Builds the device's image (the boot module's cli_build with the device's own pins, select) and prints the
     build's summary (pipeline.summary); the exit code. A device without its own pins is refused here, and a frontend
     folder its checkout does not call current (check_frontend) before any image work."""
@@ -159,7 +160,7 @@ def run(device: str, out_dir: str = None, work_dir: str = None, frontend_dir: st
         out_dir = out_dir or os.path.join(root, module.default_out(device))
         work_dir = work_dir or os.path.join(root, module.DEFAULT_WORK)
         manifest = module.cli_build(out_dir, work_dir, frontend_dir, kit_dir, dev_version, update_url,
-                                    built_from=built_from(root, frontend_dir))
+                                    built_from=built_from(root, frontend_dir), candidate=candidate)
     except common.BuildError as exc:
         print(f"Build refused: {exc}", file=sys.stderr)
         return 2
@@ -179,6 +180,8 @@ def main(argv=None) -> int:
                         help="a test image's update server, http(s)://host[:port][/path]: the Stable index "
                              "URL/paperplane.index, the Beta index URL/beta.index, the files under URL/ (default: "
                              "manifest/release.json's URLs)")
+    parser.add_argument("--candidate", action="store_true",
+                        help="the plain image of a device with no default yet, on its candidate pair")
     parser.add_argument("--out", default=None, metavar="DIR", help="where the image, its .sha256 and manifest go")
     parser.add_argument("--work-dir", default=None, metavar="DIR", help="intermediate files")
     argv = sys.argv[1:] if argv is None else argv
@@ -193,7 +196,8 @@ def main(argv=None) -> int:
             print(f"Build refused: {exc}", file=sys.stderr)
             return 2
     args = parser.parse_args(argv)
-    return run(args.device, args.out, args.work_dir, args.frontend, args.test, args.dev_version, args.update_url)
+    return run(args.device, args.out, args.work_dir, args.frontend, args.test, args.dev_version, args.update_url,
+               args.candidate)
 
 
 if __name__ == "__main__":

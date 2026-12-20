@@ -490,6 +490,16 @@ class MakeImage(unittest.TestCase):
         self.assertEqual(calls, ['if ! python3 -I tools/build_image.py --device "$DEVICE" "$@" >"$log" 2>&1; then'])
         self.assertIn('[ -n "$DEVICE" ] || DEVICE=a10mini-v4', code)
 
+    def test_candidate_goes_without_a_test_kit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.run_script("--device", "rg35xx-plus", "diag", "--candidate", "--test", tmp,
+                                     "--out", os.path.join(tmp, "out"))
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("--candidate goes without --test", result.stderr)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "out")))
+        with open(self.SCRIPT) as fh:
+            self.assertIn('[ "$CANDIDATE" = 0 ] || set -- "$@" --candidate', fh.read())
+
     def test_a_test_kit_must_have_its_kit_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = self.run_script("diag", "--test", tmp, "--out", os.path.join(tmp, "out"))

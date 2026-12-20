@@ -5,11 +5,11 @@
 #
 #   tools/make_image.sh                        asks what to build (the A10 Mini V4)
 #   tools/make_image.sh [--device NAME] KIND [--rebuild quick|full|none] [--frontend DIR]
-#                       [--test KIT [--dev-version N] [--update-url URL]] [--out DIR] [--verify]
+#                       [--test KIT [--dev-version N] [--update-url URL]] [--candidate] [--out DIR] [--verify]
 #
 # --device: a folder of devices/ (a10mini-v4, the default; r36s, rg-sp, rg34xx, rg40xxh, rg35xx-plus, rg35xx-sp,
 # rg40xxv, rgcubexx, rg35xx-h, rg35xx-pro, rg34xx-sp, rg28xx), first or among the options. A device whose default.json
-# names a candidate only builds with --test.
+# names a candidate only builds with --test, or as a plain image on the candidate with --candidate.
 #
 # KIND:
 #   paperplane  the custom menu, from PAPERPLANE_MENU (default ../paperplane-menu beside this one), built for the
@@ -29,6 +29,7 @@
 # --update-url URL: a test image's update server, http(s)://host[:port][/path]: the Stable index URL/paperplane.index,
 # the Beta index URL/beta.index, the files under URL/ (tools/serve_updates.py); a plain image (and a test image
 # without it) takes manifest/release.json's https URLs.
+# --candidate: the plain image of a device with no default yet, on its candidate pair (H700).
 # --out: where the image, its .sha256 and its manifest go. Default work/images-NAME.
 # --verify: builds the image twice, the second into a scratch folder, and compares them byte for byte.
 #
@@ -71,6 +72,7 @@ choose() {
 
 KIND=
 VERIFY=0
+CANDIDATE=0
 REBUILD=
 OUT=
 DEVICE=
@@ -98,6 +100,11 @@ else
 	while [ $# -gt 0 ]; do
 		if [ "$1" = --verify ]; then
 			VERIFY=1
+			shift
+			continue
+		fi
+		if [ "$1" = --candidate ]; then
+			CANDIDATE=1
 			shift
 			continue
 		fi
@@ -134,6 +141,7 @@ fi
 case $DEV_VERSION in *[!0-9]*) usage ;; esac
 [ -z "$DEV_VERSION" ] || [ -n "$KIT" ] || stop "--dev-version goes with --test: a plain image takes manifest/release.json's version"
 [ -z "$UPDATE_URL" ] || [ -n "$KIT" ] || stop "--update-url goes with --test: a plain image takes manifest/release.json's update URLs"
+[ "$CANDIDATE" = 0 ] || [ -z "$KIT" ] || stop "--candidate goes without --test: a test image of such a device boots the candidate already"
 if [ -n "$KIT" ]; then
 	[ -f "$KIT/kit.json" ] || stop "no kit.json in $KIT"
 	KIT=$(CDPATH='' cd -- "$KIT" && pwd)
@@ -194,6 +202,7 @@ build() {
 	[ -z "$KIT" ] || set -- "$@" --test "$KIT"
 	[ -z "$DEV_VERSION" ] || set -- "$@" --dev-version "$DEV_VERSION"
 	[ -z "$UPDATE_URL" ] || set -- "$@" --update-url "$UPDATE_URL"
+	[ "$CANDIDATE" = 0 ] || set -- "$@" --candidate
 	if ! python3 -I tools/build_image.py --device "$DEVICE" "$@" >"$log" 2>&1; then
 		cat "$log" >&2
 		stop "the image builder refused"

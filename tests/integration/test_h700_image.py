@@ -940,8 +940,9 @@ class BuiltImage(unittest.TestCase):
 
 class CandidateOnly(unittest.TestCase):
     """A device whose default.json has no default yet, only a candidate (a new device before its first
-    boot record): a test kit builds on the candidate pair, so the first test image can be made; the plain image is still
-    refused. The candidate here is the repository's default pair, relabelled as not booted."""
+    boot record): a test kit builds on the candidate pair, so the first test image can be made; the plain image is
+    refused unless asked for on the candidate. The candidate here is the repository's default pair, relabelled as not
+    booted."""
 
     @classmethod
     def setUpClass(cls):
@@ -964,7 +965,7 @@ class CandidateOnly(unittest.TestCase):
         manifest = quiet_build(self.inputs, out, os.path.join(self.tmpdir.name, "work-card"), default_path=self.path)
         dflt = manifest["device_default"]
         self.assertIsNone(dflt["default"])
-        self.assertEqual(dflt["kit_pair"], "candidate")
+        self.assertEqual(dflt["pair"], "candidate")
         self.assertFalse(dflt["built_from_default"])
         self.assertTrue(dflt["summary"].startswith("none yet (no boot record); candidate: loader "))
         self.assertEqual(len(dflt["notices"]), 2)
@@ -979,12 +980,47 @@ class CandidateOnly(unittest.TestCase):
         self.assertIn(f"/{self.dflt.boot_kernel}", conf)
         self.assertIn(f"/{fdt(self.dflt.boot_tree)}", conf)
 
-    def test_the_plain_image_is_refused(self):
+    def test_the_plain_image_is_refused_unless_asked_for_on_the_candidate(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaisesRegex(h700.BuildError, "names no default yet \\(a candidate only\\): there is no "
-                                        "plain image"):
+            with self.assertRaisesRegex(h700.BuildError, "names no default yet \\(a candidate only\\): its plain "
+                                        "image is built on the candidate only when asked \\(--candidate\\)"):
                 quiet_build(self.inputs, os.path.join(tmp, "out"), os.path.join(tmp, "work"), from_default=True,
                             default_path=self.path)
+
+    def test_the_plain_image_on_the_candidate_is_the_plain_image_of_that_pair(self):
+        """Built on the candidate, the plain image boots what the same pair gives as a default: the same BOOT and the
+        same system /boot, one entry, no README, no pp_ word. Only the manifest tells them apart."""
+        work = os.path.join(self.tmpdir.name, "work-plain")
+        out_c, out_d = os.path.join(self.tmpdir.name, "out-plain-c"), os.path.join(self.tmpdir.name, "out-plain-d")
+        manifest = quiet_build(self.inputs, out_c, work, from_default=True, candidate=True, default_path=self.path)
+        as_default = quiet_build(self.inputs, out_d, work, from_default=True)
+        dflt = manifest["device_default"]
+        self.assertIsNone(dflt["default"])
+        self.assertEqual(dflt["pair"], "candidate")
+        self.assertTrue(dflt["built_from_default"])
+        self.assertEqual(len(dflt["notices"]), 1)
+        self.assertRegex(dflt["notices"][0], r"^the device has no default yet \(.*default-candidate\.json\): this "
+                                             "card boots the candidate pair$")
+        self.assertEqual(dflt["pins_matched"], as_default["device_default"]["pins_matched"])
+        self.assertEqual(manifest["entries_file"]["options"],
+                         {"first_entry_own_file": False, "pp_entry_word": False, "sequence": False})
+        self.assertIn("          this image is the candidate (no default yet); no README.txt on BOOT",
+                      h700.summary_lines(manifest))
+        self.assertIn("the candidate (no default yet) of the device's default", manifest["status"])
+        image, plain = (read_image(os.path.join(out, m["image"])) for out, m in ((out_c, manifest), (out_d, as_default)))
+        self.assertEqual(image["fat"], plain["fat"])
+        self.assertEqual(image["system"], plain["system"])
+        self.assertNotIn("README.txt", image["fat"])
+        self.assertNotIn("pp_entry=", image["system"]["extlinux/extlinux.conf"].decode("ascii"))
+
+    def test_candidate_is_only_for_the_plain_image_of_a_device_with_no_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, work = os.path.join(tmp, "out"), os.path.join(tmp, "work")
+            with self.assertRaisesRegex(h700.BuildError, r"^--candidate: .*default\.json has a default\)$"):
+                quiet_build(self.inputs, out, work, from_default=True, candidate=True)
+            with self.assertRaisesRegex(h700.BuildError, r"^--candidate: .* with a test kit\)$"):
+                quiet_build(self.inputs, out, work, candidate=True, default_path=self.path)
+            self.assertFalse(os.path.exists(out))
 
     def test_a_candidate_with_two_kernels_gives_no_pair(self):
         with open(self.path) as fh:
@@ -994,7 +1030,7 @@ class CandidateOnly(unittest.TestCase):
                                                      unpacks_to="other/Image")]
         path = self.inputs.write("default-two.json", json.dumps(spec).encode())
         with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaisesRegex(h700.BuildError, "its candidate has no single kernel for the kit to boot"):
+            with self.assertRaisesRegex(h700.BuildError, "its candidate has no single kernel to boot"):
                 quiet_build(self.inputs, os.path.join(tmp, "out"), os.path.join(tmp, "work"), default_path=path)
 
 

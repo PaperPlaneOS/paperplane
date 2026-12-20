@@ -504,8 +504,8 @@ def default_summary(record: dict) -> str:
 
 
 def candidate_pair(record: dict, where: str) -> dict:
-    """The pair a test kit boots on a device whose default.json has no default yet: the candidate's loader, kernel and
-    device tree, one of each (a list of one counts). A plain image is never built from it (load_boot)."""
+    """The pair a device whose default.json has no default yet boots, on a test image or a plain image asked for with
+    --candidate (load_boot): the candidate's loader, kernel and device tree, one of each (a list of one counts)."""
     cand = record["candidate"] or {}
     pair = {}
     for part, many in (("loader", None), ("kernel", "kernels"), ("device_tree", "device_trees")):
@@ -515,7 +515,7 @@ def candidate_pair(record: dict, where: str) -> dict:
             pair[part] = cand[many][0]
         else:
             raise BuildError(f"{where}: {record['where']} names no default yet, and its candidate has no single "
-                             f"{part} for the kit to boot")
+                             f"{part} to boot")
     return pair
 
 
@@ -1411,22 +1411,28 @@ def check_panels(pins: dict, device: dict) -> dict:
 # image/pipeline.py runs them in its order: each takes the build's
 # names as keyword arguments and returns its own (locals()); the code is build()'s as it was.
 
-def load_boot(*, default_path, device_dir, device_facts, from_default, frontend, games_on, kernel_dir, kit,
+def load_boot(*, candidate, default_path, device_dir, device_facts, from_default, frontend, games_on, kernel_dir, kit,
               loader_dir, pins, warnings, work_dir, **_):
     """BOOT's and the loader range's inputs, all checked before anything is written: device.json's boot section, memory
     and panels, default.json, the entries (the default's entry or the test kit's), the default loader, the
     kernels and device trees with their pins and pairings, the kernels' banners. For the root (image/root.py): the
     kernels and their folder, and Wi-Fi and Bluetooth as the entries have them (the default's: as its tree and kernel
-    have them, default_wireless and default_bluetooth)."""
+    have them, default_wireless and default_bluetooth). candidate: the plain image of a device with no default yet,
+    on its candidate pair."""
     device = load_device_record(pins)
     if frontend and frontend.get("logo") == "on":
         warnings.append("frontend.json asks for the U-Boot logo: there is none on the RG SP; ignored")
     dflt = load_default(default_path or os.path.join(device_dir, DEFAULT_NAME), device)
     # The device's panels (device.json display.panels): against the device's folder.
     panel_trees = check_panels(pins, device)
+    if candidate and (not from_default or dflt["default"] is not None):
+        raise BuildError(f"--candidate: only a plain image of a device with no default yet is built on its candidate "
+                         f"({dflt['where']} {'has a default' if dflt['default'] is not None else 'with a test kit'})")
     if from_default and dflt["default"] is None:
-        raise BuildError(f"default: {dflt['where']} names no default yet (a candidate only): there is no plain image "
-                         "to build until a pair has booted and is agreed")
+        if not candidate:
+            raise BuildError(f"default: {dflt['where']} names no default yet (a candidate only): its plain image is "
+                             "built on the candidate only when asked (--candidate)")
+        dflt = dict(dflt, default=candidate_pair(dflt, "default"), on_candidate=True)
     if kit is not None:
         if from_default:
             raise BuildError("a test kit is built on the device's default: no --default")
@@ -1668,8 +1674,9 @@ def manifest_part(*, boot_hashes, conf, default_report, device, dflt, entries, e
             "loader": loader["variant"], "rails_uv": memory_rails,
             "why": "the loader picks the memory type at boot; U-Boot proper loads the tree whose name ends with the "
                    "type it trained ($memory_type), and boots none if that file is missing"},
-        "status": ("Built and checked on the host only: the default slot of the device's default "
-                   f"({entries['where']}), its loader, kernel and device tree each matching their pins"
+        "status": ("Built and checked on the host only: the "
+                   f"{'candidate (no default yet)' if dflt.get('on_candidate') else 'default slot'} of the device's "
+                   f"default ({entries['where']}), its loader, kernel and device tree each matching their pins"
                    f"{', with Wi-Fi' if wireless_on else ''}. No README.txt on BOOT." if from_default else
                    "Built and checked on the host only. Private test image, never released: the loader is "
                    "built here (tools/build_loader_h700.sh) and has not run on a device until this image boots."),
@@ -1679,7 +1686,7 @@ def manifest_part(*, boot_hashes, conf, default_report, device, dflt, entries, e
                                 "summary": default_summary(dict(dflt, default=None) if dflt.get("on_candidate")
                                                            else dflt),
                                 "notices": notices, "built_from_default": from_default},
-                               **({"kit_pair": "candidate"} if dflt.get("on_candidate") else {}),
+                               **({"pair": "candidate"} if dflt.get("on_candidate") else {}),
                                **(default_report or {})),
         "entries_file": {"path": entries["where"], "sha256": entries["sha256"], "name": entries["spec"]["name"],
                          "options": options},
@@ -1721,11 +1728,12 @@ def loader_bytes(*, loader, **_):
 
 
 def build(out_dir: str, work_dir: str, kernel_dir: str, frontend_dir: str = None, device_overlay: str = None,
-          from_default: bool = False, default_path: str = None, loader_dir: str = None,
+          from_default: bool = False, candidate: bool = False, default_path: str = None, loader_dir: str = None,
           busybox_boot: str = None, libs_dir: str = None, mesa_dir: str = None, ports_libs_dir: str = None,
           ports_build_dir: str = None, ports_extra_dir: str = None, kit_dir: str = None, with_games: bool = None,
           dev_version: int = None, update_url: str = None, built_from: dict = None) -> dict:
-    """With from_default, the plain image of the device's default slot; with kit_dir, a test kit's image on the
+    """With from_default, the plain image of the device's default slot (with candidate, of the candidate of a device
+    with no default yet); with kit_dir, a test kit's image on the
     device's default loader and pair. The default loader comes from loader_dir (default: the loader pins'
     default_dir). default_path: the default file (default: the device's own).
     busybox_boot: the small start-up BusyBox (default: the manifest's busybox_boot, from the build cache).
@@ -1753,13 +1761,15 @@ def default_out(device: str) -> str:
 
 
 def cli_build(out_dir: str, work_dir: str, frontend_dir: str = None, kit_dir: str = None,
-              dev_version: int = None, update_url: str = None, built_from: dict = None) -> dict:
+              dev_version: int = None, update_url: str = None, built_from: dict = None,
+              candidate: bool = False) -> dict:
     """tools/build_image.py's build (the one CLI for every device): the device's default (default.json: its loader,
     kernel and tree; Wi-Fi and Bluetooth as its tree and kernel have them), with games when a frontend is given (the
     pins' library set and Mesa), and with a test kit its test image (dev_version: its development version's N;
-    update_url: its update server's address). Everything else from the device's data and pins."""
+    update_url: its update server's address; candidate: a device with no default yet, its plain image on the
+    candidate). Everything else from the device's data and pins."""
     kernel_dir = os.path.join(REPO_ROOT, load_pins()["kernel"]["default_dir"])
-    return build(out_dir, work_dir, kernel_dir, frontend_dir, from_default=kit_dir is None,
+    return build(out_dir, work_dir, kernel_dir, frontend_dir, from_default=kit_dir is None, candidate=candidate,
                  kit_dir=kit_dir, with_games=frontend_dir is not None, dev_version=dev_version,
                  update_url=update_url, built_from=built_from)
 
@@ -1777,6 +1787,7 @@ def summary_lines(manifest: dict) -> list:
     dflt = manifest["device_default"]
     lines.append(f"Default:  {dflt['summary']} ({dflt['file']})")
     if dflt["built_from_default"]:
-        lines.append("          this image is the default slot; no README.txt on BOOT")
+        slot = "the candidate (no default yet)" if dflt.get("pair") == "candidate" else "the default slot"
+        lines.append(f"          this image is {slot}; no README.txt on BOOT")
     lines += [f"Notice:   {line}" for line in dflt["notices"]]
     return lines

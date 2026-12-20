@@ -1398,10 +1398,13 @@ def default_out(device: str) -> str:
 
 
 def cli_build(out_dir: str, work_dir: str, frontend_dir: str = None, kit_dir: str = None,
-              dev_version: int = None, update_url: str = None, built_from: dict = None) -> dict:
+              dev_version: int = None, update_url: str = None, built_from: dict = None,
+              candidate: bool = False) -> dict:
     """tools/build_image.py's build (the one CLI for every device): the device's image with a frontend or the text
     menu's, and with a test kit its test image (dev_version: its development version's N; update_url: its update
     server's address). Everything else from the device's data and pins."""
+    if candidate:
+        raise BuildError("--candidate: the RK3326 build does not boot a candidate pair")
     return build(out_dir, work_dir, frontend_dir, kit_dir=kit_dir, dev_version=dev_version,
                  update_url=update_url, built_from=built_from)
 

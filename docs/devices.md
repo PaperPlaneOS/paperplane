@@ -5,8 +5,9 @@ the device's state:
 
 - Supported: `default` names a boot loader, kernel and device tree that have been tested on the device. Plain
   images and releases are built from this pair.
-- In testing: `default` is empty and `candidate` names the pair chosen for the device. Its images are built only as
-  test images (`--test`), until boot records from the device confirm the pair.
+- In testing: `default` is empty and `candidate` names the pair chosen for the device, not yet confirmed by boot
+  records from the device. Test images (`--test`) boot the candidate. Plain images and releases are built on it
+  only when asked (`--candidate`).
 
 | Device | Folder | Chip | Screen | State |
 | --- | --- | --- | --- | --- |
