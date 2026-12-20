@@ -306,8 +306,11 @@ class Ppsntp(unittest.TestCase):
     def test_name_that_does_not_resolve(self):
         rc, r, line = self.run_sntp("-t", "5000", servers=("name.invalid",))
         self.assertEqual(rc, 1, line)
-        self.assertIn(r["result"], ("dns_failed", "timeout"), line)
-        self.assertTrue(r["tried"].startswith("name.invalid:"), line)
+        if r["result"] == "timeout":
+            # The host's lookup outlasted the total: the alarm's line names the server before it is in tried.
+            self.assertEqual((r["server"], r["tried"]), ("name.invalid", "none"), line)
+        else:
+            self.assertEqual((r["result"], r["tried"]), ("dns_failed", "name.invalid:dns_failed"), line)
 
     def test_usage(self):
         for args in ([], ["-t", "x", "a"], ["-p", "0", "a"], ["-q", "a"]):
