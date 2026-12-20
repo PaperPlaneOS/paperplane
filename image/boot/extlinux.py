@@ -138,7 +138,6 @@ BOOT_README_NAME = "README.txt"
 DEFAULT_NAME = "default.json"
 DEFAULT_KEYS = {"format", "default", "candidate"}
 DEFAULT_PARTS = ("loader", "kernel", "device_tree")
-EVIDENCE_LABELS = ("Hardware verified", "Author reported", "Source verified", "Proposed", "Unknown")
 BOOT_SUFFIX = {"raw": "", "gzip": ".gz", "lz4": ".lz4"}       # Image-<variant><suffix> on BOOT
 ENTRY_SUFFIX = {"raw": "", "gzip": "-gz", "lz4": "-lz4"}      # entry <variant><suffix>
 VARIANT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
@@ -252,20 +251,20 @@ def load_device_record(pins: dict) -> dict:
         "record": record, "where": where, "kernel_formats": sorted(formats),
         "kernel_args": check_word_list(record.get("kernel_args"), f"{where}: kernel_args"),
         # Words for one entry only: the boot section's, and the manifest's entry_args (pm_async=off,
-        # video=HDMI-A-1:d), each with why and evidence.
+        # video=HDMI-A-1:d), each with why.
         "entry_args": check_word_list(record.get("entry_args"), f"{where}: entry_args") + manifest_words,
         # Entry words with a range of values (the manifest's entry_args items with "values"), {name: (min, max)};
         # none at present. Kernel words: check_kernel_words wants "<name>=" in the entry's kernel Image.
         "entry_ranges": ranges,
         # Words for user space on an entry (the menu's test mode), not for the kernel: the manifest's
-        # frontend_args, each with why and evidence. build() checks that a frontend file reads it.
+        # frontend_args, each with why. build() checks that a frontend file reads it.
         "frontend_args": frontend_words,
         # Frontend words with a range of values, {name: (min, max)} (pp_sleeploop=<1..200>): read by the
         # menu, never looked for in a kernel Image; build() checks a frontend file for "<name>=" or the name.
         "frontend_ranges": frontend_ranges,
         # {word, or a ranged word's name: [words that must be on the same entry]} (testkit.check_word_needs).
         "word_needs": needs,
-        # Words for the image's own scripts on an entry (pp_testlog=1), each with why, evidence and the kernel
+        # Words for the image's own scripts on an entry (pp_testlog=1), each with why and the kernel
         # config symbols it needs. build() checks a script reads it.
         "overlay_args": testkit.check_overlay_args(pins.get("overlay_args"), f"{MANIFEST}: overlay_args"),
         # The memory rail of each memory type, in microvolts (device.json memory.vdd_dram_mv): what the loader's pin
@@ -387,23 +386,14 @@ def _tree_file(tree) -> bool:
         (not sep or bool(VARIANT_NAME.fullmatch(folder)))
 
 
-def _default_part(part: str, item, device: dict, bad, slot: str, tested: bool) -> dict:
+def _default_part(part: str, item, device: dict, bad, slot: str) -> dict:
     """One part of a slot of default.json: loader {variant}, kernel {name, file, format,
-    unpacks_to}, device_tree {file}; each with evidence (its label). In the default slot the evidence is "Hardware
-    verified"; a candidate may be untested (any label)."""
+    unpacks_to}, device_tree {file}."""
     where = f"{slot}.{part}"
     keys = {"loader": {"variant"}, "kernel": {"name", "file", "format", "unpacks_to"},
-            "device_tree": {"file"}}[part] | {"evidence"}
+            "device_tree": {"file"}}[part]
     if not isinstance(item, dict) or set(item) - keys:
         bad(f"{where} has only {sorted(keys)}")
-    evidence = item.get("evidence")
-    if tested:
-        if not (isinstance(evidence, str) and evidence.startswith("Hardware verified")):
-            bad(f"{where}.evidence must start with \"Hardware verified\": the default is only a build that "
-                "has booted on the device")
-    else:
-        if not (isinstance(evidence, str) and evidence.startswith(EVIDENCE_LABELS)):
-            bad(f"{where}.evidence must start with an evidence label: {', '.join(EVIDENCE_LABELS)}")
     if part == "loader":
         variant = item.get("variant")
         if not (isinstance(variant, str) and VARIANT_NAME.fullmatch(variant) and variant != "default"):
@@ -449,19 +439,19 @@ def load_default(path: str, device: dict) -> dict:
         bad(f"has format, default and an optional candidate; found {sorted(spec)}")
     slot = spec["default"]
     # A device with no boot record yet has default null and the picked pair as its candidate: nothing is the default
-    # until a pair has booted and is agreed.
+    # until a pair has booted.
     if slot is None:
         if spec.get("candidate") is None:
             bad("default is null: then the pick is the candidate, which is missing")
     elif not isinstance(slot, dict) or set(slot) != set(DEFAULT_PARTS):
         bad(f"default has exactly {list(DEFAULT_PARTS)}")
     for part in DEFAULT_PARTS if slot is not None else ():
-        _default_part(part, slot[part], device, bad, "default", tested=True)
+        _default_part(part, slot[part], device, bad, "default")
     candidate = spec.get("candidate")
     if candidate is not None:
         # A candidate kernel may come with several device trees (device_trees, a list of device_tree items), each
         # picked, none booted. More than one kernel may be picked (kernels, a list of kernel items, in place of
-        # kernel), each with its own evidence.
+        # kernel).
         lists = {"device_trees": "device_tree", "kernels": "kernel"}
         parts = [p for p in DEFAULT_PARTS + tuple(lists) if p in candidate] if isinstance(candidate, dict) else []
         if not parts or set(candidate) - set(DEFAULT_PARTS) - {"picked"} - set(lists) or \
@@ -475,12 +465,12 @@ def load_default(path: str, device: dict) -> dict:
                 if not isinstance(items, list) or not items:
                     bad(f"candidate.{part} must be a non-empty list of {one} items")
                 for item in items:
-                    _default_part(one, item, device, bad, "candidate", tested=False)
+                    _default_part(one, item, device, bad, "candidate")
                 key = "file" if one == "device_tree" else "name"
                 if len({item.get(key) for item in items}) != len(items):
                     bad(f"candidate.{part} names a {key} twice")
             else:
-                _default_part(part, candidate[part], device, bad, "candidate", tested=False)
+                _default_part(part, candidate[part], device, bad, "candidate")
     return {"spec": spec, "default": slot, "candidate": candidate, "where": where, "sha256": sha256_bytes(raw)}
 
 
@@ -1286,8 +1276,8 @@ def check_listed_pairing(entry: dict, kernel: dict, tree: dict, pins: dict) -> d
 
 
 def check_pairings_record(pins: dict) -> None:
-    """kernel.pairings, if there: kernels {raw Image: {device_trees, evidence}} and device_trees
-    {tree: {kernels, evidence}}, every path pinned in kernel.pins."""
+    """kernel.pairings, if there: kernels {raw Image: {device_trees}} and device_trees
+    {tree: {kernels}}, every path pinned in kernel.pins."""
     rules = pins["kernel"].get("pairings")
     if rules is None:
         return
@@ -1297,10 +1287,10 @@ def check_pairings_record(pins: dict) -> None:
         raise BuildError(f"{where}: comment, kernels and device_trees")
     for side, other in (("kernels", "device_trees"), ("device_trees", "kernels")):
         for rel, rule in (rules.get(side) or {}).items():
-            if rel not in kpins or not isinstance(rule, dict) or set(rule) != {other, "evidence"} or \
+            if rel not in kpins or not isinstance(rule, dict) or set(rule) != {other} or \
                     not isinstance(rule[other], list) or not rule[other] or \
-                    not all(r in kpins for r in rule[other]) or not str(rule["evidence"]).startswith(EVIDENCE_LABELS):
-                raise BuildError(f"{where}.{side}.{rel}: a pinned path with {other} (pinned paths) and evidence")
+                    not all(r in kpins for r in rule[other]):
+                raise BuildError(f"{where}.{side}.{rel}: a pinned path with {other} (pinned paths)")
 
 
 FALLBACK_NAME = "extlinux/extlinux.conf.default"

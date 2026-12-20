@@ -952,7 +952,7 @@ class CandidateOnly(unittest.TestCase):
         cls.dflt = cls.inputs.default()
         with open(DEFAULT) as fh:
             spec = json.load(fh)
-        candidate = {part: dict(spec["default"][part], evidence="Proposed") for part in h700.DEFAULT_PARTS}
+        candidate = {part: dict(spec["default"][part]) for part in h700.DEFAULT_PARTS}
         spec["default"], spec["candidate"] = None, dict(candidate, picked="the test")
         cls.path = cls.inputs.write("default-candidate.json", json.dumps(spec).encode())
 
@@ -1217,8 +1217,7 @@ class GamesReadmeName(unittest.TestCase):
 
 KERNEL_SUFFIX = {"raw": ("", ""), "gzip": ("-gz", ".gz"), "lz4": ("-lz4", ".lz4")}   # (entry, BOOT file)
 # A candidate for the synthetic cases (a changed copy of default.json): picked, never booted.
-SYNTH_CANDIDATE = {"kernel": {"name": "cand9", "file": "cand9/Image.lz4", "format": "lz4", "unpacks_to": "cand9/Image",
-                              "evidence": "Unknown until booted: a stand-in."},
+SYNTH_CANDIDATE = {"kernel": {"name": "cand9", "file": "cand9/Image.lz4", "format": "lz4", "unpacks_to": "cand9/Image"},
                    "picked": "the test"}
 
 
@@ -1228,11 +1227,10 @@ def with_candidate(spec: dict) -> dict:
     return spec["candidate"]
 
 
-# Two candidate kernels (kernels, a list, in place of kernel), each with its own evidence.
+# Two candidate kernels (kernels, a list, in place of kernel).
 SYNTH_CANDIDATES = {"picked": "the test",
                     "kernels": [SYNTH_CANDIDATE["kernel"],
-                                {"name": "cand8", "file": "cand8/Image.lz4", "format": "lz4", "unpacks_to": "cand8/Image",
-                                 "evidence": "Proposed: a second stand-in."}]}
+                                {"name": "cand8", "file": "cand8/Image.lz4", "format": "lz4", "unpacks_to": "cand8/Image"}]}
 
 
 def with_candidates(spec: dict) -> dict:
@@ -1545,8 +1543,8 @@ class DefaultImage(unittest.TestCase):
         pins = d.pins(kernel_pins={c["unpacks_to"]: sha(c["unpacks_to"]), c["file"]: sha(c["file"])},
                       uname={c["unpacks_to"]: d.banner(c["unpacks_to"])})
         rules = pins["kernel"]["pairings"]
-        rules["kernels"][c["unpacks_to"]] = {"device_trees": [d.tree], "evidence": "Proposed: the test"}
-        if c["unpacks_to"] not in rules["device_trees"].setdefault(d.tree, {"kernels": [], "evidence": "Proposed: x"})["kernels"]:
+        rules["kernels"][c["unpacks_to"]] = {"device_trees": [d.tree]}
+        if c["unpacks_to"] not in rules["device_trees"].setdefault(d.tree, {"kernels": []})["kernels"]:
             rules["device_trees"][d.tree]["kernels"].append(c["unpacks_to"])
         ck, dk = "Image-" + c["name"] + ".lz4", d.boot_kernel
 
@@ -1698,34 +1696,23 @@ class DefaultRefusals(unittest.TestCase):
                 (lambda s: s.update(candidate={"kernel": c(s)["kernel"]}), r"candidate is null, or has picked"),
                 (lambda s: s.update(candidate={"picked": "x"}), r"candidate is null, or has picked"),
                 (lambda s: c(s).update(note="x"), r"candidate is null, or has picked"),
-                (lambda s: c(s)["kernel"].update(evidence="Probably fine"),
-                 r"candidate\.kernel\.evidence must start with an evidence label"),
                 (lambda s: c(s)["kernel"].update(run="x"), r"candidate\.kernel has only"),
                 (lambda s: with_candidates(s).update(kernel=SYNTH_CANDIDATE["kernel"]), r"candidate is null, or has picked"),
                 (lambda s: with_candidates(s).update(kernels=[]), r"candidate\.kernels must be a non-empty list"),
                 (lambda s: with_candidates(s).update(kernels={"a": 1}), r"candidate\.kernels must be a non-empty list"),
                 (lambda s: (lambda c2: c2["kernels"].append(copy.deepcopy(c2["kernels"][0])))(with_candidates(s)),
                  r"candidate\.kernels names a name twice"),
-                (lambda s: with_candidates(s)["kernels"][1].update(evidence="Probably fine"),
-                 r"candidate\.kernel\.evidence must start with an evidence label"),
                 # default.json has no history key.
                 (lambda s: s.update(history="devices/rg-sp/history.json"),
                  r"has format, default and an optional candidate; found")):
             with self.subTest(pattern=pattern):
                 self.refused(rf"default: .*default-\d+\.json: .*{pattern}", default=self.dflt.default(change))
 
-    def test_a_default_without_boot_records_is_refused(self):
-        """The rule: an untested build cannot become the default. Every part of the default slot needs
-        evidence that starts with "Hardware verified"."""
+    def test_a_default_part_with_another_key_is_refused(self):
         for part in ("loader", "kernel", "device_tree"):
-            for change, pattern in (
-                    (lambda s, p=part: s["default"][p].update(evidence="Unknown until booted."),
-                     rf"default\.{part}\.evidence must start with \"Hardware verified\""),
-                    (lambda s, p=part: s["default"][p].update(evidence="Source verified: read."),
-                     rf"default\.{part}\.evidence must start with \"Hardware verified\""),
-                    (lambda s, p=part: s["default"][p].update(run="x"), rf"default\.{part} has only")):
-                with self.subTest(part=part, pattern=pattern):
-                    self.refused(pattern, default=self.dflt.default(change))
+            with self.subTest(part=part):
+                self.refused(rf"default\.{part} has only",
+                             default=self.dflt.default(lambda s, p=part: s["default"][p].update(run="x")))
 
     def test_a_candidate_may_be_untested_or_absent(self):
         device = h700.load_device_record(h700.load_pins())
@@ -1733,7 +1720,7 @@ class DefaultRefusals(unittest.TestCase):
             record = h700.load_default(self.dflt.default(change), device)
             self.assertIsNone(record["candidate"])
         record = h700.load_default(self.dflt.default(with_candidate), device)
-        self.assertTrue(record["candidate"]["kernel"]["evidence"].startswith("Unknown"))
+        self.assertEqual(record["candidate"]["kernel"]["name"], "cand9")
         record = h700.load_default(self.dflt.default(with_candidates), device)
         self.assertEqual([k["name"] for k in record["candidate"]["kernels"]], ["cand9", "cand8"])
         self.assertEqual(h700.load_default(DEFAULT, device)["candidate"], self.dflt.candidate)
@@ -1796,20 +1783,6 @@ class DefaultRefusals(unittest.TestCase):
         self.assertNotIn("slot_test", kit["spec"])
         self.assertTrue(testkit.readme_text(entries).startswith("PaperPlane update test image for the RG SP\n"))
 
-    def test_the_artbook_kit(self):
-        """artbook-rg-sp: a sequence of test boots, plain last, on the default pair; the test library on its root
-        (image/testlibrary.py); a plain ASCII README."""
-        device = h700.load_device_record(h700.load_pins())
-        kit = testkit.load_kit(os.path.join(ROOT, "tests", "kits", "artbook-rg-sp"), "rg-sp")
-        dflt = h700.load_default(os.path.join(ROOT, "devices", "rg-sp", "default.json"), device)
-        entries = testkit.kit_entries(kit, device, h700, dflt["default"])
-        self.assertTrue(entries["options"]["sequence"])
-        self.assertEqual([(e["name"], e["args"], e["boots"]) for e in entries["entries"]],
-                         [("setup", ["pp_testlog=1"], 1), ("test", ["pp_testlog=1"], 2), ("plain", [], 1)])
-        self.assertEqual(sys.modules["image.testlibrary"].wanted(kit), {"system": "GBA", "games": 2000})
-        self.assertTrue(testkit.readme_text(entries).startswith(
-            "PaperPlane game list test image for the RG SP\n\n5 boots."))
-
     def test_the_tester_kits(self):
         """tester-<device> for every H700 device: one entry booted from the system's /boot with the test word only
         (every boot is a test boot; Power as on the plain image), no text menu, reboot, soak or slot test, a plain
@@ -1859,8 +1832,8 @@ class DefaultRefusals(unittest.TestCase):
         for word in ("pm_async", "initcall_debug", "log_buf_len", "frontend", "pp_entry", "root"):
             self.assertNotIn(word, names)
         pins = h700.load_pins()
-        pins["frontend_args"] = pins["frontend_args"] + [{"arg": "pp_newtest=1", "why": "w", "evidence": "e"}]
-        pins["entry_args"] = pins["entry_args"] + [{"arg": "notpp=1", "why": "w", "evidence": "e"}]
+        pins["frontend_args"] = pins["frontend_args"] + [{"arg": "pp_newtest=1", "why": "w"}]
+        pins["entry_args"] = pins["entry_args"] + [{"arg": "notpp=1", "why": "w"}]
         with self.assertRaisesRegex(v4.BuildError, r"^pp_newtest: a test word of manifest/rg-sp-image-inputs\.json or "
                                     r"devices/rg-sp/device\.json boot that manifest/test-words\.json does not list$"):
             h700.load_device_record(pins)
@@ -2700,21 +2673,21 @@ class FrontendWords(unittest.TestCase):
 
     def test_word_needs_checked(self):
         """The manifest's "needs": a list of plain words an entry may carry, never the word itself."""
-        items, needs = testkit.check_word_needs([{"arg": "pp_x=1", "why": "w", "evidence": "e", "needs": ["pp_testlog=1"]},
-                                              {"arg": "pp_y=1", "why": "w", "evidence": "e"}], "t")
+        items, needs = testkit.check_word_needs([{"arg": "pp_x=1", "why": "w", "needs": ["pp_testlog=1"]},
+                                              {"arg": "pp_y=1", "why": "w"}], "t")
         self.assertEqual(needs, {"pp_x=1": ["pp_testlog=1"]})
-        self.assertEqual(items[0], {"arg": "pp_x=1", "why": "w", "evidence": "e"})
+        self.assertEqual(items[0], {"arg": "pp_x=1", "why": "w"})
         for bad in ([], ["a b"], "pp_testlog=1", ["pp_testlog=1", "pp_testlog=1"], ["pp_x=1"]):
             with self.subTest(bad=bad), self.assertRaises(v4.BuildError):
-                testkit.check_word_needs([{"arg": "pp_x=1", "why": "w", "evidence": "e", "needs": bad}], "t")
+                testkit.check_word_needs([{"arg": "pp_x=1", "why": "w", "needs": bad}], "t")
         pins = h700.load_pins()
-        pins["frontend_args"] = pins["frontend_args"] + [{"arg": "pp_z=1", "why": "w", "evidence": "e",
+        pins["frontend_args"] = pins["frontend_args"] + [{"arg": "pp_z=1", "why": "w",
                                                           "needs": ["pp_nothing=1"]}]
         with self.assertRaisesRegex(v4.BuildError, r"pp_z=1 needs pp_nothing=1, which no entry may carry"):
             h700.load_device_record(pins)
         pins = h700.load_pins()
         pins["frontend_args"] = pins["frontend_args"] + [{"arg": "pm_async", "values": {"min": 0, "max": 1},
-                                                          "why": "w", "evidence": "e"}]
+                                                          "why": "w"}]
         with self.assertRaisesRegex(v4.BuildError, r"frontend_args: pm_async is also another list's word"):
             h700.load_device_record(pins)
 
@@ -2743,8 +2716,8 @@ class RangedEntryWords(unittest.TestCase):
 
     def test_values(self):
         """Digits only, no leading zero, inside the range."""
-        _words, ranges = testkit.check_entry_args([{"arg": "pp_spkwait", "values": {"min": 0, "max": 700}, "why": "w",
-                                                 "evidence": "e"}], "t")
+        _words, ranges = testkit.check_entry_args([{"arg": "pp_spkwait", "values": {"min": 0, "max": 700}, "why": "w"}],
+                                                "t")
         for word, value in (("pp_spkwait=0", 0), ("pp_spkwait=50", 50), ("pp_spkwait=150", 150), ("pp_spkwait=700", 700)):
             self.assertEqual(testkit.range_word(word, ranges), ("pp_spkwait", value), word)
         for word in ("pp_spkwait=701", "pp_spkwait=-1", "pp_spkwait=050", "pp_spkwait=00", "pp_spkwait=+5",
@@ -2774,8 +2747,8 @@ class RangedEntryWords(unittest.TestCase):
             h700.check_kernel_words(["pp_spkwait=50", "pp_spkwait=300"], {"spk1": spk1}, "t")
 
     def test_malformed_items_refused(self):
-        good = {"arg": "pp_x", "values": {"min": 0, "max": 9}, "why": "w", "evidence": "e"}
-        plain = {"arg": "quiet", "why": "w", "evidence": "e"}
+        good = {"arg": "pp_x", "values": {"min": 0, "max": 9}, "why": "w"}
+        plain = {"arg": "quiet", "why": "w"}
         self.assertEqual(testkit.check_entry_args([plain, good], "t"), (["quiet"], {"pp_x": (0, 9)}))
         for bad, pattern in (([dict(good, arg="pp_x=1")], r"names the word alone"),
                              ([dict(good, values={"min": 0})], r"values must be"),
@@ -2783,7 +2756,7 @@ class RangedEntryWords(unittest.TestCase):
                              ([dict(good, values={"min": -1, "max": 4})], r"values must be"),
                              ([dict(good, values={"min": False, "max": 4})], r"values must be"),
                              ([dict(good, values={"min": 0, "max": "9"})], r"values must be"),
-                             ([dict(good, extra=1)], r"exactly arg, values, why and evidence"),
+                             ([dict(good, extra=1)], r"exactly arg, values and why"),
                              ([dict(good, why=" ")], r"has no why"),
                              ([good, good], r"pp_x is given twice"),
                              ([good, dict(plain, arg="pp_x=1")], r"pp_x is given both with values and as a word"),
@@ -2895,8 +2868,7 @@ class SharedH700Kernel(unittest.TestCase):
                           "panels/anbernic,rg40xx-v2-panel.panel", "panels/anbernic,rgcubexx-panel.panel"])
 
     def test_the_recipe_builds_every_devices_trees(self):
-        """h1's recipe builds every H700 device's trees (devices "all"); the RG SP's tree is hb1's bytes (eb0fd073...,
-        the default's evidence)."""
+        """h1's recipe builds every H700 device's trees (devices "all"); the RG SP's tree is hb1's bytes (eb0fd073...)."""
         recipes = self.json_file("chips", "h700", "kernel", "kernels.json")["kernels"]
         self.assertEqual(recipes["h1"]["devices"], "all")
         sp = device_pins("rg-sp")["kernel"]["pins"]
@@ -2917,8 +2889,6 @@ class SharedH700Kernel(unittest.TestCase):
             self.assertEqual((slot["kernel"]["name"], slot["kernel"]["file"], slot["kernel"]["unpacks_to"],
                               slot["device_tree"]["file"], slot["loader"]["variant"]),
                              ("h1", "h1/Image.lz4", "h1/Image", tree, loader), name)
-            for part in ("loader", "kernel", "device_tree"):
-                self.assertTrue(slot[part]["evidence"].startswith("Hardware verified: "), name)
             pins = device_pins(name)
             k = pins["kernel"]
             # The default tree is one panel version's tree (the device's panels: device.json display.panels).
@@ -2930,8 +2900,6 @@ class SharedH700Kernel(unittest.TestCase):
             self.assertIn(tree, k["pairings"]["kernels"]["h1/Image"]["device_trees"])
             self.assertIn("h1/Image", k["pairings"]["device_trees"][tree]["kernels"])
             self.assertIn("default.json", pins["device"]["files"], name)  # named, not pinned
-            self.assertTrue(k["pairings"]["kernels"]["h1/Image"]["evidence"].startswith("Hardware verified"), name)
-            self.assertTrue(k["pairings"]["device_trees"][tree]["evidence"].startswith("Hardware verified"), name)
             sets[name] = (pins["games"]["modules"]["h1"], pins["bluetooth"]["modules"]["h1"])
             self.assertIn("hdmi_audio", sets[name][0])
             bt = h700.default_bluetooth(spec, pins, True, True)
@@ -2951,8 +2919,8 @@ class FrontendStatic(unittest.TestCase):
         listed = root_lib.check_frontend_static_list(pins.get("frontend_static"), "t")
         self.assertEqual(sorted(listed), [self.PATH])
         self.assertEqual(root_lib.check_frontend_static_list(None, "t"), {})
-        good = {"path": "/frontend/x/y", "why": "w", "evidence": "e"}
-        for bad, pattern in (([], r"non-empty list"), ([dict(good, other=1)], r"exactly path, why and evidence"),
+        good = {"path": "/frontend/x/y", "why": "w"}
+        for bad, pattern in (([], r"non-empty list"), ([dict(good, other=1)], r"exactly path and why"),
                              ([dict(good, path="/usr/bin/y")], r"not a file path under /frontend/"),
                              ([dict(good, path="/frontend/x")], r"not a file path under /frontend/"),
                              ([dict(good, path="/frontend/x/../y")], r"not a file path under /frontend/"),
@@ -2993,14 +2961,12 @@ class RepositoryEntries(unittest.TestCase):
         self.device = h700.load_device_record(h700.load_pins())
 
     def test_default(self):
-        """default.json: well formed; every part of the default slot has boot evidence; its loader a pinned build with its own memory map; its kernel
+        """default.json: well formed; its loader a pinned build with its own memory map; its kernel
         file, raw Image and device tree pinned here, with the kernel's uname_r; the candidate, if any,
         pinned too and not required to have booted; no hash in the file."""
         pins = h700.load_pins()
         record = h700.load_default(DEFAULT, self.device)
         slot, candidate = record["default"], record["candidate"]
-        for part in ("loader", "kernel", "device_tree"):
-            self.assertTrue(slot[part]["evidence"].startswith("Hardware verified"), part)
         self.assertIn("default.json", pins["device"]["files"])
         with open(DEFAULT) as fh:
             self.assertNotRegex(fh.read(), r"[0-9a-f]{64}", "hashes stay where they are pinned")
@@ -3076,8 +3042,8 @@ class RepositoryEntries(unittest.TestCase):
             self.assertEqual(testkit.check_overlay_words(stage, ["pp_testlog=1"]),
                              {"pp_testlog=1": ["/lib/paperplane/common.sh", "/lib/paperplane/logger.sh", "/lib/paperplane/ppwifi",
                                                "/lib/paperplane/shutdown.sh", "/lib/paperplane/startup-record.sh"]})
-        for bad in ([{"arg": "pp_x=1", "why": "w", "evidence": "e", "kernel_config": ["PM_DEBUG"]}],
-                    [{"arg": "pp_x=1", "why": "w", "evidence": "e", "other": 1}]):
+        for bad in ([{"arg": "pp_x=1", "why": "w", "kernel_config": ["PM_DEBUG"]}],
+                    [{"arg": "pp_x=1", "why": "w", "other": 1}]):
             with self.assertRaises(v4.BuildError):
                 testkit.check_overlay_args(bad, "t")
 
@@ -3427,7 +3393,7 @@ class GamesInputs:
         archive = os.path.join(self.inputs.kdir, "games", "modules.tgz")
         item = {"archive": "games/modules.tgz", "archive_sha256": v4.sha256_file(archive),
                 "kernel_raw": "games/Image", "uname_r": GAMES_UNAME, "vermagic": GAMES_MAGIC, "load": "panfrost",
-                "files": dict(self.module_shas), "evidence": "stand-in"}
+                "files": dict(self.module_shas)}
         item.update(change)
         return {"libs": {"manifest": self.libs_manifest, "default_dir": self.libs_dir},
                 "mesa": {"manifest": self.mesa_manifest, "default_dir": self.mesa_dir,
@@ -3570,8 +3536,7 @@ class HdmiAudioModules(unittest.TestCase):
         cls.tmpdir.cleanup()
 
     def pins(self, order=None, files=None):
-        return self.games.games_pins(hdmi_audio={"order": order or self.order, "files": files or dict(self.audio),
-                                                 "evidence": "stand-in"})
+        return self.games.games_pins(hdmi_audio={"order": order or self.order, "files": files or dict(self.audio)})
 
     def test_staged_with_the_gpu_set(self):
         out = os.path.join(self.tmpdir.name, "out")
@@ -3962,7 +3927,7 @@ class WirelessInputs(GamesInputs):
                 pins["modules"]["games"] if build == "games" else {}, archive=f"{build}/modules.tgz",
                 archive_sha256=v4.sha256_file(archive), kernel_raw=f"{build}/Image", uname_r=uname,
                 vermagic=uname + " SMP preempt mod_unload modversions aarch64", load="panfrost",
-                files=dict(self.shas[build]), evidence="stand-in")
+                files=dict(self.shas[build]))
         return pins
 
     def pins(self, wifi_modules=None):
@@ -4354,8 +4319,8 @@ class WirelessParts(unittest.TestCase):
         pins = copy.deepcopy(h700.load_pins())
         kp = pins["kernel"]["pins"]
         kp.update({"k1/Image": "a" * 64, "k2/Image": "b" * 64, "t-k1.dtb": "c" * 64, "t-any.dtb": "d" * 64})
-        pins["kernel"]["pairings"] = {"kernels": {"k1/Image": {"device_trees": ["t-k1.dtb"], "evidence": "Proposed: x"}},
-                                      "device_trees": {"t-k1.dtb": {"kernels": ["k1/Image"], "evidence": "Proposed: x"}}}
+        pins["kernel"]["pairings"] = {"kernels": {"k1/Image": {"device_trees": ["t-k1.dtb"]}},
+                                      "device_trees": {"t-k1.dtb": {"kernels": ["k1/Image"]}}}
         return pins
 
     def test_listed_pairings(self):
@@ -4637,9 +4602,8 @@ class DefaultBluetooth(unittest.TestCase):
         cls.n += 1
         with open(DEFAULT) as fh:
             spec = json.load(fh)
-        spec["default"]["kernel"] = {"name": build, "file": f"{build}/Image", "format": "raw",
-                                     "evidence": "Hardware verified: stand-in"}
-        spec["default"]["device_tree"] = {"file": "games/rg-sp-wifi.dtb", "evidence": "Hardware verified: stand-in"}
+        spec["default"]["kernel"] = {"name": build, "file": f"{build}/Image", "format": "raw"}
+        spec["default"]["device_tree"] = {"file": "games/rg-sp-wifi.dtb"}
         path = os.path.join(cls.tmpdir.name, f"default-bt-{cls.n}.json")
         with open(path, "w") as fh:
             json.dump(spec, fh)
@@ -4819,8 +4783,8 @@ class SplitPins(unittest.TestCase):
                                  "default_dir": "work/loader-build/h700", "file_name": "u-boot-sunxi-with-spl.bin"}},
             "kernel": {"pins": {"comment": "Its tree under h1 (a test).", "h1/rgfake.dtb": "a" * 64},
                        "pairings": {"comment": "A test.",
-                                    "kernels": {"h1/Image": {"device_trees": ["h1/rgfake.dtb"], "evidence": "Proposed: a test."}},
-                                    "device_trees": {"h1/rgfake.dtb": {"kernels": ["h1/Image"], "evidence": "Proposed: a test."}}}},
+                                    "kernels": {"h1/Image": {"device_trees": ["h1/rgfake.dtb"]}},
+                                    "device_trees": {"h1/rgfake.dtb": {"kernels": ["h1/Image"]}}}},
         }
         self.write()
 

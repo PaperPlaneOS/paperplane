@@ -262,7 +262,6 @@ class RebootPowerCut(unittest.TestCase):
         cases = (
             ("an object", "x"),
             ("unknown keys", dict(self.V4_FIELD, slot2="ff380000.dwmmc")),
-            ("unknown keys", dict(self.V4_FIELD, evidence="Hardware verified: a loop")),
             ("host", dict(self.V4_FIELD, host="../ff370000.dwmmc")),
             ("host", dict(self.V4_FIELD, host="dwmmc@ff370000")),
             ("host", dict(self.V4_FIELD, host="ff370000.dwmmc x")),

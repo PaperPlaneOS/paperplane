@@ -347,18 +347,15 @@
    "needs": [
     "pp_testlog=1"
    ],
-   "why": "Test boots only: system/lib/paperplane/livelog.sh writes a live log to GAMES, synced every 2 s, so a hang or a forced power-off keeps the record up to it; needs pp_testlog=1.",
-   "evidence": "The menu's testlog.c and main.c, system/lib/paperplane/livelog.sh."
+   "why": "Test boots only: system/lib/paperplane/livelog.sh writes a live log to GAMES, synced every 2 s, so a hang or a forced power-off keeps the record up to it; needs pp_testlog=1."
   },
   {
    "arg": "pp_ignore_power=1",
-   "why": "Power-cut tests: the menu ignores the Power key, so holding it lets the power chip cut the power, as a sudden power loss does.",
-   "evidence": "The menu's Power handling (paperplane-menu) and system/lib/paperplane/menu.sh."
+   "why": "Power-cut tests: the menu ignores the Power key, so holding it lets the power chip cut the power, as a sudden power loss does."
   },
   {
    "arg": "pp_hwtest=1",
-   "why": "The menu's test mode: one log line per raw key and switch event, a tone after the first frame and each volume change, and brightness writes logged with their raw value.",
-   "evidence": "The menu's h700 platform (src/chip/h700/kernel_h700_mainline.c, pp_hwtest_parse and pp_hwtest_init) and Linux 7.2 init/main.c unknown_bootoption."
+   "why": "The menu's test mode: one log line per raw key and switch event, a tone after the first frame and each volume change, and brightness writes logged with their raw value."
   },
   {
    "arg": "pp_sleeploop",
@@ -369,8 +366,7 @@
    "needs": [
     "pp_testlog=1"
    ],
-   "why": "Test boots only: during a game the menu sleeps and wakes the device <n> times, woken by the RTC alarm, and logs the sound hardware's state around each wake; needs pp_testlog=1.",
-   "evidence": "The menu's sleep loop (paperplane-menu, platform h700) and Linux 7.2 init/main.c unknown_bootoption."
+   "why": "Test boots only: during a game the menu sleeps and wakes the device <n> times, woken by the RTC alarm, and logs the sound hardware's state around each wake; needs pp_testlog=1."
   },
   {
    "arg": "pp_sleeploop_gap",
@@ -382,39 +378,33 @@
     "pp_testlog=1",
     "pp_sleeploop"
    ],
-   "why": "With pp_sleeploop, the play time after each wake in ms instead of the loop's 2, 3, 5 and 10 s cycle, to reproduce a sound stall at a wake; needs pp_testlog=1.",
-   "evidence": "The menu's sleep loop (paperplane-menu)."
+   "why": "With pp_sleeploop, the play time after each wake in ms instead of the loop's 2, 3, 5 and 10 s cycle, to reproduce a sound stall at a wake; needs pp_testlog=1."
   }
  ],
  "entry_args": [
   {
    "arg": "regulator_ignore_unused",
-   "why": "Diagnostic entries only: unused regulators stay on past the kernel's 30 s switch-off, to tell whether a hang then is a rail the device tree does not claim.",
-   "evidence": "Linux 7.2 drivers/regulator/core.c (regulator_ignore_unused and the 30 s delay)."
+   "why": "Diagnostic entries only: unused regulators stay on past the kernel's 30 s switch-off, to tell whether a hang then is a rail the device tree does not claim."
   },
   {
    "arg": "pm_async=off",
-   "why": "Suspends and resumes devices one at a time instead of in parallel, for a resume that misbehaves (ROCKNIX's patch 9901 does the same); on no entry by default.",
-   "evidence": "Linux 7.2 kernel/power/main.c (pm_async= kernel word, /sys/power/pm_async)."
+   "why": "Suspends and resumes devices one at a time instead of in parallel, for a resume that misbehaves (ROCKNIX's patch 9901 does the same); on no entry by default."
   },
   {
    "arg": "sunxi_mmc.log_recovery=1",
-   "why": "Test entries only: logs each SD controller recovery (patch 2012) and the boot slot's 50 MHz timing (patch 2013); without it both still run, silently.",
-   "evidence": "chips/h700/kernel/patches/2012 (log_recovery, default off) and 2013 (its timing line behind the same switch)."
+   "why": "Test entries only: logs each SD controller recovery (patch 2012) and the boot slot's 50 MHz timing (patch 2013); without it both still run, silently."
   }
  ],
  "overlay_args": [
   {
    "arg": "pp_testlog=1",
-   "why": "Makes a boot a test boot: the logger writes the boot record to GAMES with its test-only sections and the menu adds its own test-only lines; without it a record is written only after a failure.",
-   "evidence": "lib/paperplane/common.sh testlog_on and start_logger_once, shutdown.sh, logger.sh write_record, boot-record.sh compose_txt, ppwifi dhcp_ask; Linux 7.2 init/main.c unknown_bootoption."
+   "why": "Makes a boot a test boot: the logger writes the boot record to GAMES with its test-only sections and the menu adds its own test-only lines; without it a record is written only after a failure."
   }
  ],
  "frontend_static": [
   {
    "path": "/frontend/paperplane/pp-media",
-   "why": "The menu's box art and clip helper, kept static so that it starts with no library lookups; checked as the Wi-Fi tools are (check_static_program).",
-   "evidence": "The menu starts /frontend/paperplane/pp-media unless PP_MEDIA_HELPER says otherwise (src/core/worker.c); scripts/make_frontend.py --platform h700 packs it after checking it static (check_elf)."
+   "why": "The menu's box art and clip helper, kept static so that it starts with no library lookups; checked as the Wi-Fi tools are (check_static_program)."
   }
  ],
  "loader": {
@@ -477,10 +467,8 @@
       "kernel/sound/soc/sunxi_v2/snd_soc_sunxi_ahub_dam.ko": "f4031334f6c7f517c5b7d12ebe096babd65d24c7b0b67df265a31231cc325dc3",
       "kernel/sound/soc/sunxi_v2/snd_soc_sunxi_ahub.ko": "5dbb762ae99ff93f76ce5ee175ba831fcde5049d781127e775be01ecd01e3f13",
       "kernel/sound/soc/sunxi_v2/snd_soc_sunxi_machine.ko": "3e61b1df4a5d3243fac8a2b4f4fd046484588cddb19c68cfc6b867445c939e02"
-     },
-     "evidence": "The TV's sound: the three audio hub modules in h1's modules.dep order, loaded by the menu the first time an HDMI cable is in, never at boot."
-    },
-    "evidence": "Read from h1's build (work/kernel-build/h700/h1/modules.tgz): module paths, modules.dep, hashes and vermagic from the archive."
+     }
+    }
    }
   }
  },

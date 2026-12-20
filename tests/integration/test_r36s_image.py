@@ -177,13 +177,6 @@ class DefaultRecord(unittest.TestCase):
         self.assertEqual(default["loader"]["trust_sha256"],
                          "6121995388043d191590bc324a18c034e6771ae3938c147939c391c17303b7a4")
         self.assertEqual(record["format"], 2)
-        # Both have booted; a later content change of g7 (the stick shaping) has to boot again before it counts.
-        for part in ("kernel", "device_tree"):
-            self.assertTrue(record["default"][part]["evidence"].startswith("Hardware verified"), part)
-        # The loader: t2's records, then t4's (t2 with ppslot) own boots on each device.
-        evidence = record["default"]["loader"]["evidence"]
-        self.assertTrue(evidence.startswith("Hardware verified for t2"))
-        self.assertIn("t4 itself: boots to the menu", evidence)
         return record
 
     def test_r36s(self):

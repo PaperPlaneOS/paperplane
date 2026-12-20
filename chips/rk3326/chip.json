@@ -276,8 +276,7 @@
             ],
             "why": "The DDR rate driver (DFI first: px30_dmc defers without it), loaded by the menu after a launch is let go."
           }
-        },
-        "evidence": "Read from the g7 build's modules.tgz (archive_sha256): each hash the archive's, the closures by its modules.dep."
+        }
       }
     }
   },
@@ -403,8 +402,7 @@
   "frontend_args": [
     {
       "arg": "pp_ignore_power=1",
-      "why": "Power-cut tests: the menu ignores the Power key, so holding it lets the power chip cut the power, as a sudden power loss does.",
-      "evidence": "The menu's Power handling (paperplane-menu) and system/lib/paperplane/menu.sh."
+      "why": "Power-cut tests: the menu ignores the Power key, so holding it lets the power chip cut the power, as a sudden power loss does."
     }
   ],
   "update": {

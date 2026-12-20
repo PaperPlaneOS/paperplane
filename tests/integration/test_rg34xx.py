@@ -174,8 +174,6 @@ class Records(unittest.TestCase):
         self.assertEqual((slot["loader"]["variant"], slot["kernel"]["name"], slot["kernel"]["file"],
                           slot["device_tree"]["file"]),
                          ("m3h", "h1", "h1/Image.lz4", "h1/rg34xx-hdmi-wifi-gpu.dtb"))
-        for part in ("loader", "kernel", "device_tree"):
-            self.assertTrue(slot[part]["evidence"].startswith("Hardware verified: "), part)
         self.assertIsNone(spec["candidate"])
 
     def test_pins_name_the_device_and_its_own_builds(self):
@@ -234,10 +232,9 @@ class Builder(unittest.TestCase):
     def null_default(self, tmp, candidate=True):
         """The RG34XX's file as it was before its first default: default null, the chosen build as the candidate."""
         spec = json.loads(read(os.path.join(DEV, "default.json"), "r"))
-        built = {"evidence": "Proposed: built, never booted."}
-        spec["candidate"] = {"loader": dict(built, variant="m3h"),
-                             "kernel": dict(built, name="r34a", file="r34a/Image.lz4", format="lz4", unpacks_to="r34a/Image"),
-                             "device_tree": dict(built, file="rg34xx-boe-hdmi-wifi-gpu.dtb"),
+        spec["candidate"] = {"loader": {"variant": "m3h"},
+                             "kernel": {"name": "r34a", "file": "r34a/Image.lz4", "format": "lz4", "unpacks_to": "r34a/Image"},
+                             "device_tree": {"file": "rg34xx-boe-hdmi-wifi-gpu.dtb"},
                              "picked": "the test"} if candidate else None
         spec["default"] = None
         path = os.path.join(tmp, "default.json")

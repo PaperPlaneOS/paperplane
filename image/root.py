@@ -135,24 +135,23 @@ def check_own_overlay(overlay_hashes: dict, system: str, where: str) -> None:
 
 def check_frontend_static_list(field, where: str) -> dict:
     """The pins' frontend_static: frontend programs that must be static even when games
-    are on (the games root lets the frontend's programs be dynamic), a list of {path, why, evidence}, path a file
+    are on (the games root lets the frontend's programs be dynamic), a list of {path, why}, path a file
     under /frontend/ on the root (such as the menu's helper /frontend/paperplane/pp-media). Returns
     {path: why}."""
     if field is None:
         return {}
     if not isinstance(field, list) or not field:
-        raise BuildError(f"{where} must be a non-empty list of objects with path, why and evidence")
+        raise BuildError(f"{where} must be a non-empty list of objects with path and why")
     out = {}
     for entry in field:
-        if not isinstance(entry, dict) or set(entry) != {"path", "why", "evidence"}:
-            raise BuildError(f"{where}: each entry needs exactly path, why and evidence")
+        if not isinstance(entry, dict) or set(entry) != {"path", "why"}:
+            raise BuildError(f"{where}: each entry needs exactly path and why")
         path = entry["path"]
         parts = path.split("/") if isinstance(path, str) else []
         if len(parts) < 4 or parts[:2] != ["", "frontend"] or any(p in ("", ".", "..") for p in parts[2:]):
             raise BuildError(f"{where}: {path!r} is not a file path under /frontend/")
-        for key in ("why", "evidence"):
-            if not isinstance(entry[key], str) or not entry[key].strip():
-                raise BuildError(f"{where}: {path} has no {key}")
+        if not isinstance(entry["why"], str) or not entry["why"].strip():
+            raise BuildError(f"{where}: {path} has no why")
         if path in out:
             raise BuildError(f"{where}: {path} is given twice")
         out[path] = entry["why"]

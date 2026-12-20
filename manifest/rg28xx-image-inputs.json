@@ -26,16 +26,14 @@
     "h1/Image": {
      "device_trees": [
       "h1/rg28xx-hdmi-gpu.dtb"
-     ],
-     "evidence": "Proposed: not yet booted."
+     ]
     }
    },
    "device_trees": {
     "h1/rg28xx-hdmi-gpu.dtb": {
      "kernels": [
       "h1/Image"
-     ],
-     "evidence": "Proposed: not yet booted."
+     ]
     }
    }
   }

@@ -114,18 +114,18 @@ def load_games_pins(pins: dict, where: str = PINS) -> dict:
     if not (isinstance(files, list) and files and all(_inside(f) for f in files)):
         raise BuildError(f"{where}: games.mesa.device_files must list the run-time files")
     for build, item in games["modules"].items():
-        keys = {"archive", "archive_sha256", "kernel_raw", "uname_r", "vermagic", "load", "files", "evidence"}
+        keys = {"archive", "archive_sha256", "kernel_raw", "uname_r", "vermagic", "load", "files"}
         if isinstance(item, dict) and "hdmi_audio" in item:
             keys = keys | {"hdmi_audio"}
             audio = item["hdmi_audio"]
-            if not isinstance(audio, dict) or set(audio) != {"order", "files", "evidence"} or \
+            if not isinstance(audio, dict) or set(audio) != {"order", "files"} or \
                     not isinstance(audio["order"], list) or not isinstance(audio["files"], dict) or \
                     not audio["order"] or len(set(audio["order"])) != len(audio["order"]) or \
                     set(audio["order"]) != set(audio["files"]) or \
                     not all(_inside(p) and p.endswith(".ko") and re.fullmatch(r"[0-9a-f]{64}", str(sha))
                             for p, sha in audio["files"].items()):
                 raise BuildError(f"{where}: games.modules.{build}.hdmi_audio: order [path.ko, ...] (each once), "
-                                 "files {path.ko: sha256} with the same paths, evidence")
+                                 "files {path.ko: sha256} with the same paths")
         if isinstance(item, dict) and "sets" in item:
             keys = keys | {"sets"}
             named = item["sets"]

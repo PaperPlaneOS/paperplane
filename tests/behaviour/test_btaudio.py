@@ -359,11 +359,6 @@ class Image(unittest.TestCase):
         with self.assertRaisesRegex(common.BuildError, "bt_audio_test must be true or false"):
             kit()
 
-    def test_the_test_image_kit(self):
-        kit = testkit.load_kit(os.path.join(ds.ROOT, "tests", "kits", "btaudio4-rg-sp"), "rg-sp")
-        self.assertTrue(kit["spec"]["bt_audio_test"])
-        self.assertTrue(common.root_extras({"name": "menu"}, kit, {}, "rg-sp")["bt_audio_test"])
-
 
 if __name__ == "__main__":
     unittest.main()

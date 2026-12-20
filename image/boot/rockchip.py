@@ -1075,7 +1075,7 @@ def load_kernel(pins: dict, kernel_dir: str) -> dict:
 
 
 def kit_frontend_words(pins: dict) -> list:
-    """The words a test kit may add for the frontend (the chip's frontend_args, each with why and evidence; none when
+    """The words a test kit may add for the frontend (the chip's frontend_args, each with why; none when
     the chip lists none). check_root finds their reader in the frontend."""
     field = pins.get("frontend_args")
     return testkit.check_arg_entries(field, f"{pins[common.CHIP_KEY]}: frontend_args") if field is not None else []
@@ -1233,7 +1233,7 @@ def root_files(*, boot, dtb_size, extlinux_files, frontend_words, kernel_info, k
         sd_powercut_report.update({
             "file": "/" + SD_POWERCUT_CONF, "sha256": sha256_bytes(conf.encode()),
             "host": sd_powercut["host"], "driver": sd_powercut["driver"], "ms": sd_powercut["cut_ms"],
-            "regulator": sd_powercut["regulator"], "evidence": boot["sd_powercut_origin"],
+            "regulator": sd_powercut["regulator"],
             "status": "Host-checked against the 7.2 tree and Image; this image's every-reboot use of it is host-checked "
                       "only until the image is booted."})
     return {"sd_powercut_report": sd_powercut_report, "extlinux_report": extlinux_report, "lz4_report": lz4_report,

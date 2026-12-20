@@ -27,22 +27,19 @@
      "device_trees": [
       "h1/rg35xx-plus-hdmi-wifi-gpu.dtb",
       "h1/rg35xx-plus-rev6-hdmi-wifi-gpu.dtb"
-     ],
-     "evidence": "Proposed: not yet booted."
+     ]
     }
    },
    "device_trees": {
     "h1/rg35xx-plus-hdmi-wifi-gpu.dtb": {
      "kernels": [
       "h1/Image"
-     ],
-     "evidence": "Proposed: not yet booted."
+     ]
     },
     "h1/rg35xx-plus-rev6-hdmi-wifi-gpu.dtb": {
      "kernels": [
       "h1/Image"
-     ],
-     "evidence": "Proposed: not yet booted."
+     ]
     }
    }
   }

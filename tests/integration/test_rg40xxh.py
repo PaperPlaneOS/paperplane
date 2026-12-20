@@ -154,18 +154,13 @@ class Trees(unittest.TestCase):
 class Builder(unittest.TestCase):
     def test_the_default(self):
         """The default: loader m3h (one SPL for LPDDR3 and LPDDR4, the panel read at boot), kernel h1 and the v2 panel
-        revision's tree,
-        whose evidence says it has booted on LPDDR3 and not yet on LPDDR4."""
+        revision's tree."""
         spec = json.loads(read(dev(NAME, "default.json"), "r"))
         self.assertIsNone(spec["candidate"])
         slot = spec["default"]
         self.assertEqual((slot["loader"]["variant"], slot["kernel"]["name"], slot["kernel"]["file"],
                           slot["device_tree"]["file"]),
                          ("m3h", "h1", "h1/Image.lz4", "h1/rg40xxh-v2-hdmi-wifi-gpu.dtb"))
-        for part in ("loader", "kernel", "device_tree"):
-            self.assertTrue(slot[part]["evidence"].startswith("Hardware verified on LPDDR3"), part)
-            self.assertIn("Not yet booted on LPDDR4" if part == "kernel" else "not yet booted on LPDDR4",
-                          slot[part]["evidence"], part)
 
     def test_pins(self):
         module = build_image.select(NAME)

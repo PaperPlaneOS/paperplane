@@ -1314,7 +1314,7 @@ class ModuleSetChecks(unittest.TestCase):
                                    "kernel/sound/snd-soc-core.ko", "kernel/sound/snd.ko")}
         return {"archive": "sets/modules.tgz", "archive_sha256": common.sha256_file(archive), "kernel_raw": "sets/Image",
                 "uname_r": self.UNAME, "vermagic": self.MAGIC, "load": "panfrost",
-                "files": self.sha("kernel/gpu/panfrost.ko", "kernel/gpu/gpu-sched.ko"), "evidence": "stand-in",
+                "files": self.sha("kernel/gpu/panfrost.ko", "kernel/gpu/gpu-sched.ko"),
                 "sets": {"sound": sound} if sets is None else sets}
 
     def pins(self, item) -> dict:

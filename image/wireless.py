@@ -21,7 +21,6 @@ from image.games import MODULES_ROOT, PINS, EM_AARCH64, elf_dynamic, read_json
 BuildError = common.BuildError
 sha256_bytes = common.sha256_bytes
 _inside = common.inside
-EVIDENCE_LABELS = ("Hardware verified", "Author reported", "Source verified", "Proposed", "Unknown")
 
 # With Wi-Fi on, the root gets the shared Wi-Fi base's files: the Wi-Fi modules in each kernel's own
 # /lib/modules/<uname_r>/ tree (games.load_module_trees), the firmware and its licence from the family's firmware
@@ -35,7 +34,6 @@ WIFI_TOOL_NAMES = common.WIFI_TOOLS + common.TIME_TOOLS + common.XFER_TOOLS + co
 PPWIFI_DEVICE_CONF = common.PPWIFI_DEVICE_CONF
 RESOLV_CONF = "etc/resolv.conf"
 RELEASE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
-FACT_LABELS = EVIDENCE_LABELS + ("Reported",)
 # The kernel's page size, from its .config: every PT_LOAD of a program must be aligned to it.
 PAGE_SIZE_SYMBOLS = {"CONFIG_ARM64_4K_PAGES": 4096, "CONFIG_ARM64_16K_PAGES": 16384, "CONFIG_ARM64_64K_PAGES": 65536}
 

@@ -45,19 +45,18 @@ SEQUENCE_MAX_ENTRIES = 16   # sequence.sh read_list
 
 
 def check_overlay_args(field, where: str) -> dict:
-    """The manifest's overlay_args: a list of {arg, why, evidence} with an optional
+    """The manifest's overlay_args: a list of {arg, why} with an optional
     kernel_config, the CONFIG_ symbols that must be y in the .config beside an entry's kernel for the
     word to do anything. Returns {word: [symbols]}."""
     if field is None:
         return {}
     if not isinstance(field, list) or not field:
-        raise BuildError(f"{where} must be a non-empty list of objects with arg, why and evidence")
+        raise BuildError(f"{where} must be a non-empty list of objects with arg and why")
     out = {}
     for entry in field:
-        if not isinstance(entry, dict) or not {"arg", "why", "evidence"} <= set(entry) <= \
-                {"arg", "why", "evidence", "kernel_config"}:
-            raise BuildError(f"{where}: each entry needs arg, why and evidence, and may name kernel_config")
-        check_arg_entries([{k: entry[k] for k in ("arg", "why", "evidence")}], where)
+        if not isinstance(entry, dict) or not {"arg", "why"} <= set(entry) <= {"arg", "why", "kernel_config"}:
+            raise BuildError(f"{where}: each entry needs arg and why, and may name kernel_config")
+        check_arg_entries([{k: entry[k] for k in ("arg", "why")}], where)
         symbols = entry.get("kernel_config", [])
         if not isinstance(symbols, list) or not all(isinstance(y, str) and re.fullmatch(r"CONFIG_[A-Z0-9_]+", y)
                                                     for y in symbols):
@@ -69,16 +68,15 @@ def check_overlay_args(field, where: str) -> dict:
 
 
 def check_arg_entries(field, where: str) -> list:
-    """A list of {arg, why, evidence}; returns the words in order."""
+    """A list of {arg, why}; returns the words in order."""
     if not isinstance(field, list) or not field:
-        raise BuildError(f"{where} must be a non-empty list of objects with arg, why and evidence")
+        raise BuildError(f"{where} must be a non-empty list of objects with arg and why")
     words = []
     for entry in field:
-        if not isinstance(entry, dict) or set(entry) != {"arg", "why", "evidence"}:
-            raise BuildError(f"{where}: each entry needs exactly arg, why and evidence")
-        for key in ("why", "evidence"):
-            if not isinstance(entry[key], str) or not entry[key].strip():
-                raise BuildError(f"{where}: {entry.get('arg')!r} has no {key}")
+        if not isinstance(entry, dict) or set(entry) != {"arg", "why"}:
+            raise BuildError(f"{where}: each entry needs exactly arg and why")
+        if not isinstance(entry["why"], str) or not entry["why"].strip():
+            raise BuildError(f"{where}: {entry.get('arg')!r} has no why")
         words.append(entry["arg"])
     return words
 
@@ -97,15 +95,15 @@ def check_entry_args(field, where: str) -> tuple:
     "max": <n>}, whose arg is a bare name (no "="): an entry may then give "<name>=<n>", n a whole number from min to max.
     Returns (words in order, {name: (min, max)})."""
     if not isinstance(field, list) or not field:
-        raise BuildError(f"{where} must be a non-empty list of objects with arg, why and evidence")
+        raise BuildError(f"{where} must be a non-empty list of objects with arg and why")
     plain, ranges = [], {}
     for entry in field:
         if not (isinstance(entry, dict) and "values" in entry):
             plain.append(entry)
             continue
-        if set(entry) != {"arg", "values", "why", "evidence"}:
-            raise BuildError(f"{where}: an item with values needs exactly arg, values, why and evidence")
-        check_arg_entries([{k: entry[k] for k in ("arg", "why", "evidence")}], where)
+        if set(entry) != {"arg", "values", "why"}:
+            raise BuildError(f"{where}: an item with values needs exactly arg, values and why")
+        check_arg_entries([{k: entry[k] for k in ("arg", "why")}], where)
         name, values = entry["arg"], entry["values"]
         if not (isinstance(name, str) and RANGE_NAME.fullmatch(name)):
             raise BuildError(f"{where}: {name!r}: an item with values names the word alone (no \"=\")")
@@ -366,8 +364,7 @@ def load_entries_spec(spec, sha256: str, where: str, device: dict, fam) -> dict:
                                                                                                 **franges}.items())]
             raise BuildError(f"{where}: {name}: args {args} must each be one of {device['where']} entry_args "
                              f"or {device['pins_file']} frontend_args or overlay_args {some}, where each word "
-                             "has its why "
-                             "and evidence")
+                             "has its why")
         # A word that needs others on its entry (manifest frontend_args "needs": the loop and the probe's
         # words need pp_testlog=1).
         for a in args:

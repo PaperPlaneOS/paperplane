@@ -22,8 +22,7 @@
  "entry_args": [
   {
    "arg": "video=HDMI-A-1:d",
-   "why": "Test entries only: the HDMI connector is forced off from boot, so fbdev neither reads the TV's EDID nor sets an HDMI mode before the first frame. A later write of 'detect' to /sys/class/drm/card0-HDMI-A-1/status clears the force and probes again.",
-   "evidence": "The :d suffix sets DRM_FORCE_OFF (Linux 7.2 drm_modes.c), and writing 'detect' to the connector's status file clears the force and probes again (drm_sysfs.c status_store)."
+   "why": "Test entries only: the HDMI connector is forced off from boot, so fbdev neither reads the TV's EDID nor sets an HDMI mode before the first frame. A later write of 'detect' to /sys/class/drm/card0-HDMI-A-1/status clears the force and probes again."
   }
  ],
  "kernel": {
@@ -33,16 +32,14 @@
     "h1/Image": {
      "device_trees": [
       "h1/rg-sp-hdmi-wifi-gpu.dtb"
-     ],
-     "evidence": "Hardware verified: boots to the menu."
+     ]
     }
    },
    "device_trees": {
     "h1/rg-sp-hdmi-wifi-gpu.dtb": {
      "kernels": [
       "h1/Image"
-     ],
-     "evidence": "Hardware verified: boots to the menu."
+     ]
     }
    }
   }
