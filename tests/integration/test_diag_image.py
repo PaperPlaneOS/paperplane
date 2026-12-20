@@ -1666,8 +1666,8 @@ class BusyBox(ImageCase):
         allowed = builtins | functions | set(common.REQUIRED_APPLETS) | {"amixer"}
         # The RG SP's own test-only files are system/'s, and the V4 never sources or runs them. Their extra applets are
         # the RG SP builder's EXTRA_APPLETS (sequence.sh: cmp, wc; sleep-record.sh: devmem, only with a device's stub
-        # addresses).
-        rgsp_only = {"sequence.sh": {"cmp", "wc"}, "sleep-record.sh": {"devmem"}}
+        # addresses; livelog.sh: awk, wc, sed, only with pp_livelog=1 on an H700 test image).
+        rgsp_only = {"sequence.sh": {"cmp", "wc"}, "sleep-record.sh": {"devmem"}, "livelog.sh": {"awk", "wc", "sed"}}
         for path in scripts:
             for word in command_words(path):
                 if word not in allowed and word not in rgsp_only.get(os.path.basename(path), ()):

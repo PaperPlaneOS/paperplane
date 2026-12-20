@@ -1815,9 +1815,10 @@ class DefaultRefusals(unittest.TestCase):
         refused until the list has it, and then it is a test word at once."""
         device = h700.load_device_record(h700.load_pins())
         names = testkit.test_word_names(device)
-        self.assertEqual(names, {"pp_hwtest", "pp_sleeploop", "pp_sleeploop_gap", "pp_testlog", "pp_ignore_power"})
+        self.assertEqual(names, {"pp_hwtest", "pp_sleeploop", "pp_sleeploop_gap", "pp_testlog", "pp_ignore_power",
+                                 "pp_livelog"})
         self.assertEqual(testkit.own_test_word_names(device), {"pp_hwtest", "pp_sleeploop", "pp_sleeploop_gap",
-                                                               "pp_testlog", "pp_ignore_power"})
+                                                               "pp_testlog", "pp_ignore_power", "pp_livelog"})
         self.assertLessEqual(testkit.own_test_word_names(device), names)
         for word in ("pm_async", "initcall_debug", "log_buf_len", "frontend", "pp_entry", "root"):
             self.assertNotIn(word, names)
@@ -2295,7 +2296,8 @@ class Refusals(unittest.TestCase):
         whose Image holds "<name>="."""
         manifest_words = [w["arg"] for w in h700.load_pins()["entry_args"] if "values" not in w]
         # video=HDMI-A-1:d, the HDMI connector forced off from boot, on test entries only.
-        self.assertEqual(manifest_words, ["pm_async=off", "sunxi_mmc.log_recovery=1", "video=HDMI-A-1:d"])
+        self.assertEqual(manifest_words, ["regulator_ignore_unused", "pm_async=off", "sunxi_mmc.log_recovery=1",
+                                          "video=HDMI-A-1:d"])
         self.assertEqual(h700.check_kernel_words(["video=HDMI-A-1:d"], {"trim": fake_kernel("trim")}, "test"),
                          [{"arg": "video=HDMI-A-1:d", "in_kernel_image": None}])
         self.assertEqual(self.device["entry_ranges"], {}, "no ranged entry word is in use (RangedEntryWords)")
@@ -2552,7 +2554,7 @@ class FrontendWords(unittest.TestCase):
     def test_the_manifest_word(self):
         device = h700.load_device_record(h700.load_pins())
         # The manifest's plain frontend words (pp_sleeploop and its gap take a value range).
-        self.assertEqual(device["frontend_args"], ["pp_ignore_power=1", "pp_hwtest=1"])
+        self.assertEqual(device["frontend_args"], ["pp_livelog=1", "pp_ignore_power=1", "pp_hwtest=1"])
         self.assertNotIn("pp_hwtest=1", device["entry_args"])
         report = h700.check_kernel_words(device["kernel_args"] + ["pp_hwtest=1"], {"trim": fake_kernel("trim")}, "t",
                                          ("pp_hwtest=1",))
@@ -2591,7 +2593,7 @@ class FrontendWords(unittest.TestCase):
         no frontend file that reads it: refused."""
         device = h700.load_device_record(h700.load_pins())
         self.assertEqual(device["frontend_ranges"], {"pp_sleeploop": (1, 200), "pp_sleeploop_gap": (500, 60000)})
-        self.assertEqual(device["word_needs"], {"pp_sleeploop": ["pp_testlog=1"],
+        self.assertEqual(device["word_needs"], {"pp_livelog=1": ["pp_testlog=1"], "pp_sleeploop": ["pp_testlog=1"],
                                                 "pp_sleeploop_gap": ["pp_testlog=1", "pp_sleeploop"]})
         self.assertNotIn("pp_sleeploop", device["entry_ranges"])
         frontend = os.path.join(self.tmpdir.name, "frontend-r1")

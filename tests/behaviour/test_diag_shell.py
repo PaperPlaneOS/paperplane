@@ -2282,9 +2282,9 @@ class TestBootGate(unittest.TestCase):
         # for both devices: dhcp_ask_start counts the discovers on a test boot, behind the device's
         # PP_WIFI_ASK_ADDRESS. And the network services (netapps.sh, ppsync, ppts), which start only after Wi-Fi has a
         # lease: their probe, their programs' logs and Tailscale's login link on GAMES, on a test boot. And the
-        # btaudiolog and sleeptest run on test boots only; ppbt keeps BlueALSA's maps.
-        self.assertEqual(askers, ["boot-record.sh", "btaudiolog", "common.sh", "logger.sh", "netapps.sh", "ppbt",
-                                  "ppsync", "ppts", "ppwifi", "shutdown.sh", "sleeptest"])
+        # btaudiolog, livelog.sh (started by the menu) and sleeptest run on test boots only; ppbt keeps BlueALSA's maps.
+        self.assertEqual(askers, ["boot-record.sh", "btaudiolog", "common.sh", "livelog.sh", "logger.sh", "netapps.sh",
+                                  "ppbt", "ppsync", "ppts", "ppwifi", "shutdown.sh", "sleeptest"])
 
     def test_a_plain_boot_writes_no_record_and_reads_no_slot(self):
         for shell in SHELLS:
@@ -5869,6 +5869,11 @@ class StaticScriptRules(unittest.TestCase):
                     if os.path.basename(path) == "boot-record.sh" and target in ('"$TS_LOG.tmp"', '"$TS_LOG"'):
                         self.assertRegex(read_text(path),
                                          r"(?m)^TS_LOG=\$\{PPTS_RUN:-\$PAPERPLANE_ROOT/run/ppts\}/tailscaled\.log$")
+                        continue
+                    # livelog.sh (pp_livelog=1 test images only): its scratch file on tmpfs and its log on GAMES.
+                    if os.path.basename(path) == "livelog.sh" and target in ('"$TMP"', '"$FILE"'):
+                        self.assertRegex(read_text(path), r"(?m)^TMP=\$RUN_DIR/livelog$")
+                        self.assertRegex(read_text(path), r"(?m)^DIR=\$GAMES_MNT/PaperPlane/logs$")
                         continue
                     # log_number's counter, on GAMES (test_the_log_number_s_counter_is_only_games_logs).
                     if os.path.basename(path) == "logger.sh" and target == '"$1/boot_count.txt"':

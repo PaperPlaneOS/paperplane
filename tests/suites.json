@@ -291,6 +291,17 @@
    "limit": 120
   },
   {
+   "name": "test_livelog",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_livelog.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_sleeptest",
    "argv": [
     "python3",

@@ -1,5 +1,5 @@
 {
   "comment": "PaperPlane's test words, one list for every device: kernel command line words the menu and system/'s scripts read only on a test image, refused by name on a plain image (image/common.py load_test_words).",
   "format": 1,
-  "words": ["pp_testlog", "pp_hwtest", "pp_sleeploop", "pp_sleeploop_gap", "pp_ignore_power"]
+  "words": ["pp_testlog", "pp_hwtest", "pp_sleeploop", "pp_sleeploop_gap", "pp_ignore_power", "pp_livelog"]
 }

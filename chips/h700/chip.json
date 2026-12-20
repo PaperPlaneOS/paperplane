@@ -343,6 +343,14 @@
  },
  "frontend_args": [
   {
+   "arg": "pp_livelog=1",
+   "needs": [
+    "pp_testlog=1"
+   ],
+   "why": "Test boots only: system/lib/paperplane/livelog.sh writes a live log to GAMES, synced every 2 s, so a hang or a forced power-off keeps the record up to it; needs pp_testlog=1.",
+   "evidence": "The menu's testlog.c and main.c, system/lib/paperplane/livelog.sh."
+  },
+  {
    "arg": "pp_ignore_power=1",
    "why": "Power-cut tests: the menu ignores the Power key, so holding it lets the power chip cut the power, as a sudden power loss does.",
    "evidence": "The menu's Power handling (paperplane-menu) and system/lib/paperplane/menu.sh."
@@ -379,6 +387,11 @@
   }
  ],
  "entry_args": [
+  {
+   "arg": "regulator_ignore_unused",
+   "why": "Diagnostic entries only: unused regulators stay on past the kernel's 30 s switch-off, to tell whether a hang then is a rail the device tree does not claim.",
+   "evidence": "Linux 7.2 drivers/regulator/core.c (regulator_ignore_unused and the 30 s delay)."
+  },
   {
    "arg": "pm_async=off",
    "why": "Suspends and resumes devices one at a time instead of in parallel, for a resume that misbehaves (ROCKNIX's patch 9901 does the same); on no entry by default.",

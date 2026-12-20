@@ -117,4 +117,10 @@ of the same boot. A plain boot writes a record only when something fails or when
 logs is on. Network names and addresses are masked in every record. Logging and checks for tests run only on a test
 boot.
 
+The test words are listed in `manifest/test-words.json`; each chip's `chip.json` says what each word does in its
+`frontend_args` and `entry_args`. `pp_livelog=1`, with `pp_testlog=1`, is for chasing a hang on an H700 device: the
+menu writes its log to the card every 2 seconds and starts `system/lib/paperplane/livelog.sh`, which adds a line a
+second to `PaperPlane/logs/live-<n>.txt` with kernel messages and regulator and display changes. Only a diagnostic
+kit (`tests/kits/diag<N>-<device>`) sets it; without the word none of it runs.
+
 The records are read on the host with `tools/trace_startup.py` and `tools/initcall_times.py`.

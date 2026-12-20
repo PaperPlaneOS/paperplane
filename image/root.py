@@ -36,8 +36,8 @@ sha256_bytes = common.sha256_bytes
 # logger hashes the loader with sha256sum (boot-record.sh read_loader); sequence.sh compares and sizes files with cmp
 # and wc; the logger's sleep section reads the suspend stub's RTC registers with devmem (lib/paperplane/
 # sleep-record.sh), once per boot, read only; the logger masks network details in the record with sed (boot-record.sh
-# mask_net).
-EXTRA_APPLETS = ("sha256sum", "cmp", "wc", "devmem", "sed")
+# mask_net); a test boot's live log reads /proc with awk (livelog.sh).
+EXTRA_APPLETS = ("sha256sum", "cmp", "wc", "devmem", "sed", "awk")
 # The pins' image_prefix: the first part of the image's name.
 IMAGE_PREFIX_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 
