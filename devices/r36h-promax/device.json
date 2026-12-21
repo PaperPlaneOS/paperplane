@@ -1,0 +1,29 @@
+{
+  "format": 2,
+  "chip": "rk3326",
+  "name": "R36H Pro Max",
+  "title": "R36H PRO MAX",
+  "pins": "manifest/r36h-promax-image-inputs.json",
+  "display": {
+    "backlight_fallback": 80,
+    "rotation_degrees": 0,
+    "width_px": 1024,
+    "height_px": 768
+  },
+  "capabilities": {
+    "sticks": 2
+  },
+  "boot": {
+    "kernel_args": [
+      "pp_stick_samples=10"
+    ]
+  },
+  "wireless": {
+    "chip": "RTL8188EUS",
+    "usb_id": "0bda:8179",
+    "firmware_files": [
+      "rtlwifi/rtl8188eufw.bin",
+      "rtlwifi/rtl8188fufw.bin"
+    ]
+  }
+}

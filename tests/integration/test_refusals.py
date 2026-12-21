@@ -160,6 +160,17 @@ class Candidate(Tmp):
                       "candidate (devices/r36s/default.json has a default)", err.getvalue())
         self.assertFalse(os.path.exists(out) or os.path.exists(os.path.join(self.tmp, "never-work")))
 
+    def test_the_plain_image_of_an_rk3326_device_in_testing_needs_candidate(self):
+        out = os.path.join(self.tmp, "never")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = build_image.main(["--device", "r36h-promax", "--out", out,
+                                     "--work-dir", os.path.join(self.tmp, "never-work")])
+        self.assertEqual(code, 2)
+        self.assertIn("Build refused: default: devices/r36h-promax/default.json names no default yet (a candidate "
+                      "only): its plain image is built on the candidate only when asked (--candidate)", err.getvalue())
+        self.assertFalse(os.path.exists(out) or os.path.exists(os.path.join(self.tmp, "never-work")))
+
 
 class StaleFrontend(Tmp):
     """A frontend folder its checkout does not call current (scripts/frontend.sh verify) is refused before any image

@@ -10,8 +10,10 @@ built text-menu image (needs the 7.2 kernel from tools/build_kernel.sh rk3326 g7
 tests/integration/test_diag_image.py. Host only; the image is built under work/ and removed afterwards.
 """
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -25,6 +27,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 DEVICE = os.path.join(ROOT, "devices", "r36s")
 V4_PINS_FILE = os.path.join(ROOT, "manifest", "a10mini-v4-image-inputs.json")
 PINS_FILE = os.path.join(ROOT, "manifest", "r36s-image-inputs.json")
+# The RK3326 devices in testing (no default yet) and their trees.
+CANDIDATE_ONLY = {"r36h-promax": "r36h-promax-g7"}
 CHIP_FILE = os.path.join(ROOT, "chips", "rk3326", "chip.json")
 WIFI_DRIVER = "kernel/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.ko"
 # 4.4's patch 0020, carried into the 7.2 joypad driver (the 4.4 driver on 7.2).
@@ -188,6 +192,20 @@ class DefaultRecord(unittest.TestCase):
         record = self.check("a10mini-v4", V4_PINS_FILE, "a10mini-v4-g7.dtb")
         self.assertEqual(record["default"]["device_tree"]["sha256"],
                          "cc3819d707beaa581447be51b90e569de65a3efbdb7448797d2850afa079fa18")
+
+    def test_the_devices_in_testing_have_only_a_candidate(self):
+        for device, tree in CANDIDATE_ONLY.items():
+            with self.subTest(device=device):
+                record = read_json(os.path.join(ROOT, "devices", device, "default.json"))
+                pins = merged(os.path.join(ROOT, "manifest", f"{device}-image-inputs.json"))
+                kp = pins["kernel"]
+                self.assertIsNone(record["default"])
+                cand = record["candidate"]
+                self.assertEqual(cand["loader"]["variant"], scratch_data.data(device)["boot"]["u_boot"]["variant"])
+                self.assertEqual(cand["kernel"]["image_sha256"], kp["pins"][kp["image"]])
+                self.assertEqual(kp["tree"], f"g7/{tree}.dtb")
+                self.assertEqual(cand["device_tree"]["sha256"], kp["pins"][kp["tree"]])
+                self.assertEqual(cand["device_tree"]["file"], builder.kernel_tree_name(pins))
 
 
 class PerDevice(unittest.TestCase):
@@ -528,6 +546,28 @@ class CandidateOnly(unittest.TestCase):
                 json.dump(bad, fh)
             with self.subTest(part=part, key=key), self.assertRaisesRegex(builder.BuildError, why):
                 self.build("never", candidate=True, default_path=path)
+
+
+class CandidateDevices(unittest.TestCase):
+    """The plain image of each RK3326 device in testing, built on its candidate with --candidate."""
+
+    def test_the_plain_image_on_the_candidate(self):
+        need_kernel()
+        for device, tree in CANDIDATE_ONLY.items():
+            with self.subTest(device=device), tempfile.TemporaryDirectory() as tmp:
+                out, text = os.path.join(tmp, "out"), io.StringIO()
+                with contextlib.redirect_stdout(text), contextlib.redirect_stderr(io.StringIO()):
+                    code = build_image.main(["--device", device, "--candidate", "--out", out,
+                                             "--work-dir", os.path.join(tmp, "work")])
+                self.assertEqual(code, 0)
+                self.assertIn("          this image is the candidate (no default yet)\n", text.getvalue())
+                (name,) = [n for n in os.listdir(out) if n.endswith(".manifest.json")]
+                manifest = read_json(os.path.join(out, name))
+                self.assertEqual(manifest["device_default"]["pair"], "candidate")
+                self.assertTrue(manifest["device_default"]["built_from_default"])
+                pins = merged(os.path.join(ROOT, "manifest", f"{device}-image-inputs.json"))
+                system = read_image(os.path.join(out, manifest["image"]))["system"]
+                self.assertEqual(sha256(system[f"/rk3326-pp-{tree}.dtb"]), pins["kernel"]["pins"][f"g7/{tree}.dtb"])
 
 
 if __name__ == "__main__":

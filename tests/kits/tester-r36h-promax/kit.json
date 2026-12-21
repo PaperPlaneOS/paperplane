@@ -1,0 +1,16 @@
+{
+ "format": 1,
+ "name": "tester-r36h-promax",
+ "comment": "The R36H Pro Max device test image: the candidate pair, a development version that trusts the release and development update keys, and pp_testlog=1. The steps are BOOT's PROMAX-TEST.txt (boot-extra.json).",
+ "devices": [
+  "r36h-promax"
+ ],
+ "entries": [
+  {
+   "name": "test",
+   "args": [
+    "pp_testlog=1"
+   ]
+  }
+ ]
+}

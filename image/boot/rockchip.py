@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""The RK3326 boot module (family rk3326-extlinux: the A10 Mini V4, the R36S V30): the loader range and BOOT of the
-device's image, Linux 7.2 started by mainline U-Boot through extlinux. Run through tools/build_image.py --device
-a10mini-v4|r36s.
+"""The RK3326 boot module (family rk3326-extlinux): the loader range and BOOT of the device's image, Linux 7.2 started
+by mainline U-Boot through extlinux. Run through tools/build_image.py --device NAME.
 
 These are the chip's own steps of image/pipeline.py; the root is image/root.py's. The loader range holds the rkbin DDR
 blob and miniloader (idbloader), U-Boot proper in its slot and the BL31-only trust image. U-Boot's built-in boot

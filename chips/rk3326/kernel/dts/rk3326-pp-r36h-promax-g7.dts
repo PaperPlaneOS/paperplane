@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * PaperPlane, RK3326 mainline (R36H Pro Max), for the g7 kernel: the R36S's g7 tree, whose board it shares, with
+ * its own panel and what its stock tree sets differently.
+ */
+
+#include "rk3326-pp-r36s-g7.dts"
+#include "rk3326-pp-r36h-promax-panel.dtsi"
+#include "rk3326-pp-r36h-promax-board.dtsi"
+
+/ {
+	model = "GameConsole R36H Pro Max";
+	compatible = "gameconsole,r36h-promax", "rockchip,rk3326";
+};

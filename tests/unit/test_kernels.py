@@ -238,7 +238,8 @@ class Recipes(unittest.TestCase):
                           "rg35xx-pro-hdmi-wifi-gpu", "rg35xx-pro-rev6-hdmi-wifi-gpu", "rg35xx-sp-hdmi-wifi-gpu",
                           "rg35xx-sp-v2-hdmi-wifi-gpu", "rg40xxh-hdmi-wifi-gpu", "rg40xxh-v2-hdmi-wifi-gpu",
                           "rg40xxv-hdmi-wifi-gpu", "rg40xxv-v2-hdmi-wifi-gpu", "rgcubexx-hdmi-wifi-gpu"])
-        self.assertEqual([x[1:] for x in words("rk3326") if x[0] == "tree"], [["chip", "r36s-g7"], ["chip", "a10mini-v4-g7"]])
+        self.assertEqual([x[1:] for x in words("rk3326") if x[0] == "tree"],
+                         [["chip", "r36s-g7"], ["chip", "a10mini-v4-g7"], ["chip", "r36h-promax-g7"]])
         self.assertEqual(kr.pins_for("rk3326", "g7")["Image"][0],
                          "a75049dc7989325dd007e83866ca8391d46b15c40a69173de842a830e7d8fa76")
 
@@ -380,7 +381,19 @@ class DeviceTreeReport(unittest.TestCase):
                      "joypad amux-count: 4", "/dwmmc@ff370000 status: okay", "reserved-memory: ramoops@110000"):
             self.assertIn(line + "\n", text)
 
+    def report_lines(self, tree):
+        spec, blob = self.built("rk3326", tree)
+        return kr.dtb_report(spec, blob).splitlines()
 
+    def test_the_r36h_promax_tree(self):
+        text = self.report_lines("r36h-promax-g7")
+        for line in ("model: GameConsole R36H Pro Max", "panel init commands: 169",
+                     "panel G and M: G size=52,70 delays=20,150,20,120,0 format=rgb888 lanes=4 flags=0xa03;"
+                     "M clock=60000 horizontal=1024,80,60,60 vertical=768,16,8,8",
+                     "  LDO_REG7: name=vcc_backlight min=3300000 max=3300000 regulator-always-on",
+                     "backlight pwms: 164 0 40000 0", "backlight default: 80", "joypad amux-count: 4"):
+            self.assertIn(line, text)
+        self.assertFalse([x for x in text if "LDO_REG9" in x])
 
 
 if __name__ == "__main__":

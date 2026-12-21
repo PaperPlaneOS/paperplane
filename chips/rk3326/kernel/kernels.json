@@ -352,7 +352,8 @@
       "config": "chips/rk3326/kernel/linux.config",
       "trees": [
         "r36s-g7",
-        "a10mini-v4-g7"
+        "a10mini-v4-g7",
+        "r36h-promax-g7"
       ]
     }
   }

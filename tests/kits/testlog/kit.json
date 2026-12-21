@@ -2,7 +2,7 @@
  "format": 1,
  "name": "testlog",
  "comment": "The RK3326 test image: the plain image with pp_testlog=1, the text menu and the reboot test.",
- "devices": ["a10mini-v4", "r36s"],
+ "devices": ["a10mini-v4", "r36s", "r36h-promax"],
  "text_menu": true,
  "reboot_test": true,
  "entries": [

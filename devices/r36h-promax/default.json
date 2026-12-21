@@ -1,0 +1,24 @@
+{
+  "format": 2,
+  "default": null,
+  "candidate": {
+    "picked": "The loader and kernel every RK3326 device boots, and this model's tree.",
+    "loader": {
+      "variant": "T4",
+      "slot_sha256": "d28fff098fd6e8361060d1e3b3c952eec08bb1b8a141e29c93383025b2f38bf2",
+      "trust_sha256": "6121995388043d191590bc324a18c034e6771ae3938c147939c391c17303b7a4",
+      "loader_range_sha256": "3f535100c89e07e204ed75827444f54c23858893a553af866918cfdee484a6ca"
+    },
+    "kernel": {
+      "release": "7.2.0-pp1-g7",
+      "image_sha256": "a75049dc7989325dd007e83866ca8391d46b15c40a69173de842a830e7d8fa76",
+      "config": "chips/rk3326/kernel/linux.config",
+      "pins": "chips/rk3326/chip.json kernel (g7/Image)",
+      "format": "lz4"
+    },
+    "device_tree": {
+      "file": "rk3326-pp-r36h-promax-g7.dtb",
+      "sha256": "83ec61b95e177da1b0b43e1592bc36193f2b911cea79c1764835b789a0986662"
+    }
+  }
+}

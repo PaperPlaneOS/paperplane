@@ -1,0 +1,53 @@
+PaperPlane test image for the R36H Pro Max
+
+Use a spare card: your stock card stays as it is. The
+first boot sets up the card and takes longer. Every boot
+writes a test log. On every boot write down: the boot
+number, whether the picture is clear (or pink, garbled, or
+dark with the backlight on), and anything odd.
+
+This image's boot loader is the one the other RK3326
+devices use; it has not been compared with the stock one.
+If the screen never lights at all, stop there and tell
+us: the loader may not suit this model.
+
+Boot 1: power on, wait for the menu, power off from the
+menu.
+Boots 2 to 4: on battery. Wait for the menu, power off.
+Boot 5: on the charger. Wait for the menu, power off.
+Boot 6: Settings, Input test: press every button (D-pad,
+A, B, X, Y, L1, L2, R1, R2, Select, Start, F and both
+volume buttons), move both sticks all round, press L3 and
+R3. Note any button that does not light up, or lights up
+the wrong one. Tap Power: it sleeps. Tap Power: it wakes.
+Power off from the menu.
+Boot 7: Settings, Wi-Fi: turn it on and connect to your
+network. If it fails, that is fine: the log keeps the
+Wi-Fi chip's id. Then restart from the menu.
+Boot 8: put a game you own in its folder on GAMES. Play
+it: sound from the speaker, then from headphones. Set the
+brightness all the way down and up. Tap Power to sleep and
+again to wake in the game. Power off from the menu, then
+plug in the charger while it is off and note what shows.
+
+If you have time:
+Boot 9: Settings, Appearance, Theme: Cart, Art Book Next,
+Pixel and Hangar - Grid in turn. In each, move left and
+right through the systems on the home screen for about
+10 s. Then open a long game list and hold Down for 10 s,
+then Up for 10 s.
+Boot 10: a Nintendo 64, a PSP and a Dreamcast game you
+own, about 2 minutes each, the same spot each time. N64
+and Dreamcast: F + X opens RetroArch's menu: Settings,
+On-Screen Display, On-Screen Notifications, Notification
+Visibility, Display Framerate on. Note the usual and the
+lowest frame rate and any crackle in the sound. Switch it
+off again afterwards. PSP: note whether it runs smoothly.
+
+If the screen stays dark and nothing happens for a minute,
+hold Power until it is off, note the boot number and go
+on with the next boot.
+
+Bring back GAMES/PaperPlane/logs (and BOOT/logs if it is
+there) and your notes. Do not send PaperPlane/wifi: it
+holds your Wi-Fi password.

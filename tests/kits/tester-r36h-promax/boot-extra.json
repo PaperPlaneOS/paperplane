@@ -1,0 +1,12 @@
+{
+ "format": 1,
+ "label": "promax",
+ "status": "The steps for the tester, on BOOT beside the image's own README.txt.",
+ "files": [
+  {
+   "name": "PROMAX-TEST.txt",
+   "source": "PROMAX-TEST.txt",
+   "sha256": "54a434ae95d5467b61ff75186fd5fcca8844e9722496db358d9459211ed7ac70"
+  }
+ ]
+}

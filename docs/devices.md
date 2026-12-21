@@ -13,6 +13,7 @@ the device's state:
 | --- | --- | --- | --- | --- |
 | A10 Mini V4 | `a10mini-v4` | RK3326 | 720 x 540 | Supported |
 | R36S | `r36s` | RK3326 | 640 x 480 | Supported |
+| R36H Pro Max | `r36h-promax` | RK3326 | 1024 x 768 | In testing |
 | Anbernic RG SP | `rg-sp` | H700 | 720 x 480 | Supported |
 | Anbernic RG34XX | `rg34xx` | H700 | 720 x 480 | Supported |
 | Anbernic RG40XXH | `rg40xxh` | H700 | 640 x 480 | Supported |
