@@ -1,8 +1,6 @@
 {
   "format": 2,
-  "default": null,
-  "candidate": {
-    "picked": "The loader and kernel every H700 device boots, and this model's tree.",
+  "default": {
     "loader": {
       "variant": "m3h"
     },
@@ -15,5 +13,6 @@
     "device_tree": {
       "file": "h1/rg34xx-sp-v2-hdmi-wifi-gpu.dtb"
     }
-  }
+  },
+  "candidate": null
 }

@@ -53,8 +53,8 @@ From the SoC's timer start at power-on (boot ROM included) to the menu's first f
 | Anbernic RG34XX | Allwinner H700 | Supported |
 | Anbernic RG40XXH | Allwinner H700 | Supported |
 | Anbernic RG28XX | Allwinner H700 | Supported |
+| Anbernic RG34XXSP | Allwinner H700 | Supported |
 | Anbernic RG35XX Pro | Allwinner H700 | In testing |
-| Anbernic RG34XXSP | Allwinner H700 | In testing |
 | Anbernic RG40XXV | Allwinner H700 | In testing |
 | Anbernic RG35XXSP | Allwinner H700 | In testing |
 | Anbernic RG35XX Plus | Allwinner H700 | In testing |
