@@ -28,7 +28,7 @@ DEVICE = os.path.join(ROOT, "devices", "r36s")
 V4_PINS_FILE = os.path.join(ROOT, "manifest", "a10mini-v4-image-inputs.json")
 PINS_FILE = os.path.join(ROOT, "manifest", "r36s-image-inputs.json")
 # The RK3326 devices in testing (no default yet) and their trees.
-CANDIDATE_ONLY = {"r36h-promax": "r36h-promax-g7"}
+CANDIDATE_ONLY = {"r36s-universal": "r36s-universal-g7", "r36h-promax": "r36h-promax-g7"}
 CHIP_FILE = os.path.join(ROOT, "chips", "rk3326", "chip.json")
 WIFI_DRIVER = "kernel/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.ko"
 # 4.4's patch 0020, carried into the 7.2 joypad driver (the 4.4 driver on 7.2).

@@ -239,7 +239,8 @@ class Recipes(unittest.TestCase):
                           "rg35xx-sp-v2-hdmi-wifi-gpu", "rg40xxh-hdmi-wifi-gpu", "rg40xxh-v2-hdmi-wifi-gpu",
                           "rg40xxv-hdmi-wifi-gpu", "rg40xxv-v2-hdmi-wifi-gpu", "rgcubexx-hdmi-wifi-gpu"])
         self.assertEqual([x[1:] for x in words("rk3326") if x[0] == "tree"],
-                         [["chip", "r36s-g7"], ["chip", "a10mini-v4-g7"], ["chip", "r36h-promax-g7"]])
+                         [["chip", "r36s-g7"], ["chip", "a10mini-v4-g7"], ["chip", "r36s-universal-g7"],
+                          ["chip", "r36h-promax-g7"]])
         self.assertEqual(kr.pins_for("rk3326", "g7")["Image"][0],
                          "a75049dc7989325dd007e83866ca8391d46b15c40a69173de842a830e7d8fa76")
 
@@ -384,6 +385,19 @@ class DeviceTreeReport(unittest.TestCase):
     def report_lines(self, tree):
         spec, blob = self.built("rk3326", tree)
         return kr.dtb_report(spec, blob).splitlines()
+
+    def test_the_r36s_universal_tree_differs_in_the_panel_waits_and_ldo9(self):
+        """The V30's tree with the 4.4 prepare and reset waits and no LDO9 (the LED node is not in the report)."""
+        v30, universal = self.report_lines("r36s-g7"), self.report_lines("r36s-universal-g7")
+        only = lambda a, b: [x for x in a if x not in b]
+        self.assertEqual(only(universal, v30), [
+            "panel G and M: G size=52,70 delays=20,150,20,17,0 format=rgb888 lanes=4 flags=0xa03;"
+            "M clock=29000 horizontal=640,46,2,44 vertical=480,165,2,14",
+            "regulators: DCDC_REG1 DCDC_REG2 DCDC_REG3 DCDC_REG4 LDO_REG2 LDO_REG3 LDO_REG4 LDO_REG5 LDO_REG6 LDO_REG7 "
+            "LDO_REG8 BOOST OTG_SWITCH LDO_REG1"])
+        self.assertEqual(only(v30, universal)[-1], "  LDO_REG9: name=vcc_wifi min=3300000 max=3300000 "
+                                                   "regulator-always-on regulator-boot-on")
+        self.assertIn("panel init commands: 153", universal)
 
     def test_the_r36h_promax_tree(self):
         text = self.report_lines("r36h-promax-g7")

@@ -1,0 +1,49 @@
+PaperPlane test image for the R36S universal
+
+For genuine R36S boards with Panel 4: V12 Panel 4, V21,
+V22, R36XX, D3, R36H V20 and V21. Panel 0 boards and
+clones are not supported. A clone has a different power
+map, and this image can damage it: do not use it on
+"R36S-V20 2025-05-18", G80 or other clone boards.
+
+Before you write this image, send us:
+- a photo of the text printed on the main board (for
+  example "R36S-V21 2024-12-18");
+- from your stock card's small drive: boot.ini and the
+  .dtb file it names (its model name, if you know it).
+Use a spare card: your stock card stays as it is.
+
+Known limit: on some V22 boards (2534, 2535) the USB
+port gets no power, so a USB Wi-Fi adapter may not work.
+
+The first boot sets up the card and takes longer. Every
+boot writes a test log. On every boot write down: the
+boot number, whether the picture is clear (or pink,
+garbled, or dark with the backlight on), and anything odd.
+
+Boot 1: power on, wait for the menu, power off from the
+menu.
+Boots 2 to 4: on battery. Wait for the menu, power off.
+Boot 5: on the charger. Wait for the menu, power off.
+Boot 6: Settings, Input test: press every button (D-pad,
+A, B, X, Y, L1, L2, R1, R2, Select, Start, F and both
+volume buttons), move both sticks all round, press L3 and
+R3. Note any button that does not light up, or lights up
+the wrong one. Tap Power: it sleeps. Tap Power: it wakes.
+Power off from the menu.
+Boot 7: put a game you own in its folder on GAMES. Play
+it: sound from the speaker, then from headphones. Set the
+brightness all the way down and up. Tap Power to sleep and
+again to wake in the game. If you have a USB Wi-Fi
+adapter, turn Wi-Fi on in Settings and connect. Power off
+from the menu, then plug in the charger while it is off
+and note what shows.
+Boot 8 and later: use it as you like.
+
+If the screen stays dark and nothing happens for a minute,
+hold Power until it is off, note the boot number and go
+on with the next boot.
+
+Bring back GAMES/PaperPlane/logs (and BOOT/logs if it is
+there) and your notes. Do not send PaperPlane/wifi: it
+holds your Wi-Fi password.

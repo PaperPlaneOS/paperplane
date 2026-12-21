@@ -47,7 +47,7 @@ From the SoC's timer start at power-on (boot ROM included) to the menu's first f
 | --- | --- | --- |
 | A10 Mini V4 | Rockchip RK3326 | Supported |
 | R36S V30 | Rockchip RK3326 | Supported |
-| R36S variants | Rockchip RK3326 | In testing |
+| R36S universal | Rockchip RK3326 | In testing |
 | R36H Pro Max | Rockchip RK3326 | In testing |
 | Anbernic RG SP | Allwinner H700 | Supported |
 | Anbernic RG34XX | Allwinner H700 | Supported |
@@ -61,6 +61,9 @@ From the SoC's timer start at power-on (boot ROM included) to the menu's first f
 | Anbernic RG35XXH | Allwinner H700 | In testing |
 | Anbernic RG CubeXX | Allwinner H700 | In testing |
 | Miyoo Flip | Rockchip RK3566 | Planned |
+
+R36S universal is for genuine R36S boards with Panel 4 (V12 Panel 4, V21, V22, R36XX, D3, R36H V20 and V21). Panel 0
+boards and clones are not supported; on a clone (a different power map) its image can damage the device.
 
 ROMs and BIOS files are not included.
 

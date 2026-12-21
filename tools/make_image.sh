@@ -7,9 +7,10 @@
 #   tools/make_image.sh [--device NAME] KIND [--rebuild quick|full|none] [--frontend DIR]
 #                       [--test KIT [--dev-version N] [--update-url URL]] [--candidate] [--out DIR] [--verify]
 #
-# --device: a folder of devices/ (a10mini-v4, the default; r36s, r36h-promax, rg-sp, rg34xx, rg40xxh, rg35xx-plus,
-# rg35xx-sp, rg40xxv, rgcubexx, rg35xx-h, rg35xx-pro, rg34xx-sp, rg28xx), first or among the options. A device whose
-# default.json names a candidate only builds with --test, or as a plain image on the candidate with --candidate.
+# --device: a folder of devices/ (a10mini-v4, the default; r36s, r36s-universal, r36h-promax, rg-sp, rg34xx, rg40xxh,
+# rg35xx-plus, rg35xx-sp, rg40xxv, rgcubexx, rg35xx-h, rg35xx-pro, rg34xx-sp, rg28xx), first or among the options. A
+# device whose default.json names a candidate only builds with --test, or as a plain image on the candidate with
+# --candidate.
 #
 # KIND:
 #   paperplane  the custom menu, from PAPERPLANE_MENU (default ../paperplane-menu beside this one), built for the

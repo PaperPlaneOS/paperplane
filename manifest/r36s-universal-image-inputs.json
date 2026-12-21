@@ -1,0 +1,15 @@
+{
+  "comment": "The R36S universal's own part of the RK3326 image builder's pins (devices/r36s-universal/device.json names this file); everything else is chip-wide (chips/rk3326/chip.json, merged by common.load_pins_parts).",
+  "format": 1,
+  "chip": "chips/rk3326/chip.json",
+  "image_prefix": "r36s-universal",
+  "device": {
+    "path": "devices/r36s-universal",
+    "files": [
+      "device.json"
+    ]
+  },
+  "kernel": {
+    "tree": "g7/r36s-universal-g7.dtb"
+  }
+}

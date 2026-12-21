@@ -1,0 +1,28 @@
+{
+  "format": 2,
+  "chip": "rk3326",
+  "name": "R36S",
+  "title": "R36S",
+  "pins": "manifest/r36s-universal-image-inputs.json",
+  "display": {
+    "backlight_fallback": 51,
+    "rotation_degrees": 0,
+    "width_px": 640,
+    "height_px": 480
+  },
+  "capabilities": {
+    "sticks": 2
+  },
+  "boot": {
+    "kernel_args": [
+      "pp_stick_samples=10"
+    ]
+  },
+  "wireless": {
+    "chip": "RTL8188EUS",
+    "usb_id": "0bda:8179",
+    "firmware_files": [
+      "rtlwifi/rtl8188eufw.bin"
+    ]
+  }
+}

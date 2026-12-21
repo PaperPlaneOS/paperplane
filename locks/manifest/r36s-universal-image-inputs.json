@@ -1,0 +1,12 @@
+{
+ "format": 1,
+ "of": "manifest/r36s-universal-image-inputs.json",
+ "comment": "The expected outputs of manifest/r36s-universal-image-inputs.json's builds (tools/locks.py): checked by the image builder and tools/pkg.py check. Changed by a new build (tools/locks.py split), reviewed as a diff.",
+ "locked": {
+  "kernel": {
+   "pins": {
+    "g7/r36s-universal-g7.dtb": "b3180cde10b3ae26c6b9abcf486b2fddf0d84f9ad38ce5afdeeae85fedfaf9f8"
+   }
+  }
+ }
+}

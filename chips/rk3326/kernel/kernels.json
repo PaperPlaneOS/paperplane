@@ -353,6 +353,7 @@
       "trees": [
         "r36s-g7",
         "a10mini-v4-g7",
+        "r36s-universal-g7",
         "r36h-promax-g7"
       ]
     }

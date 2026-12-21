@@ -1,0 +1,16 @@
+{
+ "format": 1,
+ "name": "tester-r36s-universal",
+ "comment": "The R36S universal device test image: the candidate pair, a development version that trusts the release and development update keys, and pp_testlog=1. The steps are BOOT's R36S-TEST.txt (boot-extra.json).",
+ "devices": [
+  "r36s-universal"
+ ],
+ "entries": [
+  {
+   "name": "test",
+   "args": [
+    "pp_testlog=1"
+   ]
+  }
+ ]
+}

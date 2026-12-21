@@ -1,0 +1,12 @@
+{
+ "format": 1,
+ "label": "universal",
+ "status": "The steps for the tester, on BOOT beside the image's own README.txt.",
+ "files": [
+  {
+   "name": "R36S-TEST.txt",
+   "source": "R36S-TEST.txt",
+   "sha256": "86ecb5199a2b732ff0792f243f0608c2843c8a100c8b22cd1e1317592f0294d7"
+  }
+ ]
+}
