@@ -149,14 +149,15 @@ class Kits(Tmp):
 
 
 class Candidate(Tmp):
-    def test_candidate_is_refused_on_the_rk3326(self):
+    def test_candidate_is_refused_for_an_rk3326_device_with_a_default(self):
         out = os.path.join(self.tmp, "never")
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             code = build_image.main(["--device", "r36s", "--candidate", "--out", out,
                                      "--work-dir", os.path.join(self.tmp, "never-work")])
         self.assertEqual(code, 2)
-        self.assertIn("Build refused: --candidate: the RK3326 build does not boot a candidate pair", err.getvalue())
+        self.assertIn("Build refused: --candidate: only a plain image of a device with no default yet is built on its "
+                      "candidate (devices/r36s/default.json has a default)", err.getvalue())
         self.assertFalse(os.path.exists(out) or os.path.exists(os.path.join(self.tmp, "never-work")))
 
 

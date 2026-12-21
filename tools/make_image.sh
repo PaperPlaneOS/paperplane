@@ -29,7 +29,7 @@
 # --update-url URL: a test image's update server, http(s)://host[:port][/path]: the Stable index URL/paperplane.index,
 # the Beta index URL/beta.index, the files under URL/ (tools/serve_updates.py); a plain image (and a test image
 # without it) takes manifest/release.json's https URLs.
-# --candidate: the plain image of a device with no default yet, on its candidate pair (H700).
+# --candidate: the plain image of a device with no default yet, on its candidate pair.
 # --out: where the image, its .sha256 and its manifest go. Default work/images-NAME.
 # --verify: builds the image twice, the second into a scratch folder, and compares them byte for byte.
 #

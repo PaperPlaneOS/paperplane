@@ -85,13 +85,14 @@ tools/make_image.sh                                # asks what to build
 
 | Option | Effect |
 | --- | --- |
-| `--device NAME` | A folder of `devices/`; the default is `a10mini-v4`. A device that has only a candidate in its `default.json` builds only with `--test` |
+| `--device NAME` | A folder of `devices/`; the default is `a10mini-v4`. A device that has only a candidate in its `default.json` builds with `--test`, or with `--candidate` |
 | `paperplane` or `diag` | With the menu, or with the text menu only |
 | `--rebuild quick` | Rebuild the menu's parts that changed (the default) |
 | `--rebuild full` | Rebuild everything the menu builds, from source |
 | `--rebuild none` | Pack what is already built |
 | `--frontend DIR` | Use a frontend folder that is already built |
 | `--test KIT` | Build a test image with a test kit from `tests/kits/` ([testing.md](testing.md)) |
+| `--candidate` | Build the plain image of a device that has only a candidate, on that pair |
 | `--out DIR` | Write the image here instead of `work/images-<device>/` |
 | `--verify` | Build the image twice and compare the two byte for byte |
 

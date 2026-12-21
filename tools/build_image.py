@@ -9,7 +9,7 @@ the device's own pins (a file of manifest/; a device without them is refused). E
 data, pins and default.json, never from the command line. A plain image takes manifest/release.json's version and
 update URLs; a test image the development version 0.0.N (--dev-version N, default 1) and release.json's update URLs
 or the ones under --update-url, a test server's address (image/release.py). A device with no default yet has a plain
-image only with --candidate, on its candidate pair (H700). tools/make_image.sh runs it. Exit codes: 0 built, 2 refused
+image only with --candidate, on its candidate pair. tools/make_image.sh runs it. Exit codes: 0 built, 2 refused
 (and argument errors).
 
 A --frontend folder inside a git checkout that has the frontend entry point (scripts/frontend.sh) is checked first with

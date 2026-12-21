@@ -58,6 +58,8 @@ KERNEL_NAME = "Image"
 DTB_FILE_NAME = re.compile(r"[A-Za-z0-9._-]+\.dtb")
 # Linux 7.2's device tree on BOOT: rk3326-pp-<the build's file stem>.dtb.
 KERNEL_TREE_NAME = "rk3326-pp-{stem}.dtb"
+DEFAULT_NAME = "default.json"
+DEFAULT_PARTS = ("loader", "kernel", "device_tree")
 # SD tuning cache (kernel patch 1010). The device writes the kernel's 24-byte record to BOOT as SDTUNE_NAME after the
 # first frame. U-Boot's boot command zeroes SDTUNE_BYTES at SDTUNE_ADDR, loads the file there and reads it with setexpr
 # as three 64-bit words into pp_sdtune (hex digits only, so no file content can add other words); extlinux.conf's
@@ -939,6 +941,67 @@ def kernel_tree_name(pins: dict) -> str:
     return name
 
 
+# ------------------------------------------------------- the default pair ---
+
+def load_default(path: str) -> dict:
+    """devices/<name>/default.json: the device's default (the loader, kernel and tree that have booted on it) and an
+    optional candidate (picked, not booted). Returns {where, sha256, default, candidate}."""
+    where = os.path.relpath(path, REPO_ROOT) if os.path.isabs(path) else path
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        spec = json.loads(raw)
+    except (OSError, ValueError) as exc:
+        raise BuildError(f"default: cannot read {where}: {exc}")
+    if not isinstance(spec, dict) or spec.get("format") != 2 or not {"format", "default"} <= set(spec) <= {
+            "format", "default", "candidate"}:
+        raise BuildError(f"default: {where}: format 2 with default and an optional candidate")
+    for key in ("default", "candidate"):
+        pair = spec.get(key)
+        if pair is not None and not (isinstance(pair, dict) and set(DEFAULT_PARTS) <= set(pair) <= {
+                *DEFAULT_PARTS, "picked"} and all(isinstance(pair[p], dict) for p in DEFAULT_PARTS)):
+            raise BuildError(f"default: {where}: {key} is null or has {list(DEFAULT_PARTS)}")
+    if spec["default"] is None and spec.get("candidate") is None:
+        raise BuildError(f"default: {where}: default is null, so the candidate is needed")
+    return {"where": where, "sha256": sha256_bytes(raw), "default": spec["default"],
+            "candidate": spec.get("candidate")}
+
+
+def choose_pair(dflt: dict, kit, candidate: bool) -> dict:
+    """The pair the image is built on: the default, or the candidate while the device has none (a test image, or the
+    plain image asked for with --candidate). Returns dflt with pair and on_candidate."""
+    where = dflt["where"]
+    if candidate and (kit is not None or dflt["default"] is not None):
+        raise BuildError(f"--candidate: only a plain image of a device with no default yet is built on its candidate "
+                         f"({where} {'has a default' if dflt['default'] is not None else 'with a test kit'})")
+    if kit is None and dflt["default"] is None and not candidate:
+        raise BuildError(f"default: {where} names no default yet (a candidate only): its plain image is built on the "
+                         "candidate only when asked (--candidate)")
+    on_candidate = dflt["default"] is None
+    return dict(dflt, pair=dflt["candidate" if on_candidate else "default"], on_candidate=on_candidate)
+
+
+def check_pair(dflt: dict, pins: dict, variant: str) -> None:
+    """The chosen pair must be what the pins build: the device's U-Boot variant, the pinned Image and the device's
+    tree."""
+    which, pair, kp = "candidate" if dflt["on_candidate"] else "default", dflt["pair"], pins["kernel"]
+    for got, want, what in ((pair["loader"].get("variant"), variant, "loader variant"),
+                            (pair["kernel"].get("image_sha256"), kp["pins"][kp["image"]], f"kernel ({kp['image']})"),
+                            (pair["device_tree"].get("sha256"), kp["pins"][kp["tree"]], f"device tree ({kp['tree']})"),
+                            (pair["device_tree"].get("file"), kernel_tree_name(pins), "device tree's name")):
+        if got != want:
+            raise BuildError(f"default: {dflt['where']}: the {which}'s {what} is {got}, the pins' {want}")
+
+
+def default_summary(dflt: dict) -> str:
+    """One line: the default pair and the candidate (build-tool output)."""
+    def pair(p):
+        return (f"loader {p['loader']['variant']}, kernel {p['kernel']['release']}, "
+                f"device tree {p['device_tree']['file']}")
+    return (f"{pair(dflt['default']) if dflt['default'] else 'none yet (no boot record)'}; "
+            f"candidate: {pair(dflt['candidate']) if dflt['candidate'] else 'none'}")
+
+
 # ---------------------------------------------------------- BOOT's texts ---
 
 BOOT_TEXT_NAME = re.compile(r"\.?[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
@@ -1081,13 +1144,14 @@ def kit_frontend_words(pins: dict) -> list:
     return testkit.check_arg_entries(field, f"{pins[common.CHIP_KEY]}: frontend_args") if field is not None else []
 
 
-def load_boot(*, boot_extra_dir, device_dir, device_facts, frontend, kernel_dir, kit, pins, sdtune, testlog, warnings,
-              **_):
+def load_boot(*, boot_extra_dir, candidate, default_path, device_dir, device_facts, frontend, kernel_dir, kit, pins,
+              sdtune, testlog, warnings, **_):
     """BOOT's and the loader range's inputs, all checked before anything is written: the test word (or the test
     kit's), prebuilt/, the device's boot section, BOOT's text files, the loader range and its U-Boot slot and trust
     image, the boot command, the 7.2 kernel and tree, --boot-extra, the SD power cut and the LZ4 uImage. For the root
     (image/root.py): the kernel (kernels, kernel_dir) and Wi-Fi on whenever the device's data has a wireless section
-    (its USB chip); no Bluetooth."""
+    (its USB chip); no Bluetooth. The pair comes from default.json (choose_pair, check_pair); candidate: the plain
+    image of a device with no default yet, on its candidate."""
     if frontend and frontend.get("logo") == "on":
         warnings.append("frontend.json asks for the U-Boot logo: the RK3326 U-Boot shows none; ignored")
     kit_variant = testkit.kit_u_boot_variant(kit)
@@ -1104,6 +1168,9 @@ def load_boot(*, boot_extra_dir, device_dir, device_facts, frontend, kernel_dir,
 
     verify_prebuilt(REPO_ROOT, pins["prebuilt"])
     boot = load_boot_record(device_dir, pins, kit_variant)
+    dflt = choose_pair(load_default(default_path or os.path.join(device_dir, DEFAULT_NAME)), kit, candidate)
+    notices = [f"the device has no default yet ({dflt['where']}): this image boots the candidate pair"] \
+        if dflt["on_candidate"] else []
     # The loader's name on BOOT's card.txt (release.card_text): the U-Boot variant's build, such as t4.
     loader_name = boot["variant"]["loader"]
     # The root's Wi-Fi: the device's USB chip, whenever its data has a wireless section; no Bluetooth on the RK3326.
@@ -1126,6 +1193,7 @@ def load_boot(*, boot_extra_dir, device_dir, device_facts, frontend, kernel_dir,
     # Linux 7.2: the Image and the device's tree.
     kernel_dir = kernel_dir or os.path.join(REPO_ROOT, pins["kernel"]["default_dir"])
     kernel = load_kernel(pins, kernel_dir)
+    check_pair(dflt, pins, boot["record"]["u_boot"]["variant"])
     kernel_blob, kernel_path, kernels = kernel["blob"], kernel["path"], kernel["kernels"]
     kernel_tree = kernel["tree_blob"]
     kernel_dtb_name = kernel_tree_name(pins)
@@ -1279,10 +1347,11 @@ def boot_files(*, boot_stage, boot_texts, extra, release, testlog, **_):
     return locals()
 
 
-def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra, frontend, frontend_words_report,
-                  kernel, kernel_args_report, kernel_dir, kernel_dtb_name, kernel_format, kernel_info, kernel_tree,
-                  loader, lz4_report, on_boot, pins, screen_report, sd_powercut_report, sdtune, system_boot_report,
-                  test_words_in_system, test_words_on_boot, testlog, testlog_chosen_by, u_boot_report, **_):
+def manifest_part(*, boot, boot_command_report, bootargs, dflt, extlinux_report, extra, frontend,
+                  frontend_words_report, kernel, kernel_args_report, kernel_dir, kernel_dtb_name, kernel_format,
+                  kernel_info, kernel_tree, kit, loader, lz4_report, notices, on_boot, pins, screen_report,
+                  sd_powercut_report, sdtune, system_boot_report, test_words_in_system, test_words_on_boot, testlog,
+                  testlog_chosen_by, u_boot_report, **_):
     """The boot module's part of the manifest (pipeline.build: after build_id, image, image_sha256 and image_bytes;
     the layout and the root's part, root.manifest_part, follow)."""
     kp = pins["kernel"]
@@ -1290,6 +1359,10 @@ def manifest_part(*, boot, boot_command_report, bootargs, extlinux_report, extra
         "status": (frontend.get("image_status", "Host-checked only: this exact build has not been booted.") if frontend else
                    "Host-checked only. Text menu and frontend slot, with no game frontend and no "
                    "libraries. This exact build has not been booted."),
+        "device_default": dict({"file": dflt["where"], "sha256": dflt["sha256"], "default": dflt["default"],
+                                "candidate": dflt["candidate"], "summary": default_summary(dflt), "notices": notices,
+                                "built_from_default": kit is None},
+                               **({"pair": "candidate"} if dflt["on_candidate"] else {})),
         "kernel": {
             "release": kernel["release"],
             "image": kernel_info,
@@ -1372,7 +1445,8 @@ def check_written(*, image_sha, **_):
 
 def build(out_dir: str, work_dir: str, frontend_dir: str = None, boot_extra_dir: str = None, sdtune: bool = True,
           testlog: str = None, kernel_dir: str = None, libs_dir: str = None, mesa_dir: str = None,
-          kit_dir: str = None, dev_version: int = None, update_url: str = None, built_from: dict = None) -> dict:
+          kit_dir: str = None, dev_version: int = None, update_url: str = None, built_from: dict = None,
+          candidate: bool = False, default_path: str = None) -> dict:
     """frontend_dir: an external frontend; without one the image has the text menu only, and no libraries.
     boot_extra_dir: a folder with a boot-extra.json, test files for BOOT (testkit.load_boot_extra).
     sdtune: the extlinux files pass the SD tuning cache's word (BOOT's sdtune.bin, read by the boot command) to the
@@ -1384,7 +1458,8 @@ def build(out_dir: str, work_dir: str, frontend_dir: str = None, boot_extra_dir:
     (testkit.load_kit), in place of testlog and boot_extra_dir. dev_version: a test kit image's development version
     0.0.<dev_version> (release.load_version; default 1); update_url: its update server's address
     (release.load_update_urls; default release.json's URLs). built_from: the commits the build came from
-    (tools/build_image.py), recorded in the manifest only."""
+    (tools/build_image.py), recorded in the manifest only. candidate: the plain image of a device with no default yet,
+    on its candidate pair. default_path: the default file (default: the device's own)."""
     # One sequence for every device (image/pipeline.py) with this module's steps (above) and its LAYOUT.
     return pipeline.build(sys.modules[__name__], locals())
 
@@ -1402,16 +1477,17 @@ def cli_build(out_dir: str, work_dir: str, frontend_dir: str = None, kit_dir: st
               candidate: bool = False) -> dict:
     """tools/build_image.py's build (the one CLI for every device): the device's image with a frontend or the text
     menu's, and with a test kit its test image (dev_version: its development version's N; update_url: its update
-    server's address). Everything else from the device's data and pins."""
-    if candidate:
-        raise BuildError("--candidate: the RK3326 build does not boot a candidate pair")
+    server's address; candidate: a device with no default yet, its plain image on the candidate). Everything else
+    from the device's data and pins."""
     return build(out_dir, work_dir, frontend_dir, kit_dir=kit_dir, dev_version=dev_version,
-                 update_url=update_url, built_from=built_from)
+                 update_url=update_url, built_from=built_from, candidate=candidate)
 
 
 def summary_lines(manifest: dict) -> list:
-    """The boot module's lines of the build's summary (pipeline.summary): the test word, the kernel, U-Boot."""
-    return [
+    """The boot module's lines of the build's summary (pipeline.summary): the test word, the kernel, U-Boot, the
+    default and its notices."""
+    dflt = manifest["device_default"]
+    lines = [
         f"Testlog:  {'on, a test image' if manifest['testlog']['test_image'] else 'off, a plain image'} "
         f"({manifest['testlog']['chosen_by']})",
         f"Kernel:   Linux {manifest['kernel']['release']}, {manifest['kernel_format']}"
@@ -1419,4 +1495,8 @@ def summary_lines(manifest: dict) -> list:
         f"U-Boot:   variant {manifest['u_boot']['variant']} {manifest['u_boot']['slot_sha256'][:8]}"
         f" (malloc clear {'on' if manifest['u_boot']['malloc_clear'] else 'off'}; "
         f"trust {manifest['u_boot']['trust']['kind']} {manifest['u_boot']['trust']['sha256'][:8]})",
+        f"Default:  {dflt['summary']} ({dflt['file']})",
     ]
+    if dflt["built_from_default"] and dflt.get("pair") == "candidate":
+        lines.append("          this image is the candidate (no default yet)")
+    return lines + [f"Notice:   {line}" for line in dflt["notices"]]

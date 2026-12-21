@@ -134,7 +134,7 @@ class Pins(unittest.TestCase):
         for name in pinned:
             with self.subTest(file=name):
                 self.assertTrue(os.path.isfile(os.path.join(DEVICE, name)))
-        # The one file the builder never reads: default.json, the device's default record.
+        # The one file not pinned: default.json, the device's pairs.
         self.assertEqual(sorted(set(os.listdir(DEVICE)) - set(pinned)), ["default.json"])
         self.assertEqual(sorted(pinned), ["device.json"])
 
@@ -347,39 +347,59 @@ class SticksAndWifi(unittest.TestCase):
 
 
 
+def need_kernel():
+    pins = merged(PINS_FILE)
+    if not os.path.exists(kernel_file(pins, pins["kernel"]["image"])):
+        needs.missing("no kernel: tools/build_kernel.sh rk3326 g7")
+
+
+def read_image(path: str) -> dict:
+    """A built image's loader range, BOOT's files ({"/<path>": bytes}), its system filesystem with its walk, and the
+    system's /boot ({"/<path below /boot>": bytes}, as BOOT's files were named)."""
+    lay = builder.LAYOUT
+    with open(path, "rb") as fh:
+        image = fh.read(lay.p3_start * SECTOR)
+    p1 = image[lay.p1_start * SECTOR:(lay.p1_start + lay.p1_sectors) * SECTOR]
+    reader = inspector.FatReader(inspector.Image(path), lay.p1_start * SECTOR, inspector.parse_bpb(p1[:SECTOR]), [])
+    boot = {e["path"]: b"".join(reader.read_file(e["first_cluster"], e["size"]))
+            for e in reader.walk() if not e["dir"]}
+    fs = common.Ext4(image[lay.p2_start * SECTOR:(lay.p2_start + lay.p2_fs_sectors) * SECTOR])
+    tree = fs.walk()
+    system = {p[len("/boot"):]: fs.read(i) for p, i in tree.items()
+              if p.startswith("/boot/") and not p.endswith("/extlinux")}
+    return {"loader": image[builder.LOADER_FIRST_SECTOR * SECTOR:builder.LOADER_END_SECTOR * SECTOR], "boot": boot,
+            "fs": fs, "tree": tree, "system": system}
+
+
 class BuiltImage(unittest.TestCase):
     """One R36S text-menu image, built here."""
 
     @classmethod
     def setUpClass(cls):
-        pins = merged(PINS_FILE)
-        if not os.path.exists(kernel_file(pins, pins["kernel"]["image"])):
-            needs.missing("no kernel: tools/build_kernel.sh rk3326 g7")
+        need_kernel()
         cls.tmp = tempfile.mkdtemp()
         cls.addClassCleanup(shutil.rmtree, cls.tmp)
         fam = build_image.select("r36s")
         out = os.path.join(cls.tmp, "out")
         cls.manifest = fam.build(out, os.path.join(cls.tmp, "work"))
         cls.path = os.path.join(out, cls.manifest["image"])
-        lay = builder.LAYOUT
-        with open(cls.path, "rb") as fh:
-            image = fh.read(lay.p3_start * SECTOR)
-        p1 = image[lay.p1_start * SECTOR:(lay.p1_start + lay.p1_sectors) * SECTOR]
-        reader = inspector.FatReader(inspector.Image(cls.path), lay.p1_start * SECTOR,
-                                     inspector.parse_bpb(p1[:SECTOR]), [])
-        cls.boot = {e["path"]: b"".join(reader.read_file(e["first_cluster"], e["size"]))
-                    for e in reader.walk() if not e["dir"]}
-        cls.fs = common.Ext4(image[lay.p2_start * SECTOR:(lay.p2_start + lay.p2_fs_sectors) * SECTOR])
-        cls.tree = cls.fs.walk()
-        # The system's /boot: {"/<path below /boot>": bytes}, as BOOT's files were named.
-        cls.system = {p[len("/boot"):]: cls.fs.read(i) for p, i in cls.tree.items()
-                      if p.startswith("/boot/") and not p.endswith("/extlinux")}
+        read = read_image(cls.path)
+        cls.boot, cls.fs, cls.tree, cls.system = read["boot"], read["fs"], read["tree"], read["system"]
 
     def root_file(self, path):
         return self.fs.read(self.tree[path])
 
     def test_name(self):
         self.assertRegex(self.manifest["image"], r"^r36s-base-test-p1-[0-9a-f]{8}\.img$")
+
+    def test_the_default_pair(self):
+        dflt = self.manifest["device_default"]
+        self.assertEqual(dflt["file"], "devices/r36s/default.json")
+        self.assertNotIn("pair", dflt)
+        self.assertTrue(dflt["built_from_default"])
+        self.assertEqual(dflt["notices"], [])
+        self.assertEqual(dflt["summary"], "loader T4, kernel 7.2.0-pp1-g7, device tree rk3326-pp-r36s-g7.dtb; "
+                                          "candidate: none")
 
     def test_boot_files(self):
         # BOOT: the README only; the kernel, its tree and extlinux in the system's /boot.
@@ -433,6 +453,82 @@ class BuiltImage(unittest.TestCase):
         # Nothing loads at boot: ppwifi loads these with Wi-Fi on.
         self.assertEqual(self.root_file("/etc/paperplane-modules"), b"")
         self.assertEqual(self.manifest["boot_record"]["display_size"]["word"], "pp_screen=640x480")
+
+class CandidateOnly(unittest.TestCase):
+    """A device whose default.json has no default yet, only a candidate: a test kit builds on the candidate pair, and
+    the plain image is refused unless asked for on the candidate. The candidate here is the R36S's default pair,
+    relabelled as not booted."""
+
+    @classmethod
+    def setUpClass(cls):
+        need_kernel()
+        cls.tmp = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.tmp)
+        spec = read_json(os.path.join(DEVICE, "default.json"))
+        spec["default"], spec["candidate"] = None, dict(spec["default"], picked="the test")
+        cls.path = os.path.join(cls.tmp, "default-candidate.json")
+        with open(cls.path, "w") as fh:
+            json.dump(spec, fh)
+        cls.fam = build_image.select("r36s")
+
+    def build(self, name, **kw):
+        return self.fam.build(os.path.join(self.tmp, "out-" + name), os.path.join(self.tmp, "work"), **kw)
+
+    def test_a_test_image_builds_on_the_candidate_pair(self):
+        manifest = self.build("kit", kit_dir=os.path.join(ROOT, "tests", "kits", "testlog"), default_path=self.path)
+        dflt = manifest["device_default"]
+        self.assertIsNone(dflt["default"])
+        self.assertEqual(dflt["pair"], "candidate")
+        self.assertFalse(dflt["built_from_default"])
+        self.assertTrue(dflt["summary"].startswith("none yet (no boot record); candidate: loader T4, "))
+        self.assertRegex(dflt["notices"][0], r"^the device has no default yet \(.*default-candidate\.json\): this "
+                                             "image boots the candidate pair$")
+        self.assertEqual(len(dflt["notices"]), 1)
+        self.assertNotIn("          this image is the candidate (no default yet)", builder.summary_lines(manifest))
+
+    def test_the_plain_image_is_refused_unless_asked_for_on_the_candidate(self):
+        with self.assertRaisesRegex(builder.BuildError, "names no default yet \\(a candidate only\\): its plain "
+                                    "image is built on the candidate only when asked \\(--candidate\\)"):
+            self.build("never", default_path=self.path)
+
+    def test_the_plain_image_on_the_candidate_is_the_plain_image_of_that_pair(self):
+        """Built on the candidate, the plain image boots what the same pair gives as a default: the same loader range,
+        BOOT and system /boot. Only the manifest tells them apart."""
+        manifest = self.build("plain-c", candidate=True, default_path=self.path)
+        as_default = self.build("plain-d")
+        dflt = manifest["device_default"]
+        self.assertIsNone(dflt["default"])
+        self.assertEqual(dflt["pair"], "candidate")
+        self.assertTrue(dflt["built_from_default"])
+        self.assertEqual(len(dflt["notices"]), 1)
+        self.assertIn("          this image is the candidate (no default yet)", builder.summary_lines(manifest))
+        self.assertNotIn("pair", as_default["device_default"])
+        image, plain = (read_image(os.path.join(self.tmp, "out-" + n, m["image"]))
+                        for n, m in (("plain-c", manifest), ("plain-d", as_default)))
+        for part in ("loader", "boot", "system"):
+            self.assertEqual(image[part], plain[part], part)
+
+    def test_candidate_is_only_for_the_plain_image_of_a_device_with_no_default(self):
+        with self.assertRaisesRegex(builder.BuildError, r"^--candidate: .*default\.json has a default\)$"):
+            self.build("never", candidate=True)
+        with self.assertRaisesRegex(builder.BuildError, r"^--candidate: .* with a test kit\)$"):
+            self.build("never", candidate=True, default_path=self.path,
+                       kit_dir=os.path.join(ROOT, "tests", "kits", "testlog"))
+
+    def test_the_pair_must_be_what_the_pins_build(self):
+        record = read_json(self.path)
+        for part, key, why in (("loader", "variant", "loader variant is T5"),
+                               ("kernel", "image_sha256", "kernel \\(g7/Image\\)"),
+                               ("device_tree", "sha256", "device tree \\(g7/r36s-g7.dtb\\)"),
+                               ("device_tree", "file", "device tree's name")):
+            bad = json.loads(json.dumps(record))
+            bad["candidate"][part][key] = "T5" if key == "variant" else "x.dtb" if key == "file" else "0" * 64
+            path = os.path.join(self.tmp, "bad.json")
+            with open(path, "w") as fh:
+                json.dump(bad, fh)
+            with self.subTest(part=part, key=key), self.assertRaisesRegex(builder.BuildError, why):
+                self.build("never", candidate=True, default_path=path)
+
 
 if __name__ == "__main__":
     unittest.main()
