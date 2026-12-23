@@ -349,6 +349,13 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "2023-mmc-sunxi-mmc-leave-a-power-sequence-to-the-card-scan.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
     }
   ],
   "kernels": {

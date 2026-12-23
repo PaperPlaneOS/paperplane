@@ -1,0 +1,25 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] mmc: sunxi-mmc: leave a power sequence to the card scan
+
+mmc_add_host() powers the slot up before it queues the first card scan, so
+a host with a power sequence holds its probe for the sequence's delays
+(200 ms for the Wi-Fi chip). The probe is asynchronous, but
+wait_for_device_probe() waits for it before the root is mounted.
+
+Set MMC_CAP2_NO_PRESCAN_POWERUP on such a host: mmc_rescan() powers it up
+itself, with the same sequence, on its work queue. A host without a power
+sequence, a card slot, is unchanged.
+
+--- a/drivers/mmc/host/sunxi-mmc.c
++++ b/drivers/mmc/host/sunxi-mmc.c
+@@ -1670,6 +1670,10 @@
+ 	ret = mmc_of_parse(mmc);
+ 	if (ret)
+ 		goto error_free_dma;
++
++	/* The root mount waits for every probe: a power sequence runs in the card scan instead. */
++	if (mmc->pwrseq)
++		mmc->caps2 |= MMC_CAP2_NO_PRESCAN_POWERUP;
+ 
+ 	/*
+ 	 * If we don't support delay chains in the SoC, we can't use any

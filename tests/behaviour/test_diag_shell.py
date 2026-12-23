@@ -628,12 +628,9 @@ class FrontendSlot(unittest.TestCase):
         for shell in SHELLS:
             fx, _ = self.boot(shell, "frontend=demo", self.LOG_RUN + "\nsleep 60")
             wait_until(lambda: "frontend ran" in fx.commands(), "frontend")
-            screen = fx.read("dev/tty1")
-            self.assertNotIn("A10: starting", screen)
-            self.assertNotIn("starting demo", screen)
-            # The boot's first start leaves the console as the kernel left it (its logo; loglevel=3
-            # keeps error lines off it). Every later start blanks it.
-            self.assertNotIn("\033[2J", screen, "the first start must keep the logo")
+            # The boot's first start leaves the console as the kernel left it: with a logo, that stays; with a
+            # deferred console, any text here would have it take the panel. Every later start blanks it.
+            self.assertEqual(fx.read("dev/tty1"), "")
 
     def test_start_information_stays_in_the_log(self):
         fx, _ = self.boot(DASH, "frontend=demo", self.LOG_RUN + "\nsleep 60")

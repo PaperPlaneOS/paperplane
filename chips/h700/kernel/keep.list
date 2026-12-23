@@ -76,7 +76,7 @@ CONFIG_USB_LIBCOMPOSITE=y
 CONFIG_USB_CONFIGFS=y
 CONFIG_USB_F_FS=y
 CONFIG_NOP_USB_XCEIV=y
-# The boot logo: the paper plane as a file, drawn by fbcon under 'quiet loglevel=3', no other logo.
+# The boot logo: the paper plane as a file, no other. A deferred console takes over without it (fbcon=nodefer shows it).
 CONFIG_LOGO=y
 # CONFIG_LOGO_LINUX_MONO is not set
 # CONFIG_LOGO_LINUX_VGA16 is not set
@@ -84,7 +84,8 @@ CONFIG_LOGO_LINUX_CLUT224=y
 CONFIG_LOGO_LINUX_CLUT224_FILE="drivers/video/logo/logo_paperplane_clut224.ppm"
 CONFIG_CONSOLE_LOGLEVEL_QUIET=2
 CONFIG_FRAMEBUFFER_CONSOLE=y
-# CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER is not set
+# The console takes the panel over at its first text, so the root mount does not wait for the panel's wake.
+CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y
 # The gamepad of the stick models (RG40XXH): ROCKNIX's joypad driver and the GPADC it reads, built in so the
 # buttons and sticks are there before the first frame (patch 2018).
 CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y
