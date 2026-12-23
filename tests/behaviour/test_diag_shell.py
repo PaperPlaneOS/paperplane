@@ -1035,9 +1035,12 @@ class Backlight(unittest.TestCase):
         fx = self.run_boot(brightness="0", maximum="50")
         self.assertEqual(fx.read("sys/class/backlight/backlight/brightness"), "50\n")
 
-    def test_power_state_cleared(self):
-        fx = self.run_boot(power="4")
-        self.assertEqual(fx.read("sys/class/backlight/backlight/bl_power"), "0\n")
+    def test_a_light_still_off_is_left_to_the_panel_driver(self):
+        """The panel may still be waking: lit now, it would show before it is set up. The level is still seen to."""
+        fx = self.run_boot(brightness="0", power="4")
+        self.assertEqual(fx.read("sys/class/backlight/backlight/bl_power"), "4\n")
+        self.assertIn("bl_power=4", fx.read("run/paperplane/backlight"))
+        self.assertEqual(fx.read("sys/class/backlight/backlight/brightness"), "80\n")
 
     def test_missing_device_is_reported_and_not_fatal_to_the_menu(self):
         fx = self.run_boot(remove=True)

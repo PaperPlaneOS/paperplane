@@ -140,6 +140,8 @@ open_console() {
 
 # A black screen must not be a backlight mistake. Never lowers the level, and
 # records what the kernel left in place so the log shows whether this was needed.
+# bl_power is not written: the panel may still be waking, and its driver turns the
+# light on when the panel is ready.
 setup_backlight() {
     local bl bl_cur bl_max bl_pwr bl_target
     set_stage backlight
@@ -160,10 +162,6 @@ setup_backlight() {
     printf 'path=%s found: brightness=%s max=%s bl_power=%s\n' \
         "$bl" "$bl_cur" "$bl_max" "$bl_pwr" >"$RUN_DIR/backlight"
 
-    if [ -n "$bl_pwr" ] && [ "$bl_pwr" != 0 ]; then
-        printf '0\n' >"$bl/bl_power"
-        printf 'wrote bl_power=0 rc=%s\n' "$?" >>"$RUN_DIR/backlight"
-    fi
     # Left at 0: the device's level (its facts, read only here before a first frame). No fork.
     if is_uint "$bl_cur" && [ "$bl_cur" -eq 0 ] && device_facts && is_uint "${PP_BACKLIGHT_FALLBACK:-}"; then
         bl_target=$PP_BACKLIGHT_FALLBACK
