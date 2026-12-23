@@ -9,7 +9,7 @@
     },
     "kernel": {
       "release": "7.2.0-pp1-g7",
-      "image_sha256": "a75049dc7989325dd007e83866ca8391d46b15c40a69173de842a830e7d8fa76",
+      "image_sha256": "1997bb6404c7c0ccaa381f0e9ea0669e0f19bccef60b0e49f42ac342ea7ab16b",
       "config": "chips/rk3326/kernel/linux.config",
       "pins": "chips/rk3326/chip.json kernel (g7/Image)",
       "format": "lz4"
