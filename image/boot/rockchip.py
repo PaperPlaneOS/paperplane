@@ -178,10 +178,10 @@ ROTATE_WORD = "pp_rotate=0"
 TESTLOG_WORD = testkit.TESTLOG_WORD
 TESTLOG_CHOICES = testkit.TESTLOG_CHOICES
 # Linux 7.2's command line. In order: the root, read-only, init=/init; fbcon=rotate:2 (rotate:0 with display_rotation
-# 0, the R36S); console on tty0; loglevel=3: error lines stay off the screen; the logo once in the middle
-# (fbcon=logo-pos:center,logo-count:1, kernel patch pp-0010, as the H700's boot words); log_buf_len=256K, so a test
-# boot's record holds the whole kernel log. Then frontend=, the device record's words and the test word
-# (compose_bootargs); extlinux_conf adds the SD tuning cache's word and pp_lz=.
+# 0, the R36S); console on tty0; loglevel=3: error lines stay off the screen; where the logo goes
+# (fbcon=logo-pos:center,logo-count:1, as the H700's boot words), used only by a console that is not deferred
+# (fbcon=nodefer); log_buf_len=256K, so a test boot's record holds the whole kernel log. Then frontend=, the device
+# record's words and the test word (compose_bootargs); extlinux_conf adds the SD tuning cache's word and pp_lz=.
 BOOTARGS = (
     "root=/dev/mmcblk0p2 rootfstype=ext4 rootwait ro init=/init net.ifnames=0 fbcon=rotate:2 "
     "console=tty0 quiet loglevel=3 print-fatal-signals=1 consoleblank=0 vt.global_cursor_default=0 "

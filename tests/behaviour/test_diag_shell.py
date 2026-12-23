@@ -628,8 +628,8 @@ class FrontendSlot(unittest.TestCase):
         for shell in SHELLS:
             fx, _ = self.boot(shell, "frontend=demo", self.LOG_RUN + "\nsleep 60")
             wait_until(lambda: "frontend ran" in fx.commands(), "frontend")
-            # The boot's first start leaves the console as the kernel left it: with a logo, that stays; with a
-            # deferred console, any text here would have it take the panel. Every later start blanks it.
+            # The boot's first start leaves the console alone: any text here would have it take the panel, and the
+            # start wait for it. Every later start blanks it.
             self.assertEqual(fx.read("dev/tty1"), "")
 
     def test_start_information_stays_in_the_log(self):
@@ -867,7 +867,7 @@ sleep 60
             self.assertFalse(fx.exists("run/paperplane/frontend_back"))
             self.assertFalse(fx.exists("run/paperplane/menu_request"))
             self.assertIn("logger menu-back", " ".join(cmds) + " logger menu-back")
-            # A normal start: tty1 blanked (not at the boot's first start, which keeps the logo),
+            # A normal start: tty1 blanked (not at the boot's first start),
             # the start in the notes, the supervisor's count.
             self.assertEqual(fx.read("run/paperplane/notes").count("starting frontend demo"), 2)
             self.assertGreaterEqual(fx.read("dev/tty1").count("\033[2J"), 1)

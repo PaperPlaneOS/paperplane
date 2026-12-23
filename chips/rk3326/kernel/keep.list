@@ -32,6 +32,8 @@ CONFIG_BACKLIGHT_PWM=y
 CONFIG_DRM_FBDEV_EMULATION=y
 CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_FRAMEBUFFER_CONSOLE_ROTATION=y
+# The console takes the panel over at its first text, so the root mount does not wait for the panel's wake.
+CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y
 # Input: the joypad (and the SARADC its sticks are read through), the volume keys, evdev.
 CONFIG_JOYSTICK_ODROIDGO3=y
 CONFIG_INPUT_POLLDEV=y
@@ -69,8 +71,8 @@ CONFIG_PACKET=y
 CONFIG_UNIX=y
 CONFIG_INET=y
 # CONFIG_BLK_DEV_INITRD is not set
-# The boot logo: the paper plane as a file (packages/linux/patches/0003), drawn by fbcon under 'quiet loglevel=3', no
-# other logo.
+# The boot logo: the paper plane as a file (packages/linux/patches/0003), no other. A deferred console takes over
+# without it (fbcon=nodefer shows it).
 CONFIG_LOGO=y
 # CONFIG_LOGO_LINUX_MONO is not set
 # CONFIG_LOGO_LINUX_VGA16 is not set

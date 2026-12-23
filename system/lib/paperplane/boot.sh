@@ -429,7 +429,7 @@ supervise_frontend() {
         mark t3
         uptime_now
         frontend_started=${UPTIME_NOW%%.*}
-        # Blank, except at the boot's first start (it keeps the logo), so only black shows when SDL gives the panel back.
+        # Blank, so only black shows when SDL gives the panel back. Not at the boot's first start: tty1 is empty then.
         [ -n "$fe_began" ] && printf '\033[0m\033[r\033[2J\033[H'
         fe_began=1
         note "starting frontend $FRONTEND (build $BUILD_ID) at uptime $UPTIME_NOW"
