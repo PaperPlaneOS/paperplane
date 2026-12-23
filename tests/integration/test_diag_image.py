@@ -48,7 +48,7 @@ UBOOT_SLOT = (16384 * 512, 24576 * 512)  # 8 MiB to 12 MiB
 # OP-TEE (prebuilt/bootloader/trust.img), so nothing else in it changed.
 LOADER_WITHOUT_UBOOT_SHA256 = "3f605ebe9d3981111457aac1c0e29ea75c3df164a406f01bdfc2b1d7946a3a91"
 # The Linux 7.2 pair, the default (devices/a10mini-v4/default.json).
-KERNEL_SHA256 = "a75049dc7989325dd007e83866ca8391d46b15c40a69173de842a830e7d8fa76"
+KERNEL_SHA256 = "79024dc83eefe22e00513fc9fae13a96c53a2c1b0c34a774b0ffd20eebe91f96"
 KERNEL_TREE_SHA256 = "cc3819d707beaa581447be51b90e569de65a3efbdb7448797d2850afa079fa18"
 
 

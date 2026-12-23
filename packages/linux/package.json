@@ -52,6 +52,13 @@
         "path": "drivers/regulator/core.c",
         "sha256_as_published": "0da82b66b793562364d14c1b5f9f4edf7e134225a68ade3cfbc51331a7ff233e"
       }
+    },
+    {
+      "file": "0006-mmc-core-poll-a-starting-sd-card-at-a-steady-interval.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
     }
   ]
 }

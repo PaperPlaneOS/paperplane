@@ -2819,11 +2819,11 @@ class HdmiBluetoothKernels(unittest.TestCase):
         joypad driver for the stick models (2018), PaperPlane's dw-hdmi fix (2019: a force cleared by a "detect"
         reaches the driver, so its unplug interrupts are not left masked), then PaperPlane's codec shutdown (2020: the
         speaker amplifier off, then the card powered down, before a power-off or reboot), the joypad driver's
-        learnt stick centre and range (2021), i2c-mv64xxx refusing transfers while suspended (2022), sunxi-mmc leaving a
-        power sequence to the card scan (2023) and a starting SD card polled at a steady interval (2024)."""
+        learnt stick centre and range (2021), i2c-mv64xxx refusing transfers while suspended (2022) and sunxi-mmc
+        leaving a power sequence to the card scan (2023)."""
         data = json.load(open(os.path.join(ROOT, "chips", "h700", "kernel", "kernels.json")))
         series = [(e["file"], e["fuzz"]) for e in data["patches"]]
-        self.assertEqual(series[-11:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
+        self.assertEqual(series[-10:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
                                         ("2015-hid-nintendo-register-the-input-device-last.patch", 0),
                                         ("2016-enable-mmc1-for-RG35XX-2024.patch", 2),
                                         ("2017-drm-sun4i-rgb-set-the-panel-orientation-before-registration.patch", 0),
@@ -2832,8 +2832,7 @@ class HdmiBluetoothKernels(unittest.TestCase):
                                         ("2020-asoc-sun4i-codec-speaker-amplifier-off-at-shutdown.patch", 0),
                                         ("2021-input-rocknix-singleadc-joypad-learnt-stick-centre-and-range.patch", 0),
                                         ("2022-i2c-mv64xxx-mark-the-adapter-suspended-in-noirq-suspend.patch", 0),
-                                        ("2023-mmc-sunxi-mmc-leave-a-power-sequence-to-the-card-scan.patch", 0),
-                                        ("2024-mmc-core-poll-a-starting-sd-card-at-a-steady-interval.patch", 0)])
+                                        ("2023-mmc-sunxi-mmc-leave-a-power-sequence-to-the-card-scan.patch", 0)])
 
 
 class SharedH700Kernel(unittest.TestCase):

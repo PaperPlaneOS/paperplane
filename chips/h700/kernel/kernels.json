@@ -356,13 +356,6 @@
       "origin": {
         "by": "ours"
       }
-    },
-    {
-      "file": "2024-mmc-core-poll-a-starting-sd-card-at-a-steady-interval.patch",
-      "fuzz": 0,
-      "origin": {
-        "by": "ours"
-      }
     }
   ],
   "kernels": {
