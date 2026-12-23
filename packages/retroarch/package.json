@@ -45,7 +45,10 @@
      "test": "the menu's host tests (PP_FADE_IN_MS only after a start in black); the blend checked on Mesa's llvmpipe once, not in the suites"},
     {"file": "0011-turn-picture-quarter-turn-at-swap.patch", "fuzz": 0, "origin": {"by": "ours"},
      "what": "gfx/drivers_context/drm_ctx.c (\"kms\"): a portrait mode whose connector's \"panel orientation\" is a quarter turn has its picture drawn into an FBO of the logical size and turned onto the window at the swap; the context reports the logical size and read-backs stay upright (pp_turn_fbo). A landscape mode never reads the property; $PP_TURN_LOG=1 logs each turn's time",
-     "test": "tests/unit/test_retroarch_turn.py (the geometry of gfx/drivers_context/pp_turn.h, rasterised on the host, every pixel for 90 and 270; no turn for 0, 180, unknown or landscape); the GL path only on the device"}
+     "test": "tests/unit/test_retroarch_turn.py (the geometry of gfx/drivers_context/pp_turn.h, rasterised on the host, every pixel for 90 and 270; no turn for 0, 180, unknown or landscape); the GL path only on the device"},
+    {"file": "0012-restore-the-crtc-before-the-frame-goes.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "gfx/drivers_context/drm_ctx.c (\"kms\"): at RetroArch's exit, and when its video driver restarts, the CRTC is put back as it was found before RetroArch's own frame is removed, not after: the primary plane is never without a picture, which showed as a flash under the menu's quick switcher on the H700",
+     "test": "only on the device: the planes read while a game quits under the quick switcher"}
   ],
   "build": {
     "sdk": "glibc",
