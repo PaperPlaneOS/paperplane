@@ -1,0 +1,101 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] mmc: core: poll a starting SD card at a steady interval
+
+ACMD41 is repeated until the card leaves its busy state. Since 3ae4f2657baa
+("mmc: core: Convert to use __mmc_poll_for_busy() SD_APP_OP_COND too") the
+wait between two tries doubles from 10-20 ms to 40-80 ms, so a card that
+becomes ready just after a try is seen up to 80 ms late, by an amount that
+depends on which other timers wake the CPU.
+
+Give the polling loop a longest sleep and poll ACMD41 every 4-5 ms. 4 ms is
+the shortest wait mainline uses for the same loop of an eMMC (e949dee3625e:
+1 ms kept some from ever becoming ready). The 2 s limit is unchanged, and
+so is every other user of __mmc_poll_for_busy().
+
+A longest sleep as a parameter of __mmc_poll_for_busy() is proposed on
+linux-mmc ("mmc: core: Optimize polling delay in __mmc_poll_for_busy()");
+drop this patch when mainline bounds the wait of ACMD41.
+
+--- a/drivers/mmc/core/mmc_ops.c
++++ b/drivers/mmc/core/mmc_ops.c
+@@ -507,10 +507,11 @@
+ 	return 0;
+ }
+ 
+-int __mmc_poll_for_busy(struct mmc_host *host, unsigned int period_us,
+-			unsigned int timeout_ms,
+-			int (*busy_cb)(void *cb_data, bool *busy),
+-			void *cb_data)
++/* No sleep between two polls is asked to last longer than period_max_us. */
++int __mmc_poll_for_busy_max(struct mmc_host *host, unsigned int period_us,
++			    unsigned int period_max_us, unsigned int timeout_ms,
++			    int (*busy_cb)(void *cb_data, bool *busy),
++			    void *cb_data)
+ {
+ 	int err;
+ 	unsigned long timeout;
+@@ -539,13 +540,22 @@
+ 
+ 		/* Throttle the polling rate to avoid hogging the CPU. */
+ 		if (busy) {
+-			usleep_range(udelay, udelay * 2);
+-			if (udelay < udelay_max)
++			usleep_range(udelay, min(udelay * 2, period_max_us));
++			if (udelay < udelay_max && udelay * 2 <= period_max_us)
+ 				udelay *= 2;
+ 		}
+ 	} while (busy);
+ 
+ 	return 0;
++}
++
++int __mmc_poll_for_busy(struct mmc_host *host, unsigned int period_us,
++			unsigned int timeout_ms,
++			int (*busy_cb)(void *cb_data, bool *busy),
++			void *cb_data)
++{
++	return __mmc_poll_for_busy_max(host, period_us, UINT_MAX, timeout_ms,
++				       busy_cb, cb_data);
+ }
+ EXPORT_SYMBOL_GPL(__mmc_poll_for_busy);
+ 
+--- a/drivers/mmc/core/mmc_ops.h
++++ b/drivers/mmc/core/mmc_ops.h
+@@ -45,6 +45,10 @@
+ 			unsigned int timeout_ms,
+ 			int (*busy_cb)(void *cb_data, bool *busy),
+ 			void *cb_data);
++int __mmc_poll_for_busy_max(struct mmc_host *host, unsigned int period_us,
++			    unsigned int period_max_us, unsigned int timeout_ms,
++			    int (*busy_cb)(void *cb_data, bool *busy),
++			    void *cb_data);
+ int mmc_poll_for_busy(struct mmc_card *card, unsigned int timeout_ms,
+ 		      bool retry_crc_err, enum mmc_busy_cmd busy_cmd);
+ int __mmc_switch(struct mmc_card *card, u8 set, u8 index, u8 value,
+--- a/drivers/mmc/core/sd_ops.c
++++ b/drivers/mmc/core/sd_ops.c
+@@ -25,7 +25,8 @@
+  * require an increased command timeout to be successfully
+  * initialized.
+  */
+-#define SD_APP_OP_COND_PERIOD_US	(10 * 1000) /* 10ms */
++#define SD_APP_OP_COND_PERIOD_US	(4 * 1000) /* 4ms, as for CMD1 */
++#define SD_APP_OP_COND_PERIOD_MAX_US	(5 * 1000) /* 5ms */
+ #define SD_APP_OP_COND_TIMEOUT_MS	2000 /* 2s */
+ 
+ struct sd_app_op_cond_busy_data {
+@@ -186,9 +187,11 @@
+ 		cmd.arg = ocr;
+ 	cmd.flags = MMC_RSP_SPI_R1 | MMC_RSP_R3 | MMC_CMD_BCR;
+ 
+-	err = __mmc_poll_for_busy(host, SD_APP_OP_COND_PERIOD_US,
+-				  SD_APP_OP_COND_TIMEOUT_MS, &sd_app_op_cond_cb,
+-				  &cb_data);
++	/* The root mount waits for the card: a growing wait would add to it. */
++	err = __mmc_poll_for_busy_max(host, SD_APP_OP_COND_PERIOD_US,
++				      SD_APP_OP_COND_PERIOD_MAX_US,
++				      SD_APP_OP_COND_TIMEOUT_MS,
++				      &sd_app_op_cond_cb, &cb_data);
+ 	if (err)
+ 		return err;
+ 
