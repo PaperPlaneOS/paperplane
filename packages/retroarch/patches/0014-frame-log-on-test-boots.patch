@@ -1,0 +1,246 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, every chip: what a game's frames cost, on a test boot.
+
+What: with $PP_FRAME_LOG set (the menu's, only with pp_testlog=1) runloop.c hands the core its own video and sound
+callbacks, which time RetroArch's, so that a run of the core is measured without the waits for the display and the
+sound (pp_frame_log.h). On stderr:
+- "PP_TIMING ra_core_open" and "PP_TIMING ra_game_loaded", beside 0001's marks;
+- "PP_FRAMES part=1 secs= core_fps= fps= runs= shown= late= over= core_ms= p95= p99= max=" every 30 seconds of play,
+  and part=all at the end: late, a picture more than one and a half frames after the one before; over, a run whose own
+  work took longer than a frame lasts; core_ms, the mean of that work, with its 95th and 99th percentile;
+- "PP_FRAMES peak_mb=", the most memory RetroArch had resident.
+A core that draws or plays on its own thread has figures of little meaning. Without the variable the callbacks and the
+call are upstream's.
+
+--- /dev/null
++++ b/pp_frame_log.h
+@@ -0,0 +1,102 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++/* What a game's frames cost, for test boots: runloop.c calls these only with $PP_FRAME_LOG=1. Times are microseconds. */
++#ifndef PP_FRAME_LOG_H
++#define PP_FRAME_LOG_H
++
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++
++#define PP_FRAME_LOG_PART 30000000 /* a line for each this much play */
++#define PP_FRAME_LOG_GAP 500000    /* a longer gap is a pause (RetroArch's menu, a sleep), not a frame */
++#define PP_FRAME_LOG_STEP 250      /* the histogram's */
++#define PP_FRAME_LOG_BINS 400
++
++struct pp_frame_sum
++{
++   int64_t play, core;
++   int32_t max;
++   unsigned runs, shown, late, over;
++   unsigned bins[PP_FRAME_LOG_BINS];
++};
++
++struct pp_frame_log
++{
++   int64_t run_at, shown_at; /* the last run's start, the last picture on screen; 0 after a pause */
++   int64_t waited;           /* in this run: the time inside RetroArch's video and sound */
++   struct pp_frame_sum part, all;
++   unsigned parts;
++};
++
++/* The core time that share (0..100) of the runs stay within, to a step of the histogram. */
++static double pp_frame_share_ms(const struct pp_frame_sum *s, unsigned share)
++{
++   uint64_t seen = 0;
++   unsigned i;
++   for (i = 0; i < PP_FRAME_LOG_BINS - 1; i++)
++      if ((seen += s->bins[i]) * 100 >= (uint64_t)s->runs * share)
++         break;
++   return (i + 1) * PP_FRAME_LOG_STEP / 1000.0;
++}
++
++static void pp_frame_line(FILE *f, const struct pp_frame_sum *s, const char *part, double fps)
++{
++   if (!s->runs || !s->play)
++      return;
++   fprintf(f, "PP_FRAMES part=%s secs=%.1f core_fps=%.2f fps=%.2f runs=%u shown=%u late=%u over=%u "
++         "core_ms=%.2f p95=%.2f p99=%.2f max=%.2f\n",
++         part, s->play / 1e6, fps, s->runs * 1e6 / s->play, s->runs, s->shown, s->late, s->over,
++         s->core / 1e3 / s->runs, pp_frame_share_ms(s, 95), pp_frame_share_ms(s, 99), s->max / 1e3);
++}
++
++static void pp_frame_add(struct pp_frame_sum *s, int64_t play, int64_t core, int over)
++{
++   int64_t bin = core / PP_FRAME_LOG_STEP;
++   s->runs++;
++   s->play += play;
++   s->core += core;
++   s->over += over;
++   if (core > s->max)
++      s->max = (int32_t)core;
++   s->bins[bin < PP_FRAME_LOG_BINS ? bin : PP_FRAME_LOG_BINS - 1]++;
++}
++
++/* A picture reached the screen. Late: more than one and a half of the core's frames after the one before. */
++static void pp_frame_shown(struct pp_frame_log *l, int64_t now, double fps)
++{
++   int late = l->shown_at && now - l->shown_at < PP_FRAME_LOG_GAP && (now - l->shown_at) * fps > 1.5e6;
++   l->part.shown++;
++   l->all.shown++;
++   l->part.late += late;
++   l->all.late  += late;
++   l->shown_at   = now;
++}
++
++/* A run of the core from start to end. Over: its own work took longer than one of its frames lasts. */
++static void pp_frame_ran(struct pp_frame_log *l, FILE *f, int64_t start, int64_t end, double fps)
++{
++   int64_t play = l->run_at ? start - l->run_at : 0;
++   int64_t core = end - start - l->waited;
++   int over;
++   if (core < 0) /* a core that draws or plays on a thread of its own */
++      core = 0;
++   over = core * fps > 1e6;
++   if (play >= PP_FRAME_LOG_GAP)
++   {
++      play        = 0;
++      l->shown_at = 0;
++   }
++   l->run_at = start;
++   l->waited = 0;
++   pp_frame_add(&l->part, play, core, over);
++   pp_frame_add(&l->all, play, core, over);
++   if (l->part.play >= PP_FRAME_LOG_PART)
++   {
++      char name[16];
++      snprintf(name, sizeof(name), "%u", ++l->parts);
++      pp_frame_line(f, &l->part, name, fps);
++      memset(&l->part, 0, sizeof(l->part));
++   }
++}
++
++#endif
+--- a/runloop.c
++++ b/runloop.c
+@@ -75,6 +75,8 @@
+ #include <vfs/vfs_implementation.h>
+ 
+ #include <features/features_cpu.h>
++#include <sys/resource.h>
++#include "pp_frame_log.h"
+ 
+ #include <compat/strl.h>
+ #include <compat/strcasestr.h>
+@@ -3961,8 +3963,60 @@
+    }
+ 
+    return frame_time;
++}
++
++/* PaperPlane, test boots only ($PP_FRAME_LOG=1): the core's own time and the late frames (pp_frame_log.h), and when
++ * the core was open and its game loaded. */
++static struct pp_frame_log pp_frames;
++static bool pp_frames_on;
++
++static double pp_frames_fps(void)
++{
++   return video_state_get_ptr()->av_info.timing.fps;
++}
++
++static void pp_frames_mark(const char *what)
++{
++   if (pp_frames_on)
++      fprintf(stderr, "PP_TIMING %s %llu\n", what, (unsigned long long)(cpu_features_get_time_usec() / 1000));
++}
++
++static void pp_frames_video(const void *data, unsigned width, unsigned height, size_t pitch)
++{
++   int64_t t0 = cpu_features_get_time_usec(), t1;
++   video_driver_frame(data, width, height, pitch);
++   t1 = cpu_features_get_time_usec();
++   pp_frames.waited += t1 - t0;
++   if (data)
++      pp_frame_shown(&pp_frames, t1, pp_frames_fps());
+ }
+ 
++static void pp_frames_sample(int16_t left, int16_t right)
++{
++   int64_t t0 = cpu_features_get_time_usec();
++   audio_driver_sample(left, right);
++   pp_frames.waited += cpu_features_get_time_usec() - t0;
++}
++
++static size_t pp_frames_samples(const int16_t *data, size_t frames)
++{
++   int64_t t0 = cpu_features_get_time_usec();
++   size_t n   = audio_driver_sample_batch(data, frames);
++   pp_frames.waited += cpu_features_get_time_usec() - t0;
++   return n;
++}
++
++static void pp_frames_end(void)
++{
++   struct rusage use;
++   if (!pp_frames_on)
++      return;
++   pp_frame_line(stderr, &pp_frames.all, "all", pp_frames_fps());
++   if (!getrusage(RUSAGE_SELF, &use))
++      fprintf(stderr, "PP_FRAMES peak_mb=%ld\n", use.ru_maxrss / 1024);
++   memset(&pp_frames, 0, sizeof(pp_frames));
++}
++
+ static bool core_unload_game(void)
+ {
+    runloop_state_t *runloop_st    = &runloop_state;
+@@ -3974,6 +4028,7 @@
+ 
+    if ((runloop_st->current_core.flags & RETRO_CORE_FLAG_GAME_LOADED))
+    {
++      pp_frames_end();
+       RARCH_LOG("[Core] Unloading game...\n");
+       runloop_st->current_core.retro_unload_game();
+       runloop_st->core_poll_type_override  = POLL_TYPE_OVERRIDE_DONTCARE;
+@@ -4646,6 +4701,12 @@
+    runloop_st->current_core.retro_set_video_refresh(video_driver_frame);
+    runloop_st->current_core.retro_set_audio_sample(audio_driver_sample);
+    runloop_st->current_core.retro_set_audio_sample_batch(audio_driver_sample_batch);
++   if (pp_frames_on)
++   {
++      runloop_st->current_core.retro_set_video_refresh(pp_frames_video);
++      runloop_st->current_core.retro_set_audio_sample(pp_frames_sample);
++      runloop_st->current_core.retro_set_audio_sample_batch(pp_frames_samples);
++   }
+    runloop_st->current_core.retro_set_input_state(state_cb);
+    runloop_st->current_core.retro_set_input_poll(core_input_state_poll_maybe);
+ 
+@@ -4719,6 +4780,8 @@
+    if (!runloop_st->current_core.retro_run)
+       runloop_st->current_core.retro_run   = retro_run_null;
+    runloop_st->current_core.flags         |= RETRO_CORE_FLAG_SYMBOLS_INITED;
++   pp_frames_on = getenv("PP_FRAME_LOG") != NULL;
++   pp_frames_mark("ra_core_open");
+    runloop_st->current_core.retro_get_system_info(&sys_info->info);
+ 
+    if (!sys_info->info.library_name)
+@@ -7927,6 +7990,7 @@
+ 
+    if (game_loaded)
+    {
++      pp_frames_mark("ra_game_loaded");
+       /* If 'game_loaded' is true at this point, then
+        * core is actually running; register that any
+        * changes to global remap-related parameters
+@@ -8076,7 +8140,14 @@
+    else if (late_polling)
+       current_core->flags &= ~RETRO_CORE_FLAG_INPUT_POLLED;
+ 
+-   current_core->retro_run();
++   if (pp_frames_on)
++   {
++      int64_t start = cpu_features_get_time_usec();
++      current_core->retro_run();
++      pp_frame_ran(&pp_frames, stderr, start, cpu_features_get_time_usec(), pp_frames_fps());
++   }
++   else
++      current_core->retro_run();
+ 
+ #ifdef HAVE_GAME_AI
+    {

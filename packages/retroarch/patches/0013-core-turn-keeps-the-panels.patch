@@ -1,0 +1,21 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, every chip: a core that turns its picture while a game runs (FinalBurn Neo's "Vertical Mode") keeps the
+panel's own turn (video_rotation).
+
+What: runloop.c, RETRO_ENVIRONMENT_SET_ROTATION. Upstream hands the core's turn alone to the video driver, although a
+start of the driver (gfx/video_driver.c) adds the two: on a panel mounted upside down (video_rotation 2) the game stood
+on its head until its next start. With video_rotation 0 nothing changes.
+
+--- a/runloop.c
++++ b/runloop.c
+@@ -1886,7 +1886,8 @@
+          if (sys_info)
+             sys_info->rotation = rotation;
+ 
+-         if (!video_driver_set_rotation(rotation))
++         /* PaperPlane: with the panel's own turn, as the driver's start has it. */
++         if (!video_driver_set_rotation(retroarch_get_rotation() % 4))
+             return false;
+ 
+          break;

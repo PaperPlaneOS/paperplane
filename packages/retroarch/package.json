@@ -48,7 +48,13 @@
      "test": "tests/unit/test_retroarch_turn.py (the geometry of gfx/drivers_context/pp_turn.h, rasterised on the host, every pixel for 90 and 270; no turn for 0, 180, unknown or landscape); the GL path only on the device"},
     {"file": "0012-restore-the-crtc-before-the-frame-goes.patch", "fuzz": 0, "origin": {"by": "ours"},
      "what": "gfx/drivers_context/drm_ctx.c (\"kms\"): at RetroArch's exit, and when its video driver restarts, the CRTC is put back as it was found before RetroArch's own frame is removed, not after: the primary plane is never without a picture, which showed as a flash under the menu's quick switcher on the H700",
-     "test": "only on the device: the planes read while a game quits under the quick switcher"}
+     "test": "only on the device: the planes read while a game quits under the quick switcher"},
+    {"file": "0013-core-turn-keeps-the-panels.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "runloop.c: a core's turn of its picture during a game is added to the panel's own (video_rotation 2), as at the video driver's start; with 0 nothing changes",
+     "test": "only on the device: FinalBurn Neo's Vertical Mode changed during a game"},
+    {"file": "0014-frame-log-on-test-boots.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "runloop.c and pp_frame_log.h: with $PP_FRAME_LOG (the menu's, a test boot only) PP_FRAMES lines with the core's own time a frame and the late frames, and PP_TIMING marks when the core is open and its game loaded; without it nothing changes",
+     "test": "tests/unit/test_retroarch_frame_log.py (pp_frame_log.h's sums on the host)"}
   ],
   "build": {
     "sdk": "glibc",

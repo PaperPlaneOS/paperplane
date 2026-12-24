@@ -523,6 +523,17 @@
    "limit": 120
   },
   {
+   "name": "test_retroarch_frame_log",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_retroarch_frame_log.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_retroarch_turn",
    "argv": [
     "python3",
