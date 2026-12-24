@@ -176,7 +176,7 @@ class Recipes(unittest.TestCase):
         # ROCKNIX's waits where ours differ, and what our list has after ROCKNIX's last command.
         on = ["11", "wait 10", "29"]
         ours = {"anbernic,rg34xx-panel": ({"backlight": 120}, on),
-                "anbernic,rg34xx-sp-v2-panel": ({"backlight": 120}, on)}
+                "anbernic,rg34xx-sp-v2-panel": ({"reset": 10, "init": 50, "backlight": 120}, on)}
         blobs = {}
         for dev in family_devices("h700"):
             ddir = os.path.join(ROOT, "devices", dev)
