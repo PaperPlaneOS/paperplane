@@ -95,7 +95,7 @@ class Entries(unittest.TestCase):
 
     def test_the_layout(self):
         lay = common.LAYOUT
-        self.assertEqual((lay.p2_fs_sectors, lay.image_sectors, lay.image_sectors * 512), (1048576, 1605632, 822083584))
+        self.assertEqual((lay.p2_fs_sectors, lay.image_sectors, lay.image_sectors * 512), (1310720, 1867776, 956301312))
         self.assertEqual(lay.p3_start, 4751360)
         self.assertEqual(lay.p3_start % 8192, 0, "a 4 MiB boundary")
         self.assertEqual(lay.p3_start - (lay.p4_start + lay.p4_sectors), 0, "SYSTEM-B ends on a 4 MiB boundary")

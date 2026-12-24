@@ -86,10 +86,10 @@ class Layout:
 
 
 # PaperPlane's layout on every device. SYSTEM-A and SYSTEM-B: 1 GiB each, the two system partitions an update
-# alternates between; SYSTEM-A's root file system is 512 MiB at its start (the image stays that size: a later release
-# can ship a larger one, up to the partition, by an update). GAMES at the first 4 MiB boundary after SYSTEM-B, to the
+# alternates between; SYSTEM-A's root file system is 640 MiB at its start (a later release can ship a larger one, up to
+# the partition, by an update). GAMES at the first 4 MiB boundary after SYSTEM-B, to the
 # end of the card (gamessetup.sh, with ppgrow from the build cache, packages/ppgrow).
-LAYOUT = Layout(p1_start=32768, p1_sectors=524288, p2_start=557056, p2_sectors=2097152, p2_fs_sectors=1048576,
+LAYOUT = Layout(p1_start=32768, p1_sectors=524288, p2_start=557056, p2_sectors=2097152, p2_fs_sectors=1310720,
                 p4_start=2654208, p4_sectors=2097152, p3_start=4751360)
 # The root file system's label: the system partition it is built for.
 ROOT_LABEL = "SYSTEM-A"

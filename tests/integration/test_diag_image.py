@@ -190,7 +190,7 @@ class Layout(ImageCase):
     def test_partitions_do_not_overlap_and_fit(self):
         p1_end = 32768 + 524288
         p2_end = 557056 + 2097152
-        fs_end = 557056 + 1048576
+        fs_end = 557056 + 1310720
         self.assertLessEqual(p1_end, 557056)
         self.assertEqual(p2_end, 2654208, "SYSTEM-B follows SYSTEM-A")
         self.assertEqual(2654208 + 2097152, LAYOUT.p3_start, "GAMES starts where SYSTEM-B ends")
@@ -198,19 +198,19 @@ class Layout(ImageCase):
         # The image ends where SYSTEM-A's file system ends.
         self.assertEqual(fs_end * SECTOR, os.path.getsize(self.path))
         self.assertEqual(fs_end * SECTOR, self.manifest["image_bytes"])
-        self.assertEqual(self.manifest["image_bytes"], 822083584)
+        self.assertEqual(self.manifest["image_bytes"], 956301312)
         lay = self.manifest["layout"]
         self.assertEqual((lay["p2"]["sectors"], lay["p2"]["fs_sectors"], lay["p2"]["label"]),
-                         (2097152, 1048576, "SYSTEM-A"))
+                         (2097152, 1310720, "SYSTEM-A"))
         self.assertEqual((lay["p4"]["in_image"], lay["p4"]["start"], lay["p4"]["sectors"], lay["p4"]["type"]),
                          (False, 2654208, 2097152, "0x83"))
-        self.assertEqual((lay["image_sectors"], lay["boot_control_sectors"]), (1605632, [8, 9]))
+        self.assertEqual((lay["image_sectors"], lay["boot_control_sectors"]), (1867776, [8, 9]))
 
-    def test_root_file_system_is_512_mib_labelled_system_a(self):
+    def test_root_file_system_is_640_mib_labelled_system_a(self):
         sb = self.p2[1024:2048]
         blocks, = struct.unpack_from("<I", sb, 4)
         log_block, = struct.unpack_from("<I", sb, 24)
-        self.assertEqual(blocks * (1024 << log_block), 1048576 * SECTOR)
+        self.assertEqual(blocks * (1024 << log_block), 1310720 * SECTOR)
         self.assertEqual(sb[120:136].rstrip(b"\0"), b"SYSTEM-A")
 
     def test_mbr_is_fresh_and_sectors_before_the_loader_are_empty(self):

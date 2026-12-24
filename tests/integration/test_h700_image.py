@@ -672,17 +672,17 @@ class BuiltImage(unittest.TestCase):
         self.assertEqual(mbr[440:444], bytes.fromhex(self.manifest["build_id"][3:])[:4])
 
     def test_partition_layout_is_every_devices(self):
-        """common.LAYOUT (SYSTEM-A and SYSTEM-B 1 GiB, the root's file system 512 MiB, GAMES' start after SYSTEM-B),
+        """common.LAYOUT (SYSTEM-A and SYSTEM-B 1 GiB, the root's file system 640 MiB, GAMES' start after SYSTEM-B),
         passed as data, checked."""
         self.assertIs(h700.LAYOUT, v4.LAYOUT)
         self.assertEqual(h700.LAYOUT.fields(), {"P1_START": 32768, "P1_SECTORS": 524288, "P2_START": 557056,
-                                                "P2_SECTORS": 2097152, "P2_FS_SECTORS": 1048576,
+                                                "P2_SECTORS": 2097152, "P2_FS_SECTORS": 1310720,
                                                 "P4_START": 2654208, "P4_SECTORS": 2097152, "P3_START": 4751360,
                                                 "P1_TYPE": 0x0B, "P2_TYPE": 0x83, "P4_TYPE": 0x83})
         self.assertEqual(h700.LOADER_END_SECTOR, h700.LAYOUT.p1_start)
         h700.LAYOUT.check(h700.LOADER_END_SECTOR)
         with self.assertRaisesRegex(v4.BuildError, "P3_START 4751361 is not a 4 MiB boundary"):
-            v4.Layout(32768, 524288, 557056, 2097152, 1048576, 2654208, 2097152, 4751361).check(32768)
+            v4.Layout(32768, 524288, 557056, 2097152, 1310720, 2654208, 2097152, 4751361).check(32768)
 
     def test_loader_at_byte_8192(self):
         """The default loader (a kit card has no other), at sector 16, zeros after it up to p1."""
@@ -3731,8 +3731,8 @@ class GamesRefusals(unittest.TestCase):
 
     def test_a_root_too_small(self):
         with unittest.mock.patch.object(common, "ROOT_INODES", 60):
-            # The H700's 512 MiB root: 131072 blocks of 4 KiB.
-            self.refused(r"the root does not fit its partition: about \d+ of 131072 blocks .* and \d+ of 49 inodes")
+            # The 640 MiB root: 163840 blocks of 4 KiB.
+            self.refused(r"the root does not fit its partition: about \d+ of 163840 blocks .* and \d+ of 49 inodes")
 
     def test_mesa_alone(self):
         with self.assertRaisesRegex(v4.BuildError, r"--mesa goes with --libs"):
