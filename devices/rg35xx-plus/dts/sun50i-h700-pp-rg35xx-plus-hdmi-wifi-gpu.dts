@@ -18,6 +18,8 @@
  * chip-level default: chips/h700/kernel/dts/sun50i-h700-pp-sd-timing.dtsi).
  */
 #include "sun50i-h700-pp-sd-timing.dtsi"
+/* The second SD slot, for a card with games. */
+#include "sun50i-h700-pp-sd2.dtsi"
 
 / {
 	model = "Anbernic RG35XX Plus";

@@ -6,8 +6,8 @@
   "kernel": {
    "pins": {
     "comment": "The RG35XX SP's trees, one per panel version (old, v2), under h1/. Its kernel is h1, every H700 device's, pinned chip-wide.",
-    "h1/rg35xx-sp-hdmi-wifi-gpu.dtb": "1dbf77eb7a45bddb78c95e6ea034b7fc35e915f85138ab736b31dad180aa4b69",
-    "h1/rg35xx-sp-v2-hdmi-wifi-gpu.dtb": "8f22005f945dd091145cc8c93ff5f850ab91d18b69a98414b9ef5d4be77ec348"
+    "h1/rg35xx-sp-hdmi-wifi-gpu.dtb": "0cfe2f211ba6a4d736c66e5b8f2f9b63b02fbfd187c8e326cbbe69824b29b8fd",
+    "h1/rg35xx-sp-v2-hdmi-wifi-gpu.dtb": "4f7045e9d82d5492b25247ad5ce486b8088496bebfda8061eca7df89cbad82c2"
    }
   }
  }

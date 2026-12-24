@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * The Allwinner H700 handhelds' second SD slot (mmc2, 4022000.mmc): a chip-level default, included by every H700
+ * device's tree after its board tree. The trees' aliases name it mmc1, so the boot card stays mmcblk0.
+ *
+ * From ROCKNIX/distribution b6415cc4e154, projects/ROCKNIX/devices/H700/patches/linux/:
+ *  - 0126-20241018_macroalpha82_rg35xx_add_additional_hardware_support.patch by Chris Morgan:
+ *    the slot's supply and node;
+ *  - 0159-arm64-dts-rg35xx-2024-keep-the-second-sd-card-powered.patch by Jacob Cook:
+ *    the supply always on.
+ */
+
+/ {
+	reg_vcc3v3_mmc2: regulator-vcc3v3-mmc2 {
+		compatible = "regulator-fixed";
+		enable-active-high;
+		gpio = <&pio 4 4 GPIO_ACTIVE_HIGH>; /* PE4 */
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-name = "vcc3v3-mmc2";
+		/* The card is back-powered through its pulled-up I/O pins when this is off. */
+		regulator-always-on;
+	};
+};
+
+&mmc2 {
+	bus-width = <4>;
+	cd-gpios = <&pio 4 22 GPIO_ACTIVE_LOW>; /* PE22 */
+	disable-wp;
+	no-1-8-v;
+	vmmc-supply = <&reg_vcc3v3_mmc2>;
+	vqmmc-supply = <&reg_cldo3>;
+	status = "okay";
+};

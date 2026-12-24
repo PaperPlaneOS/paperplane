@@ -97,7 +97,7 @@ class Records(unittest.TestCase):
         every H700 device, from one include in each device's root tree (the trees after it include the root)."""
         dts = os.path.join(ROOT, "chips", "h700", "kernel", "dts")
         self.assertEqual(sorted(os.listdir(dts)), ["sun50i-h700-pp-gpu-opp.dtsi", "sun50i-h700-pp-hdmi-audio.dtsi",
-                                                   "sun50i-h700-pp-sd-timing.dtsi"])
+                                                   "sun50i-h700-pp-sd-timing.dtsi", "sun50i-h700-pp-sd2.dtsi"])
         inc = read(os.path.join(dts, "sun50i-h700-pp-sd-timing.dtsi"), "r")
         body = re.sub(r"(?s)/\*.*?\*/|//[^\n]*", "", inc).split()
         self.assertEqual(body, ["&mmc0", "{", "paperplane,hs-phase-180;", "};"])
@@ -117,10 +117,11 @@ class Records(unittest.TestCase):
                     text = read(os.path.join(folder, n), "r")
                     # A tree that includes another PaperPlane device tree (its own device's, or for a model's
                     # second memory type the first's) takes the include from it.
-                    if re.search(r'#include "sun50i-h700-pp-(?!sd-timing|hdmi-audio|gpu-opp)', text):
+                    if re.search(r'#include "sun50i-h700-pp-(?!sd-timing|sd2|hdmi-audio|gpu-opp)', text):
                         continue
                     roots.setdefault(name, []).append(n)
                     self.assertIn('#include "sun50i-h700-pp-sd-timing.dtsi"', text, n)
+                    self.assertIn('#include "sun50i-h700-pp-sd2.dtsi"', text, n)
                     self.assertNotIn("sd-pins", text, n)
                     self.assertNotIn("drive-strength", text, n)
         self.assertEqual(roots, {"rg-sp": ["sun50i-h700-pp-rg-sp-hdmi-wifi-gpu.dts"],

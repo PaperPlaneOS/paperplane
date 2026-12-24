@@ -6,8 +6,8 @@
   "kernel": {
    "pins": {
     "comment": "The RG34XX's trees, one per panel version (old, boe) under h1/. Its kernel is h1, every H700 device's, pinned chip-wide.",
-    "h1/rg34xx-hdmi-wifi-gpu.dtb": "23402bd5aae2538bdcc177f322366a6447a69cb401c0baabf0ab77c8f92c8c1f",
-    "h1/rg34xx-boe-hdmi-wifi-gpu.dtb": "8c4e44148dbf9f2bce0846abf40f9a2165739c65d96aa154746b77e02fb6c49b"
+    "h1/rg34xx-hdmi-wifi-gpu.dtb": "54eb2d7b021d2f67693d114122707131a4645b3dcd6b186b7e79b0a4244742d8",
+    "h1/rg34xx-boe-hdmi-wifi-gpu.dtb": "7add12fcc48d87f653587170aa684cbf66b0d25ac9e1cf3fd61a41ff97eeafee"
    }
   }
  }

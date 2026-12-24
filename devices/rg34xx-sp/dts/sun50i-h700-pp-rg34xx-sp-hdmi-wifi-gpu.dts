@@ -199,13 +199,14 @@
  * chip-level default: chips/h700/kernel/dts/sun50i-h700-pp-sd-timing.dtsi).
  */
 #include "sun50i-h700-pp-sd-timing.dtsi"
+/* The second SD slot, for a card with games. */
+#include "sun50i-h700-pp-sd2.dtsi"
 
 /*
  * Fixed MMC names, so the boot card is always mmc0 / mmcblk0 (root=/dev/mmcblk0p2)
  * whatever is in the second slot. The same aliases as ROCKNIX's patch 0126
- * (182cb1a), without the rest of 0126, which turns the second slot on: the
- * boot card's 4020000.mmc is mmc0, the Wi-Fi chip's 4021000.mmc mmc2 and the
- * second slot's 4022000.mmc mmc1 (disabled).
+ * (182cb1a): the boot card's 4020000.mmc is mmc0, the Wi-Fi chip's 4021000.mmc
+ * mmc2 and the second slot's 4022000.mmc mmc1.
  */
 / {
 	aliases {

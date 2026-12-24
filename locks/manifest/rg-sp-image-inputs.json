@@ -6,7 +6,7 @@
   "kernel": {
    "pins": {
     "comment": "The RG SP's trees. Its kernel is h1, every H700 device's, pinned chip-wide.",
-    "h1/rg-sp-hdmi-wifi-gpu.dtb": "16adc62d75a96e2f8e16c427b9babf2134206e00d2290b7af5fe3b80bf11f35d"
+    "h1/rg-sp-hdmi-wifi-gpu.dtb": "28037ebb778bd4cfb25dc53228af79449d3c81c1e766c1326f2002277ebb3ba3"
    }
   }
  }

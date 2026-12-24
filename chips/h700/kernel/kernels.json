@@ -377,6 +377,17 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "2027-mmc-sunxi-mmc-mask-data0-when-updating-the-clock-on-h616-emmc.patch",
+      "fuzz": 2,
+      "origin": {
+        "by": "ROCKNIX",
+        "project": "ROCKNIX/distribution",
+        "commit": "b6415cc4e154c04edb6b72f16dafe8576adc4730",
+        "path": "projects/ROCKNIX/devices/H700/patches/linux/0158-mmc-sunxi-mmc-mask-data0-when-updating-the-clock-on-h616-emmc.patch",
+        "sha256_as_published": "880336a569661a93e5e384fdd58c2c7470c203cc1cfe83d4cfc7e05be89a8c9e"
+      }
     }
   ],
   "kernels": {
