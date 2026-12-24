@@ -10,6 +10,7 @@ Needs mke2fs, mformat, mcopy, lz4 and cc. Passing shows the layout, not that the
 
 import contextlib
 import copy
+import glob
 import gzip
 import hashlib
 import importlib.util
@@ -2819,11 +2820,11 @@ class HdmiBluetoothKernels(unittest.TestCase):
         joypad driver for the stick models (2018), PaperPlane's dw-hdmi fix (2019: a force cleared by a "detect"
         reaches the driver, so its unplug interrupts are not left masked), then PaperPlane's codec shutdown (2020: the
         speaker amplifier off, then the card powered down, before a power-off or reboot), the joypad driver's
-        learnt stick centre and range (2021), i2c-mv64xxx refusing transfers while suspended (2022) and sunxi-mmc
-        leaving a power sequence to the card scan (2023)."""
+        learnt stick centre and range (2021), i2c-mv64xxx refusing transfers while suspended (2022), sunxi-mmc
+        leaving a power sequence to the card scan (2023) and gpio-keys reading a held key again (2025)."""
         data = json.load(open(os.path.join(ROOT, "chips", "h700", "kernel", "kernels.json")))
         series = [(e["file"], e["fuzz"]) for e in data["patches"]]
-        self.assertEqual(series[-10:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
+        self.assertEqual(series[-11:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
                                         ("2015-hid-nintendo-register-the-input-device-last.patch", 0),
                                         ("2016-enable-mmc1-for-RG35XX-2024.patch", 2),
                                         ("2017-drm-sun4i-rgb-set-the-panel-orientation-before-registration.patch", 0),
@@ -2832,13 +2833,14 @@ class HdmiBluetoothKernels(unittest.TestCase):
                                         ("2020-asoc-sun4i-codec-speaker-amplifier-off-at-shutdown.patch", 0),
                                         ("2021-input-rocknix-singleadc-joypad-learnt-stick-centre-and-range.patch", 0),
                                         ("2022-i2c-mv64xxx-mark-the-adapter-suspended-in-noirq-suspend.patch", 0),
-                                        ("2023-mmc-sunxi-mmc-leave-a-power-sequence-to-the-card-scan.patch", 0)])
+                                        ("2023-mmc-sunxi-mmc-leave-a-power-sequence-to-the-card-scan.patch", 0),
+                                        ("2025-input-gpio-keys-read-a-held-key-again-until-it-is-released.patch", 0)])
 
 
 class SharedH700Kernel(unittest.TestCase):
     """h1, one kernel for every H700 device: hb1 plus the RG34XX's two panel tables. Its resolved config is hb1's but
     the release name and CONFIG_EXTRA_FIRMWARE (r34a's list); its recipe (chips/h700/kernel/kernels.json) applies hb1's
-    patches and builds the trees of every H700 device with both includes filled; its RG SP tree is hb1's bytes. Pinned
+    patches and builds the trees of every H700 device with both includes filled, each pinned. Pinned
     in both manifests, and the default on both, with boot records from each."""
     H7 = os.path.join(ROOT, "chips", "h700", "kernel", "patches")
 
@@ -2870,11 +2872,14 @@ class SharedH700Kernel(unittest.TestCase):
                           "panels/anbernic,rg40xx-v2-panel.panel", "panels/anbernic,rgcubexx-panel.panel"])
 
     def test_the_recipe_builds_every_devices_trees(self):
-        """h1's recipe builds every H700 device's trees (devices "all"); the RG SP's tree is hb1's bytes (eb0fd073...)."""
+        """h1's recipe builds every H700 device's trees (devices "all"), and each has its pin."""
         recipes = self.json_file("chips", "h700", "kernel", "kernels.json")["kernels"]
         self.assertEqual(recipes["h1"]["devices"], "all")
-        sp = device_pins("rg-sp")["kernel"]["pins"]
-        self.assertTrue(sp["h1/rg-sp-hdmi-wifi-gpu.dtb"].startswith("eb0fd073"))
+        prefix = "sun50i-h700-pp-"
+        for path in glob.glob(os.path.join(ROOT, "devices", "*", "dts", prefix + "*.dts")):
+            name = path.split(os.sep)[-3]
+            tree = os.path.basename(path)[len(prefix):-len(".dts")]
+            self.assertIn(f"h1/{tree}.dtb", device_pins(name)["kernel"]["pins"], name)
 
     def test_the_default_on_both(self):
         """Each device's default kernel is h1 with its own default-shape tree; no candidate; the loaders unchanged; each manifest pins the default's files with h1's

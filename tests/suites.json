@@ -501,6 +501,17 @@
    ]
   },
   {
+   "name": "test_held_keys",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_held_keys.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_sticks",
    "argv": [
     "python3",

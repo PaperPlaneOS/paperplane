@@ -6,8 +6,8 @@
   "kernel": {
    "pins": {
     "comment": "The RG40XXH's trees, one per panel version (original, v2) under h1/. Its kernel is h1, every H700 device's, pinned chip-wide.",
-    "h1/rg40xxh-hdmi-wifi-gpu.dtb": "0625e7e094f37e698c0bc0eb14025b801b0cc95f42069a1dff860ffbdd8d84db",
-    "h1/rg40xxh-v2-hdmi-wifi-gpu.dtb": "60449d944c12ab912a24b23cb4579fe3d6dfe72105c4a4a7efee0723c91ad352"
+    "h1/rg40xxh-hdmi-wifi-gpu.dtb": "5d57edbbdc276443b904a84364c2531f65fb68cb1997813d041ab8bea076f7ca",
+    "h1/rg40xxh-v2-hdmi-wifi-gpu.dtb": "f35e91fe1fd098b92717ed17686003130cf651a81b160480cb61617fc71a34f9"
    }
   }
  }

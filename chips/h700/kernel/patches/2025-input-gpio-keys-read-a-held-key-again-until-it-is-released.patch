@@ -1,0 +1,253 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] Input: gpio-keys: read a held key again until it is released
+
+gpio-keys reads a button once, a debounce interval after its last
+interrupt. If the edge of a release raises no interrupt, or that one read
+meets a bounce, the key stays pressed until the button is used again.
+
+On the H616 both can happen. Its pin controller samples the interrupts at
+32 kHz by default, so it does not see a pulse shorter than about 31 us, and
+irq_read_needs_mux takes a pin out of its interrupt function while its
+level is read.
+
+With paperplane,held-poll-ms in the device tree, a key that is down is read
+again at that interval. When it reads released, the debounce timer runs as
+it does after an interrupt, and its read is the one reported. A press, and
+a release whose interrupt comes, keep their timing. Nothing runs while no
+key is down, while the device is closed or during a system sleep.
+
+gpio-keys-polled would do the same by reading every button all the time the
+device is open, and would delay each press and release by up to its
+interval.
+
+On a test boot (pp_testlog=1) a release found this way is logged.
+
+Set the property for the buttons and the volume keys of the H700 board
+tree.
+
+--- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
+@@ -51,6 +51,7 @@
+ 
+ 	gpio_keys_gamepad: gpio-keys-gamepad {
+ 		compatible = "gpio-keys";
++		paperplane,held-poll-ms = <20>;
+ 
+ 		button-a {
+ 			label = "Action-Pad A";
+@@ -159,6 +160,7 @@
+ 
+ 	gpio-keys-volume {
+ 		compatible = "gpio-keys";
++		paperplane,held-poll-ms = <20>;
+ 		autorepeat;
+ 
+ 		button-vol-up {
+--- a/drivers/input/keyboard/gpio_keys.c
++++ b/drivers/input/keyboard/gpio_keys.c
+@@ -44,6 +44,11 @@ struct gpio_button_data {
+ 	struct hrtimer debounce_timer;
+ 	unsigned int software_debounce;	/* in msecs, for GPIO-driven buttons */
+ 
++	struct hrtimer held_timer;
++	unsigned int held_poll;		/* in msecs, 0: interrupts only */
++	unsigned int polled_releases;
++	bool by_poll;
++
+ 	unsigned int irq;
+ 	unsigned int wakeirq;
+ 	unsigned int wakeup_trigger_type;
+@@ -59,10 +64,21 @@ struct gpio_keys_drvdata {
+ 	const struct gpio_keys_platform_data *pdata;
+ 	struct input_dev *input;
+ 	struct mutex disable_lock;
++	unsigned int held_poll;
++	bool opened;
+ 	unsigned short *keymap;
+ 	struct gpio_button_data data[];
+ };
+ 
++static bool gpio_keys_testlog;
++
++static int __init __maybe_unused gpio_keys_testlog_setup(char *s)
++{
++	gpio_keys_testlog = !strcmp(s, "1");
++	return 0;	/* init reads the word too */
++}
++__setup("pp_testlog=", gpio_keys_testlog_setup);
++
+ /*
+  * SYSFS interface for enabling/disabling keys and switches:
+  *
+@@ -131,6 +147,9 @@ static void gpio_keys_quiesce_key(void *data)
+ {
+ 	struct gpio_button_data *bdata = data;
+ 
++	if (bdata->held_poll)
++		hrtimer_cancel(&bdata->held_timer);
++
+ 	if (!bdata->gpiod)
+ 		hrtimer_cancel(&bdata->release_timer);
+ 	else if (bdata->debounce_use_hrtimer)
+@@ -357,7 +376,7 @@ static struct attribute *gpio_keys_attrs[] = {
+ };
+ ATTRIBUTE_GROUPS(gpio_keys);
+ 
+-static void gpio_keys_gpio_report_event(struct gpio_button_data *bdata)
++static int gpio_keys_gpio_report_event(struct gpio_button_data *bdata)
+ {
+ 	const struct gpio_keys_button *button = bdata->button;
+ 	struct input_dev *input = bdata->input;
+@@ -370,7 +389,7 @@ static void gpio_keys_gpio_report_event(struct gpio_button_data *bdata)
+ 	if (state < 0) {
+ 		dev_err(input->dev.parent,
+ 			"failed to get gpio state: %d\n", state);
+-		return;
++		return state;
+ 	}
+ 
+ 	if (type == EV_ABS) {
+@@ -379,11 +398,77 @@ static void gpio_keys_gpio_report_event(struct gpio_button_data *bdata)
+ 	} else {
+ 		input_event(input, type, *bdata->code, state);
+ 	}
++
++	return state;
++}
++
++/*
++ * The pin controller can miss the edge of a release: it samples its
++ * interrupts slower than a contact can bounce, and does not look at a pin
++ * while the pin's level is read. So a key that is down is read again until it
++ * is up, and the debounce timer then decides as it does after an edge. The
++ * lock also keeps two reads of one pin apart.
++ */
++static void gpio_keys_report(struct gpio_button_data *bdata)
++{
++	struct gpio_keys_drvdata *ddata = input_get_drvdata(bdata->input);
++	bool was_down;
++
++	if (!bdata->held_poll) {
++		gpio_keys_gpio_report_event(bdata);
++		return;
++	}
++
++	guard(spinlock_irqsave)(&bdata->lock);
++
++	was_down = bdata->key_pressed;
++	bdata->key_pressed = gpio_keys_gpio_report_event(bdata) > 0;
++
++	if (bdata->key_pressed && READ_ONCE(ddata->opened))
++		hrtimer_start(&bdata->held_timer, ms_to_ktime(bdata->held_poll),
++			      HRTIMER_MODE_REL);
++
++	if (gpio_keys_testlog && bdata->by_poll && was_down &&
++	    !bdata->key_pressed) {
++		bdata->polled_releases++;
++		dev_info_ratelimited(bdata->input->dev.parent,
++				     "pp_keys: %s: released without an interrupt, count=%u\n",
++				     bdata->button->desc ?: "key",
++				     bdata->polled_releases);
++	}
++	bdata->by_poll = false;
++}
++
++static enum hrtimer_restart gpio_keys_held_timer(struct hrtimer *t)
++{
++	struct gpio_button_data *bdata =
++		container_of(t, struct gpio_button_data, held_timer);
++	struct gpio_keys_drvdata *ddata = input_get_drvdata(bdata->input);
++
++	guard(spinlock_irqsave)(&bdata->lock);
++
++	/* A debounce timer already running reads the pin itself. */
++	if (!bdata->key_pressed || !READ_ONCE(ddata->opened) ||
++	    hrtimer_is_queued(&bdata->debounce_timer))
++		return HRTIMER_NORESTART;
++
++	/* hrtimer_start() here too: gpio_keys_report() may have started it. */
++	if (gpiod_get_value(bdata->gpiod) > 0) {
++		hrtimer_start(t, ms_to_ktime(bdata->held_poll),
++			      HRTIMER_MODE_REL);
++	} else {
++		bdata->by_poll = true;
++		hrtimer_start(&bdata->debounce_timer,
++			      ms_to_ktime(bdata->software_debounce),
++			      HRTIMER_MODE_REL);
++	}
++
++	return HRTIMER_NORESTART;
+ }
+ 
+ static void gpio_keys_debounce_event(struct gpio_button_data *bdata)
+ {
+-	gpio_keys_gpio_report_event(bdata);
++	gpio_keys_report(bdata);
+ 	input_sync(bdata->input);
+ 
+ 	if (bdata->button->wakeup)
+@@ -430,6 +515,9 @@ static irqreturn_t gpio_keys_gpio_isr(int irq, void *dev_id)
+ 	}
+ 
+ 	if (bdata->debounce_use_hrtimer) {
++		guard(spinlock_irqsave)(&bdata->lock);
++
++		bdata->by_poll = false;
+ 		hrtimer_start(&bdata->debounce_timer,
+ 			      ms_to_ktime(bdata->software_debounce),
+ 			      HRTIMER_MODE_REL);
+@@ -568,6 +656,13 @@ static int gpio_keys_setup_key(struct platform_device *pdev,
+ 					!gpiod_cansleep(bdata->gpiod);
+ 		}
+ 
++		if (bdata->debounce_use_hrtimer && button->type == EV_KEY &&
++		    !button->can_disable) {
++			bdata->held_poll = ddata->held_poll;
++			hrtimer_setup(&bdata->held_timer, gpio_keys_held_timer,
++				      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++		}
++
+ 		/*
+ 		 * If an interrupt was specified, use it instead of the gpio
+ 		 * interrupt and use the gpio for reading the state. A separate
+@@ -719,7 +814,7 @@ static void gpio_keys_report_state(struct gpio_keys_drvdata *ddata)
+ 	for (i = 0; i < ddata->pdata->nbuttons; i++) {
+ 		struct gpio_button_data *bdata = &ddata->data[i];
+ 		if (bdata->gpiod)
+-			gpio_keys_gpio_report_event(bdata);
++			gpio_keys_report(bdata);
+ 	}
+ 	input_sync(input);
+ }
+@@ -736,6 +831,8 @@ static int gpio_keys_open(struct input_dev *input)
+ 			return error;
+ 	}
+ 
++	WRITE_ONCE(ddata->opened, true);
++
+ 	/* Report current state of buttons that are connected to GPIOs */
+ 	gpio_keys_report_state(ddata);
+ 
+@@ -746,6 +843,13 @@ static void gpio_keys_close(struct input_dev *input)
+ {
+ 	struct gpio_keys_drvdata *ddata = input_get_drvdata(input);
+ 	const struct gpio_keys_platform_data *pdata = ddata->pdata;
++	int i;
++
++	/* A timer started past this check ends at its next run. */
++	WRITE_ONCE(ddata->opened, false);
++	for (i = 0; i < pdata->nbuttons; i++)
++		if (ddata->data[i].held_poll)
++			hrtimer_cancel(&ddata->data[i].held_timer);
+ 
+ 	if (pdata->disable)
+ 		pdata->disable(input->dev.parent);
+@@ -879,6 +983,8 @@ static int gpio_keys_probe(struct platform_device *pdev)
+ 	ddata->pdata = pdata;
+ 	ddata->input = input;
+ 	mutex_init(&ddata->disable_lock);
++	device_property_read_u32(dev, "paperplane,held-poll-ms",
++				 &ddata->held_poll);
+ 
+ 	platform_set_drvdata(pdev, ddata);
+ 	input_set_drvdata(input, ddata);

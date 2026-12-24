@@ -107,6 +107,20 @@
         "default": "none"
       },
       {
+        "label": "gamepad held-key read (ms)",
+        "node": "/gpio-keys-gamepad",
+        "prop": "paperplane,held-poll-ms",
+        "as": "u32",
+        "default": "none"
+      },
+      {
+        "label": "volume held-key read (ms)",
+        "node": "/gpio-keys-volume",
+        "prop": "paperplane,held-poll-ms",
+        "as": "u32",
+        "default": "none"
+      },
+      {
         "label": "gpu operating-points-v2",
         "node": "/soc/gpu@1800000",
         "prop": "operating-points-v2",
@@ -352,6 +366,13 @@
     },
     {
       "file": "2023-mmc-sunxi-mmc-leave-a-power-sequence-to-the-card-scan.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "2025-input-gpio-keys-read-a-held-key-again-until-it-is-released.patch",
       "fuzz": 0,
       "origin": {
         "by": "ours"

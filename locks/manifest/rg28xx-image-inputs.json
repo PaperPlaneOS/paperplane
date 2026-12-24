@@ -6,7 +6,7 @@
   "kernel": {
    "pins": {
     "comment": "The RG28XX's trees, one, its one panel, under h1/. Its kernel is h1, every H700 device's, pinned chip-wide.",
-    "h1/rg28xx-hdmi-gpu.dtb": "6d331a1de0090eb39f39f0a68ec243d9c2e2475520e653e06308cac21f72455b"
+    "h1/rg28xx-hdmi-gpu.dtb": "936ba3f07cae8d9dcdb00c418defccd8c676b99ff325d744332df3c536ed9ff0"
    }
   }
  }

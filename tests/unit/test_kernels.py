@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -455,6 +456,56 @@ class DeviceTreeReport(unittest.TestCase):
                      "backlight pwms: 164 0 40000 0", "backlight default: 80", "joypad amux-count: 4"):
             self.assertIn(line, text)
         self.assertFalse([x for x in text if "LDO_REG9" in x])
+
+
+
+class H700Buttons(unittest.TestCase):
+    """The buttons of every H700 tree: one board layout, so one pin a key code on every model, active low."""
+    PINS = {544: "PA6", 545: "PE0", 546: "PA8", 547: "PA9", 305: "PA0", 304: "PA1", 307: "PA3", 308: "PA2",
+            310: "PA10", 311: "PA12", 312: "PA11", 313: "PA7", 314: "PA5", 315: "PA4", 316: "PE3"}
+    STICKS = {317: "PE8", 318: "PE9"}
+    VOLUME = {115: "PE1", 114: "PE2"}
+
+    def trees(self):
+        folder = os.path.join(ROOT, load("chips", "h700", "kernel", "kernels.json")["chip"]["out_dir"], "h1")
+        for name, (want, _) in sorted(kr.pins_for("h700", "h1").items()):
+            if not name.endswith(".dtb"):
+                continue
+            path = os.path.join(folder, name)
+            if not os.path.isfile(path):
+                needs.missing(f"no {path}: tools/build_kernel.sh h700 h1")
+            with open(path, "rb") as fh:
+                blob = fh.read()
+            if hashlib.sha256(blob).hexdigest() != want:
+                needs.missing(f"{path} is not the pinned build")
+            yield name, *kr.fdt(blob)
+
+    def buttons(self, props, children, node):
+        out = {}
+        for child in children[node]:
+            p = props[f"{node}/{child}"]
+            _, bank, pin, flags = struct.unpack(">4I", p["gpios"])
+            self.assertEqual(flags, 1, child)
+            out[int.from_bytes(p["linux,code"], "big")] = f"P{'ABCDEFGHI'[bank]}{pin}"
+        return out
+
+    def test_every_tree_has_the_board_s_pins_and_reads_a_held_key_again(self):
+        for name, props, children in self.trees():
+            with self.subTest(tree=name):
+                nodes = ["/gpio-keys-volume"]
+                self.assertEqual(self.buttons(props, children, "/gpio-keys-volume"), self.VOLUME)
+                if "/gpio-keys-gamepad" in props:
+                    self.assertEqual(self.buttons(props, children, "/gpio-keys-gamepad"), self.PINS)
+                    nodes.append("/gpio-keys-gamepad")
+                else:  # the stick models' joypad driver polls every button
+                    pad = "/rocknix-singleadc-joypad"
+                    found = self.buttons(props, children, pad)
+                    self.assertLessEqual(self.PINS.items(), found.items())
+                    self.assertLessEqual(found.items(), {**self.PINS, **self.STICKS}.items())
+                    self.assertEqual(int.from_bytes(props[pad]["poll-interval"], "big"), 10)
+                for node in nodes:
+                    self.assertEqual(int.from_bytes(props[node]["paperplane,held-poll-ms"], "big"), 20)
+                    self.assertFalse([c for c in children[node] if "linux,can-disable" in props[f"{node}/{c}"]])
 
 
 if __name__ == "__main__":
