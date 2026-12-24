@@ -59,6 +59,11 @@
         "kernel/drivers/devfreq/event/rockchip-dfi.ko": "4e253cd46b53b360a715f91a683dba26e7a23d747b5171c62f96a8916b87909e",
         "kernel/drivers/devfreq/px30_dmc.ko": "2050f5ac79e41706c03aa264e5e7c221ad174eb729da66f8c978430213389e80"
        }
+      },
+      "games_card": {
+       "files": {
+        "kernel/fs/exfat/exfat.ko": "e738839917c60c70a22366f87575e3c741eb45d32c61bd8042ff86d76cd3eecc"
+       }
       }
      }
     }

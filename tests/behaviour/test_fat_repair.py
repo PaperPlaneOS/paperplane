@@ -315,6 +315,13 @@ class OnLoopDevices(unittest.TestCase):
         self.assertEqual(self.text(case, "tty1"), "", "no screen after the first frame")
         self.assertIn("./logs/boot_count.txt\n", self.text(case, "listing"))
 
+    def test_the_second_slots_card_is_repaired_with_the_screen_left_to_the_menu(self):
+        self.assertEqual(self.text("sd2", "out"), "rc=0\n")
+        self.assertEqual(self.text("sd2", "fsck-calls"), "fsck.fat -a /x/root/dev/mmcblk1p1\n")
+        self.assert_repaired("sd2", "SD2")
+        self.assertEqual(self.text("sd2", "tty1"), "")
+        self.assertEqual(self.text("sd2", "refused"), "fatrepair.sh: not in the second slot: /dev/mmcblk0p3\nrc=2\n")
+
     @unittest.skipUnless(os.environ.get("PP_FAT_TIMING"), "PP_FAT_TIMING=1 for the 128 GB card")
     def test_timing_128_gb(self):
         info = self.text("timing", "info")

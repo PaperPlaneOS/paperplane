@@ -23,6 +23,13 @@
       "kernel/drivers/gpu/drm/drm_shmem_helper.ko": "bfa32e51baed313e791359e27b2e17fd4b33b050c05b9380eebe96e11b1d8052",
       "kernel/drivers/gpu/drm/scheduler/gpu-sched.ko": "1243f86b474ae2d911fb5e11f7bd961b108ab8a7b8668ba85c6606a8608d79ad",
       "kernel/drivers/gpu/drm/panfrost/panfrost.ko": "94ea27e492d0a66361ea905e039bc39723aea2a8148c99f606cf8fee249bf2cb"
+     },
+     "sets": {
+      "games_card": {
+       "files": {
+        "kernel/fs/exfat/exfat.ko": "455e8add01d57a08d8ad45116878db06fd4213ecbdf3fcecdc5a71c12f0d2afc"
+       }
+      }
      }
     }
    }

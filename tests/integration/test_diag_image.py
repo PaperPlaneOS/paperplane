@@ -1072,7 +1072,7 @@ REHEARSAL_FRONTEND = "rk3326test"
 # The names the menu gives BusyBox's modprobe for each set (the menu's kernel_rk3326_mainline.h PP_SOUND_MODULES_LOAD,
 # PP_GPU_MODULES_LOAD, PP_DMC_MODULES_LOAD).
 MENU_SETS = {"sound": ["snd_soc_rockchip_i2s", "snd_soc_rk817", "snd_soc_simple_card"], "gpu": "panfrost",
-             "dmc": ["rockchip_dfi", "px30_dmc"]}
+             "dmc": ["rockchip_dfi", "px30_dmc"], "games_card": ["exfat"]}
 
 
 def static_stand_in() -> bytes:
@@ -1170,7 +1170,7 @@ class FrontendRehearsal(unittest.TestCase):
 
     def test_module_sets_are_the_menus_and_the_pins(self):
         tree = self.manifest["root"]["module_trees"][self.release]
-        self.assertEqual(sorted(tree["sets"]), ["dmc", "gpu", "netapps", "ports", "sound", "wifi"])
+        self.assertEqual(sorted(tree["sets"]), ["dmc", "games_card", "gpu", "netapps", "ports", "sound", "wifi"])
         self.assertEqual(tree["sets"]["netapps"]["load"], ["tun"])
         for name, load in MENU_SETS.items():
             self.assertEqual(tree["sets"][name]["load"], load, name)

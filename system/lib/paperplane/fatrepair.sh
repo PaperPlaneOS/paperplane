@@ -2,13 +2,14 @@
 # The start-up FAT repair. common.sh's fat_marked_dirty (builtins only, every start) may say a partition could be
 # dirty; only then this script decides exactly and repairs it with fsck.fat -a before anything mounts it. Whatever
 # happens, the caller then mounts the partition as before. boot.sh runs it for GAMES before the frontend starts,
-# logger.sh for BOOT before its first mount; once per partition per boot.
+# logger.sh for BOOT before its first mount, the menu for the games card; once per partition per boot.
 #
 # fsck.fat -a (dosfstools 4.2) writes nothing until the check has finished, so a stop part way leaves the partition
 # unchanged; lost cluster chains become FSCKnnnn.REC files in the root. Its exit code is 1 both for a repair and for
 # giving up, so the flag, read again afterwards, says whether it was repaired.
 #
 # Usage: fatrepair.sh GAMES|BOOT       repair p3 or p1 of the card if its flag is set
+#        fatrepair.sh SD2 DEVICE       the same for a partition of the card in the second slot (/dev/mmcblk1*)
 #        fatrepair.sh check FILE       exit 0 if FILE's flag is set (the exact rule; for tests)
 
 LIB=${PAPERPLANE_LIB:-/lib/paperplane}
@@ -61,7 +62,12 @@ NAME=${1:-}
 case $NAME in
     GAMES) card_partition 3 ;;
     BOOT) card_partition 1 ;;
-    *) echo "usage: fatrepair.sh GAMES|BOOT" >&2; exit 2 ;;
+    SD2)
+        case ${2:-} in
+            /dev/mmcblk1|/dev/mmcblk1p[0-9]) PART_DEV=$PAPERPLANE_ROOT$2 ;;
+            *) echo "fatrepair.sh: not in the second slot: ${2:-}" >&2; exit 2 ;;
+        esac ;;
+    *) echo "usage: fatrepair.sh GAMES|BOOT|SD2 DEVICE" >&2; exit 2 ;;
 esac
 DEVICE=$PART_DEV
 exec </dev/null >/dev/null 2>>"$RUN_DIR/fat_repair.err"

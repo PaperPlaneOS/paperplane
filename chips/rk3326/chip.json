@@ -276,6 +276,12 @@
               "px30_dmc"
             ],
             "why": "The DDR rate driver (DFI first: px30_dmc defers without it), loaded by the menu after a launch is let go."
+          },
+          "games_card": {
+            "load": [
+              "exfat"
+            ],
+            "why": "A second card's exFAT, loaded by the menu when it finds one."
           }
         }
       }

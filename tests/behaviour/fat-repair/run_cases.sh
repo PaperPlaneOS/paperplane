@@ -98,7 +98,7 @@ record() {
     mkdir -p "$1"
     echo "$BOOT_RC" >"$1/rc"
     cp /x/boot.out "$1/out"
-    for f in fat_repair fat_repair.err notes failure stage fat_repair_GAMES.log fat_repair_BOOT.log; do
+    for f in fat_repair fat_repair.err notes failure stage fat_repair_GAMES.log fat_repair_BOOT.log fat_repair_SD2.log; do
         [ -e "/x/root/run/paperplane/$f" ] && cp "/x/root/run/paperplane/$f" "$1/$f"
     done
     [ -d /x/root/run/paperplane/fat_repair_GAMES.done ] && : >"$1/games_done"
@@ -322,6 +322,24 @@ case_boot() {
     judge "$d" "$cut"
 }
 
+# The card in the second slot, as the menu asks for it; a partition of the boot card is refused.
+case_sd2() {
+    local d=/out/sd2 c=/x/cards/sd2.img maj
+    fat32 "$c" 256 4
+    attach "$c"; mount -t vfat -o rw,noatime "$LOOP" "$MNT"; mkdir -p "$MNT/Roms"; sync; umount "$MNT"; detach_all
+    put8 "$c" 65 1
+    mkdir -p "$d"
+    fresh_root
+    attach "$c"
+    maj=$(cat "/sys/class/block/${LOOP#/dev/}/dev")
+    mknod /x/root/dev/mmcblk1p1 b "${maj%%:*}" "${maj#*:}"
+    run_env "$BB/sh" /x/lib/fatrepair.sh SD2 /dev/mmcblk1p1 >/x/boot.out 2>&1; echo "rc=$?" >>/x/boot.out
+    run_env "$BB/sh" /x/lib/fatrepair.sh SD2 /dev/mmcblk0p3 >"$d/refused" 2>&1; echo "rc=$?" >>"$d/refused"
+    record "$d"
+    detach_all
+    judge "$d" "$c"
+}
+
 # 128 GB, sparse, with SIZE_FILES files in nested folders through the kernel, then dirty (the bit, as
 # the kernel sets it: copying a sparse 128 GB file while mounted is too slow here). The repair's time
 # and how much it read from the card (the loop device's sectors read, page cache dropped first).
@@ -366,7 +384,7 @@ case_timing() {
     rm -f "$c"
 }
 
-ALL="oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot"
+ALL="oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2"
 want=${1:-all}
 [ "$want" = all ] && want=$ALL
 for c in $want; do

@@ -468,6 +468,14 @@
       "kernel/sound/soc/sunxi_v2/snd_soc_sunxi_ahub.ko": "5dbb762ae99ff93f76ce5ee175ba831fcde5049d781127e775be01ecd01e3f13",
       "kernel/sound/soc/sunxi_v2/snd_soc_sunxi_machine.ko": "3e61b1df4a5d3243fac8a2b4f4fd046484588cddb19c68cfc6b867445c939e02"
      }
+    },
+    "sets": {
+     "games_card": {
+      "load": [
+       "exfat"
+      ],
+      "why": "A second card's exFAT, loaded by the menu when it finds one."
+     }
     }
    }
   }
