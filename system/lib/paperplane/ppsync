@@ -6,7 +6,8 @@
 #                        otherwise; while a game runs, the start waits for the game's end (ppnet release)
 #   ppsync stop [WHY]    Syncthing stopped (its own shutdown call, then TERM, then KILL); the choice stays. WHY
 #                        suspend or shutdown: first the wait for unsent changes (drain), at most PPSYNC_DRAIN_TENTHS;
-#                        then, as for wifi_off, KILL at once (see cmd_stop)
+#                        then, as for wifi_off and card (a games card about to be mounted or unmounted), KILL at once
+#                        (see cmd_stop)
 #   ppsync scan          every folder rescanned now (after a game, and Sync now); returns when the scan is done
 #   ppsync drain [TENTHS]  a rescan, then a wait while a connected device still needs something from this one
 #   ppsync rest PATH [DATA]  Syncthing's REST API on this device: GET PATH, or POST DATA to it; prints the answer
@@ -21,6 +22,8 @@
 # paperplane, password paperplane, both changeable there; folders made there default to GAMES, simple versioning
 # keeping 5, and /etc/ppsync/ignores (each device's own settings and caches). The database is on GAMES too
 # (PaperPlane/sync/db). One process (STMONITORED), nice 19, its REST key new at each start (run/ppsync/apikey).
+# A folder never runs on another card than the one it was synced on (guard_folders). The frontend stops Syncthing
+# before it mounts or unmounts a games card.
 # Each start and stop is one line in run/paperplane/sync.log.
 
 LIB=${PAPERPLANE_LIB:-/lib/paperplane}
@@ -38,6 +41,12 @@ ENABLED=$GAMES_DIR/enabled
 # while the configuration still has this hash.
 DEFAULT_PW=$GAMES_DIR/default-gui-hash
 DB=$GAMES_DIR/db
+# guard_folders: which card each folder was synced on, and what it changed in the configuration of those it holds.
+CARDS=$GAMES_DIR/cards
+CARD_KEY=$RUN_DIR/games_card_key
+CARD_DIR=/run/paperplane-gamescard
+CARD_FOLDERS="Roms Bios Saves States Screenshots"
+HOLD_MARKER=.stfolder-on-another-card
 LOG=$RUN_DIR/sync.log
 ERR=$RUN_DIR/ppsync.err
 GUI_PORT=${PPSYNC_GUI_PORT:-8384}
@@ -104,6 +113,118 @@ first_config() {
     na_log "$LOG" "config made"
 }
 
+# CARD: whose Roms, Saves and so on are at GAMES's now: "system", a games card's volume serial (written by the frontend
+# that mounted it), or empty when that is not known.
+card_now() {
+    local dev path rest name
+    CARD=system
+    while read -r dev path rest; do
+        for name in $CARD_FOLDERS; do
+            [ "$path" = "/mnt/games/$name" ] && CARD=
+        done
+    done <"$PROC/mounts"
+    [ "$CARD" = system ] && return 0
+    is_mounted "$CARD_DIR" || return 0
+    read_first_line "$CARD_KEY"
+    CARD=$LINE
+}
+
+# Syncthing takes every file of a folder's index that is not in the folder for deleted, and tells the other devices. It
+# stops only when the folder's marker (.stfolder) is missing, and a copied folder has the marker too. So before each
+# start, a folder on another card than the one it was synced on is held: paused, and with a marker name that no card
+# has, so that it does not run even when the web page unpauses it. Held folders come back with their card.
+#
+# CARDS: "last CARD", the card of the last start; "folder CARD ID", a folder's; "held PAUSED MARKER ID", what a held
+# one's configuration had (tabs between). A folder with no line was made since the last start, on its card. False when
+# the configuration could not be made: then nothing may start.
+guard_folders() {
+    local conf
+    conf=$GAMES_DIR/config.xml
+    card_now
+    [ -e "$CARDS" ] || na_put "$CARDS" ''
+    "$BUSYBOX" awk -v card="$CARD" -v games="$GAMES_MNT" -v card_dir="$PAPERPLANE_ROOT$CARD_DIR" -v names="$CARD_FOLDERS" \
+        -v hold="$HOLD_MARKER" '
+    function attr(name,   i, s) {
+        i = index($0, " " name "=\"")
+        if (!i) return ""
+        s = substr($0, i + length(name) + 3)
+        return substr(s, 1, index(s, "\"") - 1)
+    }
+    function text(   s) {
+        s = substr($0, index($0, gt) + 1)
+        return substr(s, 1, index(s, "<") - 1)
+    }
+    # A path whose files change with the games card; one that cannot be told counts as such.
+    function on_card(p,   n, i, part) {
+        p = tolower(p) "/"
+        gsub(/\/(\.?\/)+/, "/", p)
+        if (substr(p, 1, 1) != "/" || index(p, "/../")) return 1
+        if (index(tolower(games) "/", p) == 1) return 1
+        if (index(p, tolower(card_dir) "/") == 1) return 1
+        if (index(p, tolower(games) "/") != 1) return 0
+        p = substr(p, length(games) + 2)
+        n = split(tolower(names), part, " ")
+        for (i = 1; i <= n; i++) if (index(p, part[i] "/") == 1) return 1
+        return 0
+    }
+    BEGIN { gt = sprintf("%c", 62) }
+    file == 1 {
+        split($0, f, "\t")
+        if (f[1] == "last") last = f[2]
+        else if (f[1] == "folder") on[f[3]] = f[2]
+        else if (f[1] == "held") { was[f[4]] = 1; paused[f[4]] = f[2]; marker[f[4]] = f[3] }
+        next
+    }
+    /^    <folder id="/ { id = attr("id"); path = attr("path"); inside = 1 }
+    file == 2 {
+        if (inside && /^        <paused/) is_paused[id] = text()
+        if (inside && /^        <markerName/) is_marker[id] = text()
+        if (/^    <\/folder/) {
+            inside = 0
+            if (last == "") last = "system"
+            # Its hold is gone from the configuration: made again, or taken over by hand, since the last start.
+            if ((id in was) && is_marker[id] != hold) { delete was[id]; delete on[id] }
+            if (!(id in was)) {
+                paused[id] = is_marker[id] == hold ? "true" : is_paused[id]
+                marker[id] = is_marker[id] == hold ? ".stfolder" : is_marker[id]
+            }
+            if (!on_card(path)) held[id] = 0
+            else {
+                if (!(id in on)) on[id] = last
+                held[id] = card == "" || on[id] != card
+                records = records "folder\t" on[id] "\t" id "\n"
+            }
+            if (held[id]) {
+                if (is_paused[id] == "" || is_marker[id] == "") bad = 1
+                records = records "held\t" paused[id] "\t" marker[id] "\t" id "\n"
+                n_held++
+            }
+        }
+        next
+    }
+    inside && /^        <paused/ { $0 = "        <paused" gt (held[id] ? "true" : paused[id]) "</paused" gt }
+    inside && /^        <markerName/ { $0 = "        <markerName" gt (held[id] ? hold : marker[id]) "</markerName" gt }
+    /^    <\/folder/ { inside = 0 }
+    /^<\/configuration/ { whole = 1 }
+    { print "conf\t" $0 }
+    END {
+        if (!whole || bad) exit 1
+        printf "last\t%s\n%s", (card == "" ? last : card), records
+        print "count\t" n_held + 0
+    }' file=1 "$CARDS" file=2 "$conf" file=3 "$conf" >"$R/guard" 2>>"$ERR" || return 1
+    "$BUSYBOX" sed -n 's/^conf\t//p' "$R/guard" >"$R/config.new"
+    "$BUSYBOX" sed -e '/^conf\t/d' -e '/^count\t/d' "$R/guard" >"$R/cards.new"
+    HELD_FOLDERS=$("$BUSYBOX" sed -n 's/^count\t//p' "$R/guard")
+    # The configuration first: a hold without its line in CARDS stays a hold.
+    if ! "$BUSYBOX" cmp -s "$R/config.new" "$conf"; then
+        cp "$R/config.new" "$conf.tmp" && sync && mv -f "$conf.tmp" "$conf" && sync || return 1
+    fi
+    if ! "$BUSYBOX" cmp -s "$R/cards.new" "$CARDS"; then
+        cp "$R/cards.new" "$CARDS.tmp" && mv -f "$CARDS.tmp" "$CARDS" && sync || return 1
+    fi
+    rm -f "$R/guard" "$R/config.new" "$R/cards.new"
+}
+
 # The pid file still names PID: no stop or newer start has taken over since this start wrote it.
 own_pid() {
     read_first_line "$R/pid"
@@ -125,6 +246,8 @@ cmd_start() {
     if [ ! -s "$GAMES_DIR/config.xml" ] || [ ! -s "$GAMES_DIR/key.pem" ]; then
         first_config || { failed no_config; return 1; }
     fi
+    guard_folders || { failed card; return 1; }
+    [ "$HELD_FOLDERS" = 0 ] || na_log "$LOG" "folders held=$HELD_FOLDERS why=another_card"
     mkdir -p "$DB" 2>/dev/null
     key=$(head -c 24 /dev/urandom | "$BUSYBOX" base64 | tr -d '/+=\n')
     [ -n "$key" ] || { failed no_key; return 1; }
@@ -245,12 +368,12 @@ cmd_stop() {
     na_now_ms; t0=$NOW_MS
     asked=0
     case $why in
-        suspend|shutdown|wifi_off)
-            # A sleep, a power-off or Wi-Fi's off waits for this: after the drain (sleep and power-off only), KILL at
+        suspend|shutdown|wifi_off|card)
+            # A sleep, a power-off, Wi-Fi's off or a card's change waits for this: after the drain (sleep and power-off only), KILL at
             # once. Syncthing's own shutdown takes a second or more whatever it has to do (its TCP listener's 1 s
             # accept deadline), and its database (SQLite with a write-ahead log) and folders are made to survive a
             # killed process.
-            case $why in wifi_off) ;; *) cmd_drain "$DRAIN_TENTHS" ;; esac
+            case $why in wifi_off|card) ;; *) cmd_drain "$DRAIN_TENTHS" ;; esac
             na_now_ms; t0=$NOW_MS
             na_stop "$PID" "$COMM" 0
             ;;
@@ -634,10 +757,12 @@ free_path() {
     done
 }
 
-# folder_set ID [PAUSED]: a folder's devices made every paired device's, and with PAUSED its pause; PUT whole.
+# folder_set ID [PAUSED]: a folder's devices made every paired device's, and with PAUSED its pause; PUT whole. Not a
+# held one's (guard_folders).
 folder_set() {
     local body
     body=$(rest "/rest/config/folders/$(urlq "$1")" 2>>"$ERR") || return 1
+    case $body in *"\"markerName\": \"$HOLD_MARKER\""*) return 1 ;; esac
     body=$(printf '%s\n' "$body" | ST_DEVICES="$ME
 $PAIRED" ST_PAUSED=${2:-} edit_json)
     rest_send PUT "/rest/config/folders/$(urlq "$1")" "$body"

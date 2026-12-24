@@ -133,7 +133,7 @@ SH = "#!/t/bb/sh\n"
 
 # One run of the services, one "@@ key ..." line per result. GAMES is a FAT32 image at /r/mnt/games (the root of the
 # scripts is /r); Wi-Fi's files are stand-ins; the programs are the real ones, with no network.
-SCRIPT = r"""
+SETUP = r"""
 set -u
 B=/t/bb; L=/t/lib
 export PAPERPLANE_ROOT=/r PAPERPLANE_LIB=$L PAPERPLANE_PATH=$B PPNET_PIDPROC=/proc PPTS_TUN=/dev/net/tun \
@@ -164,7 +164,9 @@ openg() { local n=0 f; for f in /proc/[0-9]*/fd/*; do case $(readlink "$f" 2>/de
 ip addr flush dev lo; ip link set lo down
 { ip link add wl0 type dummy && ip addr add 198.51.100.20/24 dev wl0 && ip link set wl0 up &&
     ip route add default via 198.51.100.1; } || { echo "@@ fatal network"; exit 1; }
+"""
 
+SWITCHES = r"""
 # ---- switches and the conditions of a start
 say "default ts=[$(st ppts)] sync=[$(st ppsync)] net=[$("$L/ppnet" status | $B/tr '\n' ' ')]"
 say "loopback-before $(lo)"
@@ -201,6 +203,9 @@ plain=no; $B/wget -q -T 5 -O /dev/null http://127.0.0.1:8384/rest/system/ping 2>
 say "web good=$good bad=$bad noauth_rest=$($B/wget -q -T 5 -O /dev/null --no-check-certificate https://127.0.0.1:8384/rest/system/status 2>/dev/null && echo yes || echo no)"
 ID=$("$L/ppsync" rest /rest/system/status | sed -n 's/.*"myID": "\([A-Z0-9-]*\)".*/\1/p')
 say "dbfiles $(ls $G/PaperPlane/sync/db/index-v2 2>/dev/null | grep -c '\.db$')"
+"""
+
+COMPUTER = r"""
 # ---- a computer: a second Syncthing on tmpfs, paired over loopback, sharing Saves. It dials every second, not every
 # 60 s, so a forgotten or restarted device is asked again within seconds (the device's own settings are as shipped).
 mkdir -p /tmp/pc/c /tmp/pc/d /tmp/pc/Saves $G/Saves
@@ -219,6 +224,9 @@ started() { grep '"startedAt"' | grep -qv '"0001-'; }
 linked() { "$L/ppsync" rest /rest/system/connections | started && $PW http://127.0.0.1:8385/rest/system/connections | started; }
 i=0; while ! $PW http://127.0.0.1:8385/rest/system/ping >/dev/null 2>&1 && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
 PCID=$($PW http://127.0.0.1:8385/rest/system/status | sed -n 's/.*"myID": "\([A-Z0-9-]*\)".*/\1/p')
+"""
+
+SERVICES = r"""
 "$L/ppsync" rest /rest/config/devices "{\"deviceID\":\"$PCID\",\"name\":\"pc\",\"addresses\":[\"tcp://127.0.0.1:22001\"]}" >/dev/null
 # No watcher, no timed rescan: what reaches the computer was sent by ppsync's own scans.
 "$L/ppsync" rest /rest/config/folders "{\"id\":\"saves\",\"label\":\"Saves\",\"path\":\"/r/mnt/games/Saves\",\"fsWatcherEnabled\":false,\"rescanIntervalS\":3600,\"devices\":[{\"deviceID\":\"$PCID\"}]}" >/dev/null
@@ -386,8 +394,127 @@ cat /r/run/paperplane/ppsync.err /r/run/paperplane/ppts.err /r/run/paperplane/pp
 """
 
 
-@unittest.skipUnless(have_docker() and have_tarballs(), "needs Docker and the download cache's tarballs")
-class Services(unittest.TestCase):
+# Syncthing and a games card. A card is a folder bound over Saves, as the menu binds a games card's, with the card's key
+# in run/paperplane; each is a copy of the synced Saves, marker included, with a file missing.
+CARD_CHANGES = r"""
+net_on; mkdir -p /r/run/ppnet; : >/r/run/ppnet/clock
+C=$G/PaperPlane/sync/config.xml
+card() {  # card KEY: that card's folder over Saves; card none: the system card's
+    "$L/ppsync" stop card
+    umount $G/Saves 2>/dev/null
+    rm -f /r/run/paperplane/games_card_key
+    echo "/dev/mmcblk0p3 /mnt/games vfat rw,noatime 0 0" >/r/proc/mounts
+    [ "$1" = none ] && return
+    mount -o bind /cards/$1 $G/Saves
+    echo "/dev/mmcblk1p1 /run/paperplane-gamescard exfat rw 0 0" >>/r/proc/mounts
+    echo "/dev/mmcblk1p1 /mnt/games/Saves exfat rw 0 0" >>/r/proc/mounts
+    echo "$1" >/r/run/paperplane/games_card_key
+}
+folder() { "$L/ppsync" rest "/rest/config/folders/$1" | sed -n 's/^  "paused": \(.*\),/paused=\1/p; s/^  "markerName": "\(.*\)",/marker=\1/p' | $B/tr '\n' ' '; }
+pc() { ls /tmp/pc/Saves | $B/tr '\n' ' '; }
+until_pc() { i=0; while [ ! -e "/tmp/pc/Saves/$1" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; }
+# This device's index of Saves holds every file the computer has.
+until_synced() { i=0; while ! "$L/ppsync" rest '/rest/db/status?folder=saves' | $B/tr -d ' \n' | grep -q '"localFiles":[3-9].*"needTotalItems":0,.*"state":"idle"' && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; }
+until_linked() { i=0; while ! linked && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; }
+share() { "$L/ppsync" rest /rest/config/folders "{\"id\":\"$1\",\"label\":\"$1\",\"path\":\"$2\",\"fsWatcherEnabled\":false,\"rescanIntervalS\":3600,\"devices\":[{\"deviceID\":\"$PCID\"}]}" >/dev/null; }
+"$L/ppsync" on
+ID=$("$L/ppsync" rest /rest/system/status | sed -n 's/.*"myID": "\([A-Z0-9-]*\)".*/\1/p')
+"""
+
+CARD_CASES = r"""
+"$L/ppsync" rest /rest/config/devices "{\"deviceID\":\"$PCID\",\"name\":\"pc\",\"addresses\":[\"tcp://127.0.0.1:22001\"]}" >/dev/null
+$PW --header Content-Type:application/json --post-data "{\"deviceID\":\"$ID\",\"name\":\"sp\",\"addresses\":[\"tcp://127.0.0.1:22000\"]}" http://127.0.0.1:8385/rest/config/devices >/dev/null
+echo a >$G/Saves/a.srm; echo b >$G/Saves/b.srm; mkdir -p $G/Music; echo m >$G/Music/m.txt
+share saves $G/Saves
+share music $G/Music
+$PW --header Content-Type:application/json --post-data "{\"id\":\"saves\",\"label\":\"Saves\",\"path\":\"/tmp/pc/Saves\",\"devices\":[{\"deviceID\":\"$ID\"}]}" http://127.0.0.1:8385/rest/config/folders >/dev/null
+until_linked; "$L/ppsync" scan; until_pc a.srm; until_pc b.srm
+say "synced pc=[$(pc)]"
+"$L/ppsync" stop test
+mkdir -p /cards/1234ABCD /cards/00000001
+cp -r $G/Saves/. /cards/1234ABCD/; cp -r $G/Saves/. /cards/00000001/
+rm /cards/1234ABCD/b.srm /cards/00000001/*.srm
+# ---- the games card, its copy of the marker there and a file missing
+card 1234ABCD
+"$L/ppsync" follow
+until_linked; "$L/ppsync" scan
+say "other-card marker_copied=$([ -d $G/Saves/.stfolder ] && echo 1) saves=[$(folder saves)] music=[$(folder music)] pc=[$(pc)] log=[$(grep -c 'folders held=1 ' /r/run/paperplane/sync.log)]"
+"$L/ppsync" act folder-on saves; say "switched-on rc=$? saves=[$(folder saves)]"
+# the web page's own switch: unpaused, it still does not run
+( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; rest_send PATCH /rest/config/folders/saves '{"paused":false}' )
+"$L/ppsync" scan
+say "web-page saves=[$(folder saves)] pc=[$(pc)] error=[$("$L/ppsync" rest '/rest/db/status?folder=saves' | sed -n 's/^  "error": "\(.*\)",/\1/p')]"
+# a folder made on this card
+mkdir -p $G/Saves/New; echo n >$G/Saves/New/n.srm; share new $G/Saves/New
+"$L/ppsync" scan
+# ---- the system card again
+card none
+"$L/ppsync" follow
+echo c >$G/Saves/c.srm; until_linked; "$L/ppsync" scan; until_pc c.srm
+say "back saves=[$(folder saves)] new=[$(folder new)] pc=[$(pc)]"
+# ---- a third card
+card 00000001
+"$L/ppsync" follow; until_linked; "$L/ppsync" scan
+say "third saves=[$(folder saves)] new=[$(folder new)] pc=[$(pc)]"
+# ---- a held folder removed and made again there: this card's from now on
+( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; rest_send DELETE /rest/config/folders/saves )
+share saves $G/Saves; until_synced
+card 00000001; "$L/ppsync" follow
+say "made-again saves=[$(folder saves)] pc=[$(pc)]"
+card none; "$L/ppsync" follow
+say "made-again-system saves=[$(folder saves)] pc=[$(pc)]"
+# ---- a card in place whose key is not known
+card 1234ABCD; rm /r/run/paperplane/games_card_key
+"$L/ppsync" follow
+say "unknown saves=[$(folder saves)] new=[$(folder new)] music=[$(folder music)]"
+# ---- what the guard is for: the same start without it
+card 1234ABCD
+sed -i -e 's|<paused>true</paused>|<paused>false</paused>|' -e 's|<markerName>.*</markerName>|<markerName>.stfolder</markerName>|' $C
+printf 'last\t1234ABCD\nfolder\t1234ABCD\tsaves\nfolder\t1234ABCD\tnew\n' >$G/PaperPlane/sync/cards
+"$L/ppsync" follow; until_linked; "$L/ppsync" scan
+i=0; while [ -e /tmp/pc/Saves/c.srm ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+say "without-the-guard pc=[$(pc)]"
+"$L/ppsync" stop test; kill $PC
+# ---- which paths change with the card
+{ echo '<configuration version="52">'; n=0
+  while IFS= read -r p; do n=$((n+1)); printf '    <folder id="f%s" label="x" path="%s" type="sendreceive">\n        <paused>false</paused>\n        <markerName>.stfolder</markerName>\n    </folder>\n' "$n" "$p"; done <<'P'
+/r/mnt/games/Saves
+/r/mnt/games/Saves/
+/r/mnt/games//saves/GBA
+/r/mnt/games/./Roms/PORTS
+/r/mnt/games
+/r/mnt/games/
+/r/mnt
+/
+/r/run/paperplane-gamescard/States
+/r/mnt/games/PaperPlane/../Bios
+Saves
+/r/mnt/games/Music
+/r/mnt/games/Savestates
+/r/mnt/games/Update/Saves
+/r/mnt/other
+P
+  printf '    <defaults>\n        <folder id="" label="" path="/r/mnt/games">\n            <paused>false</paused>\n            <markerName>.stfolder</markerName>\n        </folder>\n    </defaults>\n</configuration>\n'
+} >$C
+rm -f $G/PaperPlane/sync/cards
+( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; guard_folders; echo "@@ paths rc=$? held=$HELD_FOLDERS ids=[$(sed -n 's/^held.*\t//p' $CARDS | $B/tr '\n' ' ')] left=$(grep -c '<paused>false' $C)" )
+cp $C /tmp/once
+( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; guard_folders )
+say "twice $(cmp -s $C /tmp/once && echo same || echo changed)"
+card none
+( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; guard_folders; echo "@@ paths-back held=$HELD_FOLDERS paused=$(grep -c '<paused>true' $C) hold=$(grep -c "$HOLD_MARKER" $C)" )
+# ---- a configuration cut short: nothing starts
+head -c 700 /tmp/once >$C
+"$L/ppsync" follow
+say "cut-short procs=$(procs syncthing) [$(st ppsync)] size=$(wc -c <$C)"
+say "errs"
+cat /r/run/paperplane/ppsync.err | tail -n 20
+"""
+
+
+class InContainer(unittest.TestCase):
+    script = ""
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="pp-netapps-test-")
@@ -430,7 +557,7 @@ class Services(unittest.TestCase):
                 fh.write(item["data"])
             os.chmod(os.path.join(programs, name), 0o755)
         with open(os.path.join(cls.tmp, "run.sh"), "w") as fh:
-            fh.write(SH + SCRIPT)
+            fh.write(SH + cls.script)
         r = subprocess.run(
             ["docker", "run", "--rm", "--pull=never", "--platform", "linux/arm64", "--network", "none", "--privileged",
              "-v", f"{t}:/t", "-v", f"{programs}:/p:ro", "-v", f"{cls.tmp}/run.sh:/run.sh:ro", IMAGE_TAG,
@@ -452,6 +579,56 @@ class Services(unittest.TestCase):
 
     def kv(self, key):
         return dict(w.split("=", 1) for w in self.line(key).replace("[", " ").replace("]", " ").split() if "=" in w)
+
+
+@unittest.skipUnless(have_docker() and have_tarballs(), "needs Docker and the download cache's tarballs")
+class SyncthingOnAnotherCard(InContainer):
+    """A folder of another card's files, marker and all, would be read as a folder whose missing files were deleted."""
+    script = SETUP + CARD_CHANGES + COMPUTER + CARD_CASES
+    HELD = "paused=true marker=.stfolder-on-another-card"
+    RUNS = "paused=false marker=.stfolder"
+    PC = "New a.srm b.srm c.srm"  # New: Syncthing makes a paused folder's own, empty, on the card that is there
+
+    def test_a_folder_does_not_run_on_another_card_whatever_marker_is_there(self):
+        self.assertIn("pc=[a.srm b.srm ]", self.line("synced"))
+        line = self.line("other-card")
+        self.assertIn("marker_copied=1 ", line)
+        self.assertIn(f"saves=[{self.HELD} ]", line)
+        self.assertIn(f"music=[{self.RUNS} ]", line)
+        self.assertIn("pc=[a.srm b.srm ] log=[1]", line)
+
+    def test_nor_when_it_is_switched_on_there(self):
+        self.assertEqual(self.line("switched-on"), f"rc=1 saves=[{self.HELD} ]")
+        line = self.line("web-page")
+        self.assertIn("saves=[paused=false marker=.stfolder-on-another-card ] pc=[a.srm b.srm ]", line)
+        self.assertIn("marker missing", line)
+
+    def test_it_runs_again_with_its_card_and_a_new_one_waits_for_its_own(self):
+        self.assertEqual(self.line("back"), f"saves=[{self.RUNS} ] new=[{self.HELD} ] pc=[{self.PC} ]")
+        self.assertEqual(self.line("third"), f"saves=[{self.HELD} ] new=[{self.HELD} ] pc=[{self.PC} ]")
+
+    def test_one_made_again_belongs_to_the_card_it_was_made_on(self):
+        self.assertEqual(self.line("made-again"), f"saves=[{self.RUNS} ] pc=[{self.PC} ]")
+        self.assertEqual(self.line("made-again-system"), f"saves=[{self.HELD} ] pc=[{self.PC} ]")
+
+    def test_an_unknown_card_holds_every_folder_that_changes_with_it(self):
+        self.assertEqual(self.line("unknown"), f"saves=[{self.HELD} ] new=[{self.HELD} ] music=[{self.RUNS} ]")
+
+    def test_without_the_guard_the_files_go_on_the_other_devices(self):
+        self.assertEqual(self.line("without-the-guard"), "pc=[New a.srm ]")
+
+    def test_which_paths_change_with_the_card(self):
+        self.assertEqual(self.line("paths"), "rc=0 held=11 ids=[" + "".join(f"f{n} " for n in range(1, 12)) + "] left=5")
+        self.assertEqual(self.line("twice"), "same")
+        self.assertEqual(self.line("paths-back"), "held=0 paused=0 hold=0")
+
+    def test_a_configuration_that_cannot_be_read_starts_nothing(self):
+        self.assertRegex(self.line("cut-short"), r"^procs=0 \[enabled=1 state=failed error=card \] size=700$")
+
+
+@unittest.skipUnless(have_docker() and have_tarballs(), "needs Docker and the download cache's tarballs")
+class Services(InContainer):
+    script = SETUP + SWITCHES + COMPUTER + SERVICES
 
     def test_off_by_default_and_nothing_runs(self):
         line = self.line("default")
