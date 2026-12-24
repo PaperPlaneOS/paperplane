@@ -18,7 +18,7 @@
     },
     "device_tree": {
       "file": "rk3326-pp-r36s-universal-g7.dtb",
-      "sha256": "b3180cde10b3ae26c6b9abcf486b2fddf0d84f9ad38ce5afdeeae85fedfaf9f8"
+      "sha256": "cd231e4f6f2ff49f16e76e28baab737ed9db11e0e85d15a4123b55991a047b01"
     }
   }
 }
