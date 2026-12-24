@@ -757,8 +757,8 @@ class GamesCard(unittest.TestCase):
     def test_move_to_the_other_card_is_refused_with_both_untouched(self):
         self.box.sh(f"mkdir -p {self.CARD}/Roms/old && echo card > {self.CARD}/Roms/old/f.txt")
         for replace in ("F", "T"):
-            st = self.c.request("MOVE", "/Inbox/old", headers={"Destination": "/Roms/old", "Overwrite": replace})[0]
-            self.assertGreaterEqual(st, 400)
+            st, h, body = self.c.request("MOVE", "/Inbox/old", headers={"Destination": "/Roms/old", "Overwrite": replace})
+            self.assertEqual((st, body, h["X-PP-Reason"]), (400, b"Can't move between cards\n", "Other card"))
             self.assertEqual(self.cat(f"{self.CARD}/Roms/old/f.txt"), "card\n")
             self.assertEqual(self.cat("/mnt/games/Inbox/old/f.txt"), "system\n")
         self.assertEqual(self.c.request("COPY", "/Inbox/old", headers={"Destination": "/Roms/copied"})[0], 201)

@@ -141,6 +141,7 @@ const char *pp_fo_strerror(int err)
 		[FO_TOO_BIG] = N_("File too large (max 4 GB)"),
 		[FO_INTO_ITSELF] = N_("Can't move a folder into itself"),
 		[FO_SAME_PLACE] = N_("Already in this folder"),
+		[FO_OTHER_CARD] = N_("Can't move between cards"),
 		[FO_NOT_SUPPORTED] = N_("Unsupported file type"),
 		[FO_TOO_DEEP] = N_("Path too long"),
 		[FO_IO] = N_("Card error"),
@@ -914,7 +915,7 @@ int pp_fo_move(const struct pp_fo_ctx *c, const char *rel, const char *dir)
 	if ((r = walk_dir(c->root, dir, &d, &ds)) != FO_OK) return r;
 	if (!pp_fo_can_write_in(dir)) return FO_PROTECTED;
 	if (pp_fo_within(dir, rel)) return FO_INTO_ITSELF;
-	if (ds.st_dev != self.st_dev) return FO_BAD_PATH; /* to the other card */
+	if (ds.st_dev != self.st_dev) return FO_OTHER_CARD;
 	pp_fo_parent(rel, from, sizeof from);
 	if (ci_eq(from, dir)) return FO_SAME_PLACE;
 	const char *name = pp_fo_base(rel);
@@ -1180,7 +1181,8 @@ const char *pp_fo_errname(int err)
 		[FO_OK] = "ok", [FO_CANCELLED] = "cancelled", [FO_BAD_NAME] = "bad_name", [FO_BAD_PATH] = "bad_path",
 		[FO_PROTECTED] = "protected", [FO_EXISTS] = "name_taken", [FO_NOT_FOUND] = "not_found",
 		[FO_NOT_DIR] = "not_a_folder", [FO_NO_SPACE] = "no_space", [FO_TOO_BIG] = "over_4gb",
-		[FO_INTO_ITSELF] = "into_itself", [FO_SAME_PLACE] = "same_folder", [FO_NOT_SUPPORTED] = "link_or_special",
+		[FO_INTO_ITSELF] = "into_itself", [FO_SAME_PLACE] = "same_folder", [FO_OTHER_CARD] = "other_card",
+		[FO_NOT_SUPPORTED] = "link_or_special",
 		[FO_TOO_DEEP] = "too_deep", [FO_IO] = "io",
 	};
 	return err >= 0 && err < FO_ERR_COUNT && name[err] ? name[err] : "error";
@@ -1192,7 +1194,8 @@ const char *pp_fo_errshort(int err)
 		[FO_OK] = N_("Done"), [FO_CANCELLED] = N_("Cancelled"), [FO_BAD_NAME] = N_("Invalid name"), [FO_BAD_PATH] = N_("Invalid location"),
 		[FO_PROTECTED] = N_("Protected"), [FO_EXISTS] = N_("Name taken"), [FO_NOT_FOUND] = N_("Not found"),
 		[FO_NOT_DIR] = N_("Not a folder"), [FO_NO_SPACE] = N_("No space"), [FO_TOO_BIG] = N_("Too large"),
-		[FO_INTO_ITSELF] = N_("Into itself"), [FO_SAME_PLACE] = N_("Same folder"), [FO_NOT_SUPPORTED] = N_("Unsupported"),
+		[FO_INTO_ITSELF] = N_("Into itself"), [FO_SAME_PLACE] = N_("Same folder"), [FO_OTHER_CARD] = N_("Other card"),
+		[FO_NOT_SUPPORTED] = N_("Unsupported"),
 		[FO_TOO_DEEP] = N_("Path too long"), [FO_IO] = N_("Card error"),
 	};
 	return err >= 0 && err < FO_ERR_COUNT && text[err] ? text[err] : N_("Error");
@@ -1619,7 +1622,7 @@ int pp_fo_move_to(const struct pp_fo_ctx *c, const char *rel, const char *dir, c
 	if ((r = walk_dir(c->root, dir, &d, &ds)) != FO_OK) return r;
 	if (!pp_fo_can_write_in(dir)) return FO_PROTECTED;
 	if (S_ISDIR(self.st_mode) && pp_fo_within(dir, rel)) return FO_INTO_ITSELF;
-	if (ds.st_dev != self.st_dev) return FO_BAD_PATH; /* to the other card: before anything there is replaced */
+	if (ds.st_dev != self.st_dev) return FO_OTHER_CARD; /* before anything there is replaced */
 	pp_fo_parent(rel, from, sizeof from);
 	const char *old = pp_fo_base(rel);
 	struct pbuf fb;

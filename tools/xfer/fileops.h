@@ -23,7 +23,7 @@
  * Safe writes: after a free-space check, a copy goes to a hidden temporary name in the destination folder, is
  * flushed, then renamed. The temporary path is first recorded in GAMES/PaperPlane/files-temp.txt, so pp_fo_cleanup()
  * removes one left by a power cut (or finishes a case-only rename) the next time Files opens or the server starts.
- * A move is a rename, so never from one card to the other (FO_BAD_PATH).
+ * A move is a rename, so never from one card to the other (FO_OTHER_CARD).
  *
  * Every call is synchronous. One process at a time: the server runs only while the menu's File transfer screen is
  * open, never with Files. */
@@ -74,6 +74,7 @@ enum pp_fo_err {
 	FO_TOO_BIG,       /* a file over 4 GiB: FAT32 can't hold it */
 	FO_INTO_ITSELF,   /* a folder copied or moved into itself */
 	FO_SAME_PLACE,    /* moved to the folder it is in */
+	FO_OTHER_CARD,    /* a move between GAMES and the games card */
 	FO_NOT_SUPPORTED, /* a link, a device or a pipe: never on FAT */
 	FO_TOO_DEEP,      /* folders more than PP_FO_DEPTH deep, or a path too long */
 	FO_IO,            /* anything else from the filesystem: errno is logged */

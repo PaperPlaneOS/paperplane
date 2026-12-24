@@ -1252,7 +1252,7 @@ static int fo_status(int err, int method)
 {
 	switch (err) {
 	case FO_OK: return 200;
-	case FO_BAD_NAME: case FO_BAD_PATH: return 400;
+	case FO_BAD_NAME: case FO_BAD_PATH: case FO_OTHER_CARD: return 400;
 	case FO_PROTECTED: case FO_INTO_ITSELF: case FO_SAME_PLACE: case FO_NOT_SUPPORTED: return 403;
 	case FO_NOT_FOUND: return method == M_PUT || method == M_MKCOL || method == M_COPY || method == M_MOVE || method == M_LOCK ? 409 : 404;
 	case FO_NOT_DIR: return 409;
