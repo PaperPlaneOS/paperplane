@@ -11,6 +11,7 @@ Run with: python3 -I tests/unit/test_kernels.py
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -429,6 +430,29 @@ class DeviceTreeReport(unittest.TestCase):
         for line in ("model: GameConsole R36S", "panel compatible: rocknix,generic-dsi", "panel init commands: 153",
                      "joypad amux-count: 4", "/dwmmc@ff370000 status: okay", "reserved-memory: ramoops@110000"):
             self.assertIn(line + "\n", text)
+
+    def test_every_rk3326_panel_gets_the_time_its_controller_needs(self):
+        """The driver's steps (patches 1001, 1009) played with each tree's list and waits: 5 ms from exit-sleep to the
+        next command, and 120 ms from exit-sleep to the light, which is also the soonest an enter-sleep can follow."""
+        early = {"r36s-g7"}
+        for tree in load("chips", "rk3326", "kernel", "kernels.json")["kernels"]["g7"]["trees"]:
+            with self.subTest(tree=tree):
+                props, _children = kr.fdt(self.built("rk3326", tree)[1])
+                lines = props["/dsi@ff450000/panel@0"]["panel_description"].rstrip(b"\0").decode().split("\0")
+                _power, reset, init, enable, _ready = map(int, re.search(r"delays=(\S+)", lines[0])[1].split(","))
+                now, sent = 0, {}
+                for seq, wait in re.findall(r"^I seq=(\w+)(?: wait=(\w+))?$", "\n".join(lines), re.M):
+                    sent[seq] = now
+                    now += int(wait or "0", 16)
+                light = now + enable
+                self.assertGreaterEqual(reset, 1)
+                self.assertGreaterEqual(init, 5)
+                self.assertEqual(list(sent)[-2:], ["11", "29"])
+                self.assertGreaterEqual(sent["29"] - sent["11"], 5)
+                self.assertGreaterEqual(light - sent["11"], 120)
+                self.assertGreaterEqual(enable, 17, "a whole frame before the light")
+                if tree in early:
+                    self.assertEqual(light - sent["11"], 120, "one wait covers the power-up")
 
     def report_lines(self, tree):
         spec, blob = self.built("rk3326", tree)

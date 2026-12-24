@@ -1,22 +1,21 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * PaperPlane, RK3326 mainline: the R36S V30 (panel 4) panel for ROCKNIX's generic-dsi driver.
- * Taken from the device's 4.4 device tree as the vendor U-Boot loaded it,
- * rk3326-r36s-v30.dtb (SHA-256 b5c080edd9d540e251cffc3378617a6b9ad45363ade275dd00f35ddf4f65959a), node /dsi@ff450000/panel@0:
- * 153 init commands as 4.4 sends them, waits after command(s) 151 (200 ms), 152 (10 ms);
- * timing 'adjust' (native-mode), 29000000 Hz, 59.94 Hz refresh; 4 lanes; flags 0xa03;
- * waits prepare/reset/init/enable 2/1/20/17 ms. Waits in I lines are hex (the driver's parse).
- * What the driver does that 4.4's panel-simple did not (panel-generic-dsi.c): after the
- * sequence it sends display on (0x29) and exit sleep (0x11) itself, then sleeps the enable wait inside
- * prepare; at unprepare it sends display off and enter sleep with no waits (4.4: the exit sequence with
- * 20 and 10 ms). display-timings: 4.4's native timing, value for value, as data only: generic-dsi reads
- * panel_description alone.
+ * PaperPlane, RK3326 mainline: the R36S V30 (panel 4) panel for ROCKNIX's generic-dsi driver. The init commands and the
+ * timing are the device's 4.4 device tree's (rk3326-r36s-v30.dtb, SHA-256
+ * b5c080edd9d540e251cffc3378617a6b9ad45363ade275dd00f35ddf4f65959a, node /dsi@ff450000/panel@0, timing 'adjust').
+ * Waits in I lines are hex (the driver's parse).
+ *
+ * New Vision's NV3051D and NV3052C (both unlocked with ff 30, ff 52) need 5 ms from exit-sleep (11) to the next command
+ * and 120 ms to power up. So display-on (29) goes out early, and most of the 120 is the enable wait, which the driver
+ * sleeps with the video already running and the light still off.
+ *
+ * display-timings is data only: generic-dsi reads panel_description alone.
  */
 
 &internal_display {
 	compatible = "rocknix,generic-dsi";
 	panel_description =
-		"G size=52,70 delays=2,1,20,17,0 format=rgb888 lanes=4 flags=0xa03",
+		"G size=52,70 delays=2,1,20,100,0 format=rgb888 lanes=4 flags=0xa03",
 		"M clock=29000 horizontal=640,46,2,44 vertical=480,165,2,14 default=1",
 		"I seq=ff30",
 		"I seq=ff52",
@@ -169,7 +168,7 @@
 		"I seq=ff52",
 		"I seq=ff00",
 		"I seq=3602",
-		"I seq=11 wait=c8",
+		"I seq=11 wait=a",
 		"I seq=29 wait=a";
 
 	display-timings {

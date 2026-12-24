@@ -186,7 +186,7 @@ class DefaultRecord(unittest.TestCase):
     def test_r36s(self):
         record = self.check("r36s", PINS_FILE, "r36s-g7.dtb")
         self.assertEqual(record["default"]["device_tree"]["sha256"],
-                         "df160093d6f0d703116396c3323ef8fd3ff40d822b5958d7edde19a0e5831541")
+                         "b5c45379aed7ecaacee798262307027f50c8089b6c067bee851cbe9c579c6aa6")
 
     def test_a10mini_v4(self):
         record = self.check("a10mini-v4", V4_PINS_FILE, "a10mini-v4-g7.dtb")
@@ -426,7 +426,7 @@ class BuiltImage(unittest.TestCase):
             "/Image", "/rk3326-pp-r36s-g7.dtb", "/extlinux/extlinux.conf", "/extlinux/fallback.conf",
             "/Image-lz4.uimg"]))
         self.assertEqual(sha256(self.system["/rk3326-pp-r36s-g7.dtb"]),
-                         "df160093d6f0d703116396c3323ef8fd3ff40d822b5958d7edde19a0e5831541")
+                         "b5c45379aed7ecaacee798262307027f50c8089b6c067bee851cbe9c579c6aa6")
 
     def test_extlinux_files(self):
         for name, lz in (("/extlinux/extlinux.conf", "1"), ("/extlinux/fallback.conf", "fallback")):

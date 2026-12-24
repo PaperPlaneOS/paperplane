@@ -60,6 +60,11 @@ The panel's pixel clock must be a whole number of MHz: the RK3326's video PLL is
 clock it cannot make exactly shows a picture at boot but none after a wake from sleep. For another refresh rate,
 keep the clock and change the porches.
 
+The panel's init commands and waits are the `panel_description` lines of the `-panel.dtsi`. The `delays` are the power,
+reset, init and enable waits in ms; a command's own `wait` is hex. Vendor lists often wait longer than the controller
+needs, at the start and at every wake. Where its datasheet allows it, end the list with exit-sleep, a 10 ms wait and
+display-on, and give the rest of the 120 ms power-up to the enable wait: it runs with the video on and the light off.
+
 If the panel is mounted rotated, `display.rotation_degrees` (0 or 180) sets the console and frontend rotation.
 
 ## H700 devices
