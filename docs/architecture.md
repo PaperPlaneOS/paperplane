@@ -47,6 +47,11 @@ The image file ends where the file system of `SYSTEM-A` ends; it holds no `SYSTE
 the system creates `GAMES` over the rest of the card and copies its folder skeleton there. `image/common.py` defines
 the layout.
 
+A device with a second slot can keep its games on another card, exFAT or FAT32. The menu mounts it at
+`/run/paperplane-gamescard` and binds its game folders over the same ones in `/mnt/games`; settings, logs and updates
+stay on `GAMES`. On the RK3326 the two slots' signals share one supply, so a card in the second slot keeps the boot
+card at High Speed (kernel patch `1024`).
+
 ## The system
 
 `/init` and the start-up scripts are BusyBox `ash` scripts in `system/`, run by a small static BusyBox. They mount
@@ -62,7 +67,7 @@ only), time (`pptime`), file transfer (`ppxfer`), SSH (`ppssh`), Tailscale and S
 them runs before the menu's first frame.
 
 At power-off, `system/lib/paperplane/shutdown.sh` stops the frontend's session, stops the services and radios,
-writes all data to the card, unmounts `GAMES` and writes the card log to `BOOT`. A watchdog powers the device off if
+writes all data to the cards, unmounts the games card and `GAMES`, and writes the card log to `BOOT`. A watchdog powers the device off if
 any step hangs.
 
 The shared scripts hold no device's names, numbers or addresses. The image builder writes the device's facts to
