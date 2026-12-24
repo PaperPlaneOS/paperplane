@@ -434,7 +434,7 @@ class DeviceTreeReport(unittest.TestCase):
     def test_every_rk3326_panel_gets_the_time_its_controller_needs(self):
         """The driver's steps (patches 1001, 1009) played with each tree's list and waits: 5 ms from exit-sleep to the
         next command, and 120 ms from exit-sleep to the light, which is also the soonest an enter-sleep can follow."""
-        early = {"r36s-g7"}
+        early = {"r36s-g7", "r36s-universal-g7"}
         for tree in load("chips", "rk3326", "kernel", "kernels.json")["kernels"]["g7"]["trees"]:
             with self.subTest(tree=tree):
                 props, _children = kr.fdt(self.built("rk3326", tree)[1])
@@ -463,7 +463,7 @@ class DeviceTreeReport(unittest.TestCase):
         v30, universal = self.report_lines("r36s-g7"), self.report_lines("r36s-universal-g7")
         only = lambda a, b: [x for x in a if x not in b]
         self.assertEqual(only(universal, v30), [
-            "panel G and M: G size=52,70 delays=20,150,20,17,0 format=rgb888 lanes=4 flags=0xa03;"
+            "panel G and M: G size=52,70 delays=20,150,20,100,0 format=rgb888 lanes=4 flags=0xa03;"
             "M clock=29000 horizontal=640,46,2,44 vertical=480,165,2,14",
             "regulators: DCDC_REG1 DCDC_REG2 DCDC_REG3 DCDC_REG4 LDO_REG2 LDO_REG3 LDO_REG4 LDO_REG5 LDO_REG6 LDO_REG7 "
             "LDO_REG8 BOOST OTG_SWITCH LDO_REG1"])
