@@ -1,9 +1,10 @@
 {
- "comment": "The RG35XX SP table for the revision its stock U-Boot chooses when PE6 reads low ('boe'; another controller, d7 61 74 97), ROCKNIX's byte for byte (tools/make_panel_h700.py --check).",
+ "comment": "The RG35XX SP table for the revision its stock U-Boot chooses when PE6 reads low ('boe'; another controller, d7 61 74 97), ROCKNIX's registers and timings with an earlier display-on (tools/make_panel_h700.py).",
  "sources": [
   "Values: ROCKNIX/distribution release 20261101 (commit cefc14339a4ae18c02bb69888f27835e50664b60), projects/ROCKNIX/packages/linux-firmware/kernel-firmware/extra-firmware/panels/anbernic,rg35xx-sp-v2-panel.panel, 832 bytes, SHA-256 2251794f1454376faac2c50438a517c1ef76501509b6f4d505a2c5d64bcf6e4f; the same bytes in ROCKNIX's nightly 20261111 (SYSTEM's usr/lib/kernel-overlays/base/lib/firmware/panels/).",
-  "Waits (reset 1, init 120, sleep 120, backlight 120 ms) and timings (640x480, 24 MHz, 720x560, 59.52 Hz): ROCKNIX's. 100 init items.",
-  "Stock: the RG35XX SP V1.1.5 U-Boot's PE6-low ('boe') sequence, 102 items: item for item the same, plus the stock's trailing exit-sleep and display-on (11, 29), which the driver sends."
+  "Waits (reset 1, init 120, sleep 120 ms) and timings (640x480, 24 MHz, 720x560, 59.52 Hz): ROCKNIX's. 100 init items.",
+  "Stock: the RG35XX SP V1.1.5 U-Boot's PE6-low ('boe') sequence, 102 items: item for item the same, plus the stock's trailing exit-sleep and display-on (11, 29), which ROCKNIX leaves to the driver.",
+  "Display-on: ROCKNIX leaves it to the driver, after the sleep wait, and waits 120 ms more before the light. d7 61 74 97 unlocks GalaxyCore's GC9703 family, whose GC9703C datasheet asks for 5 ms from exit-sleep to the next command."
  ],
  "file": "anbernic,rg35xx-sp-v2-panel.panel",
  "size_mm": [
@@ -15,7 +16,7 @@
   "reset": 1,
   "init": 120,
   "sleep": 120,
-  "backlight": 120
+  "backlight": 0
  },
  "dsi": {
   "lanes": 0,
@@ -138,6 +139,9 @@
   "99 00 b6 00 eb 01 11 01 49 01 75 01 b4 01 e8 01 ea",
   "9a 02 2a 02 74 02 a2 02 e0 03 06 03 38 03 4c 03 53",
   "9b 03 6e 03 72 03 98 03 a1 03 c3 03 e4",
-  "36 00"
+  "36 00",
+  "11",
+  "wait 10",
+  "29"
  ]
 }

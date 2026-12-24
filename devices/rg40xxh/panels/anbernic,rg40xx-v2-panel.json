@@ -1,9 +1,10 @@
 {
- "comment": "The RG40XX H and V table for the revision ROCKNIX calls 'v2 panel', ROCKNIX's byte for byte (tools/make_panel_h700.py --check); the '-v2' trees name it.",
+ "comment": "The RG40XX H and V table for the revision ROCKNIX calls 'v2 panel', ROCKNIX's registers and timings with an earlier display-on (tools/make_panel_h700.py); the '-v2' trees name it.",
  "sources": [
   "Values: ROCKNIX's anbernic,rg40xx-v2-panel.panel, 827 bytes, SHA-256 95bc84fdbbabdaa29a4a5934155c519a5855f19f4d26e7a4b957bb8176a1b743 in ROCKNIX's nightly 20261111 (SYSTEM's usr/lib/kernel-overlays/base/lib/firmware/panels/, the same bytes in the DDR4 and DDR3 images; also built into its kernel, named by its sun50i-h700-anbernic-rg40xx-h-v2-panel.dtb).",
-  "Waits (reset 5, init 20, sleep 120, backlight 120 ms), bus flags 70 and one timing (640x480, 27 MHz, flags 5): ROCKNIX's. 98 init items, a different controller sequence from the original revision's.",
-  "Which revision a unit has: ROCKNIX does not detect it (the user copies one of its two trees to dtb.img); a wrong table gives a pink, garbled or black picture with the backlight on."
+  "Waits (reset 5, init 20, sleep 120 ms), bus flags 70 and one timing (640x480, 27 MHz, flags 5): ROCKNIX's. 98 init items, a different controller sequence from the original revision's.",
+  "Which revision a unit has: ROCKNIX does not detect it (the user copies one of its two trees to dtb.img); a wrong table gives a pink, garbled or black picture with the backlight on.",
+  "Display-on: ROCKNIX leaves it to the driver, after the sleep wait, and waits 120 ms more before the light. d7 61 74 97 unlocks GalaxyCore's GC9703 family, whose GC9703C datasheet asks for 5 ms from exit-sleep to the next command."
  ],
  "file": "anbernic,rg40xx-v2-panel.panel",
  "size_mm": [
@@ -15,7 +16,7 @@
   "reset": 5,
   "init": 20,
   "sleep": 120,
-  "backlight": 120
+  "backlight": 0
  },
  "dsi": {
   "lanes": 0,
@@ -136,6 +137,8 @@
   "9b 03 50 03 5a 03 68 03 90 03 ee 03 ff",
   "36 02",
   "3a 70",
-  "11 00"
+  "11 00",
+  "wait 10",
+  "29"
  ]
 }

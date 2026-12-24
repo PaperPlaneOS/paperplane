@@ -181,6 +181,8 @@ class Recipes(unittest.TestCase):
                 "anbernic,rg35xx-plus-rev6-panel": ({"backlight": 120}, on),
                 "anbernic,rg40xx-panel": ({"backlight": 120}, on),
                 "anbernic,rgcubexx-panel": ({"backlight": 120}, on),
+                "anbernic,rg35xx-sp-v2-panel": ({"backlight": 120}, on),
+                "anbernic,rg40xx-v2-panel": ({"backlight": 120}, on[1:]),
                 "anbernic,rg34xx-sp-v2-panel": ({"reset": 10, "init": 50, "backlight": 120}, on)}
         blobs = {}
         for dev in family_devices("h700"):
@@ -217,7 +219,7 @@ class Recipes(unittest.TestCase):
         comes on. The limits are the controllers' datasheets': 5 ms from exit-sleep to the next command, 120 ms for the
         power-up it starts and from it to enter-sleep, 120 ms from enter-sleep to the next exit-sleep."""
         import make_panel_h700 as panel
-        twice = {"anbernic,rg28xx-panel", "anbernic,rg35xx-sp-v2-panel", "anbernic,rg40xx-v2-panel"}
+        twice = {"anbernic,rg28xx-panel"}
         for dev in family_devices("h700"):
             folder = os.path.join(ROOT, "devices", dev, "firmware", "panels")
             for name in sorted(os.listdir(folder)):

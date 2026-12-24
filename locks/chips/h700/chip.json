@@ -6,9 +6,9 @@
   "kernel": {
    "pins": {
     "comment": "SHA-256 of tools/build_kernel.sh's outputs, by path under the kernel folder (<kernel>/<file>); each device's trees under h1/ are pinned in that device's part. --default refuses a file that does not match its pin; another hash, or none, builds with a warning.",
-    "h1/Image": "daa71892c45406a1fb9df7ea81337ca988042596531add9d0b296b29a3a087f9",
-    "h1/Image.lz4": "a16c79da651c000681c7089e05105c3c9966874c10ab702ca7b3ad92f6dbdea7",
-    "h1/Image.gz": "01853b8697e2361afc9acc8580a44066bd2f694c061ac6c4218ad4463de6577d"
+    "h1/Image": "963dfe2ede16f70167e3e0a1ad4231b95a242c01afce030becad606e71bf4954",
+    "h1/Image.lz4": "025783eecfd6cf10a31bd4013c8326f37005a6712b65fde23275115f543574fd",
+    "h1/Image.gz": "a8b137d7c678f1e27fbc51f21e5ce15ce69f3e81fb885f39378e8d3781b7b455"
    }
   },
   "busybox_boot": {
