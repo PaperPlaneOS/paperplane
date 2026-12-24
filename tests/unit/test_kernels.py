@@ -176,6 +176,11 @@ class Recipes(unittest.TestCase):
         # ROCKNIX's waits where ours differ, and what our list has after ROCKNIX's last command.
         on = ["11", "wait 10", "29"]
         ours = {"anbernic,rg34xx-panel": ({"backlight": 120}, on),
+                "anbernic,rg34xx-sp-panel": ({"backlight": 120}, on[1:]),
+                "anbernic,rg35xx-plus-panel": ({"backlight": 120}, on),
+                "anbernic,rg35xx-plus-rev6-panel": ({"backlight": 120}, on),
+                "anbernic,rg40xx-panel": ({"backlight": 120}, on),
+                "anbernic,rgcubexx-panel": ({"backlight": 120}, on),
                 "anbernic,rg34xx-sp-v2-panel": ({"reset": 10, "init": 50, "backlight": 120}, on)}
         blobs = {}
         for dev in family_devices("h700"):
@@ -212,7 +217,7 @@ class Recipes(unittest.TestCase):
         comes on. The limits are the controllers' datasheets': 5 ms from exit-sleep to the next command, 120 ms for the
         power-up it starts and from it to enter-sleep, 120 ms from enter-sleep to the next exit-sleep."""
         import make_panel_h700 as panel
-        early = {"anbernic,rg34xx-panel", "anbernic,rg34xx-sp-v2-panel"}
+        twice = {"anbernic,rg28xx-panel", "anbernic,rg35xx-sp-v2-panel", "anbernic,rg40xx-v2-panel"}
         for dev in family_devices("h700"):
             folder = os.path.join(ROOT, "devices", dev, "firmware", "panels")
             for name in sorted(os.listdir(folder)):
@@ -234,7 +239,7 @@ class Recipes(unittest.TestCase):
                 self.assertGreaterEqual(following - sent[out][0], 5, (dev, name))
                 self.assertGreaterEqual(now - sent[out][0], 120, (dev, name))
                 self.assertGreaterEqual(waits["sleep"], 120, (dev, name))
-                if name[:-len(".panel")] in early:
+                if name[:-len(".panel")] not in twice:
                     self.assertEqual(now - on, 120, (dev, name, "one wait between display-on and the light"))
 
     def test_a_table_two_devices_carry_must_be_the_same_bytes(self):

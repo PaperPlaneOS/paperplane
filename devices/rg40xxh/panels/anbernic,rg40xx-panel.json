@@ -1,9 +1,10 @@
 {
- "comment": "The RG40XX H and V table for the original panel revision, ROCKNIX's byte for byte (tools/make_panel_h700.py --check); the trees without '-v2' name it.",
+ "comment": "The RG40XX H and V table for the original panel revision, ROCKNIX's registers and timings with an earlier display-on (tools/make_panel_h700.py); the trees without '-v2' name it.",
  "sources": [
   "Values: ROCKNIX's anbernic,rg40xx-panel.panel, 665 bytes, SHA-256 519eae7a9dfe39435581cc53559b10362dc00e7f58a1c87ad0770a61299d39ed in ROCKNIX's nightly 20261111 (SYSTEM's usr/lib/kernel-overlays/base/lib/firmware/panels/, the same bytes in the DDR4 and DDR3 images; also built into its kernel, named by its sun50i-h700-anbernic-rg40xx-h.dtb).",
-  "Waits (reset 1, init 10, sleep 120, backlight 120 ms) and timings (640x480, 27 MHz preferred; a second timing at 54 MHz, not preferred): ROCKNIX's. 179 init items.",
-  "Which revision a unit has: ROCKNIX does not detect it (the user copies one of its two trees to dtb.img); a wrong table gives a pink, garbled or black picture with the backlight on."
+  "Waits (reset 1, init 10, sleep 120 ms) and timings (640x480, 27 MHz preferred; a second timing at 54 MHz, not preferred): ROCKNIX's. 179 init items.",
+  "Which revision a unit has: ROCKNIX does not detect it (the user copies one of its two trees to dtb.img); a wrong table gives a pink, garbled or black picture with the backlight on.",
+  "Display-on: ROCKNIX leaves it to the driver, after the sleep wait, and waits 120 ms more before the light. The NV3052C datasheet asks for 5 ms from exit-sleep to the next command, and Linux's panel-newvision-nv3052c.c waits 120 ms once, after display-on."
  ],
  "file": "anbernic,rg40xx-panel.panel",
  "size_mm": [
@@ -15,7 +16,7 @@
   "reset": 1,
   "init": 10,
   "sleep": 120,
-  "backlight": 120
+  "backlight": 0
  },
  "dsi": {
   "lanes": 0,
@@ -229,6 +230,9 @@
   "ff 52",
   "ff 00",
   "3a 77",
-  "36 0a"
+  "36 0a",
+  "11",
+  "wait 10",
+  "29"
  ]
 }

@@ -1,10 +1,11 @@
 {
- "comment": "The table for the RG35XX Plus, 2024, H, Pro and SP panel revision their stock U-Boot chooses when PE6 reads high ('old'), ROCKNIX's byte for byte (tools/make_panel_h700.py --check).",
+ "comment": "The table for the RG35XX Plus, 2024, H, Pro and SP panel revision their stock U-Boot chooses when PE6 reads high ('old'), ROCKNIX's registers and timings with an earlier display-on (tools/make_panel_h700.py).",
  "sources": [
   "Values: ROCKNIX/distribution release 20261101 (commit cefc14339a4ae18c02bb69888f27835e50664b60), projects/ROCKNIX/packages/linux-firmware/kernel-firmware/extra-firmware/panels/anbernic,rg35xx-plus-panel.panel, 695 bytes, SHA-256 9aaee6fe776a45cc83596bc8df76184c2f3fba8be1b551b2b8224b5bc347afaa; the same bytes in ROCKNIX's nightly 20261111 (SYSTEM's usr/lib/kernel-overlays/base/lib/firmware/panels/).",
-  "Waits (reset 1, init 10, sleep 120, backlight 120 ms) and timings (640x480, 24 MHz, 800x500, 60.00 Hz; a second timing at 48 MHz, not preferred): ROCKNIX's. 189 init items.",
-  "Stock: the RG35XX Plus V1.2.4 U-Boot's PE6-high ('old') sequence, 191 items, and the RG35XX SP V1.1.5 U-Boot's, 191 items: the same writes except page-1 register 0x23 (stock 23 a0, ROCKNIX 23 00) and the stock's trailing exit-sleep and display-on (11 00, 29 00), which the driver sends. The RG35XX H V1.2.4 U-Boot's has one write more, 3a 77, before them.",
-  "Shipped as ROCKNIX's, register 0x23 included: ROCKNIX sets 23 00 in every NV3052C table with these bus flags."
+  "Waits (reset 1, init 10, sleep 120 ms) and timings (640x480, 24 MHz, 800x500, 60.00 Hz; a second timing at 48 MHz, not preferred): ROCKNIX's. 189 init items.",
+  "Stock: the RG35XX Plus V1.2.4 U-Boot's PE6-high ('old') sequence, 191 items, and the RG35XX SP V1.1.5 U-Boot's, 191 items: the same writes except page-1 register 0x23 (stock 23 a0, ROCKNIX 23 00) and the stock's trailing exit-sleep and display-on (11 00, 29 00), which ROCKNIX leaves to the driver. The RG35XX H V1.2.4 U-Boot's has one write more, 3a 77, before them.",
+  "Registers as ROCKNIX's, 0x23 included: ROCKNIX sets 23 00 in every NV3052C table with these bus flags.",
+  "Display-on: ROCKNIX leaves it to the driver, after the sleep wait, and waits 120 ms more before the light. The NV3052C datasheet asks for 5 ms from exit-sleep to the next command, and Linux's panel-newvision-nv3052c.c waits 120 ms once, after display-on."
  ],
  "file": "anbernic,rg35xx-plus-panel.panel",
  "size_mm": [
@@ -16,7 +17,7 @@
   "reset": 1,
   "init": 10,
   "sleep": 120,
-  "backlight": 120
+  "backlight": 0
  },
  "dsi": {
   "lanes": 0,
@@ -240,6 +241,9 @@
   "ff 30",
   "ff 52",
   "ff 00",
-  "36 0a"
+  "36 0a",
+  "11",
+  "wait 10",
+  "29"
  ]
 }

@@ -1,10 +1,11 @@
 {
- "comment": "The RG34XX SP launch panel's table (PE6 low, 'boe'), ROCKNIX's byte for byte (tools/make_panel_h700.py --check); the RG34XX's '-boe' tree takes it too, its init and timings being the stock RG34XX 'boe' sequence's but for register 0x23.",
+ "comment": "The RG34XX SP launch panel's table (PE6 low, 'boe'), ROCKNIX's registers and timings with an earlier display-on (tools/make_panel_h700.py); the RG34XX's '-boe' tree takes it too, its init and timings being the stock RG34XX 'boe' sequence's but for register 0x23.",
  "sources": [
   "Values: ROCKNIX/distribution release 20261101 (commit cefc14339a4ae18c02bb69888f27835e50664b60), projects/ROCKNIX/packages/linux-firmware/kernel-firmware/extra-firmware/panels/anbernic,rg34xx-sp-panel.panel, 562 bytes, SHA-256 929432ef1971f7332c8bd3cad6837c1bb6d0a8d5f7176e206e1eea554a8b2c09; the same bytes in ROCKNIX's nightly 20261111 (SYSTEM's usr/lib/kernel-overlays/base/lib/firmware/panels/).",
-  "Waits (reset 1, init 10, sleep 120, backlight 120 ms) and timings (720x480, 26 MHz, 813x533, 60.00 Hz; a second timing at 52 MHz, not preferred): ROCKNIX's. 145 init items.",
-  "Stock: the RG34XX SP V1.0.6 U-Boot's PE6-low ('boe') sequence, 146 items, and its kernel's rg34xxsp_v1 lcd_type 1 table: the same items except page-1 register 0x23 (stock 23 a2, ROCKNIX 23 00) and the stock's display-on (29), which the driver sends. ROCKNIX's table ends with exit-sleep (11), as the stock's does; the driver sends exit-sleep again after the table.",
-  "Shipped as ROCKNIX's, register 0x23 included: ROCKNIX sets 23 00 in every NV3052C table with these bus flags."
+  "Waits (reset 1, init 10, sleep 120 ms) and timings (720x480, 26 MHz, 813x533, 60.00 Hz; a second timing at 52 MHz, not preferred): ROCKNIX's. 145 init items.",
+  "Stock: the RG34XX SP V1.0.6 U-Boot's PE6-low ('boe') sequence, 146 items, and its kernel's rg34xxsp_v1 lcd_type 1 table: the same items except page-1 register 0x23 (stock 23 a2, ROCKNIX 23 00) and the stock's display-on (29), which ROCKNIX leaves to the driver. ROCKNIX's table ends with exit-sleep (11), as the stock's does; the driver sends exit-sleep again after the table.",
+  "Registers as ROCKNIX's, 0x23 included: ROCKNIX sets 23 00 in every NV3052C table with these bus flags.",
+  "Display-on: ROCKNIX leaves it to the driver, after the sleep wait, and waits 120 ms more before the light. The NV3052C datasheet asks for 5 ms from exit-sleep to the next command, and Linux's panel-newvision-nv3052c.c waits 120 ms once, after display-on."
  ],
  "file": "anbernic,rg34xx-sp-panel.panel",
  "size_mm": [
@@ -16,7 +17,7 @@
   "reset": 1,
   "init": 10,
   "sleep": 120,
-  "backlight": 120
+  "backlight": 0
  },
  "dsi": {
   "lanes": 0,
@@ -196,6 +197,8 @@
   "ff 00",
   "36 09",
   "3a 55",
-  "11"
+  "11",
+  "wait 10",
+  "29"
  ]
 }
