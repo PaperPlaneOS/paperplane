@@ -2,8 +2,11 @@
 /*
  * PaperPlane, RK3326 mainline (R36S universal), for the g7 kernel: the genuine R36S boards other than the V30 that
  * have its panel (V12 Panel 4, V21, V22, R36XX, D3, R36H V20 and V21). The V30's tree with what their own vendor
- * trees differ in: the panel's 4.4 prepare and reset waits (20 and 150 ms), GPIO2_B5 left to the charger (their
- * bat_low_gpio, not an LED) and no LDO9, which none of them describes.
+ * trees differ in: the panel's 20 ms power wait, GPIO2_B5 left to the charger (their bat_low_gpio, not an LED) and no
+ * LDO9, which none of them describes.
+ *
+ * The reset wait is not the 150 ms of their kernel trees: most of the boards' U-Boot trees have 1 ms for the same
+ * panel, and the controller needs 10 us.
  */
 
 #include "rk3326-pp-r36s-g7.dts"
@@ -21,7 +24,7 @@
 /* Only the G line differs from rk3326-pp-r36s-panel.dtsi: the property can only be given whole. */
 &internal_display {
 	panel_description =
-		"G size=52,70 delays=20,150,20,100,0 format=rgb888 lanes=4 flags=0xa03",
+		"G size=52,70 delays=20,1,20,100,0 format=rgb888 lanes=4 flags=0xa03",
 		"M clock=29000 horizontal=640,46,2,44 vertical=480,165,2,14 default=1",
 		"I seq=ff30",
 		"I seq=ff52",

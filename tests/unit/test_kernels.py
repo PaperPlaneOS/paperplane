@@ -458,12 +458,12 @@ class DeviceTreeReport(unittest.TestCase):
         spec, blob = self.built("rk3326", tree)
         return kr.dtb_report(spec, blob).splitlines()
 
-    def test_the_r36s_universal_tree_differs_in_the_panel_waits_and_ldo9(self):
-        """The V30's tree with the 4.4 prepare and reset waits and no LDO9 (the LED node is not in the report)."""
+    def test_the_r36s_universal_tree_differs_in_the_panel_power_wait_and_ldo9(self):
+        """The V30's tree with a longer panel power wait and no LDO9 (the LED node is not in the report)."""
         v30, universal = self.report_lines("r36s-g7"), self.report_lines("r36s-universal-g7")
         only = lambda a, b: [x for x in a if x not in b]
         self.assertEqual(only(universal, v30), [
-            "panel G and M: G size=52,70 delays=20,150,20,100,0 format=rgb888 lanes=4 flags=0xa03;"
+            "panel G and M: G size=52,70 delays=20,1,20,100,0 format=rgb888 lanes=4 flags=0xa03;"
             "M clock=29000 horizontal=640,46,2,44 vertical=480,165,2,14",
             "regulators: DCDC_REG1 DCDC_REG2 DCDC_REG3 DCDC_REG4 LDO_REG2 LDO_REG3 LDO_REG4 LDO_REG5 LDO_REG6 LDO_REG7 "
             "LDO_REG8 BOOST OTG_SWITCH LDO_REG1"])

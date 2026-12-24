@@ -5,7 +5,7 @@
  "locked": {
   "kernel": {
    "pins": {
-    "g7/r36s-universal-g7.dtb": "125fd8b43480dbee986723419d119373e945615fdfff7acded48d92596bae0ec"
+    "g7/r36s-universal-g7.dtb": "cd231e4f6f2ff49f16e76e28baab737ed9db11e0e85d15a4123b55991a047b01"
    }
   }
  }
