@@ -41,7 +41,7 @@ The U-Boot in every image is built from the U-Boot 2026.01 source archive pinned
 | Batocera patches: Allwinner audio hub driver and device-tree nodes | GPL-2.0-or-later | https://github.com/batocera-linux/batocera.linux |
 | ROCKNIX single-ADC joypad driver (H700 stick models) | GPL-2.0-or-later | https://github.com/ROCKNIX/rocknix-joypad |
 | Linux 4.4 BSP joypad driver (RK3326) | GPL-2.0-or-later | https://github.com/lcdyk0517/arkos.bsp.4.4 |
-| Panel initialisation tables from ROCKNIX, some with changed waits, `devices/*/firmware/panels/` | GPL-2.0 | https://github.com/ROCKNIX/distribution |
+| Panel initialisation tables from ROCKNIX, with changed waits, `devices/*/firmware/panels/` | GPL-2.0 | https://github.com/ROCKNIX/distribution |
 
 ## Firmware
 

@@ -183,6 +183,7 @@ class Recipes(unittest.TestCase):
                 "anbernic,rgcubexx-panel": ({"backlight": 120}, on),
                 "anbernic,rg35xx-sp-v2-panel": ({"backlight": 120}, on),
                 "anbernic,rg40xx-v2-panel": ({"backlight": 120}, on[1:]),
+                "anbernic,rg28xx-panel": ({"backlight": 120}, on[2:]),
                 "anbernic,rg34xx-sp-v2-panel": ({"reset": 10, "init": 50, "backlight": 120}, on)}
         blobs = {}
         for dev in family_devices("h700"):
@@ -201,7 +202,7 @@ class Recipes(unittest.TestCase):
                     desc = json.loads(read("devices", dev, "panels", n + ".json"))
                     self.assertEqual(desc["file"], n + ".panel")
                     self.assertEqual(panel.panel_bytes(desc), blob, (dev, n))
-                waits, tail = ours.get(n, ({}, []))
+                waits, tail = ours[n]
                 theirs = dict(panel.show(blob), file=n)
                 theirs["waits_ms"].update(waits)
                 self.assertEqual(theirs["init"][len(theirs["init"]) - len(tail):], tail, (dev, n))
@@ -219,7 +220,6 @@ class Recipes(unittest.TestCase):
         comes on. The limits are the controllers' datasheets': 5 ms from exit-sleep to the next command, 120 ms for the
         power-up it starts and from it to enter-sleep, 120 ms from enter-sleep to the next exit-sleep."""
         import make_panel_h700 as panel
-        twice = {"anbernic,rg28xx-panel"}
         for dev in family_devices("h700"):
             folder = os.path.join(ROOT, "devices", dev, "firmware", "panels")
             for name in sorted(os.listdir(folder)):
@@ -241,8 +241,7 @@ class Recipes(unittest.TestCase):
                 self.assertGreaterEqual(following - sent[out][0], 5, (dev, name))
                 self.assertGreaterEqual(now - sent[out][0], 120, (dev, name))
                 self.assertGreaterEqual(waits["sleep"], 120, (dev, name))
-                if name[:-len(".panel")] not in twice:
-                    self.assertEqual(now - on, 120, (dev, name, "one wait between display-on and the light"))
+                self.assertEqual(now - on, 120, (dev, name, "one wait between display-on and the light"))
 
     def test_a_table_two_devices_carry_must_be_the_same_bytes(self):
         """The plan refuses two device folders with the same table name and different bytes (the kernel build copies

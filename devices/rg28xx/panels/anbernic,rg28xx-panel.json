@@ -1,11 +1,12 @@
 {
-  "comment": "The RG28XX panel table (480x640, mounted turned: rotation 270), ROCKNIX's byte for byte (tools/make_panel_h700.py --check); the rotation becomes the connector's panel orientation (chips/h700/kernel/patches/2005 and 2017), the one source of the turn for the console, the menu and RetroArch.",
+  "comment": "The RG28XX panel table (480x640, mounted turned: rotation 270), ROCKNIX's registers and timings with an earlier display-on (tools/make_panel_h700.py); the rotation becomes the connector's panel orientation (chips/h700/kernel/patches/2005 and 2017), the one source of the turn for the console, the menu and RetroArch.",
   "sources": [
     "Values: ROCKNIX/distribution release 20261101 (commit cefc14339a4ae18c02bb69888f27835e50664b60), projects/ROCKNIX/packages/linux-firmware/kernel-firmware/extra-firmware/panels/anbernic,rg28xx-panel.panel, 387 bytes, SHA-256 178895af5eb14e3cd0ddfbc18d86278d30376f3a535a5bab96e06bf5658f7248; the same bytes in ROCKNIX's nightly 20261111 (SYSTEM's usr/lib/kernel-overlays/base/lib/firmware/panels/).",
-    "Waits (reset 1, init 10, sleep 120, backlight 120 ms) and the one timing (480x640, 27 MHz, 625x720, 60.00 Hz), size 44x58 mm, rotation 270: ROCKNIX's. 49 init items; an ST7701-type controller (page select ff 77 01).",
-    "Stock: knulli's rg28xx sequence (decoded from the vendor U-Boot by knulli's vendorseq.py) differs from ROCKNIX's in page-0x10 c2 (knulli 07 02, ROCKNIX 37 02) and c3 (knulli 02 10 02, ROCKNIX 00 10 02), page-0x11 e4 (knulli 44, ROCKNIX 44 44), one page-0 select after ef that ROCKNIX leaves out, the waits (knulli 120 ms after exit-sleep, ROCKNIX 100+10+10) and the trailing display-on, which the driver sends.",
-    "Shipped as ROCKNIX's, which ROCKNIX boots on the RG28XX.",
-    "The init lists 11 (exit sleep), which the driver also sends after the list (tools/make_panel_h700.py): kept, as ROCKNIX's bytes, on the assumption that an ST7701-type controller takes a repeated exit sleep."
+    "Waits (reset 1, init 10, sleep 120 ms) and the one timing (480x640, 27 MHz, 625x720, 60.00 Hz), size 44x58 mm, rotation 270: ROCKNIX's. 49 init items; an ST7701-type controller (page select ff 77 01).",
+    "Stock: knulli's rg28xx sequence (decoded from the vendor U-Boot by knulli's vendorseq.py) differs from ROCKNIX's in page-0x10 c2 (knulli 07 02, ROCKNIX 37 02) and c3 (knulli 02 10 02, ROCKNIX 00 10 02), page-0x11 e4 (knulli 44, ROCKNIX 44 44), one page-0 select after ef that ROCKNIX leaves out, the waits (knulli 120 ms after exit-sleep, ROCKNIX 100+10+10) and the trailing display-on, which ROCKNIX leaves to the driver.",
+    "Registers as ROCKNIX's, which ROCKNIX boots on the RG28XX.",
+    "The init lists 11 (exit sleep), which the driver also sends after the list (tools/make_panel_h700.py): kept, as ROCKNIX's bytes, on the assumption that an ST7701-type controller takes a repeated exit sleep.",
+    "Display-on: at the end of the list, where the stock sequence has it. ROCKNIX leaves it to the driver, after a second sleep wait, and waits 120 ms more before the light."
   ],
   "file": "anbernic,rg28xx-panel.panel",
   "size_mm": [
@@ -17,7 +18,7 @@
     "reset": 1,
     "init": 10,
     "sleep": 120,
-    "backlight": 120
+    "backlight": 0
   },
   "dsi": {
     "lanes": 0,
@@ -89,6 +90,7 @@
     "e8 00 0c",
     "wait 10",
     "e8 00 00",
-    "ff 77 01 00 00 00"
+    "ff 77 01 00 00 00",
+    "29"
   ]
 }
