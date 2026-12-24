@@ -146,11 +146,11 @@
    },
    "libretro-stella": {
     "rk3326": {
-     "sha256": "6da3f8a21bcff8206524c362bdc5cad3a307c8f590446bebea650468e08d312c",
+     "sha256": "d31cdc5c1132889666cecc022a56b0616ed7daf0260ced774a362c82a160f456",
      "bytes": 5331168
     },
     "h700": {
-     "sha256": "4324b224c8dc52ce892b9b7891e387d6d77bbc214e3d58c05f7233406bb1eeb8",
+     "sha256": "4bbda6a61bb4f6e95aa33b32c5261724ccd559e0673897e95d879e090d558b26",
      "bytes": 5331168
     }
    },

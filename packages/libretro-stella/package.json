@@ -14,12 +14,23 @@
     "licence": "GPL-2.0-or-later (License.txt)",
     "tag": "7.0"
   },
+  "patches": [
+    {
+      "file": "0001-ntsc-from-the-region-in-the-name.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "src/emucore/Console.cxx: a game named (USA) starts as NTSC, without the 61 frames run to find its TV format"
+    }
+  ],
   "build": {
     "sdk": "glibc",
     "set": "retroarch",
     "script": "packages/libretro-stella/build.sh",
     "inputs": [
-      "packages/libretro/core.sh"
+      "packages/libretro/core.sh",
+      "packages/libretro-stella/patches"
     ],
     "env": {
       "SOURCE_DATE_EPOCH": "1793309867",

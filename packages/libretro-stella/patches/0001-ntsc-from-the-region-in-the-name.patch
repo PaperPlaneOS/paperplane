@@ -1,0 +1,25 @@
+Origin: ours (PaperPlane).
+Without a TV format in the game's name Stella runs 61 frames before each start to find it, a wait one can feel on
+these CPUs. The usual names have the region instead, and a cartridge sold in the USA is NTSC.
+
+--- a/src/emucore/Console.cxx
++++ b/src/emucore/Console.cxx
+@@ -355,7 +355,7 @@
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ string Console::formatFromFilename() const
+ {
+-  static const BSPF::array2D<string, 8, 2> Pattern = {{
++  static const BSPF::array2D<string, 9, 2> Pattern = {{
+     { R"([ _\-(\[<]+NTSC[ _-]?50)",          "NTSC50"  },
+     { R"([ _\-(\[<]+PAL[ _-]?N[ _\-)\]>.])", "NTSC50"  }, // PAL-N == NTSC50
+     { R"([ _\-(\[<]+PAL[ _-]?60)",           "PAL60"   },
+@@ -363,7 +363,8 @@
+     { R"([ _\-(\[<]+NTSC[ _\-)\]>.])",       "NTSC"    },
+     { R"([ _\-(\[<]+PAL[ _-]?M[ _\-)\]>.])", "NTSC"    }, // PAL-M == NTSC
+     { R"([ _\-(\[<]+PAL[ _\-)\]>.])",        "PAL"     },
+-    { R"([ _\-(\[<]+SECAM[ _\-)\]>.])",      "SECAM"   }
++    { R"([ _\-(\[<]+SECAM[ _\-)\]>.])",      "SECAM"   },
++    { R"(\(USA?[,)])",                       "NTSC"    }  // (USA), (USA, Europe)
+   }};
+ 
+   // Get filename, and search using regex's above
