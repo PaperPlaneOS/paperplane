@@ -30,8 +30,8 @@ UBOOT_OTHER_SHA256 = "1434d8cac7a4c3c520eba2759b2026a1621b8e95a79f91630360924568
 UBOOT_T4_SHA256 = "d28fff098fd6e8361060d1e3b3c952eec08bb1b8a141e29c93383025b2f38bf2"
 # The Linux 7.2 kernel (g7, the default) and its uImage, made with lz4 v1.10.0 by the builder's own make_lz4_uimage:
 # the images' Image-lz4.uimg.
-TESTED_UIMAGE_SHA256 = "86bb40569d8f903cab3507efccb9efc0bded6c392cb2df9e7049c087906929ac"
-TESTED_KERNEL_SHA256 = "b83990736abb99ccefb7c1fc9b4027cc8d86bc5e99a1b2c23971322d9d649a18"
+TESTED_UIMAGE_SHA256 = "5ae8d7dcb55b920bd55497616c542409533e7a46e96c9fe5b6d77359b37edef7"
+TESTED_KERNEL_SHA256 = "63d00a2101c87e7ef5b205ed70d5b358069f29e1aa8cb49465239740cf365b21"
 # Linux 7.2's tree.
 KERNEL_DTB = "rk3326-pp-a10mini-v4-g7.dtb"
 
@@ -533,7 +533,7 @@ class RealKernel(unittest.TestCase):
         info = builder.inspect_kernel(kernel, 92864)
         uimg = builder.make_lz4_uimage(KERNEL_IMAGE, kernel, lz4, info)
         self.assertEqual(hashlib.sha256(uimg).hexdigest(), TESTED_UIMAGE_SHA256)
-        self.assertEqual(builder.parse_uimage(uimg)["name"], "PaperPlane b8399073 lz4")
+        self.assertEqual(builder.parse_uimage(uimg)["name"], "PaperPlane 63d00a21 lz4")
         self.assertEqual(builder.parse_uimage(uimg)["load"], 0x02200000, "text_offset 0: 2 MiB above loadaddr")
 
 

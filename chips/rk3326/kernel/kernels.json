@@ -347,6 +347,13 @@
       }
     },
     {
+      "file": "1023-input-odroidgo3-joypad-the-d-pad-as-the-left-stick.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
       "file": "1024-mmc-dw_mmc-rockchip-two-slots-on-one-signal-supply.patch",
       "fuzz": 0,
       "origin": {

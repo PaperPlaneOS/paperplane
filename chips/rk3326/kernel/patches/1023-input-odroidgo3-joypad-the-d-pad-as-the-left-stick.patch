@@ -1,0 +1,72 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] Input: odroidgo3-joypad: report through pp_dpad_event()
+
+The RK3326 handhelds' gamepad reports its buttons and sticks through
+pp_dpad_event(), which can turn the D-pad into the left stick.
+
+--- a/drivers/input/joystick/odroidgo3-joypad.c
++++ b/drivers/input/joystick/odroidgo3-joypad.c
+@@ -28,6 +28,7 @@
+ #include <linux/slab.h>
+ #include <linux/input.h>
+ #include <linux/input-polldev.h>
++#include <linux/input/pp-dpad.h>
+ #include <linux/ioport.h>
+ #include <linux/platform_device.h>
+ #include <linux/gpio.h>
+@@ -1124,14 +1125,14 @@
+ 	linux_code = joypad_remap_button(joypad, linux_code);
+ 
+ 	/* 报告主键 */
+-	input_event(poll_dev->input,
++	pp_dpad_event(poll_dev->input,
+ 		gpio->report_type, linux_code, pressed ? 1 : 0);
+ 
+ 	/* 报告组合键 */
+ 	for (i = 0; i < gpio->combo_count; i++) {
+ 		int code = joypad_remap_button(joypad, gpio->combo_codes[i]);
+ 
+-		input_event(poll_dev->input,
++		pp_dpad_event(poll_dev->input,
+ 			gpio->report_type, code, pressed ? 1 : 0);
+ 	}
+ 
+@@ -1174,7 +1175,7 @@
+ 		/* 按键交换设置(swap_ab/swap_xy)重映射 */
+ 		linux_code = joypad_remap_button(joypad, linux_code);
+ 
+-		input_event(poll_dev->input,
++		pp_dpad_event(poll_dev->input,
+ 			gpio->report_type, linux_code,
+ 			(value == gpio->active_level) ? 1 : 0);
+ 		gpio->old_value = value;
+@@ -1283,8 +1284,8 @@
+ 	value_x = adcx->invert ? -adcx->value : adcx->value;
+ 	value_y = adcy->invert ? -adcy->value : adcy->value;
+ 
+-	input_report_abs(poll_dev->input, report_type_x, value_x);
+-	input_report_abs(poll_dev->input, report_type_y, value_y);
++	pp_dpad_event(poll_dev->input, EV_ABS, report_type_x, value_x);
++	pp_dpad_event(poll_dev->input, EV_ABS, report_type_y, value_y);
+ }
+ 
+ /*----------------------------------------------------------------------------*/
+@@ -1479,8 +1480,8 @@
+ 		/* 上报初始位置（校准后偏移为0） */
+ 		adcx->value = 0;
+ 		adcy->value = 0;
+-		input_report_abs(poll_dev->input, adcx->report_type, 0);
+-		input_report_abs(poll_dev->input, adcy->report_type, 0);
++		pp_dpad_event(poll_dev->input, EV_ABS, adcx->report_type, 0);
++		pp_dpad_event(poll_dev->input, EV_ABS, adcy->report_type, 0);
+ 		adcx->glitch = (struct pp_glitch){ 0 };
+ 		adcy->glitch = (struct pp_glitch){ 0 };
+ 
+@@ -2176,6 +2177,7 @@
+ 
+ 	joypad->dev = dev;
+ 
++	pp_dpad_attach(input);
+ 	error = input_register_polled_device(poll_dev);
+ 	if (error) {
+ 		dev_err(dev, "unable to register polled device, err=%d\n",

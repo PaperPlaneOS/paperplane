@@ -1,0 +1,221 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] Input: the D-pad of a handheld's gamepad as its left stick
+
+Many games of consoles with an analog stick cannot be played on a handheld
+without one. With this, writing to /sys/module/pp_dpad/parameters/stick
+turns the D-pad of the built-in gamepad into its left stick: a direction is
+reported as ABS_X and ABS_Y at full deflection, and the D-pad's keys as
+released. Every reader of the gamepad gets it, whether it reads joydev or
+evdev, with no process between the driver and the game.
+
+- The number written is the key code of a button (0: off). While that button
+  is held the D-pad is a D-pad, so that button combinations keep working.
+- A gamepad without sticks always has the two axes, at rest: joydev counts
+  the axes when it connects, and SDL when it opens the device.
+- A real stick keeps working. A direction held on the D-pad wins over it.
+- Turning it on or off reports the D-pad and the stick together, so nothing
+  stays pressed.
+
+The gamepad's driver calls pp_dpad_attach() before it registers the device,
+and pp_dpad_event() in place of input_event().
+
+--- a/drivers/input/Kconfig
++++ b/drivers/input/Kconfig
+@@ -84,6 +84,16 @@
+ 	  option so that drivers can use common code to parse and
+ 	  expose the vivaldi function row keymap.
+ 
++config INPUT_PP_DPAD
++	bool "D-pad as the left stick"
++	help
++	  Say Y here to let the D-pad of a handheld's own gamepad act as its
++	  left stick while /sys/module/pp_dpad/parameters/stick is set. The
++	  gamepad's driver has to report through pp_dpad_event(). A gamepad
++	  without sticks gets the left stick's two axes, at rest.
++
++	  If unsure, say N.
++
+ comment "Userland interfaces"
+ 
+ config INPUT_MOUSEDEV
+--- a/drivers/input/Makefile
++++ b/drivers/input/Makefile
+@@ -13,6 +13,7 @@
+ obj-$(CONFIG_INPUT_SPARSEKMAP)	+= sparse-keymap.o
+ obj-$(CONFIG_INPUT_MATRIXKMAP)	+= matrix-keymap.o
+ obj-$(CONFIG_INPUT_VIVALDIFMAP)	+= vivaldi-fmap.o
++obj-$(CONFIG_INPUT_PP_DPAD)	+= pp-dpad.o
+ 
+ obj-$(CONFIG_INPUT_LEDS)	+= input-leds.o
+ obj-$(CONFIG_INPUT_MOUSEDEV)	+= mousedev.o
+--- /dev/null
++++ b/drivers/input/pp-dpad.c
+@@ -0,0 +1,141 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * The D-pad of the built-in gamepad as its left stick.
++ *
++ * pp_dpad.stick is 0 (off) or the key code of a button that, while it is
++ * held, gives the D-pad back for button combinations. A code the pad does not
++ * have means always on.
++ */
++
++#include <linux/cleanup.h>
++#include <linux/device.h>
++#include <linux/input.h>
++#include <linux/input/pp-dpad.h>
++#include <linux/kstrtox.h>
++#include <linux/moduleparam.h>
++#include <linux/spinlock.h>
++
++#define PP_DPAD_RANGE	1800	/* the sticks' range on the models with sticks */
++
++static const unsigned int pp_dpad_keys[] = {
++	BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT,
++};
++
++static struct {
++	spinlock_t lock;	/* gpio-keys reports from one timer per button */
++	struct input_dev *input;
++	unsigned int stick;
++	bool down[ARRAY_SIZE(pp_dpad_keys)];
++	int real[2];		/* the real stick: ABS_X, ABS_Y */
++} pad = {
++	.lock = __SPIN_LOCK_UNLOCKED(pad.lock),
++};
++
++static bool pp_dpad_is_stick(void)
++{
++	return pad.stick && !test_bit(pad.stick, pad.input->key);
++}
++
++static int pp_dpad_axis(unsigned int axis)
++{
++	int x = pad.down[3] - pad.down[2];
++	int y = pad.down[1] - pad.down[0];
++	int full = input_abs_get_max(pad.input, axis);
++
++	if (!pp_dpad_is_stick() || (!x && !y))
++		return pad.real[axis];
++	if (x && y)	/* a stick's gate is round: 1/sqrt(2) */
++		full = full * 707 / 1000;
++	return (axis == ABS_X ? x : y) * full;
++}
++
++static void pp_dpad_report(void)
++{
++	bool stick = pp_dpad_is_stick();
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(pp_dpad_keys); i++)
++		input_report_key(pad.input, pp_dpad_keys[i],
++				 pad.down[i] && !stick);
++	input_report_abs(pad.input, ABS_X, pp_dpad_axis(ABS_X));
++	input_report_abs(pad.input, ABS_Y, pp_dpad_axis(ABS_Y));
++}
++
++void pp_dpad_event(struct input_dev *input, unsigned int type,
++		   unsigned int code, int value)
++{
++	int i;
++
++	if (input != READ_ONCE(pad.input)) {
++		input_event(input, type, code, value);
++		return;
++	}
++
++	guard(spinlock_irqsave)(&pad.lock);
++
++	if (type == EV_ABS && code <= ABS_Y) {
++		pad.real[code] = value;
++		value = pp_dpad_axis(code);
++	}
++	for (i = 0; i < ARRAY_SIZE(pp_dpad_keys); i++) {
++		if (type == EV_KEY && code == pp_dpad_keys[i]) {
++			pad.down[i] = value;
++			value = value && !pp_dpad_is_stick();
++		}
++	}
++
++	input_event(input, type, code, value);
++
++	/* The axes for a direction, or the other side for the button held. */
++	if (type == EV_KEY && pad.stick)
++		pp_dpad_report();
++}
++
++static void pp_dpad_detach(void *input)
++{
++	guard(spinlock_irqsave)(&pad.lock);
++	WRITE_ONCE(pad.input, NULL);
++}
++
++void pp_dpad_attach(struct input_dev *input)
++{
++	if (pad.input || !test_bit(BTN_DPAD_UP, input->keybit))
++		return;
++
++	/* Joydev and SDL count the axes once, so they are there from the start. */
++	if (!test_bit(ABS_X, input->absbit)) {
++		input_set_abs_params(input, ABS_X, -PP_DPAD_RANGE,
++				     PP_DPAD_RANGE, 0, 0);
++		input_set_abs_params(input, ABS_Y, -PP_DPAD_RANGE,
++				     PP_DPAD_RANGE, 0, 0);
++	}
++
++	WRITE_ONCE(pad.input, input);
++	devm_add_action_or_reset(input->dev.parent, pp_dpad_detach, input);
++}
++
++static int pp_dpad_stick_set(const char *val, const struct kernel_param *kp)
++{
++	unsigned int stick;
++	int error;
++
++	error = kstrtouint(val, 0, &stick);
++	if (error)
++		return error;
++	if (stick >= KEY_CNT)
++		return -EINVAL;
++
++	guard(spinlock_irqsave)(&pad.lock);
++	pad.stick = stick;
++	if (pad.input) {
++		pp_dpad_report();
++		input_sync(pad.input);
++	}
++	return 0;
++}
++
++static const struct kernel_param_ops pp_dpad_stick_ops = {
++	.set = pp_dpad_stick_set,
++	.get = param_get_uint,
++};
++module_param_cb(stick, &pp_dpad_stick_ops, &pad.stick, 0644);
+--- /dev/null
++++ b/include/linux/input/pp-dpad.h
+@@ -0,0 +1,24 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#ifndef _INPUT_PP_DPAD_H
++#define _INPUT_PP_DPAD_H
++
++#include <linux/input.h>
++
++#ifdef CONFIG_INPUT_PP_DPAD
++/* Before input_register_device(). A device without a D-pad is left alone. */
++void pp_dpad_attach(struct input_dev *input);
++
++/* input_event() for a pad's driver. */
++void pp_dpad_event(struct input_dev *input, unsigned int type,
++		   unsigned int code, int value);
++#else
++static inline void pp_dpad_attach(struct input_dev *input) { }
++
++static inline void pp_dpad_event(struct input_dev *input, unsigned int type,
++				 unsigned int code, int value)
++{
++	input_event(input, type, code, value);
++}
++#endif
++
++#endif

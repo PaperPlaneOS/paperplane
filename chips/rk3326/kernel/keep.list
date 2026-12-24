@@ -41,6 +41,7 @@ CONFIG_ROCKCHIP_SARADC=y
 CONFIG_IIO=y
 CONFIG_KEYBOARD_GPIO=y
 CONFIG_INPUT_EVDEV=y
+CONFIG_INPUT_PP_DPAD=y
 CONFIG_INPUT_JOYDEV=y
 # The card, the root and BOOT/GAMES (logger.sh mounts BOOT with the default iocharset, common.sh GAMES with
 # utf8,iocharset=ascii; the default codepage is 437).

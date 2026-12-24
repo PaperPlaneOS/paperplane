@@ -5,9 +5,9 @@
  "locked": {
   "kernel": {
    "pins": {
-    "g7/Image": "b83990736abb99ccefb7c1fc9b4027cc8d86bc5e99a1b2c23971322d9d649a18"
+    "g7/Image": "63d00a2101c87e7ef5b205ed70d5b358069f29e1aa8cb49465239740cf365b21"
    },
-   "config_sha256": "6667bc27465af1e0835d35b5a6509c7b205acad369f7126e01b47a7908b7151a"
+   "config_sha256": "d0b43c8b09d2f1ab4aff50e029bda8d3f7fcb12180ab196467e745cf4977b471"
   },
   "busybox_boot": {
    "sha256": "b16c83fb72202dd0f7223d97cc5bf61954355732b16027ac481de07e1c714e6f",

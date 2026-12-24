@@ -379,6 +379,13 @@
       }
     },
     {
+      "file": "2026-input-gpio-keys-rocknix-joypad-the-d-pad-as-the-left-stick.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
       "file": "2027-mmc-sunxi-mmc-mask-data0-when-updating-the-clock-on-h616-emmc.patch",
       "fuzz": 2,
       "origin": {

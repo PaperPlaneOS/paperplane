@@ -2831,11 +2831,12 @@ class HdmiBluetoothKernels(unittest.TestCase):
         reaches the driver, so its unplug interrupts are not left masked), then PaperPlane's codec shutdown (2020: the
         speaker amplifier off, then the card powered down, before a power-off or reboot), the joypad driver's
         learnt stick centre and range (2021), i2c-mv64xxx refusing transfers while suspended (2022), sunxi-mmc
-        leaving a power sequence to the card scan (2023), gpio-keys reading a held key again (2025) and ROCKNIX's
-        fix for the second slot's controller, which no longer waits on a busy card (2027)."""
+        leaving a power sequence to the card scan (2023), gpio-keys reading a held key again (2025), both pad
+        drivers reporting through pp_dpad_event (2026) and ROCKNIX's fix for the second slot's controller, which no
+        longer waits on a busy card (2027)."""
         data = json.load(open(os.path.join(ROOT, "chips", "h700", "kernel", "kernels.json")))
         series = [(e["file"], e["fuzz"]) for e in data["patches"]]
-        self.assertEqual(series[-12:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
+        self.assertEqual(series[-13:], [("2014-sound-soc-Add-sunxi_v2-for-h616-ahub.patch", 0),
                                         ("2015-hid-nintendo-register-the-input-device-last.patch", 0),
                                         ("2016-enable-mmc1-for-RG35XX-2024.patch", 2),
                                         ("2017-drm-sun4i-rgb-set-the-panel-orientation-before-registration.patch", 0),
@@ -2846,6 +2847,7 @@ class HdmiBluetoothKernels(unittest.TestCase):
                                         ("2022-i2c-mv64xxx-mark-the-adapter-suspended-in-noirq-suspend.patch", 0),
                                         ("2023-mmc-sunxi-mmc-leave-a-power-sequence-to-the-card-scan.patch", 0),
                                         ("2025-input-gpio-keys-read-a-held-key-again-until-it-is-released.patch", 0),
+                                        ("2026-input-gpio-keys-rocknix-joypad-the-d-pad-as-the-left-stick.patch", 0),
                                         ("2027-mmc-sunxi-mmc-mask-data0-when-updating-the-clock-on-h616-emmc.patch", 2)])
 
 

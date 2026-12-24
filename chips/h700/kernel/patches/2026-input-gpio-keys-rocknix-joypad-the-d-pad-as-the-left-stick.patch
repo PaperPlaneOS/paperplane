@@ -1,0 +1,85 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] Input: gpio-keys, rocknix-singleadc-joypad: report through pp_dpad_event()
+
+The H700 handhelds' gamepad is gpio-keys on the models without sticks and
+rocknix-singleadc-joypad on those with sticks. Both now report their buttons
+and sticks through pp_dpad_event(), which can turn the D-pad into the left
+stick. gpio-keys devices without a D-pad, such as the volume keys, are not
+affected.
+
+--- a/drivers/input/joystick/rocknix-singleadc-joypad.c
++++ b/drivers/input/joystick/rocknix-singleadc-joypad.c
+@@ -8,6 +8,7 @@
+ /*----------------------------------------------------------------------------*/
+ #include <linux/module.h>
+ #include <linux/input.h>
++#include <linux/input/pp-dpad.h>
+ #include <linux/platform_device.h>
+ #include <linux/iio/consumer.h>
+ #include <linux/version.h>
+@@ -470,7 +471,7 @@
+ 
+ 		value = gpiod_get_value_cansleep(gpio->desc);
+ 		if (value != gpio->old_value) {
+-			input_event(input,
++			pp_dpad_event(input,
+ 				gpio->report_type,
+ 				gpio->linux_code,
+ 				value == 1);
+@@ -502,10 +503,10 @@
+ 				raw_x, raw_y, &adcx->value, &adcy->value);
+ 		spin_unlock(&joypad->stick_lock);
+ 
+-		input_report_abs(input,
++		pp_dpad_event(input, EV_ABS,
+ 			adcx->report_type,
+ 			adcx->invert ? adcx->value * (-1) : adcx->value);
+-		input_report_abs(input,
++		pp_dpad_event(input, EV_ABS,
+ 			adcy->report_type,
+ 			adcy->invert ? adcy->value * (-1) : adcy->value);
+ 	}
+@@ -556,7 +557,7 @@
+ 		gpio->old_value = val;
+ 
+ 		// Immediately report the current state
+-		input_event(input, gpio->report_type,
++		pp_dpad_event(input, gpio->report_type,
+ 					gpio->linux_code,
+ 					val == 1);
+ 	}
+@@ -990,6 +991,7 @@
+ 	}
+ 	input_set_poll_interval(input, joypad->poll_interval);
+ 
++	pp_dpad_attach(input);
+ 	error = input_register_device(input);
+ 	if (error) {
+ 		dev_err(dev, "unable to register input device, err=%d\n",
+--- a/drivers/input/keyboard/gpio_keys.c
++++ b/drivers/input/keyboard/gpio_keys.c
+@@ -21,6 +21,7 @@
+ #include <linux/delay.h>
+ #include <linux/platform_device.h>
+ #include <linux/input.h>
++#include <linux/input/pp-dpad.h>
+ #include <linux/gpio_keys.h>
+ #include <linux/workqueue.h>
+ #include <linux/gpio.h>
+@@ -396,7 +397,7 @@
+ 		if (state)
+ 			input_event(input, type, button->code, button->value);
+ 	} else {
+-		input_event(input, type, *bdata->code, state);
++		pp_dpad_event(input, type, *bdata->code, state);
+ 	}
+ 
+ 	return state;
+@@ -1034,6 +1035,7 @@
+ 
+ 	fwnode_handle_put(child);
+ 
++	pp_dpad_attach(input);
+ 	error = input_register_device(input);
+ 	if (error) {
+ 		dev_err(dev, "Unable to register input device, error: %d\n",

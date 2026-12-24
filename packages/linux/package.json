@@ -59,6 +59,13 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "0007-input-the-d-pad-as-the-left-stick.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
     }
   ]
 }
