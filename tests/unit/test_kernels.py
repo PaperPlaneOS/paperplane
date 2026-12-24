@@ -175,7 +175,8 @@ class Recipes(unittest.TestCase):
                    "anbernic,rg28xx-panel": "178895af5eb14e3cd0ddfbc18d86278d30376f3a535a5bab96e06bf5658f7248"}
         # ROCKNIX's waits where ours differ, and what our list has after ROCKNIX's last command.
         on = ["11", "wait 10", "29"]
-        ours = {"anbernic,rg34xx-panel": ({"backlight": 120}, on)}
+        ours = {"anbernic,rg34xx-panel": ({"backlight": 120}, on),
+                "anbernic,rg34xx-sp-v2-panel": ({"backlight": 120}, on)}
         blobs = {}
         for dev in family_devices("h700"):
             ddir = os.path.join(ROOT, "devices", dev)
@@ -211,7 +212,7 @@ class Recipes(unittest.TestCase):
         comes on. The limits are the controllers' datasheets': 5 ms from exit-sleep to the next command, 120 ms for the
         power-up it starts and from it to enter-sleep, 120 ms from enter-sleep to the next exit-sleep."""
         import make_panel_h700 as panel
-        early = {"anbernic,rg34xx-panel"}
+        early = {"anbernic,rg34xx-panel", "anbernic,rg34xx-sp-v2-panel"}
         for dev in family_devices("h700"):
             folder = os.path.join(ROOT, "devices", dev, "firmware", "panels")
             for name in sorted(os.listdir(folder)):

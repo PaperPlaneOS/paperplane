@@ -1,10 +1,11 @@
 {
- "comment": "The RG34XX SP revised panel's table (PE6 high, 'old'; ROCKNIX's 'v2 panel', the reverse of the other models), ROCKNIX's byte for byte (tools/make_panel_h700.py --check); the RG SP's tree names it too.",
+ "comment": "The RG34XX SP revised panel's table (PE6 high, 'old'; ROCKNIX's 'v2 panel', the reverse of the other models), ROCKNIX's registers and timings with an earlier display-on (tools/make_panel_h700.py); the RG SP's tree names it too.",
  "sources": [
   "Values: ROCKNIX/distribution release 20261101 (commit cefc14339a4ae18c02bb69888f27835e50664b60), projects/ROCKNIX/packages/linux-firmware/kernel-firmware/extra-firmware/panels/anbernic,rg34xx-sp-v2-panel.panel, 826 bytes, SHA-256 3ecd82f153a07ce86097a6cf3326484b235a9d6c5556e5ad56299a490096d3c2; the same bytes in ROCKNIX's nightly 20261111 (SYSTEM's usr/lib/kernel-overlays/base/lib/firmware/panels/) and in PaperPlane's RG SP folder.",
-  "Waits (reset 10, init 50, sleep 120, backlight 120 ms), bus flags 10 and one timing (720x480, 26 MHz, 813x533, 60.00 Hz, flags 10): ROCKNIX's. 98 init items, a second controller's sequence (d7 61 74 97), not the NV3052C's.",
-  "Stock: the RG34XX SP V1.0.6 U-Boot's PE6-high ('old') sequence, 100 items: the same writes except the stock's trailing exit-sleep and display-on (11, 29), which the driver sends. The stock RG SP U-Boot's 'old' sequence is the same.",
-  "Shipped as ROCKNIX's; the RG SP's tree names it too."
+  "Waits (reset 10, init 50, sleep 120 ms), bus flags 10 and one timing (720x480, 26 MHz, 813x533, 60.00 Hz, flags 10): ROCKNIX's. 98 init items, a second controller's sequence (d7 61 74 97), not the NV3052C's.",
+  "Stock: the RG34XX SP V1.0.6 U-Boot's PE6-high ('old') sequence, 100 items: the same writes except the stock's trailing exit-sleep and display-on (11, 29), which ROCKNIX leaves to the driver. The stock RG SP U-Boot's 'old' sequence is the same.",
+  "Registers as ROCKNIX's; the RG SP's tree names it too.",
+  "Display-on: ROCKNIX leaves it to the driver, after the sleep wait, and waits 120 ms more before the light. d7 61 74 97 unlocks GalaxyCore's GC9703 family, whose GC9703C datasheet asks for 5 ms from exit-sleep to the next command."
  ],
  "file": "anbernic,rg34xx-sp-v2-panel.panel",
  "size_mm": [
@@ -16,7 +17,7 @@
   "reset": 10,
   "init": 50,
   "sleep": 120,
-  "backlight": 120
+  "backlight": 0
  },
  "dsi": {
   "lanes": 0,
@@ -137,6 +138,9 @@
   "99 00 c3 00 df 00 ef 01 1c 01 45 01 7f 01 bc 01 be",
   "9a 01 fb 02 45 02 79 02 ba 02 e5 03 1b 03 2b 03 3c",
   "9b 03 60 03 77 03 91 03 af 03 d4 03 ff",
-  "36 09"
+  "36 09",
+  "11",
+  "wait 10",
+  "29"
  ]
 }
