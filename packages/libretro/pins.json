@@ -426,6 +426,19 @@
   }
  },
  "system_files": {
+  "libretro-fbneo": {
+   "file": "fbneo-system.tar",
+   "rk3326": {
+    "package": "libretro-fbneo",
+    "chip": "rk3326",
+    "output": "fbneo-system.tar"
+   },
+   "h700": {
+    "package": "libretro-fbneo",
+    "chip": "h700",
+    "output": "fbneo-system.tar"
+   }
+  },
   "libretro-ppsspp": {
    "file": "ppsspp-system.tar",
    "rk3326": {

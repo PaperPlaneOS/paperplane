@@ -604,6 +604,17 @@
    "limit": 120
   },
   {
+   "name": "test_fbneo_names",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_fbneo_names.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_h700_sequence",
    "argv": [
     "python3",

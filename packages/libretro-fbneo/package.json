@@ -1,5 +1,5 @@
 {
-  "comment": "FinalBurn Neo, a libretro core of the menu, built per chip. SOURCE_DATE_EPOCH is the same for every core.",
+  "comment": "FinalBurn Neo, a libretro core of the menu, built per chip, with its sets' names for the menu's lists and its hiscore.dat (fbneo-system.tar). SOURCE_DATE_EPOCH is the same for every core.",
   "format": 1,
   "name": "libretro-fbneo",
   "version": "c552b2da74ca",
@@ -29,7 +29,8 @@
     "set": "retroarch",
     "script": "packages/libretro-fbneo/build.sh",
     "inputs": [
-      "packages/libretro/core.sh"
+      "packages/libretro/core.sh",
+      "packages/libretro-fbneo/names.py"
     ],
     "env": {
       "SOURCE_DATE_EPOCH": "1793309867",
@@ -45,7 +46,8 @@
       }
     },
     "outputs": [
-      "fbneo_libretro.so"
+      "fbneo_libretro.so",
+      "fbneo-system.tar"
     ]
   }
 }

@@ -9622,7 +9622,7 @@ For more information, please refer to <http://unlicense.org>
 FinalBurn Neo
 Licence: FinalBurn Neo licence, non-commercial; MAME licence
 Source: https://github.com/libretro/FBNeo
-On the card: /frontend/paperplane/cores
+On the card: /frontend/paperplane/cores, /frontend/paperplane/system/fbneo (its files)
 -------------------------------------------------------------------------------
 
 [license.txt]

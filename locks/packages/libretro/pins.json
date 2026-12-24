@@ -196,6 +196,16 @@
    }
   },
   "system_files": {
+   "libretro-fbneo": {
+    "rk3326": {
+     "sha256": "2542c8f0c77ff63659933aa99845d032405b48dce278cdcddef6994c77e4ad27",
+     "bytes": 737280
+    },
+    "h700": {
+     "sha256": "2542c8f0c77ff63659933aa99845d032405b48dce278cdcddef6994c77e4ad27",
+     "bytes": 737280
+    }
+   },
    "libretro-ppsspp": {
     "rk3326": {
      "sha256": "329e244a14ecbb0c68d3fa9a4976b832f8482f285ea0b7973a4ad9f0abcc85ca",

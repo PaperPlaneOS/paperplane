@@ -785,7 +785,7 @@
    "version": null,
    "licence": "FinalBurn Neo licence, non-commercial; MAME licence",
    "url": "https://github.com/libretro/FBNeo",
-   "where": "/frontend/paperplane/cores",
+   "where": "/frontend/paperplane/cores, /frontend/paperplane/system/fbneo (its files)",
    "texts": [
     {
      "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",

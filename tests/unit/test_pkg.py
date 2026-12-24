@@ -40,9 +40,10 @@ CORES = {"libretro-gpsp": "gpsp_libretro.so", "libretro-gambatte": "gambatte_lib
          "libretro-stella": "stella_libretro.so", "libretro-handy": "handy_libretro.so",
          "libretro-parallel-n64": "parallel_n64_libretro.so", "libretro-flycastvl": "flycastvl_libretro.so",
          "libretro-ppsspp": "ppsspp_libretro.so"}
-# PPSSPP's package also gives the files for RetroArch's system folder (packages/libretro/pins.json system_files);
-# standalone PPSSPP is a package of its own (packages/ppsspp-standalone/pins.json).
+# FinalBurn Neo's and PPSSPP's packages also give files for the image's system folder (packages/libretro/pins.json
+# system_files); standalone PPSSPP is a package of its own (packages/ppsspp-standalone/pins.json).
 PER_CHIP = {"retroarch": ["retroarch"], **{name: [out] for name, out in CORES.items()},
+            "libretro-fbneo": ["fbneo_libretro.so", "fbneo-system.tar"],
             "libretro-ppsspp": ["ppsspp_libretro.so", "ppsspp-system.tar"],
             "ppsspp-standalone": ["ppsspp-standalone.tar"]}
 CHIPS = ["h700", "rk3326"]
