@@ -3259,6 +3259,18 @@ class Shutdown(unittest.TestCase):
         self.assertLess(c.index("sync"), c.index(order[3]), "written before it is let go")
         self.assertIn("pp_shutdown: games card unmount: clean", fx.read("dev/kmsg"))
 
+    def test_a_card_put_back_in_a_game_leaves_nothing_mounted(self):
+        """The mounts of the disk that went, under those of the same card once it was back."""
+        fx = self.fixture()
+        fx.write("proc/mounts", self.CARD_MOUNTS + self.CARD_MOUNTS.split("\n", 2)[2])
+        self.run_action(fx, "poweroff")
+        c, r = fx.commands(), fx.root
+        for folder in ("Roms", "Saves"):
+            self.assertEqual(c.count(f"umount {r}/mnt/games/{folder}"), 2)
+        first = c.index(f"umount {r}/run/paperplane-gamescard")
+        self.assertLess(first, c.index(f"umount -l {r}/run/paperplane-gamescard"))
+        self.assertLess(c.index(f"umount -l {r}/run/paperplane-gamescard"), c.index(f"umount {r}/mnt/games"))
+
     def test_a_busy_games_card_is_made_read_only_and_the_power_goes_off(self):
         fx = self.fixture()
         fx.write("proc/mounts", self.CARD_MOUNTS)

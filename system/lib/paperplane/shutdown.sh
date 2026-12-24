@@ -554,13 +554,18 @@ lock_records() {
 
 # With a games card, each of the two gets half of the time a busy one may take.
 unmount_games() {
-    local steps
+    local steps below
     steps=40
     if is_mounted "$GAMES_CARD_MNT"; then
         steps=20
         sync
         unmount_fat "$PAPERPLANE_ROOT$GAMES_CARD_MNT" "$steps"
         kmsg "pp_shutdown: games card unmount: $UNMOUNT_RESULT"
+        # Below it, when the card was taken out and put back in a game: the mount it had before, of a disk that is gone.
+        for below in 1 2 3; do
+            is_mounted "$GAMES_CARD_MNT" || break
+            umount -l "$PAPERPLANE_ROOT$GAMES_CARD_MNT" 2>/dev/null
+        done
     fi
     is_mounted /mnt/games || return 0
     sync
