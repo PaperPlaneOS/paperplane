@@ -1,9 +1,10 @@
 {
- "comment": "The RG34XX table for the panel revision the stock firmware calls 'old', ROCKNIX's byte for byte (tools/make_panel_h700.py --check); the RG34XX trees without '-boe' name it.",
+ "comment": "The RG34XX table for the panel revision the stock firmware calls 'old', ROCKNIX's registers and timings with an earlier display-on (tools/make_panel_h700.py); the RG34XX trees without '-boe' name it.",
  "sources": [
   "Values: ROCKNIX projects/ROCKNIX/packages/linux-firmware/kernel-firmware/extra-firmware/panels/anbernic,rg34xx-panel.panel at 182cb1a618d4 (added in 9f1fab30f6, 2025-07-13), 557 bytes, SHA-256 1400dd6c9b9d64bc618da7b544a029c5718af4a8d712894b343280796dc2bcea (the copy in ROCKNIX's nightly 20261111).",
   "Revision: 138 of its 143 items equal the stock RG34XX V1.0.6 kernel's 'old' branch of rg34xx_v1 and knulli devel-c9a9eb9's rg34xx-old table, in order; it differs in 23 00 (stock and knulli: 23 a2) and in two swapped pairs (b0 02/b5 37, d0 05/d5 32). Not the boe table (52 of 143).",
-  "Waits (reset 1, init 10, sleep 120, backlight 120 ms) and timings (720x480, 26 MHz, 813x533, 60.001 Hz; a second 120 Hz timing at 52 MHz, not preferred): ROCKNIX's. The stock kernel waits 50 and 100 ms around the reset and 200 ms after exit-sleep (its code)."
+  "Waits (reset 1, init 10, sleep 120 ms) and timings (720x480, 26 MHz, 813x533, 60.001 Hz; a second 120 Hz timing at 52 MHz, not preferred): ROCKNIX's. The stock kernel waits 50 and 100 ms around the reset and 200 ms after exit-sleep (its code).",
+  "Display-on: ROCKNIX leaves it to the driver, after the sleep wait, and waits 120 ms more before the light. The NV3052C datasheet asks for 5 ms from exit-sleep to the next command, and Linux's panel-newvision-nv3052c.c waits 120 ms once, after display-on."
  ],
  "file": "anbernic,rg34xx-panel.panel",
  "size_mm": [
@@ -15,7 +16,7 @@
   "reset": 1,
   "init": 10,
   "sleep": 120,
-  "backlight": 120
+  "backlight": 0
  },
  "dsi": {
   "lanes": 0,
@@ -193,6 +194,9 @@
   "ff 30",
   "ff 52",
   "ff 00",
-  "36 09"
+  "36 09",
+  "11",
+  "wait 10",
+  "29"
  ]
 }

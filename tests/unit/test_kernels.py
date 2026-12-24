@@ -159,7 +159,8 @@ class Recipes(unittest.TestCase):
 
     def test_every_panel_table_is_its_description_and_rocknixs(self):
         """Each device's firmware/panels/ table is the bytes its description in the device's panels/ makes and
-        ROCKNIX's table of the same name; a table several devices carry is the same bytes in each folder."""
+        ROCKNIX's table of the same name but for our waits and the commands at its end; a table several devices carry
+        is the same bytes in each folder."""
         import make_panel_h700 as panel
         rocknix = {"anbernic,rg34xx-panel": "1400dd6c9b9d64bc618da7b544a029c5718af4a8d712894b343280796dc2bcea",
                    "anbernic,rg34xx-sp-panel": "929432ef1971f7332c8bd3cad6837c1bb6d0a8d5f7176e206e1eea554a8b2c09",
@@ -172,11 +173,14 @@ class Recipes(unittest.TestCase):
                    "anbernic,rg40xx-v2-panel": "95bc84fdbbabdaa29a4a5934155c519a5855f19f4d26e7a4b957bb8176a1b743",
                    "anbernic,rgcubexx-panel": "c8f38b80281e3d90dc68a6bd2c92ccc235e85c3cb4c2ef6db8606b7cf37658d7",
                    "anbernic,rg28xx-panel": "178895af5eb14e3cd0ddfbc18d86278d30376f3a535a5bab96e06bf5658f7248"}
+        # ROCKNIX's waits where ours differ, and what our list has after ROCKNIX's last command.
+        on = ["11", "wait 10", "29"]
+        ours = {"anbernic,rg34xx-panel": ({"backlight": 120}, on)}
         blobs = {}
         for dev in family_devices("h700"):
             ddir = os.path.join(ROOT, "devices", dev)
             names = sorted(n[:-len(".panel")] for n in os.listdir(os.path.join(ddir, "firmware", "panels")))
-            # The RG SP's one table has no description (ROCKNIX's file as it is); every other folder has one per table.
+            # The RG SP's one table is described in the RG34XX SP's folder; every other folder has one per table.
             described = os.path.isdir(os.path.join(ddir, "panels"))
             if described:
                 self.assertEqual(sorted(os.listdir(os.path.join(ddir, "panels"))), [n + ".json" for n in names], dev)
@@ -189,13 +193,48 @@ class Recipes(unittest.TestCase):
                     desc = json.loads(read("devices", dev, "panels", n + ".json"))
                     self.assertEqual(desc["file"], n + ".panel")
                     self.assertEqual(panel.panel_bytes(desc), blob, (dev, n))
-                self.assertEqual(hashlib.sha256(blob).hexdigest(), rocknix[n], (dev, n))
+                waits, tail = ours.get(n, ({}, []))
+                theirs = dict(panel.show(blob), file=n)
+                theirs["waits_ms"].update(waits)
+                self.assertEqual(theirs["init"][len(theirs["init"]) - len(tail):], tail, (dev, n))
+                del theirs["init"][len(theirs["init"]) - len(tail):]
+                self.assertEqual(hashlib.sha256(panel.panel_bytes(theirs)).hexdigest(), rocknix[n], (dev, n))
                 self.assertEqual(blobs.setdefault(n, blob), blob, (dev, n))
         self.assertEqual(sorted(blobs), sorted(rocknix))
         cube = panel.show(blobs["anbernic,rgcubexx-panel"])
         self.assertEqual(cube["timings"][cube["preferred_timing"]],
                          {"hactive": 720, "hfp": 34, "hslen": 4, "hbp": 42, "vactive": 720, "vfp": 10, "vslen": 4,
                           "vbp": 16, "dclk_khz": 36000, "flags": 10})
+
+    def test_every_panel_gets_the_time_its_controller_needs(self):
+        """The driver's steps (patch 2005) played with each table's waits: when each command goes out and when the light
+        comes on. The limits are the controllers' datasheets': 5 ms from exit-sleep to the next command, 120 ms for the
+        power-up it starts and from it to enter-sleep, 120 ms from enter-sleep to the next exit-sleep."""
+        import make_panel_h700 as panel
+        early = {"anbernic,rg34xx-panel"}
+        for dev in family_devices("h700"):
+            folder = os.path.join(ROOT, "devices", dev, "firmware", "panels")
+            for name in sorted(os.listdir(folder)):
+                with open(os.path.join(folder, name), "rb") as fh:
+                    table = panel.show(fh.read())
+                waits, now, sent = table["waits_ms"], 0, []
+                steps = [f"wait {waits['reset']}", f"wait {waits['init']}", *table["init"], "11", f"wait {waits['sleep']}",
+                         "29", f"wait {waits['backlight']}"]
+                for step in steps:
+                    if step.startswith("wait "):
+                        now += int(step.split()[1])
+                    else:
+                        sent.append((now, step))
+                # The two commands have no parameter (or 00); 29 with another one is a vendor page's register.
+                out = next(n for n, (_, c) in enumerate(sent) if c in ("11", "11 00"))
+                on = next(at for at, c in sent[out:] if c == "29")
+                self.assertNotIn("29", [c for _, c in sent[:out]], (dev, name))
+                following = next(at for at, c in sent[out + 1:] if c not in ("11", "11 00"))
+                self.assertGreaterEqual(following - sent[out][0], 5, (dev, name))
+                self.assertGreaterEqual(now - sent[out][0], 120, (dev, name))
+                self.assertGreaterEqual(waits["sleep"], 120, (dev, name))
+                if name[:-len(".panel")] in early:
+                    self.assertEqual(now - on, 120, (dev, name, "one wait between display-on and the light"))
 
     def test_a_table_two_devices_carry_must_be_the_same_bytes(self):
         """The plan refuses two device folders with the same table name and different bytes (the kernel build copies

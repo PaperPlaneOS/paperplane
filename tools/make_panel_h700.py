@@ -7,8 +7,12 @@ Run with: python3 -I tools/make_panel_h700.py DESCRIPTION.json OUT.panel
 
 The file format is the driver's (chips/h700/kernel/patches/2005-...generic_mipi_panel_driver.patch, version 1, Source
 verified): a 16-byte header, a 48-byte big-endian config, 32 bytes per timing, then the init sequence (per command a
-length byte and the bytes; 0x00 is a 10 ms wait, 0x80 a 100 ms wait). The driver sends exit-sleep (0x11) and
-display-on (0x29) itself, so a description lists neither.
+length byte and the bytes; 0x00 is a 10 ms wait, 0x80 a 100 ms wait). After the list the driver sends exit-sleep (0x11),
+waits "sleep", sends display-on (0x29), waits "backlight" and turns the light on.
+
+So a list ends with both commands: exit-sleep, the controller's pause before its next command, display-on. The driver's
+own two then change nothing, its "sleep" wait covers the panel's power-up with the picture already on, and "backlight" is
+0. "sleep" stays 120 ms: the driver also waits it after enter-sleep, which the controllers need before they wake again.
 
 A description (devices/<name>/panels/*.json) holds "file", "size_mm", "rotation", "waits_ms", "dsi", "bus_flags",
 "preferred_timing", "timings", "init" (hex byte strings, or "wait 10" / "wait 100"), and "comment" and "sources" for
