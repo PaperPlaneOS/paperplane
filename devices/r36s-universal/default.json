@@ -11,14 +11,14 @@
     },
     "kernel": {
       "release": "7.2.0-pp1-g7",
-      "image_sha256": "1997bb6404c7c0ccaa381f0e9ea0669e0f19bccef60b0e49f42ac342ea7ab16b",
+      "image_sha256": "63d00a2101c87e7ef5b205ed70d5b358069f29e1aa8cb49465239740cf365b21",
       "config": "chips/rk3326/kernel/linux.config",
       "pins": "chips/rk3326/chip.json kernel (g7/Image)",
       "format": "lz4"
     },
     "device_tree": {
       "file": "rk3326-pp-r36s-universal-g7.dtb",
-      "sha256": "cd231e4f6f2ff49f16e76e28baab737ed9db11e0e85d15a4123b55991a047b01"
+      "sha256": "216835094ee2f524ef0bd6112d39e4f8182fd750c3c20eb1d21285b4fdbcd64d"
     }
   }
 }

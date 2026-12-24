@@ -9,14 +9,14 @@
     },
     "kernel": {
       "release": "7.2.0-pp1-g7",
-      "image_sha256": "1997bb6404c7c0ccaa381f0e9ea0669e0f19bccef60b0e49f42ac342ea7ab16b",
+      "image_sha256": "63d00a2101c87e7ef5b205ed70d5b358069f29e1aa8cb49465239740cf365b21",
       "config": "chips/rk3326/kernel/linux.config",
       "pins": "chips/rk3326/chip.json kernel (g7/Image)",
       "format": "lz4"
     },
     "device_tree": {
       "file": "rk3326-pp-a10mini-v4-g7.dtb",
-      "sha256": "cc3819d707beaa581447be51b90e569de65a3efbdb7448797d2850afa079fa18"
+      "sha256": "7ca35389f6a682b984f09759460aaa06862858ba726af7dd108246c4cbb41cf2"
     }
   },
   "candidate": null
