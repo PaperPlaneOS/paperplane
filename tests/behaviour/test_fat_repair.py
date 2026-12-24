@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Host tests of the start-up FAT repair: common.sh fat_marked_dirty, boot.sh's games_fat_check, fatrepair.sh,
-logger.sh's BOOT check, and fsck.fat (packages/dosfstools, from the build cache).
+logger.sh's BOOT check, fsck.fat (packages/dosfstools) and, for a games card, fsck.exfat (packages/exfatprogs), both
+from the build cache.
 
 Run with: python3 -I tests/behaviour/test_fat_repair.py
 PP_FAT_TIMING=1 adds the 128 GB card with 20,000 files (several minutes; SIZE_FILES=N for another count).
@@ -15,6 +16,7 @@ import os
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -31,10 +33,45 @@ LIB = os.path.join(ROOT, "system", "lib", "paperplane")
 TEST_IMAGE = "a10cfw-gamestest:trixie-1"
 
 
-def fsck_fat() -> str:
-    """The pinned fsck.fat: packages/dosfstools' build in the build cache (built first when missing)."""
+def pinned(name: str) -> str:
+    """A pinned checker, fsck_fat or fsck_exfat: its package's build in the build cache (built first when missing)."""
     with open(os.path.join(ROOT, "chips", "rk3326", "chip.json")) as fh:
-        return common.pinned_file(ROOT, json.load(fh)["fat_repair"]["binaries"]["fsck_fat"])
+        return common.pinned_file(ROOT, json.load(fh)["fat_repair"]["binaries"][name])
+
+
+def exfat_volume(mib=32) -> bytes:
+    """An empty exFAT volume: 4 KiB clusters, the allocation bitmap, the root and its ASCII up-case table."""
+    sectors, fat_at, fat_len, heap, per = mib * 2048, 128, 128, 256, 8
+    clusters = (sectors - heap) // per
+    boot = bytearray(512 * 12)
+    boot[:11] = b"\xEB\x76\x90EXFAT   "
+    struct.pack_into("<QIIIIIIH", boot, 72, sectors, fat_at, fat_len, heap, clusters, 4, 0x1234ABCD, 0x100)
+    boot[108:112] = bytes((9, 3, 1, 0x80))
+    for s in range(9):
+        boot[s * 512 + 510:s * 512 + 512] = b"\x55\xAA"
+    total = 0
+    for i in range(11 * 512):
+        if i not in (106, 107, 112):
+            total = ((total << 31 | total >> 1) + boot[i]) & 0xFFFFFFFF
+    boot[11 * 512:] = struct.pack("<I", total) * 128
+    upcase = b"".join(struct.pack("<H", c - 32 if 97 <= c <= 122 else c) for c in range(128)) + struct.pack("<HH", 0xFFFF, 0xFF80)
+    check = 0
+    for b in upcase:
+        check = ((check << 31 | check >> 1) + b) & 0xFFFFFFFF
+    out = bytearray(mib << 20)
+    out[:len(boot)] = boot
+    out[len(boot):2 * len(boot)] = boot
+    struct.pack_into("<IIIII", out, fat_at * 512, 0xFFFFFFF8, *[0xFFFFFFFF] * 4)
+    at = heap * 512
+    out[at] = 0b111
+    out[at + 4096:at + 4096 + len(upcase)] = upcase
+    root = at + 2 * 4096
+    out[root] = 0x81
+    struct.pack_into("<IQ", out, root + 20, 2, (clusters + 7) // 8)
+    out[root + 32] = 0x82
+    struct.pack_into("<I", out, root + 36, check)
+    struct.pack_into("<IQ", out, root + 52, 3, len(upcase))
+    return bytes(out)
 
 
 def read(path, default=None):
@@ -103,38 +140,41 @@ class Static(unittest.TestCase):
 
     def test_fsck_runs_in_automatic_mode_without_immediate_writes(self):
         text = source("fatrepair.sh")
-        self.assertEqual(re.findall(r'(?m)^\s+"\$FSCK"[^\n]*', text), ['        "$FSCK" -a "$DEVICE" </dev/null >"$RUN_DIR/fat_repair_$NAME.log" 2>&1 &'])
+        self.assertEqual(re.findall(r'(?m)^\s+"\$FSCK"[^\n]*', text), ['        "$FSCK" "$FSCK_OPT" "$DEVICE" </dev/null >"$RUN_DIR/fat_repair_$NAME.log" 2>&1 &'])
+        self.assertEqual(re.findall(r"FSCK_OPT=(\S+)", text), ["-a", "-p"])
         self.assertIn("LIMIT_S=${PAPERPLANE_FAT_REPAIR_LIMIT_S:-60}", text)
 
     def test_the_screen_text_is_the_approved_one(self):
         self.assertIn("REPAIR_TEXT='Checking card...'", source("fatrepair.sh"))
         self.assertNotIn("fat_repair", source("boot-record.sh"), "the record carries a repair in its notes")
 
-    def test_the_builder_puts_fsck_fat_on_every_root(self):
-        """common.stage_games_setup, which every device's builder calls: the pinned static program, 0755."""
+    def test_the_builder_puts_both_checkers_on_every_root(self):
+        """common.stage_games_setup, which every device's builder calls: the pinned static programs, 0755."""
         for manifest in ("chips/rk3326/chip.json", "chips/h700/chip.json"):
             with self.subTest(manifest=manifest):
                 pins = locks.read(ROOT, manifest)
                 stage = tempfile.mkdtemp(prefix="pp-fat-stage-")
                 self.addCleanup(shutil.rmtree, stage, True)
                 report = common.stage_games_setup(stage, pins, ROOT, b"x\n", [])
-                path = os.path.join(stage, common.FAT_REPAIR_TOOL)
-                self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o755")
-                with open(path, "rb") as fh:
-                    self.assertEqual(common.sha256_bytes(fh.read()), pins["fat_repair"]["binaries"]["fsck_fat"]["sha256"])
-                self.assertEqual(report["fat_repair_tool"], "/usr/sbin/fsck.fat")
+                for tool, pin, key, at in ((common.FAT_REPAIR_TOOL, "fsck_fat", "fat_repair_tool", "/usr/sbin/fsck.fat"),
+                                           (common.EXFAT_REPAIR_TOOL, "fsck_exfat", "exfat_repair_tool", "/usr/sbin/fsck.exfat")):
+                    path = os.path.join(stage, tool)
+                    self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o755")
+                    with open(path, "rb") as fh:
+                        self.assertEqual(common.sha256_bytes(fh.read()), pins["fat_repair"]["binaries"][pin]["sha256"])
+                    self.assertEqual(report[key], at)
 
     def test_the_pins_agree(self):
-        """Both chips pin the same build (packages/dosfstools' fsck.fat), and the build cache's file is it."""
-        pins = []
-        for manifest in ("chips/rk3326/chip.json", "chips/h700/chip.json"):
-            pins.append(locks.read(ROOT, manifest)["fat_repair"]["binaries"]["fsck_fat"])
-        self.assertEqual(pins[0], pins[1])
-        self.assertEqual((pins[0]["package"], pins[0]["output"]), ("dosfstools", "fsck.fat"))
-        with open(fsck_fat(), "rb") as fh:
-            data = fh.read()
-        self.assertEqual((common.sha256_bytes(data), len(data)), (pins[0]["sha256"], pins[0]["bytes"]))
-        self.assertIn("dosfstools", read(os.path.join(ROOT, "THIRD_PARTY.md")))
+        """Both chips pin the same builds, and the build cache's files are they."""
+        for name, package, output in (("fsck_fat", "dosfstools", "fsck.fat"), ("fsck_exfat", "exfatprogs", "fsck.exfat")):
+            pins = [locks.read(ROOT, manifest)["fat_repair"]["binaries"][name]
+                    for manifest in ("chips/rk3326/chip.json", "chips/h700/chip.json")]
+            self.assertEqual(pins[0], pins[1])
+            self.assertEqual((pins[0]["package"], pins[0]["output"]), (package, output))
+            with open(pinned(name), "rb") as fh:
+                data = fh.read()
+            self.assertEqual((common.sha256_bytes(data), len(data)), (pins[0]["sha256"], pins[0]["bytes"]))
+            self.assertIn(package, read(os.path.join(ROOT, "THIRD_PARTY.md")))
 
 
 def oracle_sectors(seed=20261121, count=400):
@@ -182,7 +222,10 @@ class OnLoopDevices(unittest.TestCase):
         bb = locks.read(ROOT, "chips/rk3326/chip.json")["busybox"]
         with open(os.path.join(inp, "busybox"), "wb") as fh:
             fh.write(common.extract_deb_member(common.busybox_deb(ROOT, bb), bb["deb_member"]))
-        shutil.copy(fsck_fat(), os.path.join(inp, "fsck.fat"))
+        shutil.copy(pinned("fsck_fat"), os.path.join(inp, "fsck.fat"))
+        shutil.copy(pinned("fsck_exfat"), os.path.join(inp, "fsck.exfat"))
+        with open(os.path.join(inp, "exfat.img"), "wb") as fh:
+            fh.write(exfat_volume())
         cls.sectors = oracle_sectors()
         for name, data in cls.sectors.items():
             with open(os.path.join(inp, "oracle", name), "wb") as fh:
@@ -321,6 +364,41 @@ class OnLoopDevices(unittest.TestCase):
         self.assert_repaired("sd2", "SD2")
         self.assertEqual(self.text("sd2", "tty1"), "")
         self.assertEqual(self.text("sd2", "refused"), "fatrepair.sh: not in the second slot: /dev/mmcblk0p3\nrc=2\n")
+
+    def test_a_clean_exfat_card_runs_nothing_and_is_not_touched(self):
+        self.assertEqual(self.text("exfat", "clean", "rc").strip(), "0")
+        self.assertEqual(self.text("exfat", "clean", "unchanged"), "same\n")
+        self.assertFalse(os.path.exists(self.path("exfat", "clean", "fsck-calls")))
+
+    def test_an_exfat_card_pulled_while_written_to_is_repaired(self):
+        case = os.path.join("exfat", "cut")
+        self.assertEqual(int(self.text(case, "flags_before")) & 2, 2, "the kernel marked it at the first write")
+        self.assertEqual(self.text(case, "rc").strip(), "0", self.text(case, "fat_repair_SD2.log", default=""))
+        self.assertEqual(self.text(case, "fsck-calls"), "fsck.exfat -p /x/root/dev/mmcblk1p1\n")
+        self.assertRegex(self.text(case, "fat_repair"), r"^name=SD2 device=\S+ result=repaired rc=[01] ms=\d+ limit_s=60 ")
+        self.assertEqual((int(self.text(case, "flags")) & 2, self.text(case, "judge_rc").strip()), (0, "0"))
+        self.assertEqual(self.text(case, "kept"), "save\n")
+        self.assertRegex(self.text(case, "notes"), r"(?m)^fat repair \(SD2\): repaired in \d+ ms \(fsck\.exfat rc=")
+        self.assertEqual(self.text(case, "tty1"), "", "the menu has the screen")
+
+    def test_another_card_in_the_same_boot_is_looked_at_again(self):
+        self.assertFalse(os.path.exists(self.path("exfat", "again", "fsck-calls")), "clean now")
+        self.assertEqual(self.text("exfat", "force", "fsck-calls"), "fsck.exfat -p /x/root/dev/mmcblk1p1\n")
+        self.assertEqual(self.text("exfat", "force", "rc").strip(), "0")
+        self.assertEqual(self.text("exfat", "damaged", "fsck-calls"), "fsck.exfat -p /x/root/dev/mmcblk1p1\n")
+
+    def test_a_damaged_exfat_card_is_put_right(self):
+        case = os.path.join("exfat", "damaged")
+        self.assertEqual(self.text(case, "rc").strip(), "0", self.text(case, "fat_repair_SD2.log", default=""))
+        self.assertEqual((int(self.text(case, "flags")) & 2, self.text(case, "judge_rc").strip()), (0, "0"), self.text(case, "judge.txt"))
+        self.assertIn("./Roms/GBA/new.gba\n", self.text(case, "listing"))
+        self.assertEqual(self.text(case, "kept"), "save\n")
+
+    def test_an_exfat_repair_that_never_ends_is_stopped_and_stays_due(self):
+        case = os.path.join("exfat", "stopped")
+        self.assertRegex(self.text(case, "fat_repair").splitlines()[-1], r"^name=SD2 device=\S+ result=stopped ")
+        self.assertEqual(int(self.text(case, "flags")) & 2, 2)
+        self.assertEqual(self.text(case, "left"), "")
 
     @unittest.skipUnless(os.environ.get("PP_FAT_TIMING"), "PP_FAT_TIMING=1 for the 128 GB card")
     def test_timing_128_gb(self):

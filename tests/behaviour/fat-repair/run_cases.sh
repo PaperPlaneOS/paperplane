@@ -1,8 +1,8 @@
 #!/bin/bash
 # The cases of tests/behaviour/test_fat_repair.py, inside a privileged arm64 container (loop devices): the
 # games-setup test image (tests/behaviour/games-setup/Dockerfile: Debian's dosfstools, fdisk, mtools).
-# Inputs in /in: busybox (the pinned one), lib/ (system/lib/paperplane), fsck.fat (packages/dosfstools from the build cache, the
-# program under test). Debian's own fsck.fat (/usr/sbin) is only the independent judge afterwards
+# Inputs in /in: busybox (the pinned one), lib/ (system/lib/paperplane), fsck.fat and fsck.exfat (packages/dosfstools
+# and packages/exfatprogs from the build cache, the programs under test), exfat.img (an empty exFAT volume). Debian's own fsck.fat (/usr/sbin) is only the independent judge afterwards
 # (-n, never writing), and mkfs.fat makes the volumes. Results in /out/<case>/. Run one case by name,
 # or "all". Card files live in the container's own /x, never on the host; only this script's own
 # loop devices are ever detached.
@@ -27,6 +27,8 @@ echo "fsck.fat $*" >>/x/fsck-calls
 exec /x/fsck.fat "$@"
 EOF
 chmod 755 /x/fsck-logged
+cp /in/fsck.exfat /x/fsck.exfat; chmod 755 /x/fsck.exfat
+sed 's/fsck\.fat/fsck.exfat/g' /x/fsck-logged >/x/fsck-exfat-logged; chmod 755 /x/fsck-exfat-logged
 # Stand-ins for the timeout case: one that never ends, one that ends at once with 2.
 printf '#!/bin/sh\necho "slow $*" >>/x/fsck-calls\nexec /x/bb/busybox sleep 1000\n' >/x/fsck-slow; chmod 755 /x/fsck-slow
 # The lines of boot.sh's start that check GAMES, cut out of boot.sh as the device runs them.
@@ -62,7 +64,7 @@ node() {
 run_env() {
     env -i PATH="$BB" PAPERPLANE_ROOT=/x/root PAPERPLANE_LIB=/x/lib PAPERPLANE_PATH="$BB" \
         PAPERPLANE_BUSYBOX="$BB/busybox" PAPERPLANE_BUILD_ID_FILE=/x/none \
-        PAPERPLANE_FSCK_FAT="${FSCK:-/x/fsck-logged}" "$@"
+        PAPERPLANE_FSCK_FAT="${FSCK:-/x/fsck-logged}" PAPERPLANE_FSCK_EXFAT="${FSCK_EXFAT:-/x/fsck-exfat-logged}" "$@"
 }
 
 # boot_games CARD [ENV=VALUE...]: one boot's GAMES check. BOOT_RC, BOOT_MS.
@@ -340,6 +342,69 @@ case_sd2() {
     judge "$d" "$c"
 }
 
+# slot2 CARD ARGS...: fatrepair.sh SD2 on the card, in the boot the last fresh_root began.
+slot2() {
+    local maj card=$1
+    shift
+    attach "$card"
+    maj=$(cat "/sys/class/block/${LOOP#/dev/}/dev")
+    rm -f /x/root/dev/mmcblk1p1
+    mknod /x/root/dev/mmcblk1p1 b "${maj%%:*}" "${maj#*:}"
+    run_env PAPERPLANE_FAT_REPAIR_LIMIT_S="${LIMIT:-60}" "$BB/sh" /x/lib/fatrepair.sh SD2 /dev/mmcblk1p1 "$@" \
+        >/x/boot.out 2>&1; BOOT_RC=$?
+    detach_all
+}
+
+# judge_exfat DIR CARD: the volume flags, the checker's own look (-n, never writes) and a read-only mount's listing.
+judge_exfat() {
+    byte "$2" 106 >"$1/flags"
+    /x/fsck.exfat -n "$2" >"$1/judge.txt" 2>&1
+    echo "$?" >"$1/judge_rc"
+    attach "$2"
+    if mount -t exfat -o ro "$LOOP" "$MNT" 2>"$1/mount.err"; then
+        (cd "$MNT" && find . | sort) >"$1/listing"
+        cat "$MNT/Saves/kept.srm" >"$1/kept" 2>/dev/null
+        umount "$MNT"
+    fi
+    detach_all
+}
+
+# exFAT cards of the second slot, one after the other in one boot: clean; pulled while written to; the same card again,
+# now clean, with and without "force"; one whose folders and allocation bitmap disagree; a checker that never ends.
+case_exfat() {
+    local d=/out/exfat c=/x/cards/exfat.img cut=/x/cards/exfat-cut.img sum
+    mkdir -p "$d/clean" "$d/cut" "$d/again" "$d/force" "$d/damaged" "$d/stopped"
+    cp /in/exfat.img "$c"
+    attach "$c"; mount -t exfat -o rw,iocharset=utf8 "$LOOP" "$MNT"
+    mkdir -p "$MNT/Roms/GBA" "$MNT/Saves"; echo save >"$MNT/Saves/kept.srm"; sync; umount "$MNT"; detach_all
+    fresh_root
+    sum=$(sha256sum <"$c"); slot2 "$c"; record "$d/clean"
+    [ "$sum" = "$(sha256sum <"$c")" ] && echo same >"$d/clean/unchanged"
+
+    attach "$c"; mount -t exfat -o rw,iocharset=utf8 "$LOOP" "$MNT"
+    # fsync, not syncfs: before Linux 7 the driver's syncfs took the mark off.
+    head -c 300000 /dev/urandom | dd of="$MNT/Roms/GBA/new.gba" bs=300000 iflag=fullblock conv=fsync 2>/dev/null
+    cp "$c" "$cut"
+    umount "$MNT"; detach_all
+    byte "$cut" 106 >"$d/cut/flags_before"
+    slot2 "$cut"; record "$d/cut"; judge_exfat "$d/cut" "$cut"
+    rm -f /x/fsck-calls
+    slot2 "$cut"; record "$d/again"
+    slot2 "$cut" force; record "$d/force"
+
+    # Eight clusters of the new file marked free in the bitmap, at the start of the clusters.
+    cp "$c" "$cut"
+    put8 "$cut" $(( 256 * 512 + 1 )) 0
+    put8 "$cut" 106 2
+    rm -f /x/fsck-calls
+    slot2 "$cut"; record "$d/damaged"; judge_exfat "$d/damaged" "$cut"
+
+    put8 "$cut" 106 2
+    FSCK_EXFAT=/x/fsck-slow LIMIT=1 slot2 "$cut"; record "$d/stopped"
+    byte "$cut" 106 >"$d/stopped/flags"
+    pgrep -f 'sleep 1000' >"$d/stopped/left"
+}
+
 # 128 GB, sparse, with SIZE_FILES files in nested folders through the kernel, then dirty (the bit, as
 # the kernel sets it: copying a sparse 128 GB file while mounted is too slow here). The repair's time
 # and how much it read from the card (the loop device's sectors read, page cache dropped first).
@@ -384,7 +449,7 @@ case_timing() {
     rm -f "$c"
 }
 
-ALL="oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2"
+ALL="oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2 exfat"
 want=${1:-all}
 [ "$want" = all ] && want=$ALL
 for c in $want; do

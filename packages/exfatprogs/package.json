@@ -1,0 +1,22 @@
+{
+  "comment": "fsck.exfat from exfatprogs, the repair of an exFAT games card: upstream's release tarball, unchanged.",
+  "format": 1,
+  "name": "exfatprogs",
+  "version": "1.4.5",
+  "licence": "GPL-2.0-or-later (COPYING)",
+  "source": {
+    "name": "exfatprogs",
+    "version": "1.4.5",
+    "file": "exfatprogs-1.4.5.tar.gz",
+    "url": "https://github.com/exfatprogs/exfatprogs/releases/download/1.4.5/exfatprogs-1.4.5.tar.gz",
+    "sha256": "51b7e06691c583a35f5cc51a346843ffe3a68324dbe1c8beeaa34ac1d61dba81",
+    "bytes": 645806
+  },
+  "build": {
+    "sdk": "musl",
+    "set": "wifi",
+    "script": "packages/exfatprogs/build.sh",
+    "outputs": ["fsck.exfat"],
+    "toolchain": "Alpine 3.20 gcc 13.2.1_git20240309-r1, musl-dev 1.2.5-r4, binutils 2.42-r1, linux-headers 6.6-r0 (sdk/musl, set wifi)"
+  }
+}

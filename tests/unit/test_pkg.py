@@ -23,7 +23,7 @@ import pkg  # noqa: E402
 # Every package the images take from the build cache, and its outputs.
 BUILT = {"ppsntp": ["ppsntp"], "ppgrow": ["ppgrow"], "ppbootctl": ["ppbootctl"], "ppupdate": ["ppupdate"],
          "ppxferd": ["ppxferd"], "dropbear": ["dropbear", "dbclient-test"],
-         "openssh-sftp": ["sftp-server"], "dosfstools": ["fsck.fat"], "busybox": ["busybox-boot", ".config"],
+         "openssh-sftp": ["sftp-server"], "dosfstools": ["fsck.fat"], "exfatprogs": ["fsck.exfat"], "busybox": ["busybox-boot", ".config"],
          "wpa-supplicant": ["wpa_supplicant", "wpa_cli"],
          "bluez-alsa": ["bluealsad", "bluealsactl", "libasound_module_pcm_bluealsa.so",
                         "libasound_module_ctl_bluealsa.so", "LICENSE", "toolchain.txt"],

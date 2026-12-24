@@ -337,11 +337,15 @@
   }
  },
  "fat_repair": {
-  "comment": "Copied from chips/rk3326/chip.json fat_repair: the static AArch64 fsck.fat, used unchanged.",
+  "comment": "Copied from chips/rk3326/chip.json fat_repair: the static AArch64 fsck.fat and fsck.exfat, used unchanged.",
   "binaries": {
    "fsck_fat": {
     "package": "dosfstools",
     "output": "fsck.fat"
+   },
+   "fsck_exfat": {
+    "package": "exfatprogs",
+    "output": "fsck.exfat"
    }
   }
  },

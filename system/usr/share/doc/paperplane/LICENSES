@@ -3410,6 +3410,15 @@ Public License instead of this License.  But first, please read
 <http://www.gnu.org/philosophy/why-not-lgpl.html>.
 
 -------------------------------------------------------------------------------
+exfatprogs 1.4.5
+Licence: GPL-2.0-or-later
+Source: https://github.com/exfatprogs/exfatprogs
+On the card: /usr/sbin/fsck.exfat
+-------------------------------------------------------------------------------
+
+[COPYING] The same text as [GPL-2.0-only.txt] of [PaperPlane], above.
+
+-------------------------------------------------------------------------------
 wpa_supplicant 2.12
 Licence: BSD-3-Clause
 Source: https://w1.fi

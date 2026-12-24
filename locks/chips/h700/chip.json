@@ -136,6 +136,10 @@
     "fsck_fat": {
      "sha256": "6fe67c4b3996d8f17ed242b1ada454ee543294ffeacfaa407c987fee4478b0f8",
      "bytes": 132896
+    },
+    "fsck_exfat": {
+     "sha256": "1621540fb00e0cf5e26289487318b35e1b859ba0892c1c3f097cbd2c3eed8ef8",
+     "bytes": 133968
     }
    }
   },

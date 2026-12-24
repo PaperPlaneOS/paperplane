@@ -56,6 +56,7 @@ The U-Boot in every image is built from the U-Boot 2026.01 source archive pinned
 | --- | --- | --- |
 | BusyBox | GPL-2.0 | https://busybox.net |
 | dosfstools | GPL-3.0-or-later | https://github.com/dosfstools/dosfstools |
+| exfatprogs, its `fsck.exfat` | GPL-2.0-or-later | https://github.com/exfatprogs/exfatprogs |
 | Monocypher 4.0.3, its Ed25519 check (`src/monocypher.c`, `src/optional/monocypher-ed25519.c`), linked into `ppupdate` (`packages/ppupdate`), unchanged | BSD-2-Clause (dual-licensed BSD-2-Clause or CC0-1.0; BSD-2-Clause chosen), `LICENCE.md` in its source | https://monocypher.org |
 | zstd 1.5.7, its decompressor (`lib/common`, `lib/decompress`), linked into `ppupdate` (`packages/ppupdate`), unchanged | BSD-3-Clause (dual-licensed BSD-3-Clause or GPL-2.0-only; BSD-3-Clause chosen), `LICENSE` in its source | https://github.com/facebook/zstd |
 | musl | MIT | https://musl.libc.org |

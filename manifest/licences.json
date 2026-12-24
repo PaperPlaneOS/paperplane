@@ -198,6 +198,21 @@
   },
   {
    "section": "System",
+   "name": "exfatprogs",
+   "version": "1.4.5",
+   "licence": "GPL-2.0-or-later",
+   "url": "https://github.com/exfatprogs/exfatprogs",
+   "where": "/usr/sbin/fsck.exfat",
+   "texts": [
+    {
+     "archive": "exfatprogs-1.4.5.tar.gz",
+     "archive_sha256": "51b7e06691c583a35f5cc51a346843ffe3a68324dbe1c8beeaa34ac1d61dba81",
+     "path": "exfatprogs-1.4.5/COPYING"
+    }
+   ]
+  },
+  {
+   "section": "System",
    "name": "wpa_supplicant",
    "version": "2.12",
    "licence": "BSD-3-Clause",

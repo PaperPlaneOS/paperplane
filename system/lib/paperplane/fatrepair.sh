@@ -1,26 +1,32 @@
 #!/bin/sh
 # The start-up FAT repair. common.sh's fat_marked_dirty (builtins only, every start) may say a partition could be
 # dirty; only then this script decides exactly and repairs it with fsck.fat -a before anything mounts it. Whatever
-# happens, the caller then mounts the partition as before. boot.sh runs it for GAMES before the frontend starts,
-# logger.sh for BOOT before its first mount, the menu for the games card; once per partition per boot.
+# happens, the caller then mounts the partition as before. boot.sh runs it for GAMES before the frontend starts and
+# logger.sh for BOOT before its first mount, once per boot each; the menu for the games card, FAT or exFAT, whenever
+# it is about to use one that was not unmounted.
 #
 # fsck.fat -a (dosfstools 4.2) writes nothing until the check has finished, so a stop part way leaves the partition
 # unchanged; lost cluster chains become FSCKnnnn.REC files in the root. Its exit code is 1 both for a repair and for
-# giving up, so the flag, read again afterwards, says whether it was repaired.
+# giving up, so the flag, read again afterwards, says whether it was repaired. fsck.exfat -p (exfatprogs) writes as it
+# goes, but the volume keeps its flag until it has finished, so a stop part way is repaired the next time.
 #
 # Usage: fatrepair.sh GAMES|BOOT       repair p3 or p1 of the card if its flag is set
-#        fatrepair.sh SD2 DEVICE       the same for a partition of the card in the second slot (/dev/mmcblk1*)
+#        fatrepair.sh SD2 DEVICE [force]   the same for a partition of the card in the second slot (/dev/mmcblk1*);
+#                                      force: whatever its flag says (the kernel found damage while it was in use)
 #        fatrepair.sh check FILE       exit 0 if FILE's flag is set (the exact rule; for tests)
 
 LIB=${PAPERPLANE_LIB:-/lib/paperplane}
 . "$LIB/common.sh"
 
 FSCK=${PAPERPLANE_FSCK_FAT:-$PAPERPLANE_ROOT/usr/sbin/fsck.fat}
-# fsck.fat is stopped after this many seconds. It reads both FATs and every folder: a 128 GB GAMES has
+FSCK_EXFAT=${PAPERPLANE_FSCK_EXFAT:-$PAPERPLANE_ROOT/usr/sbin/fsck.exfat}
+FSCK_OPT=-a
+TOOL=fsck.fat
+# The check is stopped after this many seconds. It reads both FATs and every folder: a 128 GB GAMES has
 # two 16 MB FATs, about 41 MB read with 20,000 files (host test); a 2 TB card about 25 s at 24 MB/s. A
 # card that stops answering must not hold the start for ever.
 LIMIT_S=${PAPERPLANE_FAT_REPAIR_LIMIT_S:-60}
-# What a stopped fsck.fat gets to end (ticks of TICK s) before the start goes on without it.
+# What a stopped check gets to end (ticks of TICK s) before the start goes on without it.
 KILL_WAIT_TICKS=40
 TICK=0.05
 # The line on the screen while GAMES is repaired.
@@ -53,8 +59,28 @@ flag_set() {
     [ $(( LINE % 2 )) -eq 1 ]
 }
 
+# byte DEV OFFSET: BYTE.
+byte() {
+    set -- $(od -An -tu1 -j "$2" -N 1 "$1" 2>/dev/null)
+    BYTE=${1:-0}
+}
+
+is_exfat() {
+    [ "$(head -c 11 "$1" 2>/dev/null | tail -c 8)" = 'EXFAT   ' ]
+}
+
+# marked DEV: its volume was not unmounted. exFAT: VolumeDirty, bit 1 of the volume flags (fs/exfat/exfat_raw.h).
+marked() {
+    if is_exfat "$1"; then
+        byte "$1" 106
+        [ $(( BYTE & 2 )) -ne 0 ]
+    else
+        flag_set "$1"
+    fi
+}
+
 if [ "${1:-}" = check ]; then
-    flag_set "${2:-}"
+    marked "${2:-}"
     exit
 fi
 
@@ -67,12 +93,18 @@ case $NAME in
             /dev/mmcblk1|/dev/mmcblk1p[0-9]) PART_DEV=$PAPERPLANE_ROOT$2 ;;
             *) echo "fatrepair.sh: not in the second slot: ${2:-}" >&2; exit 2 ;;
         esac ;;
-    *) echo "usage: fatrepair.sh GAMES|BOOT|SD2 DEVICE" >&2; exit 2 ;;
+    *) echo "usage: fatrepair.sh GAMES|BOOT|SD2 DEVICE [force]" >&2; exit 2 ;;
 esac
 DEVICE=$PART_DEV
 exec </dev/null >/dev/null 2>>"$RUN_DIR/fat_repair.err"
-mkdir "$RUN_DIR/fat_repair_$NAME.done" 2>/dev/null || exit 0
-flag_set "$DEVICE" || exit 0
+# Cards come and go in the second slot: the menu decides how often.
+[ "$NAME" = SD2 ] || mkdir "$RUN_DIR/fat_repair_$NAME.done" 2>/dev/null || exit 0
+[ "$NAME${3:-}" = SD2force ] || marked "$DEVICE" || exit 0
+if [ "$NAME" = SD2 ] && is_exfat "$DEVICE"; then
+    FSCK=$FSCK_EXFAT
+    FSCK_OPT=-p
+    TOOL=fsck.exfat
+fi
 
 LOG=$RUN_DIR/fat_repair_$NAME.log
 RC_FILE=$RUN_DIR/fat_repair_$NAME.rc
@@ -84,7 +116,7 @@ now_ms() {
     NOW_MS=${MS:-0}
 }
 
-# wait_rc TICKS: until fsck.fat's exit code is in RC_FILE, or TICKS ticks have gone by.
+# wait_rc TICKS: until the check's exit code is in RC_FILE, or TICKS ticks have gone by.
 wait_rc() {
     local n
     n=0
@@ -106,9 +138,9 @@ if [ ! -x "$FSCK" ]; then
     result=no_tool
 else
     rm -f "$RC_FILE" "$RC_FILE.tmp" "$PID_FILE"
-    # The subshell keeps fsck.fat's exit code; the PID file says what to stop.
+    # The subshell keeps the check's exit code; the PID file says what to stop.
     (
-        "$FSCK" -a "$DEVICE" </dev/null >"$RUN_DIR/fat_repair_$NAME.log" 2>&1 &
+        "$FSCK" "$FSCK_OPT" "$DEVICE" </dev/null >"$RUN_DIR/fat_repair_$NAME.log" 2>&1 &
         printf '%s\n' "$!" >"$RUN_DIR/fat_repair_$NAME.pid"
         wait "$!"
         printf '%s\n' "$?" >"$RUN_DIR/fat_repair_$NAME.rc.tmp"
@@ -120,13 +152,13 @@ else
         result=stopped
         read_first_line "$PID_FILE"
         is_uint "$LINE" && kill -KILL "$LINE" 2>/dev/null
-        wait_rc "$KILL_WAIT_TICKS" || note "fat repair ($NAME): fsck.fat had not ended $KILL_WAIT_TICKS ticks after SIGKILL; the start goes on"
+        wait_rc "$KILL_WAIT_TICKS" || note "fat repair ($NAME): $TOOL had not ended $KILL_WAIT_TICKS ticks after SIGKILL; the start goes on"
     fi
     read_first_line "$RC_FILE"
     rc=$LINE
 fi
 if [ "$result" = done ]; then
-    if flag_set "$DEVICE"; then
+    if marked "$DEVICE"; then
         result=failed
     else
         case $rc in 0|1) result=repaired ;; *) result=failed ;; esac
@@ -134,13 +166,13 @@ if [ "$result" = done ]; then
 fi
 now_ms
 ms=$(( NOW_MS - T0 ))
-# fsck.fat's last line: "DEVICE: N files, used/total clusters", or why it gave up.
+# The check's last line: "DEVICE: N files, used/total clusters", or why it gave up.
 LAST=$(tail -n 1 "$LOG" 2>/dev/null)
 printf 'name=%s device=%s result=%s rc=%s ms=%s limit_s=%s last=%s\n' \
     "$NAME" "$DEVICE" "$result" "${rc:-none}" "$ms" "$LIMIT_S" "$LAST" >>"$RUN_DIR/fat_repair"
-# The boot record carries the notes: the result, then fsck.fat's own lines (the last 40).
-note "fat repair ($NAME): $result in $ms ms (fsck.fat rc=${rc:-none}, limit ${LIMIT_S} s)"
-[ -r "$LOG" ] && tail -n 40 "$LOG" | while IFS= read -r line; do note "  fsck.fat: $line"; done
+# The boot record carries the notes: the result, then the check's own lines (the last 40).
+note "fat repair ($NAME): $result in $ms ms ($TOOL rc=${rc:-none}, limit ${LIMIT_S} s)"
+[ -r "$LOG" ] && tail -n 40 "$LOG" | while IFS= read -r line; do note "  $TOOL: $line"; done
 kmsg "pp_fat: $NAME $result in $ms ms rc=${rc:-none}"
 # The boot record is written on this boot, whatever the result (common.sh failure_mark).
 failure_mark "fat-repair-$NAME-$result"

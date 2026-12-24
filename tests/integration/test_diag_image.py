@@ -1041,9 +1041,9 @@ class NoFrontend(ImageCase):
         programs = list(wifi["tools"]) + list(net["binaries"])
         self.assertEqual(sorted(found), sorted(["/bin/busybox", "/bin/busybox-boot", "/" + common.GAMES_TOOL,
                                                 "/" + common.BOOT_CONTROL_TOOL, "/" + common.UPDATE_TOOL,
-                                                "/" + common.FAT_REPAIR_TOOL]
+                                                "/" + common.FAT_REPAIR_TOOL, "/" + common.EXFAT_REPAIR_TOOL]
                                                + modules + programs))
-        for path in ["/bin/busybox", "/bin/busybox-boot", "/" + common.FAT_REPAIR_TOOL] + programs:
+        for path in ["/bin/busybox", "/bin/busybox-boot", "/" + common.FAT_REPAIR_TOOL, "/" + common.EXFAT_REPAIR_TOOL] + programs:
             info = elf_deps.parse_elf(self.fs.read(self.tree[path]))
             self.assertIsNone(info.get("interp"), path)
             self.assertEqual(info.get("needed"), [], path)
