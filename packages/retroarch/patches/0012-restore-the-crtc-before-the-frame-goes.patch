@@ -1,0 +1,32 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, every chip: the KMS context puts the CRTC back as it found it before it removes its own frame, not after.
+
+What: gfx/drivers_context/drm_ctx.c, gfx_ctx_drm_destroy_resources (RetroArch's exit, and a restart of its video
+driver). drm_restore_crtc() is called once no page flip is pending and before egl_destroy(). free_drm_resources()
+still calls it, as upstream does; by then there is nothing left to restore and it returns at once. The same calls as
+before, in another order: no wait, no setting, nothing per device.
+
+Why: egl_destroy() frees the window surface's buffers, and with them their DRM framebuffers (drm_fb_destroy_callback,
+drmModeRmFB), the one on screen included. The kernel then turns the primary plane off, and the CRTC has no picture until
+free_drm_resources() restores it, about a refresh later. At an ordinary exit that is one blank frame. With the menu's
+picture on an overlay plane above the game (paperplane-menu's quick switcher, pp_display_cover) it is worse: with the
+primary plane gone the kernel gives the overlay the lowest place in the blender (its normalized zpos) and then moves it
+back. Seen on the RG34XX SP (H700) by reading the planes every 4 ms: the primary plane off for up to 13 ms as the game
+quits. The H700's display engine (DE33) has no double-buffered commit in Linux 7.2's sun8i_mixer.c.
+
+Applied by every chip's build, under the same patch.log rule. Against RetroArch v1.22.2 (69a4f0ea) with 0001-0011
+applied.
+
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -1175,6 +1175,9 @@
+ 
+    pp_turn_stop(drm); /* PaperPlane */
+ 
++   /* PaperPlane: before egl_destroy, which removes the frame on screen. free_drm_resources' own call then does nothing. */
++   drm_restore_crtc();
++
+ #ifdef HAVE_EGL
+    egl_destroy(&drm->egl);
+ #endif
