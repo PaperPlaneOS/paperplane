@@ -77,7 +77,9 @@ PANEL_TABLE_DIR = "firmware/panels/"
 # The panel's size is required device data (display.width_px and height_px, common.check_display_size_record): every
 # panel table's preferred timing must be that size (check_panels: the tree names the table, the driver takes the
 # timing from it), and every entry's APPEND carries common.SCREEN_WORD after frontend=, which the menu reads before
-# its first frame. No size is assumed for any device.
+# its first frame. No size is assumed for any device. A panel mounted a quarter turn (its table's rotation) also gets
+# ROTATE_WORD: the connector's "panel orientation" can't be read while the panel's first mode set runs.
+ROTATE_WORD = "pp_rotate={}"
 TREE_PREFIX = "sun50i-h700-pp-"
 BOOT_RECORD_KEY = "boot"
 # The extlinux.conf template, chip-wide (the same for the RG SP and the RG34XX).
@@ -158,7 +160,7 @@ APPEND_MAX = 1023
 # Set by the builder only. pp_entry is read by no kernel: Linux hands an unknown word with "=" and
 # no "." to init as an environment variable (init/main.c:503-548 at 7.2, unknown_bootoption), as
 # it does frontend=; system/init and boot.sh read neither from the environment.
-ARG_RESERVED = ("frontend", "pp_entry", "pp_screen", "pp_panel")
+ARG_RESERVED = ("frontend", "pp_entry", "pp_screen", "pp_rotate", "pp_panel")
 # Rockchip-only words, and the RK3326's own boot words: never for this device. The RK3326's BOOTARGS
 # and its boot words (KERNEL_ARG_RESERVED), both in image/boot/rockchip.py. fbcon only
 # with a rotate option (the V4's fbcon=rotate:2; the RG SP's panel is not mounted rotated): the boot
@@ -1327,8 +1329,9 @@ def fallback_extlinux(dflt: dict, kernels: dict, trees: dict, pins: dict, templa
 
 
 def screen_words(device: dict) -> list:
-    """The menu's panel size word (common.SCREEN_WORD, from display.width_px and height_px), on every entry."""
-    return [common.SCREEN_WORD.format(*device["screen"])]
+    """The menu's panel words, on every entry: common.SCREEN_WORD and, for a quarter-turned panel, ROTATE_WORD."""
+    rotation = device.get("rotation")
+    return [common.SCREEN_WORD.format(*device["screen"])] + ([ROTATE_WORD.format(rotation)] if rotation else [])
 
 
 def entry_file(entries: dict, index: int, name: str) -> str:
@@ -1395,6 +1398,17 @@ def check_panels(pins: dict, device: dict) -> dict:
     return found
 
 
+def panel_rotation(pins: dict, device: dict) -> int:
+    """The quarter turn, 90 or 270, that all the device's panel tables give (check_panels has checked them), or 0. Two
+    panels that differ give 0: one word can't be right for both."""
+    device_dir = os.path.join(REPO_ROOT, pins["device"]["path"])
+    found = set()
+    for panel in device["panels"]:
+        with open(os.path.join(device_dir, panel["table"]), "rb") as fh:
+            found.add(make_panel_h700.show(fh.read())["rotation"])
+    return found.pop() if len(found) == 1 and found <= {90, 270} else 0
+
+
 # ------------------------------------------------------------------ build ---
 
 # ------------------------------------------------- the family's steps ---
@@ -1415,6 +1429,7 @@ def load_boot(*, candidate, default_path, device_dir, device_facts, from_default
     dflt = load_default(default_path or os.path.join(device_dir, DEFAULT_NAME), device)
     # The device's panels (device.json display.panels): against the device's folder.
     panel_trees = check_panels(pins, device)
+    device["rotation"] = panel_rotation(pins, device)
     if candidate and (not from_default or dflt["default"] is not None):
         raise BuildError(f"--candidate: only a plain image of a device with no default yet is built on its candidate "
                          f"({dflt['where']} {'has a default' if dflt['default'] is not None else 'with a test kit'})")

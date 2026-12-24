@@ -90,7 +90,9 @@ other projects usually wait twice.
 
 A panel mounted a quarter turn (the RG28XX's 480 x 640 panel) keeps its own size in `display`; its init table's
 rotation becomes the connector's "panel orientation", from which the menu, RetroArch and SDL turn the picture to a
-640 x 480 screen. HDMI is never turned.
+640 x 480 screen. The builder also writes the table's rotation to the kernel command line as `pp_rotate=270` (or
+`90`): the menu takes it for its first frame, before the kernel can answer for the connector, and checks it against
+the connector afterwards. HDMI is never turned.
 
 ## Tests that list devices
 

@@ -45,6 +45,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 import needs  # noqa: E402  (a missing build output: a skip, or a failure in CI)
 import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
+import make_panel_h700  # noqa: E402
 h700 = load("image.boot.extlinux", "image/boot/extlinux.py")
 common = sys.modules["image.common"]
 games_lib = sys.modules["image.games"]
@@ -1440,6 +1441,14 @@ class DefaultImage(unittest.TestCase):
         self.assertEqual([e["name"] for e in self.manifest["entries"]], [d.entry])
         self.assertEqual(list(self.manifest["kernels"]), [d.boot_kernel], "never the candidate")
 
+    def test_a_turned_panels_words(self):
+        out = os.path.join(self.tmpdir.name, "turned")
+        with unittest.mock.patch.object(h700, "panel_rotation", return_value=270):
+            manifest = self.dflt.build(out, os.path.join(self.tmpdir.name, "work-turned"))
+        text = read_image(os.path.join(out, manifest["image"]))["system"]["extlinux/extlinux.conf"].decode()
+        self.assertEqual(text.splitlines()[3].split()[1:],
+                         SYSTEM_WORDS + [f"frontend={FRONTEND_NAME}", SCREEN_WORD, "pp_rotate=270"])
+
     def test_the_kernel_runs_where_the_default_loader_unpacks_it(self):
         """Placed by the default loader's own memory map (the boot section's by_loader)."""
         kernel = self.manifest["kernels"][self.dflt.boot_kernel]
@@ -2295,6 +2304,7 @@ class Refusals(unittest.TestCase):
     def test_reserved_doubled_and_unsafe_words(self):
         kernels = {"trim": fake_kernel("trim")}
         for words, pattern in ((["frontend=x"], "set by the builder"), (["pp_entry=x"], "set by the builder"),
+                               (["pp_rotate=270"], "set by the builder"),
                                (["quiet", "quiet"], "given twice"),
                                (["a=$x"], "not one plain word"), (["a b"], "not one plain word"),
                                (["pp_sdpw=1"], r"has no \"pp_sdpw=\"")):
@@ -4866,6 +4876,38 @@ class SplitPins(unittest.TestCase):
                 spec = json.load(fh)
             self.assertIn(os.path.basename(spec["default"]["device_tree"]["file"]), panels.values(), device)
             self.assertIsNone(spec["candidate"], device)
+
+    def test_the_panel_words(self):
+        """A quarter-turned panel's rotation reaches the command line beside its size; no other model gets the word."""
+        rotated = {}
+        for name in sorted(os.listdir(os.path.join(ROOT, "devices"))):
+            with open(os.path.join(ROOT, "devices", name, "device.json")) as fh:
+                data = json.load(fh)
+            if data["chip"] != "h700":
+                continue
+            with unittest.mock.patch.object(h700, "MANIFEST", data["pins"]):
+                pins = h700.load_pins()
+                record = h700.load_device_record(pins)
+            record["rotation"] = h700.panel_rotation(pins, record)
+            size, *more = h700.screen_words(record)
+            self.assertEqual(size, f"pp_screen={data['display']['width_px']}x{data['display']['height_px']}")
+            if more:
+                rotated[name] = more
+        self.assertEqual(rotated, {"rg28xx": ["pp_rotate=270"]})
+
+    def test_the_rotation_of_a_models_panels(self):
+        pins = self.pins()
+        folder = os.path.join(self.root, "devices", "rgfake", "firmware", "panels")
+        for rotations, want in (((0,), 0), ((90,), 90), ((180,), 0), ((270,), 270), ((270, 270), 270), ((270, 90), 0),
+                                ((270, 0), 0)):
+            panels = []
+            for i, rotation in enumerate(rotations):
+                desc = dict(make_panel_h700.show(RG_SP_TABLE), rotation=rotation, file=f"{i}.panel")
+                with open(os.path.join(folder, desc["file"]), "wb") as fh:
+                    fh.write(make_panel_h700.panel_bytes(desc))
+                panels.append({"table": f"firmware/panels/{i}.panel"})
+            with self.subTest(rotations=rotations), unittest.mock.patch.object(h700, "REPO_ROOT", self.root):
+                self.assertEqual(h700.panel_rotation(pins, {"panels": panels}), want)
 
     def test_merge_refusals(self):
         chip = locks.read(ROOT, "chips/h700/chip.json")
