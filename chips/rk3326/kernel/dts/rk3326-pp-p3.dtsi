@@ -44,5 +44,6 @@
 		cap-mmc-highspeed;
 		no-sdio;
 		no-mmc;
+		paperplane,shared-vqmmc;
 	};
 };

@@ -171,10 +171,12 @@
 	cap-mmc-highspeed;
 	no-sdio;
 	no-mmc;
+	paperplane,shared-vqmmc;
 };
 
 /* Slot 2 (sdio, ff380000), the V4's tested Lexar edit: no vqmmc-supply, no UHS mode, so vccio_sd has one
- * consumer (the boot slot) and slot 2 runs at High Speed. */
+ * consumer (the boot slot) and slot 2 runs at High Speed. Its card always uses 3.3 V signals, so with
+ * paperplane,shared-vqmmc (kernel patch 1024) it is only used while vccio_sd is at 3.0 V. */
 &sdio {
 	/delete-property/ vqmmc-supply;
 	/delete-property/ sd-uhs-sdr12;
@@ -184,6 +186,7 @@
 	cap-mmc-highspeed;
 	no-sdio;
 	no-mmc;
+	paperplane,shared-vqmmc;
 };
 
 /* 4.4's headphone detect: gpio2 RK_PC6 active low (simple-audio-card,hp-det-gpio flags 1). ROCKNIX: active high. */

@@ -291,7 +291,7 @@ class Recipes(unittest.TestCase):
                          [["chip", "r36s-g7"], ["chip", "a10mini-v4-g7"], ["chip", "r36s-universal-g7"],
                           ["chip", "r36h-promax-g7"]])
         self.assertEqual(kr.pins_for("rk3326", "g7")["Image"][0],
-                         "1997bb6404c7c0ccaa381f0e9ea0669e0f19bccef60b0e49f42ac342ea7ab16b")
+                         "b83990736abb99ccefb7c1fc9b4027cc8d86bc5e99a1b2c23971322d9d649a18")
 
     def test_h700_kernel_pins_have_one_place(self):
         """h1, built for every device, is pinned once, in the chip-wide part every device part

@@ -512,6 +512,17 @@
    "limit": 120
   },
   {
+   "name": "test_shared_vqmmc",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_shared_vqmmc.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_sticks",
    "argv": [
     "python3",
@@ -759,6 +770,21 @@
     "PP_REPO_VIEW": "worktree"
    },
    "limit": 120
+  },
+  {
+   "name": "test_second_slot",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/integration/test_second_slot.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120,
+   "uses": [
+    "kernel-h700",
+    "kernel-rk3326"
+   ]
   },
   {
    "name": "test_rg34xx",

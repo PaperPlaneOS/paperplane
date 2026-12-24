@@ -5,7 +5,7 @@
  "locked": {
   "kernel": {
    "pins": {
-    "g7/Image": "1997bb6404c7c0ccaa381f0e9ea0669e0f19bccef60b0e49f42ac342ea7ab16b"
+    "g7/Image": "b83990736abb99ccefb7c1fc9b4027cc8d86bc5e99a1b2c23971322d9d649a18"
    },
    "config_sha256": "6667bc27465af1e0835d35b5a6509c7b205acad369f7126e01b47a7908b7151a"
   },
@@ -33,7 +33,7 @@
   "games": {
    "modules": {
     "g7": {
-     "archive_sha256": "6cfae7ffb72241627655d946933a1aed1628e0bb500c656648c9fcdf31470479",
+     "archive_sha256": "1d4168744f87b8109d73a3e58f74edb3afb6af0d2ed19fde2af96f258af903e9",
      "files": {
       "kernel/drivers/gpu/drm/drm_shmem_helper.ko": "5baffacd5a6cf05bbee846ef84b0d1e2b6a3105dce78a35688d7274305afc9f0",
       "kernel/drivers/gpu/drm/panfrost/panfrost.ko": "4dba55c45991cf8ea01a1b1067369c2a222e4b2c73c5d77f1659d1edd65cf2ab",

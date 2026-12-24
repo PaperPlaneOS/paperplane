@@ -79,7 +79,7 @@
       {
         "label": "/dwmmc@ff370000",
         "node": "/dwmmc@ff370000",
-        "props": "sd-uhs|vqmmc|vmmc|no-sdio|no-mmc|max-frequency|cap-"
+        "props": "sd-uhs|vqmmc|vmmc|no-sdio|no-mmc|max-frequency|cap-|paperplane,"
       },
       {
         "label": "/dwmmc@ff370000 status",
@@ -90,7 +90,7 @@
       {
         "label": "/mmc@ff380000",
         "node": "/mmc@ff380000",
-        "props": "sd-uhs|vqmmc|vmmc|no-sdio|no-mmc|max-frequency|cap-"
+        "props": "sd-uhs|vqmmc|vmmc|no-sdio|no-mmc|max-frequency|cap-|paperplane,"
       },
       {
         "label": "/mmc@ff380000 status",
@@ -341,6 +341,13 @@
     },
     {
       "file": "1022-input-odroidgo3-joypad-learnt-stick-centre-and-range.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "1024-mmc-dw_mmc-rockchip-two-slots-on-one-signal-supply.patch",
       "fuzz": 0,
       "origin": {
         "by": "ours"

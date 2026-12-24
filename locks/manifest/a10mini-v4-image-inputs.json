@@ -5,7 +5,7 @@
  "locked": {
   "kernel": {
    "pins": {
-    "g7/a10mini-v4-g7.dtb": "cc3819d707beaa581447be51b90e569de65a3efbdb7448797d2850afa079fa18"
+    "g7/a10mini-v4-g7.dtb": "7ca35389f6a682b984f09759460aaa06862858ba726af7dd108246c4cbb41cf2"
    }
   }
  }

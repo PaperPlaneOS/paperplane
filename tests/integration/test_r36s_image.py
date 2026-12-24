@@ -171,7 +171,7 @@ class DefaultRecord(unittest.TestCase):
         kp = pins["kernel"]
         self.assertEqual(default["kernel"]["image_sha256"], kp["pins"][kp["image"]])
         self.assertEqual(default["kernel"]["image_sha256"],
-                         "1997bb6404c7c0ccaa381f0e9ea0669e0f19bccef60b0e49f42ac342ea7ab16b")
+                         "b83990736abb99ccefb7c1fc9b4027cc8d86bc5e99a1b2c23971322d9d649a18")
         self.assertEqual(default["kernel"]["release"], kp["uname_r"][kp["image"]])
         self.assertEqual(default["kernel"]["format"], boot["kernel_format"])
         self.assertEqual(default["device_tree"]["file"], builder.kernel_tree_name(pins))
@@ -186,12 +186,12 @@ class DefaultRecord(unittest.TestCase):
     def test_r36s(self):
         record = self.check("r36s", PINS_FILE, "r36s-g7.dtb")
         self.assertEqual(record["default"]["device_tree"]["sha256"],
-                         "b5c45379aed7ecaacee798262307027f50c8089b6c067bee851cbe9c579c6aa6")
+                         "0ac95240379f7d0f083bb40fd2705310c5105398d4a0b39adabc5283f79ebd3d")
 
     def test_a10mini_v4(self):
         record = self.check("a10mini-v4", V4_PINS_FILE, "a10mini-v4-g7.dtb")
         self.assertEqual(record["default"]["device_tree"]["sha256"],
-                         "cc3819d707beaa581447be51b90e569de65a3efbdb7448797d2850afa079fa18")
+                         "7ca35389f6a682b984f09759460aaa06862858ba726af7dd108246c4cbb41cf2")
 
     def test_the_devices_in_testing_have_only_a_candidate(self):
         for device, tree in CANDIDATE_ONLY.items():
@@ -426,7 +426,7 @@ class BuiltImage(unittest.TestCase):
             "/Image", "/rk3326-pp-r36s-g7.dtb", "/extlinux/extlinux.conf", "/extlinux/fallback.conf",
             "/Image-lz4.uimg"]))
         self.assertEqual(sha256(self.system["/rk3326-pp-r36s-g7.dtb"]),
-                         "b5c45379aed7ecaacee798262307027f50c8089b6c067bee851cbe9c579c6aa6")
+                         "0ac95240379f7d0f083bb40fd2705310c5105398d4a0b39adabc5283f79ebd3d")
 
     def test_extlinux_files(self):
         for name, lz in (("/extlinux/extlinux.conf", "1"), ("/extlinux/fallback.conf", "fallback")):

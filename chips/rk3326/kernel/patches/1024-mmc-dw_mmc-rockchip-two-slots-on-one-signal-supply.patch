@@ -1,0 +1,349 @@
+Origin: ours (PaperPlane).
+Subject: [PATCH] mmc: dw_mmc-rockchip: two card slots on one signal supply
+
+The RK3326 handhelds feed the signals of both card slots from one supply. A
+UHS card in the boot slot takes it to 1.8 V; the second slot has no say in it
+(only one consumer can set it) and its card always uses 3.3 V signals, which
+it would drive into pins set for 1.8 V.
+
+With paperplane,shared-vqmmc on both slots' nodes (the boot slot is the one
+with vqmmc-supply) the supply is never at 1.8 V while a card in the second
+slot is in use:
+
+  - the boot slot looks at the second slot's card detect at each start-up of
+    its card, and with a card there does not ask for 1.8 V: the boot card runs
+    at High Speed. An empty slot costs one GPIO read;
+  - while the supply is at 1.8 V, or may be on its way there, the second slot
+    reports no card: no power-up, no clock, no command. A card put in then
+    waits for the boot card's next start-up, at a restart or a wake from
+    sleep. The slot's card_waiting file reads 1, and a change event is sent
+    when a card is put in or taken out;
+  - the second slot is not powered up before its first scan, as that does not
+    look at card detect.
+
+The core asks the new host operation v18_allowed before it asks a card for
+1.8 V. A host without it is unchanged.
+
+--- a/drivers/mmc/core/sd.c
++++ b/drivers/mmc/core/sd.c
+@@ -822,6 +822,11 @@ const struct device_type sd_type = {
+ 	.groups = sd_std_groups,
+ };
+ 
++static bool mmc_sd_v18_allowed(struct mmc_host *host)
++{
++	return !host->ops->v18_allowed || host->ops->v18_allowed(host);
++}
++
+ /*
+  * Fetch CID from card.
+  */
+@@ -864,8 +869,10 @@ try_again:
+ 	 * to switch to 1.8V signaling level. If the card has failed
+ 	 * repeatedly to switch however, skip this.
+ 	 */
+-	if (retries && mmc_host_can_uhs(host))
++	if (retries && mmc_host_can_uhs(host) && mmc_sd_v18_allowed(host))
+ 		ocr |= SD_OCR_S18R;
++	else
++		ocr &= ~SD_OCR_S18R;
+ 
+ 	/*
+ 	 * If the host can supply more than 150mA at current voltage,
+@@ -1509,7 +1516,8 @@ retry:
+ 	if (!v18_fixup_failed && !mmc_host_is_spi(host) && mmc_host_can_uhs(host) &&
+ 	    mmc_sd_card_using_v18(card) &&
+ 	    host->ios.signal_voltage != MMC_SIGNAL_VOLTAGE_180) {
+-		if (mmc_host_set_uhs_voltage(host) ||
++		if (!mmc_sd_v18_allowed(host) ||
++		    mmc_host_set_uhs_voltage(host) ||
+ 		    mmc_sd_init_uhs_card(card)) {
+ 			v18_fixup_failed = true;
+ 			mmc_power_cycle(host, ocr);
+--- a/drivers/mmc/host/dw_mmc-rockchip.c
++++ b/drivers/mmc/host/dw_mmc-rockchip.c
+@@ -7,6 +7,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/clk.h>
+ #include <linux/hw_bitfield.h>
++#include <linux/iopoll.h>
+ #include <linux/ktime.h>
+ #include <linux/mmc/host.h>
+ #include <linux/of_address.h>
+@@ -55,6 +56,139 @@ struct dw_mci_rockchip_priv_data {
+ 	u8			pp_record[24];
+ };
+ 
++/*
++ * Two card slots on one signal supply, both nodes with paperplane,shared-vqmmc.
++ * The boot slot has the supply (vqmmc-supply) and lowers it to 1.8 V for a UHS
++ * card. The second slot only does 3.3 V signals, and its card would drive them
++ * into pins set for 1.8 V. So the boot card is asked for 1.8 V only while the
++ * second slot is empty, and a card put in after that is held: no power-up, no
++ * clock and no command until the supply is back at 3 V, at the boot card's next
++ * start (a restart or a wake).
++ */
++static DEFINE_SPINLOCK(pp_shared_lock);
++static struct {
++	struct dw_mci	*boot;
++	struct dw_mci	*second;
++	bool		high;	/* at 3 V, until the boot slot may lower it */
++} pp_shared;
++
++static bool pp_shared_card_held(struct dw_mci *host)
++{
++	return host == READ_ONCE(pp_shared.second) && !READ_ONCE(pp_shared.high);
++}
++
++static void pp_shared_set_high(bool high)
++{
++	struct dw_mci *second;
++	unsigned long flags;
++	bool raised;
++
++	spin_lock_irqsave(&pp_shared_lock, flags);
++	second = pp_shared.second;
++	raised = high && !pp_shared.high;
++	WRITE_ONCE(pp_shared.high, high);
++	if (raised && second && mmc_gpio_get_cd(second->mmc) > 0)
++		mmc_detect_change(second->mmc, 0);
++	spin_unlock_irqrestore(&pp_shared_lock, flags);
++}
++
++static int pp_shared_second_cd(void)
++{
++	unsigned long flags;
++	int cd = -ENODEV;
++
++	spin_lock_irqsave(&pp_shared_lock, flags);
++	if (pp_shared.second)
++		cd = mmc_gpio_get_cd(pp_shared.second->mmc);
++	if (!cd)
++		WRITE_ONCE(pp_shared.high, false);
++	spin_unlock_irqrestore(&pp_shared_lock, flags);
++	return cd;
++}
++
++static bool pp_shared_v18_allowed(struct dw_mci *host)
++{
++	int cd;
++
++	if (host != pp_shared.boot)
++		return true;
++
++	/* The second slot probes beside this one: its card detect may not be there yet. */
++	read_poll_timeout(pp_shared_second_cd, cd, cd >= 0, 1000, 100000, false);
++	if (cd)
++		dev_info(host->dev, "pp_sd2: signals stay at 3 V, second slot %s\n",
++			 cd > 0 ? "has a card" : "not known");
++	return !cd;
++}
++
++static void pp_shared_voltage_switched(struct dw_mci *host, struct mmc_ios *ios)
++{
++	if (host == pp_shared.boot)
++		pp_shared_set_high(ios->signal_voltage == MMC_SIGNAL_VOLTAGE_330);
++}
++
++/* Above the identification clock at 3.3 V: this card start-up no longer asks for 1.8 V. */
++static void pp_shared_set_ios(struct dw_mci *host, struct mmc_ios *ios)
++{
++	if (host == pp_shared.boot && ios->clock > 400000 &&
++	    ios->signal_voltage == MMC_SIGNAL_VOLTAGE_330)
++		pp_shared_set_high(true);
++}
++
++static ssize_t card_waiting_show(struct device *dev,
++				 struct device_attribute *attr, char *buf)
++{
++	struct dw_mci *host = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%d\n", pp_shared_card_held(host) &&
++			  mmc_gpio_get_cd(host->mmc) > 0);
++}
++static DEVICE_ATTR_RO(card_waiting);
++
++static void pp_shared_card_event(struct dw_mci *host)
++{
++	if (!pp_shared_card_held(host))
++		return;
++	if (mmc_gpio_get_cd(host->mmc) > 0)
++		dev_info(host->dev, "pp_sd2: card held, the signals are at 1.8 V for the boot card\n");
++	kobject_uevent(&host->dev->kobj, KOBJ_CHANGE);
++}
++
++static void pp_shared_drop(void *data)
++{
++	struct dw_mci *host = data;
++	unsigned long flags;
++
++	spin_lock_irqsave(&pp_shared_lock, flags);
++	if (pp_shared.second == host)
++		pp_shared.second = NULL;
++	if (pp_shared.boot == host) {
++		pp_shared.boot = NULL;
++		pp_shared.high = false;
++	}
++	spin_unlock_irqrestore(&pp_shared_lock, flags);
++}
++
++static int pp_shared_parse_dt(struct dw_mci *host)
++{
++	struct device_node *np = host->dev->of_node;
++	unsigned long flags;
++
++	if (!of_property_read_bool(np, "paperplane,shared-vqmmc"))
++		return 0;
++
++	spin_lock_irqsave(&pp_shared_lock, flags);
++	if (of_property_present(np, "vqmmc-supply")) {
++		pp_shared.boot = host;
++	} else {
++		pp_shared.second = host;
++		/* The power-up before the first scan does not look at card detect. */
++		host->mmc->caps2 |= MMC_CAP2_NO_PRESCAN_POWERUP;
++	}
++	spin_unlock_irqrestore(&pp_shared_lock, flags);
++	return devm_add_action_or_reset(host->dev, pp_shared_drop, host);
++}
++
+ /*
+  * Each fine delay is between 44ps-77ps. Assume each fine delay is 60ps to
+  * simplify calculations. So 45degs could be anywhere between 33deg and 57.8deg.
+@@ -199,6 +333,8 @@ static void dw_mci_rk3288_set_ios(struct dw_mci *host, struct mmc_ios *ios)
+ 	unsigned int cclkin;
+ 	u32 bus_hz;
+ 
++	pp_shared_set_ios(host, ios);
++
+ 	if (ios->clock == 0)
+ 		return;
+ 
+@@ -764,7 +900,7 @@ static int dw_mci_rk3288_parse_dt(struct dw_mci *host)
+ 
+ 	priv->internal_phase = false;
+ 
+-	return 0;
++	return pp_shared_parse_dt(host);
+ }
+ 
+ static int dw_mci_rk3576_parse_dt(struct dw_mci *host)
+@@ -826,6 +962,10 @@ static const struct dw_mci_drv_data rk3288_drv_data = {
+ 	.set_data_timeout	= dw_mci_rk3288_set_data_timeout,
+ 	.parse_dt		= dw_mci_rk3288_parse_dt,
+ 	.init			= dw_mci_rockchip_init,
++	.card_held		= pp_shared_card_held,
++	.card_event		= pp_shared_card_event,
++	.v18_allowed		= pp_shared_v18_allowed,
++	.voltage_switched	= pp_shared_voltage_switched,
+ };
+ 
+ static const struct dw_mci_drv_data rk3576_drv_data = {
+@@ -880,12 +1020,18 @@ static int dw_mci_rockchip_probe(struct platform_device *pdev)
+ 	    device_create_bin_file(&pdev->dev, &bin_attr_pp_sdtune))
+ 		dev_warn(&pdev->dev, "pp_sdtune: no sysfs record\n");
+ 
++	if (platform_get_drvdata(pdev) == pp_shared.second &&
++	    device_create_file(&pdev->dev, &dev_attr_card_waiting))
++		dev_warn(&pdev->dev, "pp_sd2: no card_waiting file\n");
++
+ 	return 0;
+ }
+ 
+ static void dw_mci_rockchip_remove(struct platform_device *pdev)
+ {
+ 	device_remove_bin_file(&pdev->dev, &bin_attr_pp_sdtune);
++	device_remove_file(&pdev->dev, &dev_attr_card_waiting);
++	pp_shared_drop(platform_get_drvdata(pdev));
+ 	pm_runtime_get_sync(&pdev->dev);
+ 	pm_runtime_disable(&pdev->dev);
+ 	pm_runtime_put_noidle(&pdev->dev);
+--- a/drivers/mmc/host/dw_mmc.c
++++ b/drivers/mmc/host/dw_mmc.c
+@@ -881,8 +881,12 @@ static void dw_mci_post_req(struct mmc_host *mmc,
+ static int dw_mci_get_cd(struct mmc_host *mmc)
+ {
+ 	struct dw_mci *host = mmc_priv(mmc);
++	const struct dw_mci_drv_data *drv_data = host->drv_data;
+ 	int gpio_cd = mmc_gpio_get_cd(mmc);
+ 
++	if (drv_data && drv_data->card_held && drv_data->card_held(host))
++		return 0;
++
+ 	if (mmc->caps & MMC_CAP_NEEDS_POLL)
+ 		return 1;
+ 
+@@ -1455,9 +1459,29 @@ static int dw_mci_switch_voltage(struct mmc_host *mmc, struct mmc_ios *ios)
+ 	}
+ 	mci_writel(host, UHS_REG, uhs);
+ 
++	if (drv_data && drv_data->voltage_switched)
++		drv_data->voltage_switched(host, ios);
++
+ 	return 0;
+ }
+ 
++static bool dw_mci_v18_allowed(struct mmc_host *mmc)
++{
++	struct dw_mci *host = mmc_priv(mmc);
++	const struct dw_mci_drv_data *drv_data = host->drv_data;
++
++	return !drv_data || !drv_data->v18_allowed || drv_data->v18_allowed(host);
++}
++
++static void dw_mci_card_event(struct mmc_host *mmc)
++{
++	struct dw_mci *host = mmc_priv(mmc);
++	const struct dw_mci_drv_data *drv_data = host->drv_data;
++
++	if (drv_data && drv_data->card_event)
++		drv_data->card_event(host);
++}
++
+ static int dw_mci_get_ro(struct mmc_host *mmc)
+ {
+ 	int read_only;
+@@ -1675,6 +1699,8 @@ static const struct mmc_host_ops dw_mci_ops = {
+ 	.get_ro			= dw_mci_get_ro,
+ 	.get_cd			= dw_mci_get_cd,
+ 	.card_hw_reset          = dw_mci_hw_reset,
++	.card_event		= dw_mci_card_event,
++	.v18_allowed		= dw_mci_v18_allowed,
+ 	.enable_sdio_irq	= dw_mci_enable_sdio_irq,
+ 	.ack_sdio_irq		= dw_mci_ack_sdio_irq,
+ 	.execute_tuning		= dw_mci_execute_tuning,
+--- a/drivers/mmc/host/dw_mmc.h
++++ b/drivers/mmc/host/dw_mmc.h
+@@ -517,6 +517,10 @@ extern int dw_mci_runtime_resume(struct device *device);
+  * @set_data_timeout: implementation specific timeout.
+  * @get_drto_clks: implementation specific cycle count for data read timeout.
+  * @hw_reset: implementation specific HW reset.
++ * @card_held: true while the slot must not use the card in it.
++ * @card_event: a card was put in or taken out.
++ * @v18_allowed: may this card start-up take the signals to 1.8 V.
++ * @voltage_switched: the signals are now at ios->signal_voltage.
+  *
+  * Provide controller implementation specific extensions. The usage of this
+  * data structure is fully optional and usage of each member in this structure
+@@ -538,5 +542,10 @@ struct dw_mci_drv_data {
+ 					  unsigned int timeout_ns);
+ 	u32		(*get_drto_clks)(struct dw_mci *host);
+ 	void		(*hw_reset)(struct dw_mci *host);
++	bool		(*card_held)(struct dw_mci *host);
++	void		(*card_event)(struct dw_mci *host);
++	bool		(*v18_allowed)(struct dw_mci *host);
++	void		(*voltage_switched)(struct dw_mci *host,
++					    struct mmc_ios *ios);
+ };
+ #endif /* _DW_MMC_H_ */
+--- a/include/linux/mmc/host.h
++++ b/include/linux/mmc/host.h
+@@ -254,6 +254,8 @@ struct mmc_host_ops {
+ 	/* Reset the eMMC card via RST_n */
+ 	void	(*card_hw_reset)(struct mmc_host *host);
+ 	void	(*card_event)(struct mmc_host *host);
++	/* May this card start-up take the signals to 1.8 V? Yes without it. */
++	bool	(*v18_allowed)(struct mmc_host *host);
+ 
+ 	/*
+ 	 * Optional callback to support controllers with HW issues for multiple
