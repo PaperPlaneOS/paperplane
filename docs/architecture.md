@@ -49,7 +49,8 @@ the layout.
 
 A device with a second slot can keep its games on another card, exFAT or FAT32. The menu mounts it at
 `/run/paperplane-gamescard` and binds its game folders over the same ones in `/mnt/games`; settings, logs and updates
-stay on `GAMES`. On the RK3326 the two slots' signals share one supply, so a card in the second slot keeps the boot
+stay on `GAMES`. A card that was not unmounted is repaired first (`system/lib/paperplane/fatrepair.sh`). Syncthing never
+runs a folder on another card than the one it was synced on (`ppsync`). On the RK3326 the two slots' signals share one supply, so a card in the second slot keeps the boot
 card at High Speed (kernel patch `1024`).
 
 ## The system
