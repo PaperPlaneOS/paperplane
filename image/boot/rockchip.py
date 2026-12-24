@@ -124,7 +124,7 @@ UNUSED_ROOM = {"pxefile_addr_r": 0x10000, "fdtoverlay_addr_r": 0x10000, "ramdisk
 # The SD power cut before a warm reboot (boot.reboot_sd_powercut; check_sd_powercut_record).
 # A device without the field gets no SD_POWERCUT_CONF, and shutdown.sh reboots as before.
 SD_POWERCUT_KEY = "reboot_sd_powercut"
-SD_POWERCUT_FIELDS = {"host", "driver", "cut_ms", "regulator"}
+SD_POWERCUT_FIELDS = {"host", "second_host", "driver", "cut_ms", "regulator"}
 SD_POWERCUT_CONF = "etc/paperplane-sd-powercut"
 SD_POWERCUT_MS = (1, 5000)
 SD_HOST_NAME = re.compile(r"[0-9a-f]{1,16}\.[a-z][a-z0-9_-]{0,31}")
@@ -496,6 +496,9 @@ def check_sd_powercut_record(field, where: str) -> None:
     if not SD_HOST_NAME.fullmatch(str(field.get("host", ""))):
         raise BuildError(f"{what}: host {field.get('host')!r} is not a platform device name such as "
                          "\"ff370000.dwmmc\" (unit address, a dot, the node name)")
+    if "second_host" in field and (not SD_HOST_NAME.fullmatch(str(field["second_host"])) or
+                                   field["second_host"] == field["host"]):
+        raise BuildError(f"{what}: second_host {field['second_host']!r} is not another slot's platform device name")
     if not SD_DRIVER_NAME.fullmatch(str(field.get("driver", ""))):
         raise BuildError(f"{what}: driver {field.get('driver')!r} is not a platform driver name such as "
                          "\"dwmmc_rockchip\"")
@@ -509,21 +512,26 @@ def check_sd_powercut_record(field, where: str) -> None:
 
 
 def check_sd_powercut(field: dict, dtb: bytes, dtb_name: str, kernel_blob: bytes) -> dict:
-    """The record's host against the DTB the kernel boots, and its driver against the kernel:
-    the host is a node <name>@<address> that is not disabled, and the driver's name is in the
+    """The record's hosts against the DTB the kernel boots, and their driver against the kernel:
+    each host is a node <name>@<address> that is not disabled, and the driver's name is in the
     Image (built in: it serves the card the root is on). Returns the facts checked."""
-    address, name = field["host"].split(".", 1)
-    wanted = f"{name}@{address}"
-    found = [(path, props) for path, props in fdt_nodes(dtb) if path.rsplit("/", 1)[-1] == wanted]
-    if len(found) != 1:
-        raise BuildError(f"{SD_POWERCUT_KEY}: host {field['host']}: {len(found)} nodes named {wanted} "
-                         f"in {dtb_name}, expected one")
-    path, props = found[0]
-    if "status" in props:
-        offset, length = props["status"]
-        status = dtb[offset:offset + length].rstrip(b"\0").decode("ascii", "replace")
-        if status not in ("okay", "ok"):
-            raise BuildError(f"{SD_POWERCUT_KEY}: host {field['host']}: {path} has status {status!r}")
+    def host_node(key):
+        address, name = field[key].split(".", 1)
+        wanted = f"{name}@{address}"
+        found = [(path, props) for path, props in fdt_nodes(dtb) if path.rsplit("/", 1)[-1] == wanted]
+        if len(found) != 1:
+            raise BuildError(f"{SD_POWERCUT_KEY}: {key} {field[key]}: {len(found)} nodes named {wanted} "
+                             f"in {dtb_name}, expected one")
+        path, props = found[0]
+        if "status" in props:
+            offset, length = props["status"]
+            status = dtb[offset:offset + length].rstrip(b"\0").decode("ascii", "replace")
+            if status not in ("okay", "ok"):
+                raise BuildError(f"{SD_POWERCUT_KEY}: {key} {field[key]}: {path} has status {status!r}")
+        return path
+
+    path = host_node("host")
+    second = {"second_dtb_node": host_node("second_host")} if "second_host" in field else {}
     if field["driver"].encode() + b"\0" not in kernel_blob:
         raise BuildError(f"{SD_POWERCUT_KEY}: driver {field['driver']!r} is not in the kernel Image "
                          "(it must be built in)")
@@ -533,7 +541,7 @@ def check_sd_powercut(field: dict, dtb: bytes, dtb_name: str, kernel_blob: bytes
     if len(regs) != 1:
         raise BuildError(f"{SD_POWERCUT_KEY}: regulator {field['regulator']!r}: {len(regs)} nodes with that "
                          f"regulator-name in {dtb_name}, expected one")
-    return {"dtb_node": path, "dtb": dtb_name, "driver_in_image": True, "regulator_node": regs[0]}
+    return {"dtb_node": path, **second, "dtb": dtb_name, "driver_in_image": True, "regulator_node": regs[0]}
 
 
 def sd_powercut_conf(field: dict, origin: str) -> str:
@@ -546,6 +554,7 @@ def sd_powercut_conf(field: dict, origin: str) -> str:
         f"driver={field['driver']}",
         f"ms={field['cut_ms']}",
         f"regulator={field['regulator']}",
+        *([f"second={field['second_host']}"] if "second_host" in field else []),
     ]) + "\n"
 
 
@@ -1299,7 +1308,7 @@ def root_files(*, boot, dtb_size, extlinux_files, frontend_words, kernel_info, k
         os.chmod(target, 0o644)
         sd_powercut_report.update({
             "file": "/" + SD_POWERCUT_CONF, "sha256": sha256_bytes(conf.encode()),
-            "host": sd_powercut["host"], "driver": sd_powercut["driver"], "ms": sd_powercut["cut_ms"],
+            "host": sd_powercut["host"], "second_host": sd_powercut.get("second_host"), "driver": sd_powercut["driver"], "ms": sd_powercut["cut_ms"],
             "regulator": sd_powercut["regulator"],
             "status": "Host-checked against the 7.2 tree and Image; this image's every-reboot use of it is host-checked "
                       "only until the image is booted."})

@@ -730,6 +730,8 @@ compose_txt() {
     [ -e "$RUN_DIR/frontend_exits" ] && section 'frontend exits (uptime rc)' cat "$RUN_DIR/frontend_exits"
     section 'frontend log, last 64 KiB' tail -c 65536 "$FRONTEND_LOG"
     [ -e "$RUN_DIR/frontend_stop" ] && section 'frontend stop at power-off' cat "$RUN_DIR/frontend_stop"
+    # The card in the second slot, written by the menu when there is one.
+    [ -e "$RUN_DIR/games_card" ] && section 'games card' cat "$RUN_DIR/games_card"
     [ -e "$RUN_DIR/games_unmount" ] && section 'game partition unmount' cat "$RUN_DIR/games_unmount"
     # Only on a boot that set GAMES up, or looked at an unfinished setup (gamessetup.sh).
     [ -e "$RUN_DIR/games_setup" ] && section 'games setup (first boot)' cat "$RUN_DIR/games_setup"

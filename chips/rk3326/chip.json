@@ -103,6 +103,7 @@
       },
       "reboot_sd_powercut": {
         "host": "ff370000.dwmmc",
+        "second_host": "ff380000.mmc",
         "driver": "dwmmc_rockchip",
         "cut_ms": 300,
         "regulator": "vcc_sd"

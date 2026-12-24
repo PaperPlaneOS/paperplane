@@ -229,7 +229,7 @@ class RebootPowerCut(unittest.TestCase):
     device_dir = BootRecord.device_dir
     v4 = BootRecord.v4
 
-    V4_FIELD = {"host": "ff370000.dwmmc", "driver": "dwmmc_rockchip", "cut_ms": 300, "regulator": "vcc_sd"}
+    V4_FIELD = {"host": "ff370000.dwmmc", "second_host": "ff380000.mmc", "driver": "dwmmc_rockchip", "cut_ms": 300, "regulator": "vcc_sd"}
 
     def boot_dtb(self):
         """The tree the kernel boots: Linux 7.2's."""
@@ -246,7 +246,9 @@ class RebootPowerCut(unittest.TestCase):
         field = builder.load_boot_record(DEVICE, PINS)["record"][builder.SD_POWERCUT_KEY]
         conf = builder.sd_powercut_conf(field, "devices/a10mini-v4/device.json")
         self.assertEqual(conf.splitlines()[2:], ["host=ff370000.dwmmc", "driver=dwmmc_rockchip", "ms=300",
-                                                 "regulator=vcc_sd"])
+                                                 "regulator=vcc_sd", "second=ff380000.mmc"])
+        field.pop("second_host")
+        self.assertNotIn("second", builder.sd_powercut_conf(field, "x"))
         self.assertTrue(all(l.startswith("#") for l in conf.splitlines()[:2]))
         self.assertEqual(builder.SD_POWERCUT_CONF, "etc/paperplane-sd-powercut")
         with open(os.path.join(ROOT, "system", "lib", "paperplane", "sdcut.sh")) as fh:
@@ -265,6 +267,8 @@ class RebootPowerCut(unittest.TestCase):
             ("host", dict(self.V4_FIELD, host="../ff370000.dwmmc")),
             ("host", dict(self.V4_FIELD, host="dwmmc@ff370000")),
             ("host", dict(self.V4_FIELD, host="ff370000.dwmmc x")),
+            ("second_host", dict(self.V4_FIELD, second_host="../ff380000.mmc")),
+            ("second_host", dict(self.V4_FIELD, second_host="ff370000.dwmmc")),
             ("driver", dict(self.V4_FIELD, driver="dwmmc/rockchip")),
             ("driver", dict(self.V4_FIELD, driver="")),
             ("cut_ms", dict(self.V4_FIELD, cut_ms=0)),
@@ -293,6 +297,9 @@ class RebootPowerCut(unittest.TestCase):
         kernel = b"\0dwmmc_rockchip\0"
         found = builder.check_sd_powercut(self.V4_FIELD, dtb, "test.dtb", kernel)
         self.assertEqual(found["dtb_node"], "/dwmmc@ff370000")
+        self.assertEqual(found["second_dtb_node"], "/mmc@ff380000")
+        with self.assertRaisesRegex(builder.BuildError, "second_host ff123400.mmc: 0 nodes named mmc@ff123400"):
+            builder.check_sd_powercut(dict(self.V4_FIELD, second_host="ff123400.mmc"), dtb, "test.dtb", kernel)
         with self.assertRaisesRegex(builder.BuildError, "0 nodes named dwmmc@ff123400"):
             builder.check_sd_powercut(dict(self.V4_FIELD, host="ff123400.dwmmc"), dtb, "test.dtb", kernel)
         # The eMMC host is disabled in this DTB.

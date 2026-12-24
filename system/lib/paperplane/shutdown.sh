@@ -409,7 +409,7 @@ powercut_prepare() {
 }
 
 # For the record, before the cut: whether the card's regulator (the SD cut file's regulator=, V4
-# vcc_sd) will really go off (users 1: this host alone).
+# vcc_sd) will really go off (users 1: this host alone; 2 with a card in the second slot, whose host is unbound too).
 powercut_plan() {
     local r n st us reg
     [ -n "$POWERCUT_MS" ] || return 0
@@ -420,7 +420,7 @@ powercut_plan() {
         read_first_line "$r/state"; st=$LINE
         read_first_line "$r/num_users"; us=$LINE
         printf 'sd power cut planned: ms=%s %s state=%s users=%s\n' "$POWERCUT_MS" "$reg" "${st:-?}" "${us:-?}"
-        [ "$us" = 1 ] || printf 'sd power cut: %s users=%s, not 1: the card may keep its power; going ahead anyway\n' "$reg" "${us:-?}"
+        [ "$us" = 1 ] || { [ "$us" = 2 ] && [ -n "${SDCUT_SECOND:-}" ]; } || printf 'sd power cut: %s users=%s, not 1: the card may keep its power; going ahead anyway\n' "$reg" "${us:-?}"
         return 0
     done
     printf 'sd power cut planned: ms=%s, %s not found\n' "$POWERCUT_MS" "$reg"
@@ -450,7 +450,7 @@ bounded() {
     if [ -s "$RUN_DIR/bounded.rc" ]; then read_first_line "$RUN_DIR/bounded.rc"; BOUNDED_RC=$LINE; fi
 }
 
-# unmount_fat MOUNTPOINT: UNMOUNT_RESULT clean, or, when the unmount fails (busy), read-only
+# unmount_fat MOUNTPOINT [STEPS]: UNMOUNT_RESULT clean, or, when the unmount fails (busy), read-only
 # first and then the lazy unmount. A lazy unmount takes the mount out of /proc/mounts while it is
 # still in use, so the check before -f could no longer see it; read-only first marks the FAT
 # clean (fs/fat/inode.c fat_remount: fat_set_state(sb, 0, 0)) whatever the lazy one leaves.
@@ -461,14 +461,27 @@ unmount_fat() {
         UNMOUNT_RESULT=clean
         return 0
     fi
-    bounded 40 mount -o remount,ro "$1"
+    bounded "${2:-40}" mount -o remount,ro "$1"
     r=$BOUNDED_RC
     umount -l "$1"
     UNMOUNT_RESULT="busy, remount,ro rc=$r, lazy unmount rc=$?"
 }
 
+# The games card (the menu's src/features/gamescard.h): mounted here, and its folders over GAMES's own.
+GAMES_CARD_MNT=/run/paperplane-gamescard
+
+# GAMES_CARD_DEV: the partition mounted there, or empty. No fork.
+games_card_device() {
+    local dev path rest
+    GAMES_CARD_DEV=
+    [ -r "$PROC/mounts" ] || return 0
+    while read -r dev path rest; do
+        [ "$path" = "$GAMES_CARD_MNT" ] && GAMES_CARD_DEV=$dev
+    done <"$PROC/mounts"
+}
+
 # The mounts a frontend's ports left on GAMES (PortMaster's Godot and mono runtimes: a squashfs on a loop device, bind
-# mounts; the custom menu's src/features/port_mounts.h), before GAMES is unmounted, or GAMES stays busy and ends read-only and lazily unmounted: every
+# mounts; the custom menu's src/features/port_mounts.h) and the games card's folders, before GAMES is unmounted, or GAMES stays busy and ends read-only and lazily unmounted: every
 # mount below GAMES, every other mount of GAMES's own partition (a bind) and every mount of a loop device whose file is
 # on GAMES, newest first (/proc/mounts lists them in mount order), each lazily when busy; then every loop device
 # whose file is on GAMES is freed (losetup -d: at its last close if still open). The custom menu does the same at its
@@ -485,13 +498,14 @@ unmount_port_mounts() {
     is_mounted /mnt/games || return 0
     card_partition 3
     games=${PART_DEV#"$PAPERPLANE_ROOT"}
+    games_card_device
     list=
     while read -r dev path rest; do
-        [ "$path" = /mnt/games ] && continue
+        case $path in /mnt/games|"$GAMES_CARD_MNT") continue ;; esac
         case $path in
             /mnt/games/*) ;;
             *) case $dev in
-                   "$games") ;;
+                   "$games"|"${GAMES_CARD_DEV:-$games}") ;;
                    /dev/loop[0-9]*) loop_on_games "$dev" || continue ;;
                    *) continue ;;
                esac ;;
@@ -538,16 +552,25 @@ lock_records() {
     [ "$n" = 0 ] || kmsg "pp_shutdown: record in flight done after $n looks"
 }
 
+# With a games card, each of the two gets half of the time a busy one may take.
 unmount_games() {
+    local steps
+    steps=40
+    if is_mounted "$GAMES_CARD_MNT"; then
+        steps=20
+        sync
+        unmount_fat "$PAPERPLANE_ROOT$GAMES_CARD_MNT" "$steps"
+        kmsg "pp_shutdown: games card unmount: $UNMOUNT_RESULT"
+    fi
     is_mounted /mnt/games || return 0
     sync
-    unmount_fat "$GAMES_MNT"
+    unmount_fat "$GAMES_MNT" "$steps"
     sync
     printf '%s\n' "$UNMOUNT_RESULT" >"$RUN_DIR/games_unmount" 2>/dev/null
     kmsg "pp_shutdown: game partition unmount: $UNMOUNT_RESULT"
 }
 
-# CARD_LEFT: the boot card's partitions still mounted, as dev:mountpoint:rw|ro words, but not the
+# CARD_LEFT: the boot card's partitions and the games card still mounted, as dev:mountpoint:rw|ro words, but not the
 # read-only root (/dev/root at /, which is never touched; a writable root is listed as :root).
 card_left() {
     local prefix dev path fs opts rest st
@@ -557,7 +580,7 @@ card_left() {
     prefix=${prefix%1}
     [ -r "$PROC/mounts" ] || return 0
     while read -r dev path fs opts rest; do
-        case $dev in "$prefix"[0-9]*|/dev/root) ;; *) continue ;; esac
+        case $dev in "$prefix"[0-9]*|"${GAMES_CARD_DEV:-/dev/root}"|/dev/root) ;; *) continue ;; esac
         if opt_has "$opts" rw; then st=rw; elif opt_has "$opts" ro; then st=ro; else st=rw; fi
         if [ "$path" = / ]; then
             [ "$st" = rw ] && CARD_LEFT="$CARD_LEFT $dev:$path:rw:root"
@@ -604,6 +627,7 @@ card_guard() {
 }
 
 cd "${PAPERPLANE_ROOT:-/}" 2>/dev/null
+games_card_device
 
 printf '%s\n' "$action" >"$RUN_DIR/shutting_down" 2>/dev/null
 uptime_now
@@ -682,7 +706,7 @@ to_ms "$UPTIME_NOW"
 kmsg "pp_shutdown: $action -f now uptime=$UPTIME_NOW record_end=$record_end record_to_now_ms=$(( ${MS:-0} - ${record_ms:-0} )) settled=$SETTLED_WHEN record=${record:-none}${POWERCUT_MS:+ powercut_ms=$POWERCUT_MS}"
 # The cut: from here only the tmpfs copy runs (powercut.sh unbinds the SD host, waits, reboots).
 [ -n "$POWERCUT_MS" ] && exec "$RUN_BB" sh "$RUN_DIR/bb/powercut.sh" "$RUN_BB" "$POWERCUT_MS" "$SYS" "$KMSG" "$RUN_DIR" \
-    "$SDCUT_HOST" "$SDCUT_DRIVER" "${SDCUT_REGULATOR:-}"
+    "$SDCUT_HOST" "$SDCUT_DRIVER" "${SDCUT_REGULATOR:-}" "${SDCUT_SECOND:-}"
 "$BUSYBOX" "$action" -f
 rc=$?
 

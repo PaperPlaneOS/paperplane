@@ -18,18 +18,20 @@ sdcut_ms_ok() {
 # returns 1 with all three empty. SDCUT_BAD says why a file that is there was not used; it is empty
 # when there is no file. Values are checked again here, though the builder wrote them, because
 # they become a sysfs path and an argument to sleep. SDCUT_REGULATOR: the card's regulator by name,
-# for the record only (empty when the file names none); a bad name is not used, and the cut goes on.
+# for the record only (empty when the file names none); a bad name is not used, and the cut goes on. SDCUT_SECOND: the
+# second slot's host, the same.
 sdcut_conf() {
-    local k v host driver ms reg
-    SDCUT_HOST=; SDCUT_DRIVER=; SDCUT_MS=; SDCUT_BAD=; SDCUT_REGULATOR=
+    local k v host driver ms reg second
+    SDCUT_HOST=; SDCUT_DRIVER=; SDCUT_MS=; SDCUT_BAD=; SDCUT_REGULATOR=; SDCUT_SECOND=
     [ -e "$SDCUT_CONF" ] || return 1
-    host=; driver=; ms=; reg=
+    host=; driver=; ms=; reg=; second=
     while IFS='=' read -r k v || [ -n "$k" ]; do
         case $k in
             host) host=$v ;;
             driver) driver=$v ;;
             ms) ms=$v ;;
             regulator) reg=$v ;;
+            second) second=$v ;;
         esac
     done <"$SDCUT_CONF"
     case $host in
@@ -44,5 +46,7 @@ sdcut_conf() {
     SDCUT_MS=$ms
     case $reg in .*|*[!A-Za-z0-9._-]*) reg= ;; esac
     SDCUT_REGULATOR=$reg
+    case $second in .*|*[!A-Za-z0-9._:-]*) second= ;; esac
+    SDCUT_SECOND=$second
     return 0
 }

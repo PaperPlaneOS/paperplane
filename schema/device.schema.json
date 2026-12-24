@@ -215,6 +215,7 @@
           "type": "object", "additionalProperties": false, "required": ["host", "driver", "cut_ms", "regulator"],
           "properties": {
             "host": {"type": "string", "pattern": "^[0-9a-f]{1,16}\\.[a-z][a-z0-9_-]{0,31}$"},
+            "second_host": {"type": "string", "pattern": "^[0-9a-f]{1,16}\\.[a-z][a-z0-9_-]{0,31}$"},
             "driver": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"},
             "cut_ms": {"type": "integer", "minimum": 1, "maximum": 5000},
             "regulator": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$"}

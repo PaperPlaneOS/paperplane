@@ -1341,7 +1341,8 @@ class Logger(unittest.TestCase):
         files = {"menu_exits": "menu exits (uptime rc)", "menu.err": "menu errors", "inputd.err": "input daemon errors",
                  "modules": "modules (uptime before, after, rc, path)", "modules.err": "module errors",
                  "frontend_stop": "frontend stop at power-off", "input_devices": "input devices found",
-                 "frontend_exits": "frontend exits (uptime rc)", "games_unmount": "game partition unmount"}
+                 "frontend_exits": "frontend exits (uptime rc)", "games_unmount": "game partition unmount",
+                 "games_card": "games card"}
         fx = self.fixture()
         for name in files:
             self.assertFalse(fx.exists(f"run/paperplane/{name}"), name)
@@ -3243,6 +3244,31 @@ class Shutdown(unittest.TestCase):
         self.assertEqual(fx.read("run/paperplane/games_mounts"), "left=4 lazy=0 failed=0 loops=2\n")
         self.assertIn("pp_shutdown: GAMES mounts: left=4 lazy=0 failed=0 loops=2", fx.read("dev/kmsg"))
 
+    CARD_MOUNTS = ("/dev/root / ext4 ro 0 0\n/dev/mmcblk0p3 /mnt/games vfat rw 0 0\n"
+                   "/dev/mmcblk1p1 /run/paperplane-gamescard exfat rw 0 0\n"
+                   "/dev/mmcblk1p1 /mnt/games/Roms exfat rw 0 0\n/dev/mmcblk1p1 /mnt/games/Saves exfat rw 0 0\n")
+
+    def test_the_games_card_goes_between_its_folders_and_games(self):
+        fx = self.fixture()
+        fx.write("proc/mounts", self.CARD_MOUNTS + "/dev/mmcblk1p1 /run/user/0/mono exfat rw 0 0\n")
+        self.run_action(fx, "poweroff")
+        c, r = fx.commands(), fx.root
+        order = [f"umount {r}/run/user/0/mono", f"umount {r}/mnt/games/Saves", f"umount {r}/mnt/games/Roms",
+                 f"umount {r}/run/paperplane-gamescard", f"umount {r}/mnt/games"]
+        self.assertEqual([x for x in c if x in order], order)
+        self.assertLess(c.index("sync"), c.index(order[3]), "written before it is let go")
+        self.assertIn("pp_shutdown: games card unmount: clean", fx.read("dev/kmsg"))
+
+    def test_a_busy_games_card_is_made_read_only_and_the_power_goes_off(self):
+        fx = self.fixture()
+        fx.write("proc/mounts", self.CARD_MOUNTS)
+        self.run_action(fx, "poweroff", FAKE_UMOUNT_FAIL="1")
+        c, r = fx.commands(), fx.root
+        self.assertLess(c.index(f"mount -o remount,ro {r}/run/paperplane-gamescard"),
+                        c.index(f"umount -l {r}/run/paperplane-gamescard"))
+        self.assertIn(f"umount -l {r}/mnt/games", c)
+        self.assertIn("busybox poweroff -f", c)
+
     def test_a_busy_ports_mount_is_unmounted_lazily(self):
         fx = self.fixture()
         fx.write("proc/mounts", "/dev/mmcblk0p3 /mnt/games vfat rw 0 0\n/dev/mmcblk0p3 /run/user/0/mono vfat rw 0 0\n")
@@ -3713,7 +3739,8 @@ esac""")
         """Test mode asking for test_cut ms (None: not in test mode), on an image with conf."""
         fx = self.fixture()
         drv = "sys/bus/platform/drivers/dwmmc_rockchip"
-        os.makedirs(os.path.join(fx.root, drv, "ff370000.dwmmc"), exist_ok=True)
+        for host in ("ff370000.dwmmc", "ff380000.mmc"):
+            os.makedirs(os.path.join(fx.root, drv, host), exist_ok=True)
         if hang:
             os.mkfifo(os.path.join(fx.root, drv, "unbind"))
         else:
@@ -3730,10 +3757,10 @@ esac""")
             fx.write("run/paperplane/reboottest.powercut", test_cut + "\n")
         return fx
 
-    def cut_command(self, fx, ms):
+    def cut_command(self, fx, ms, second=""):
         bb = os.path.join(fx.root, "run/paperplane/bb/busybox")
         return (f"busybox sh {fx.run}/bb/powercut.sh {bb} {ms} {fx.root}/sys {fx.root}/dev/kmsg {fx.run} "
-                "ff370000.dwmmc dwmmc_rockchip vcc_sd")
+                f"ff370000.dwmmc dwmmc_rockchip vcc_sd {second}")
 
     def assert_plain_reboot(self, fx):
         commands = fx.commands()
@@ -3846,6 +3873,32 @@ esac""")
         self.run_action(fx, "reboot")
         self.assertIn("vcc_sd users=2, not 1: the card may keep its power; going ahead anyway", self.record(fx))
         self.assertEqual(fx.read("sys/bus/platform/drivers/dwmmc_rockchip/unbind"), "ff370000.dwmmc\n")
+
+    def test_a_card_in_the_second_slot_loses_its_power_first(self):
+        fx = self.powercut_fixture(users="2", conf=self.SDCUT_CONF + "second=ff380000.mmc\n", test_cut=None)
+        fx.write("run/paperplane/reboottest.active", "")
+        drv = os.path.join(fx.root, "sys/bus/platform/drivers/dwmmc_rockchip")
+        # Each write to a sysfs file is a call of its own: a FIFO shows both, in order.
+        os.unlink(os.path.join(drv, "unbind"))
+        os.mkfifo(os.path.join(drv, "unbind"))
+        got = []
+        reader = threading.Thread(target=lambda: got.extend(self.unbinds(os.path.join(drv, "unbind"), 2)), daemon=True)
+        reader.start()
+        self.run_action(fx, "reboot")
+        reader.join(HANG_GUARD_S)
+        self.assertEqual(got, ["ff380000.mmc", "ff370000.dwmmc"])
+        self.assertIn(self.cut_command(fx, 300, "ff380000.mmc"), fx.commands())
+        kmsg = fx.read("dev/kmsg")
+        self.assertRegex(kmsg, r"pp_powercut: second slot ff380000\.mmc rc=0 waited_ms=\d+\npp_powercut: unbind rc=0")
+        self.assertNotIn("the card may keep its power", self.record(fx))
+
+    @staticmethod
+    def unbinds(fifo, n):
+        hosts = []
+        while len(hosts) < n:
+            with open(fifo) as fh:
+                hosts += fh.read().split()
+        return hosts
 
     def test_an_unbind_that_never_returns_still_reboots(self):
         fx = self.powercut_fixture(hang=True)
@@ -5592,7 +5645,7 @@ class StaticScriptRules(unittest.TestCase):
         # The only remount is to read-only, of a card partition other than the root: the FAT
         # dirty-bit guard in shutdown.sh and the logger's own BOOT and GAMES mounts (Shutdown and Captures
         # tests show the root is never named).
-        allowed = {"shutdown.sh": ['bounded 40 mount -o remount,ro "$1"',
+        allowed = {"shutdown.sh": ['bounded "${2:-40}" mount -o remount,ro "$1"',
                                    'bounded "$left" mount -o remount,ro "$PAPERPLANE_ROOT$path"'],
                    "logger.sh": ['mount -o remount,ro "$GAMES_PRIVATE"', 'mount -o remount,ro "$BOOT_MNT"'],
                    "soaktest": ['umount "$BOOT_MNT" || { mount -o remount,ro "$BOOT_MNT"; umount -l "$BOOT_MNT"; }'],
