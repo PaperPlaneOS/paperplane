@@ -6,7 +6,8 @@
  *
  * Paths are relative to GAMES, the root passed in ("" is GAMES itself). pp_fo_clean() turns a path from outside into
  * one; ".." is never resolved, only refused. Every operation checks its paths again and refuses a symbolic link or
- * another filesystem on the way. A component with a "~" must be a name its folder lists, so vfat's 8.3 aliases
+ * another filesystem on the way. Roms, Bios, Saves, States and Screenshots may each be another filesystem's: a games
+ * card's folders, mounted over GAMES's. A component with a "~" must be a name its folder lists, so vfat's 8.3 aliases
  * cannot get round the rules.
  *
  * Names follow vfat: none of " * / : < > ? \ | or characters below 0x20, no trailing space or dot, not only dots, at
@@ -22,7 +23,7 @@
  * Safe writes: after a free-space check, a copy goes to a hidden temporary name in the destination folder, is
  * flushed, then renamed. The temporary path is first recorded in GAMES/PaperPlane/files-temp.txt, so pp_fo_cleanup()
  * removes one left by a power cut (or finishes a case-only rename) the next time Files opens or the server starts.
- * A move is a rename.
+ * A move is a rename, so never from one card to the other (FO_BAD_PATH).
  *
  * Every call is synchronous. One process at a time: the server runs only while the menu's File transfer screen is
  * open, never with Files. */
@@ -52,6 +53,8 @@ void pp_log_event(const char *event, const char *fmt, ...) __attribute__((format
  * skeleton (its --systems: the folders in Roms/ there, which the image builder made from the
  * frontend's list). Until it is set, the list is empty: no Roms/<folder> is kept. */
 extern const char *const *pp_fo_system_folders;
+/* Where the games card itself is mounted, its folders by the same names as GAMES's. */
+extern const char *pp_fo_games_card;
 
 #define PP_FO_REL_MAX 2048   /* a relative path, with its NUL */
 #define PP_FO_NAME_MAX 255   /* bytes in a new name */
@@ -139,8 +142,8 @@ struct pp_fo_list {
  * numbers in order, as the menu's game lists. Sizes from lstat. */
 int pp_fo_list(const struct pp_fo_ctx *c, const char *dir, struct pp_fo_list *out);
 void pp_fo_list_free(struct pp_fo_list *l);
-/* Free and total bytes of the filesystem GAMES is on. 0, or -1. */
-int pp_fo_space(const char *root, uint64_t *avail, uint64_t *total);
+/* Free and total bytes where rel is: GAMES's filesystem, or the games card's. 0, or -1. */
+int pp_fo_space(const char *root, const char *rel, uint64_t *avail, uint64_t *total);
 
 /* A new folder named name in dir. */
 int pp_fo_mkdir(const struct pp_fo_ctx *c, const char *dir, const char *name);

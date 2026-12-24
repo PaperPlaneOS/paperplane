@@ -1416,7 +1416,7 @@ static void get_listing(struct conn *c)
 	int err = pp_fo_list(&g.fo, c->rel, &l);
 	if (err) { reply_fo(c, err); return; }
 	uint64_t avail = 0, total = 0;
-	pp_fo_space(g.root, &avail, &total);
+	pp_fo_space(g.root, c->rel, &avail, &total);
 	struct sb b = { 0 };
 	sb_str(&b, "{\"path\":\"");
 	sb_json(&b, c->rel);
@@ -1586,7 +1586,7 @@ static int live_prop(struct sb *b, const char *name, const char *rel, const stru
 		sb_str(b, "application/octet-stream");
 	} else if (!strcmp(name, "quota-available-bytes") || !strcmp(name, "quota-used-bytes")) {
 		uint64_t avail = 0, total = 0;
-		pp_fo_space(g.root, &avail, &total);
+		pp_fo_space(g.root, rel, &avail, &total);
 		sb_printf(b, "%llu", (unsigned long long)(!strcmp(name, "quota-used-bytes") ? total - avail : avail));
 	}
 	sb_printf(b, "</D:%s>", name);

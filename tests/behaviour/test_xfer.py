@@ -699,6 +699,72 @@ class Behaviour(unittest.TestCase):
             self.c.nonce = None
 
 
+@unittest.skipUnless(have_docker() and os.path.exists(server_binary()), "needs Docker and the build cache's ppxferd")
+class GamesCard(unittest.TestCase):
+    """A games card's folders mounted over GAMES's, as the menu mounts them; Bios is GAMES's own."""
+
+    CARD = "/run/paperplane-gamescard"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.box = b = Box(size_mb=64, name="xfercard")
+        r = b.sh(f"truncate -s 256M /tmp/card.img && mkfs.vfat -F 32 /tmp/card.img >/dev/null && mkdir -p {cls.CARD} && "
+                 f"mount -o loop,rw,noatime,utf8,iocharset=ascii /tmp/card.img {cls.CARD} && cd /mnt/games && "
+                 f"mkdir -p Roms/GBA Saves Bios Inbox/old PaperPlane {cls.CARD}/Roms/GBA {cls.CARD}/Saves && "
+                 f"echo system > Inbox/old/f.txt && echo hidden > Roms/GBA/hidden.gba && "
+                 f"for d in Roms Saves; do mount -o bind {cls.CARD}/$d $d || exit 1; done")
+        assert r.returncode == 0, r.stderr
+        b.start()
+        cls.c = Client(b)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.box.stop()
+        cls.box.close()
+
+    def quota(self, path):
+        st, _, body = self.c.request("PROPFIND", path, b"", {"Depth": "0"})
+        self.assertEqual(st, 207)
+        return int(re.search(rb"<D:quota-available-bytes>(\d+)<", body).group(1))
+
+    def cat(self, path):
+        return self.box.sh(f"cat '{path}'").stdout
+
+    def test_upload_browse_and_delete_on_the_games_card(self):
+        self.assertEqual(self.c.request("PUT", "/Roms/GBA/new.gba", b"game\n")[0], 201)
+        self.assertEqual(self.cat(f"{self.CARD}/Roms/GBA/new.gba"), "game\n")
+        st, _, body = self.c.request("PROPFIND", "/Roms/GBA/", b"", {"Depth": "1"})
+        self.assertIn(b"new.gba", body)
+        self.assertNotIn(b"hidden.gba", body)
+        self.assertEqual(self.c.request("DELETE", "/Roms/GBA/new.gba")[0], 204)
+        self.assertEqual(self.box.sh(f"ls {self.CARD}/Roms/GBA").stdout, "")
+
+    def test_free_space_is_the_cards_the_folder_is_on(self):
+        self.assertGreater(self.quota("/Roms/"), 128 << 20)
+        self.assertLess(self.quota("/"), 64 << 20)
+        self.assertLess(self.quota("/Bios/"), 64 << 20)
+        st = self.c.request("PUT", "/Saves/big.bin", bytes(80 << 20))[0]
+        self.assertEqual(st, 201, "more than GAMES has free, less than the games card")
+        self.assertEqual(self.c.request("DELETE", "/Saves/big.bin")[0], 204)
+        self.assertEqual(self.c.request("PUT", "/Bios/big.bin", bytes(80 << 20))[0], 507)
+
+    def test_move_between_two_folders_of_the_games_card(self):
+        self.assertEqual(self.c.request("PUT", "/Roms/GBA/save.srm", b"sram")[0], 201)
+        self.assertEqual(self.c.request("MOVE", "/Roms/GBA/save.srm", headers={"Destination": "/Saves/save.srm"})[0], 201)
+        self.assertEqual(self.cat(f"{self.CARD}/Saves/save.srm"), "sram")
+        self.assertEqual(self.box.sh(f"ls {self.CARD}/Roms/GBA").stdout, "")
+
+    def test_move_to_the_other_card_is_refused_with_both_untouched(self):
+        self.box.sh(f"mkdir -p {self.CARD}/Roms/old && echo card > {self.CARD}/Roms/old/f.txt")
+        for replace in ("F", "T"):
+            st = self.c.request("MOVE", "/Inbox/old", headers={"Destination": "/Roms/old", "Overwrite": replace})[0]
+            self.assertGreaterEqual(st, 400)
+            self.assertEqual(self.cat(f"{self.CARD}/Roms/old/f.txt"), "card\n")
+            self.assertEqual(self.cat("/mnt/games/Inbox/old/f.txt"), "system\n")
+        self.assertEqual(self.c.request("COPY", "/Inbox/old", headers={"Destination": "/Roms/copied"})[0], 201)
+        self.assertEqual(self.cat(f"{self.CARD}/Roms/copied/f.txt"), "system\n")
+
+
 COOKIE_RE = r"^pps=[0-9a-f]{32}; Path=/; HttpOnly; SameSite=Strict$"
 
 

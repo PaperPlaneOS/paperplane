@@ -36,6 +36,7 @@ void pp_fo_hooks_from_env(void)
 
 static const char *const no_system_folders[] = { NULL };
 const char *const *pp_fo_system_folders = no_system_folders;
+const char *pp_fo_games_card = "/run/paperplane-gamescard";
 
 /* ---- names and paths ---- */
 
@@ -210,14 +211,23 @@ int pp_fo_within(const char *rel, const char *a)
 	return strlen(rel) >= la && !ci_ncmp(rel, a, la) && (rel[la] == 0 || rel[la] == '/');
 }
 
+/* The games' folders: a games card has its own, mounted over GAMES's. */
+static const char *const g_top[] = { "Roms", "Bios", "Saves", "States", "Screenshots" };
+
+/* The one rel is or is in, or NULL. */
+static const char *top_of(const char *rel)
+{
+	for (size_t i = 0; i < sizeof g_top / sizeof g_top[0]; i++) {
+		if (pp_fo_within(rel, g_top[i])) return g_top[i];
+	}
+	return NULL;
+}
+
 enum pp_fo_prot pp_fo_protection(const char *rel)
 {
-	static const char *const top[] = { "Roms", "Bios", "Saves", "States", "Screenshots" };
 	if (!*rel) return FO_KEEP;
 	if (pp_fo_within(rel, "PaperPlane")) return FO_READONLY;
-	for (size_t i = 0; i < sizeof top / sizeof top[0]; i++) {
-		if (ci_eq(rel, top[i])) return FO_KEEP;
-	}
+	if (top_of(rel) && !strchr(rel, '/')) return FO_KEEP;
 	if (pp_fo_within(rel, "Roms") && rel[4] == '/' && !strchr(rel + 5, '/')) {
 		for (int i = 0; pp_fo_system_folders && pp_fo_system_folders[i]; i++) {
 			if (ci_eq(rel + 5, pp_fo_system_folders[i])) return FO_KEEP;
@@ -296,12 +306,16 @@ static void pb_pop(struct pbuf *b, long old)
 	b->p[old] = 0;
 }
 
-/* GAMES's filesystem. */
-static int root_dev(const char *root, dev_t *dev)
+/* The filesystem rel has to be on: GAMES's, or the games card's in a folder that card has. */
+static int rel_dev(const char *root, const char *rel, dev_t *dev)
 {
 	struct stat st;
+	char p[PATH_CAP];
+	const char *top = top_of(rel);
 	if (stat(root, &st) < 0 || !S_ISDIR(st.st_mode)) return -1;
 	*dev = st.st_dev;
+	if (top && (size_t)snprintf(p, sizeof p, "%s/%s", root, top) < sizeof p && lstat(p, &st) == 0 && S_ISDIR(st.st_mode))
+		*dev = st.st_dev;
 	return 0;
 }
 
@@ -320,15 +334,15 @@ static int listed(char *p, size_t at)
 	return found;
 }
 
-/* rel, checked, in b. Each component from GAMES down: there, not a link, on GAMES's own
- * filesystem, a folder until the last, and if it has a "~", listed (not an 8.3 alias). *st: the
+/* rel, checked, in b. Each component from GAMES down: there, not a link, on rel's one
+ * filesystem (rel_dev), a folder until the last, and if it has a "~", listed (not an 8.3 alias). *st: the
  * last one's lstat (GAMES's for ""). */
 static int walk(const char *root, const char *rel, struct pbuf *b, struct stat *st)
 {
 	struct stat s;
 	dev_t dev;
 	if (!pp_fo_rel_ok(rel)) return FO_BAD_PATH;
-	if (root_dev(root, &dev) < 0) return FO_BAD_PATH;
+	if (rel_dev(root, rel, &dev) < 0) return FO_BAD_PATH;
 	if (pb_set(b, root, rel) < 0) return FO_TOO_DEEP;
 	if (stat(root, &s) < 0) return FO_BAD_PATH;
 	size_t start = strlen(root) + 1;
@@ -351,11 +365,12 @@ static int walk(const char *root, const char *rel, struct pbuf *b, struct stat *
 }
 
 /* A folder on GAMES: walk, and a folder at the end. */
-static int walk_dir(const char *root, const char *rel, struct pbuf *b)
+static int walk_dir(const char *root, const char *rel, struct pbuf *b, struct stat *st)
 {
-	struct stat st;
-	int r = walk(root, rel, b, &st);
-	if (r == FO_OK && !S_ISDIR(st.st_mode)) return FO_NOT_DIR;
+	struct stat own;
+	if (!st) st = &own;
+	int r = walk(root, rel, b, st);
+	if (r == FO_OK && !S_ISDIR(st->st_mode)) return FO_NOT_DIR;
 	return r;
 }
 
@@ -447,6 +462,24 @@ static int rename_synced(const char *from, const char *to)
 	if (rename(from, to) < 0) return -1;
 	sync_dir(to);
 	return 0;
+}
+
+/* from to to, both of one filesystem. Two folders of a games card are two mounts, and rename() refuses to go from one
+ * to the other: then the same names on the card's own mount. */
+static int rename_moved(const char *root, const char *from, const char *to)
+{
+	char a[PATH_CAP], b[PATH_CAP];
+	struct stat x, y;
+	size_t n = strlen(root);
+	if (rename_synced(from, to) == 0) return 0;
+	if (errno != EXDEV) return -1;
+	if ((size_t)snprintf(a, sizeof a, "%s%s", pp_fo_games_card, from + n) >= sizeof a ||
+	    (size_t)snprintf(b, sizeof b, "%s%s", pp_fo_games_card, to + n) >= sizeof b ||
+	    lstat(from, &x) < 0 || lstat(a, &y) < 0 || x.st_dev != y.st_dev || x.st_ino != y.st_ino) {
+		errno = EXDEV;
+		return -1;
+	}
+	return rename_synced(a, b);
 }
 
 /* The journal becomes text (n bytes): written to a temporary file, flushed, renamed over it.
@@ -721,7 +754,7 @@ int pp_fo_list(const struct pp_fo_ctx *c, const char *dir, struct pp_fo_list *ou
 	struct pbuf b;
 	struct pp_fo_list l = { NULL, 0, NULL };
 	size_t cap = 64, pool_cap = 4096, used = 0;
-	int r = walk_dir(c->root, dir, &b);
+	int r = walk_dir(c->root, dir, &b, NULL);
 	memset(out, 0, sizeof *out);
 	if (r != FO_OK) return r;
 	DIR *d = opendir(b.p);
@@ -781,10 +814,11 @@ void pp_fo_list_free(struct pp_fo_list *l)
 	memset(l, 0, sizeof *l);
 }
 
-int pp_fo_space(const char *root, uint64_t *avail, uint64_t *total)
+static int space_at(const char *path, uint64_t *avail, uint64_t *total, uint64_t *cluster)
 {
 	struct statvfs v;
-	if (statvfs(root, &v) < 0) return -1;
+	if (statvfs(path, &v) < 0) return -1;
+	if (cluster) *cluster = v.f_frsize ? v.f_frsize : 4096;
 	uint64_t fr = v.f_frsize ? v.f_frsize : v.f_bsize;
 	*avail = (uint64_t)v.f_bavail * fr;
 	*total = (uint64_t)v.f_blocks * fr;
@@ -794,11 +828,18 @@ int pp_fo_space(const char *root, uint64_t *avail, uint64_t *total)
 	return 0;
 }
 
+int pp_fo_space(const char *root, const char *rel, uint64_t *avail, uint64_t *total)
+{
+	struct pbuf b;
+	const char *top = top_of(rel);
+	return pb_set(&b, root, top ? top : "") < 0 ? -1 : space_at(b.p, avail, total, NULL);
+}
+
 int pp_fo_mkdir(const struct pp_fo_ctx *c, const char *dir, const char *name)
 {
 	struct pbuf b;
 	if (pp_fo_name_check(name) != NAME_OK) return FO_BAD_NAME;
-	int r = walk_dir(c->root, dir, &b);
+	int r = walk_dir(c->root, dir, &b, NULL);
 	if (r != FO_OK) return r;
 	if (!pp_fo_can_write_in(dir)) return FO_PROTECTED;
 	int k = clash(b.p, name, NULL, NULL);
@@ -826,7 +867,7 @@ int pp_fo_rename(const struct pp_fo_ctx *c, const char *rel, const char *name)
 	if (!strcmp(old, name)) return FO_OK; /* nothing to do */
 	pp_fo_parent(rel, dir, sizeof dir);
 	struct pbuf d;
-	if ((r = walk_dir(c->root, dir, &d)) != FO_OK) return r;
+	if ((r = walk_dir(c->root, dir, &d, NULL)) != FO_OK) return r;
 	int k = clash(d.p, name, old, &self);
 	if (k < 0) return fail("look in", d.p);
 	if (k) return FO_EXISTS;
@@ -865,14 +906,15 @@ int pp_fo_rename(const struct pp_fo_ctx *c, const char *rel, const char *name)
 int pp_fo_move(const struct pp_fo_ctx *c, const char *rel, const char *dir)
 {
 	struct pbuf b, d;
-	struct stat self;
+	struct stat self, ds;
 	char from[PP_FO_REL_MAX];
 	int r = walk(c->root, rel, &b, &self);
 	if (r != FO_OK) return r;
 	if (!pp_fo_can_change(rel)) return FO_PROTECTED;
-	if ((r = walk_dir(c->root, dir, &d)) != FO_OK) return r;
+	if ((r = walk_dir(c->root, dir, &d, &ds)) != FO_OK) return r;
 	if (!pp_fo_can_write_in(dir)) return FO_PROTECTED;
 	if (pp_fo_within(dir, rel)) return FO_INTO_ITSELF;
+	if (ds.st_dev != self.st_dev) return FO_BAD_PATH; /* to the other card */
 	pp_fo_parent(rel, from, sizeof from);
 	if (ci_eq(from, dir)) return FO_SAME_PLACE;
 	const char *name = pp_fo_base(rel);
@@ -881,7 +923,7 @@ int pp_fo_move(const struct pp_fo_ctx *c, const char *rel, const char *dir)
 	if (k) return FO_EXISTS;
 	long old = pb_push(&d, name);
 	if (old < 0) return FO_TOO_DEEP;
-	if (rename_synced(b.p, d.p) < 0) return fail("rename", b.p);
+	if (rename_moved(c->root, b.p, d.p) < 0) return fail("rename", b.p);
 	pb_pop(&d, old);
 	sync_dir(d.p);
 	pp_log_event("files_move", "path=%s to=%s", rel, dir);
@@ -943,11 +985,10 @@ static int copy_one(const struct pp_fo_ctx *c, const char *rel, const char *dir,
                     int *replaced, char *made, size_t made_len, int totals)
 {
 	struct pbuf s, d, tmp;
-	struct stat st, ex;
+	struct stat st, ds, ex;
 	struct plan p = { 0, 0, 0, 0, 0 };
 	char name[1024 + 32], t[17], line[PP_FO_REL_MAX + 300], exrel[PP_FO_REL_MAX];
 	uint64_t avail, total;
-	dev_t dev;
 	int have = 0, pre_delete = 0;
 	if (made_len) made[0] = 0;
 	if (replaced) *replaced = 0;
@@ -955,7 +996,7 @@ static int copy_one(const struct pp_fo_ctx *c, const char *rel, const char *dir,
 	int r = walk(c->root, rel, &s, &st);
 	if (r != FO_OK) return r;
 	if (!*rel) return FO_PROTECTED; /* all of GAMES */
-	if ((r = walk_dir(c->root, dir, &d)) != FO_OK) return r;
+	if ((r = walk_dir(c->root, dir, &d, &ds)) != FO_OK) return r;
 	if (!pp_fo_can_write_in(dir)) return FO_PROTECTED;
 	if (S_ISDIR(st.st_mode) && pp_fo_within(dir, rel)) return FO_INTO_ITSELF;
 	if (as) {
@@ -975,13 +1016,8 @@ static int copy_one(const struct pp_fo_ctx *c, const char *rel, const char *dir,
 			snprintf(name, sizeof name, "%s", as);
 		}
 	}
-	if (root_dev(c->root, &dev) < 0) return FO_BAD_PATH;
-	if (pp_fo_space(c->root, &avail, &total) < 0) return fail("statvfs", c->root);
-	{
-		struct statvfs v;
-		p.cluster = statvfs(c->root, &v) == 0 && v.f_frsize ? v.f_frsize : 4096;
-	}
-	if ((r = plan_tree(&s, 0, &p, c, dev)) != FO_OK) return r;
+	if (space_at(d.p, &avail, &total, &p.cluster) < 0) return fail("statvfs", d.p);
+	if ((r = plan_tree(&s, 0, &p, c, st.st_dev)) != FO_OK) return r;
 	/* The copy's clusters, its folders' and two more for the temporary name and the journal. */
 	uint64_t need = p.on_card + 2 * p.cluster;
 	if (c->prog && totals) {
@@ -1002,7 +1038,7 @@ static int copy_one(const struct pp_fo_ctx *c, const char *rel, const char *dir,
 		/* A folder replaced, or a file by a folder: what is there goes first (WebDAV's COPY). */
 		struct pbuf e = d;
 		if (pb_push(&e, name) < 0) return FO_TOO_DEEP;
-		if ((r = rm_tree(&e, 0, NULL, dev)) != FO_OK) return r;
+		if ((r = rm_tree(&e, 0, NULL, ds.st_dev)) != FO_OK) return r;
 		sync_dir(d.p);
 	}
 	if (temp_name(d.p, "tmp", t) < 0) return FO_IO;
@@ -1013,7 +1049,7 @@ static int copy_one(const struct pp_fo_ctx *c, const char *rel, const char *dir,
 	char *buf = malloc(CHUNK);
 	if (!buf) { journal_drop(c->root, line); return FO_IO; }
 	uint64_t t0 = pp_now_ms(), base = c->prog ? atomic_load(&c->prog->bytes_done) : 0;
-	r = copy_tree(&s, &tmp, 0, c, buf, dev);
+	r = copy_tree(&s, &tmp, 0, c, buf, st.st_dev);
 	free(buf);
 	if (r == FO_OK && (!have || pre_delete)) {
 		/* The name may have been taken meanwhile; rename() would replace it. */
@@ -1026,7 +1062,7 @@ static int copy_one(const struct pp_fo_ctx *c, const char *rel, const char *dir,
 		else if (rename_synced(tmp.p, fin.p) < 0) r = fail("rename", tmp.p);
 	}
 	if (r != FO_OK) {
-		int rm = rm_tree(&tmp, 0, NULL, dev);
+		int rm = rm_tree(&tmp, 0, NULL, ds.st_dev);
 		if (rm != FO_OK) pp_log("files: temporary %s not removed: %s", tmp.p, pp_fo_strerror(rm));
 	}
 	sync_dir(d.p);
@@ -1055,19 +1091,17 @@ static int delete_one(const struct pp_fo_ctx *c, const char *rel, int totals)
 {
 	struct pbuf b;
 	struct stat st;
-	dev_t dev;
 	int r = walk(c->root, rel, &b, &st);
 	if (r != FO_OK) return r;
 	if (!pp_fo_can_change(rel)) return FO_PROTECTED;
-	if (root_dev(c->root, &dev) < 0) return FO_BAD_PATH;
 	if (c->prog && totals) atomic_store(&c->prog->items_total, S_ISDIR(st.st_mode) ? count_tree(&b, 0, c) : 1);
 	uint64_t t0 = pp_now_ms();
 	unsigned base = c->prog ? atomic_load(&c->prog->items_done) : 0;
-	r = rm_tree(&b, 0, c, dev);
+	r = rm_tree(&b, 0, c, st.st_dev);
 	char dir[PP_FO_REL_MAX];
 	struct pbuf d;
 	pp_fo_parent(rel, dir, sizeof dir);
-	if (walk_dir(c->root, dir, &d) == FO_OK) sync_dir(d.p);
+	if (walk_dir(c->root, dir, &d, NULL) == FO_OK) sync_dir(d.p);
 	pp_log_event("files_delete", "path=%s items=%u ms=%llu result=%s", rel,
 	             c->prog ? atomic_load(&c->prog->items_done) - base : 0, (unsigned long long)(pp_now_ms() - t0),
 	             r == FO_OK ? "ok" : r == FO_CANCELLED ? "cancelled" : "failed");
@@ -1091,14 +1125,13 @@ static int cleanup_line(const char *root, char *line)
 	}
 	struct pbuf b;
 	struct stat st;
-	dev_t dev;
 	int done = 0;
 	/* Only ever one of the temporary names, outside PaperPlane, on GAMES. */
 	int ok = rel && pp_fo_rel_ok(rel) && *rel && pp_fo_is_temp_name(pp_fo_base(rel)) &&
-	         pp_fo_protection(rel) != FO_READONLY && root_dev(root, &dev) == 0;
+	         pp_fo_protection(rel) != FO_READONLY;
 	int r = ok ? walk(root, rel, &b, &st) : FO_BAD_PATH;
 	if (!strcmp(line, "copy") && !strncmp(pp_fo_base(rel ? rel : ""), ".pp-tmp-", 8) && r == FO_OK) {
-		r = rm_tree(&b, 0, NULL, dev);
+		r = rm_tree(&b, 0, NULL, st.st_dev);
 		done = r == FO_OK;
 		pp_log_event("files_cleanup", "removed=%s result=%s", rel, r == FO_OK ? "ok" : pp_fo_strerror(r));
 	} else if (!strcmp(line, "rename") && name && pp_fo_name_check_long(name) == NAME_OK && r == FO_OK &&
@@ -1106,7 +1139,7 @@ static int cleanup_line(const char *root, char *line)
 		char dir[PP_FO_REL_MAX];
 		struct pbuf d;
 		pp_fo_parent(rel, dir, sizeof dir);
-		if (walk_dir(root, dir, &d) == FO_OK && clash(d.p, name, NULL, NULL) == 0 && pb_push(&d, name) >= 0 &&
+		if (walk_dir(root, dir, &d, NULL) == FO_OK && clash(d.p, name, NULL, NULL) == 0 && pb_push(&d, name) >= 0 &&
 		    rename_synced(b.p, d.p) == 0) {
 			done = 1;
 			pp_log_event("files_cleanup", "renamed=%s to=%s", rel, name);
@@ -1176,7 +1209,7 @@ static int batch_rel(const struct pp_fo_batch *b, const char *name, char *out, s
 
 /* The space a batch of copies needs, and its totals for the progress. Items the copy will
  * refuse anyway are left out of it. */
-static int batch_plan(const struct pp_fo_ctx *c, const struct pp_fo_batch *b, struct plan *p, dev_t dev)
+static int batch_plan(const struct pp_fo_ctx *c, const struct pp_fo_batch *b, struct plan *p)
 {
 	char rel[PP_FO_REL_MAX];
 	const char *name = b->names;
@@ -1186,7 +1219,7 @@ static int batch_plan(const struct pp_fo_ctx *c, const struct pp_fo_batch *b, st
 		if (batch_rel(b, name, rel, sizeof rel) < 0 || walk(c->root, rel, &s, &st) != FO_OK) continue;
 		if (S_ISDIR(st.st_mode) && pp_fo_within(b->to, rel)) continue;
 		struct plan one = { 0, 0, 0, 0, p->cluster };
-		int r = plan_tree(&s, 0, &one, c, dev);
+		int r = plan_tree(&s, 0, &one, c, st.st_dev);
 		if (r == FO_CANCELLED) return r;
 		if (r != FO_OK) continue;
 		p->bytes += one.bytes;
@@ -1202,7 +1235,7 @@ int pp_fo_batch_run(const struct pp_fo_ctx *c, const struct pp_fo_batch *b, stru
 	struct pp_fo_progress *pg = c->prog;
 	char rel[PP_FO_REL_MAX], made[1024 + 32];
 	uint64_t t0 = pp_now_ms();
-	dev_t dev;
+	struct pbuf to;
 	memset(r, 0, sizeof *r);
 	r->stop = FO_OK;
 	if (pg) {
@@ -1210,11 +1243,9 @@ int pp_fo_batch_run(const struct pp_fo_ctx *c, const struct pp_fo_batch *b, stru
 		atomic_store(&pg->batch_at, 0);
 	}
 	if (b->op < FO_OP_COPY || b->op > FO_OP_DELETE) return r->stop = FO_BAD_PATH;
-	if (root_dev(c->root, &dev) < 0) { r->untouched = (unsigned)b->count; return r->stop = FO_BAD_PATH; }
 	if (b->op != FO_OP_DELETE) {
 		/* The destination first: if it can't take anything, nothing is tried. */
-		struct pbuf d;
-		int k = walk_dir(c->root, b->to ? b->to : "", &d);
+		int k = walk_dir(c->root, b->to ? b->to : "", &to, NULL);
 		if (k == FO_OK && !pp_fo_can_write_in(b->to)) k = FO_PROTECTED;
 		if (k != FO_OK) {
 			r->untouched = (unsigned)b->count;
@@ -1225,11 +1256,10 @@ int pp_fo_batch_run(const struct pp_fo_ctx *c, const struct pp_fo_batch *b, stru
 	}
 	if (b->op == FO_OP_COPY) {
 		/* All of the space before anything is written, as for one item. */
-		struct statvfs v;
-		struct plan p = { 0, 0, 0, 0, statvfs(c->root, &v) == 0 && v.f_frsize ? v.f_frsize : 4096 };
+		struct plan p = { 0, 0, 0, 0, 0 };
 		uint64_t avail, total;
-		if (pp_fo_space(c->root, &avail, &total) < 0) { r->untouched = (unsigned)b->count; return r->stop = fail("statvfs", c->root); }
-		int k = batch_plan(c, b, &p, dev);
+		if (space_at(to.p, &avail, &total, &p.cluster) < 0) { r->untouched = (unsigned)b->count; return r->stop = fail("statvfs", to.p); }
+		int k = batch_plan(c, b, &p);
 		if (k != FO_OK) { r->untouched = (unsigned)b->count; return r->stop = k; }
 		r->need = p.on_card + 2 * p.cluster;
 		r->free = avail;
@@ -1312,7 +1342,7 @@ int pp_fo_info(const struct pp_fo_ctx *c, const char *rel, struct pp_fo_info *ou
 	return FO_OK;
 }
 
-static int tally_tree(struct pbuf *b, int depth, const struct pp_fo_ctx *c, struct pp_fo_tally *t, dev_t dev)
+static int tally_tree(struct pbuf *b, int depth, const struct pp_fo_ctx *c, struct pp_fo_tally *t, dev_t dev, int games)
 {
 	DIR *d = opendir(b->p);
 	if (!d) return fail("opendir", b->p);
@@ -1332,9 +1362,9 @@ static int tally_tree(struct pbuf *b, int depth, const struct pp_fo_ctx *c, stru
 		} else if (S_ISREG(st.st_mode)) {
 			atomic_fetch_add(&t->files, 1);
 			atomic_fetch_add(&t->bytes, (unsigned long long)st.st_size);
-		} else if (S_ISDIR(st.st_mode) && st.st_dev == dev) {
+		} else if (S_ISDIR(st.st_mode) && (st.st_dev == dev || (games && top_of(e->d_name)))) {
 			atomic_fetch_add(&t->dirs, 1);
-			if (depth + 1 < PP_FO_DEPTH) rc = tally_tree(b, depth + 1, c, t, dev);
+			if (depth + 1 < PP_FO_DEPTH) rc = tally_tree(b, depth + 1, c, t, st.st_dev, 0);
 		} else {
 			atomic_fetch_add(&t->other, 1);
 		}
@@ -1347,11 +1377,10 @@ static int tally_tree(struct pbuf *b, int depth, const struct pp_fo_ctx *c, stru
 int pp_fo_tally(const struct pp_fo_ctx *c, const char *rel, struct pp_fo_tally *t)
 {
 	struct pbuf b;
-	dev_t dev;
-	int r = walk_dir(c->root, rel, &b);
+	struct stat st;
+	int r = walk_dir(c->root, rel, &b, &st);
 	if (r != FO_OK) return r;
-	if (root_dev(c->root, &dev) < 0) return FO_BAD_PATH;
-	return tally_tree(&b, 0, c, t, dev);
+	return tally_tree(&b, 0, c, t, st.st_dev, !*rel);
 }
 
 /* ---- for the file transfer server ---- */
@@ -1443,7 +1472,7 @@ int pp_fo_put_begin(const struct pp_fo_ctx *c, const char *rel, uint64_t size, i
 	const char *name = pp_fo_base(rel);
 	if (pp_fo_name_check_long(name) != NAME_OK) return FO_BAD_NAME;
 	pp_fo_parent(rel, p->dir, sizeof p->dir);
-	int r = walk_dir(c->root, p->dir, &d);
+	int r = walk_dir(c->root, p->dir, &d, NULL);
 	if (r != FO_OK) return r;
 	if (!pp_fo_can_write_in(p->dir)) return FO_PROTECTED;
 	int k = entry_named(d.p, name, p->name, sizeof p->name);
@@ -1462,10 +1491,9 @@ int pp_fo_put_begin(const struct pp_fo_ctx *c, const char *rel, uint64_t size, i
 		snprintf(p->name, sizeof p->name, "%s", name);
 	}
 	if (size != PP_FO_SIZE_UNKNOWN && size > PP_FO_FAT_MAX) return FO_TOO_BIG;
-	if (pp_fo_space(c->root, &avail, &total) < 0) return fail("statvfs", c->root);
 	{
-		struct statvfs v;
-		uint64_t cl = statvfs(c->root, &v) == 0 && v.f_frsize ? v.f_frsize : 4096;
+		uint64_t cl;
+		if (space_at(d.p, &avail, &total, &cl) < 0) return fail("statvfs", d.p);
 		uint64_t need = round_up(size == PP_FO_SIZE_UNKNOWN ? 0 : size, cl) + 2 * cl + reserved;
 		if (need > avail) {
 			pp_log_event("files_put", "path=%s need=%llu free=%llu result=no_space", rel, (unsigned long long)need,
@@ -1553,7 +1581,7 @@ int pp_fo_put_commit(struct pp_fo_put *p, const struct pp_fo_ctx *c, long long m
 	if (close(p->fd) < 0 && r == FO_OK) r = fail("close", p->tmp);
 	p->fd = -1;
 	if (r == FO_OK && ((r = put_tmp_path(c, p, &t, p->tmp)) == FO_OK) && (r = put_tmp_path(c, p, &f, p->name)) == FO_OK &&
-	    (r = walk_dir(c->root, p->dir, &d)) == FO_OK) {
+	    (r = walk_dir(c->root, p->dir, &d, NULL)) == FO_OK) {
 		/* What is there now: a new name taken meanwhile is not replaced; a replaced file must
 		 * still be a file. */
 		if (!p->replace) {
@@ -1581,24 +1609,22 @@ int pp_fo_move_to(const struct pp_fo_ctx *c, const char *rel, const char *dir, c
                   int *replaced)
 {
 	struct pbuf b, d;
-	struct stat self, ex;
+	struct stat self, ds, ex;
 	char from[PP_FO_REL_MAX], target[1024], exrel[PP_FO_REL_MAX];
-	dev_t dev;
 	if (replaced) *replaced = 0;
 	if (pp_fo_name_check_long(name) != NAME_OK) return FO_BAD_NAME;
 	int r = walk(c->root, rel, &b, &self);
 	if (r != FO_OK) return r;
 	if (!pp_fo_can_change(rel)) return FO_PROTECTED;
-	if ((r = walk_dir(c->root, dir, &d)) != FO_OK) return r;
+	if ((r = walk_dir(c->root, dir, &d, &ds)) != FO_OK) return r;
 	if (!pp_fo_can_write_in(dir)) return FO_PROTECTED;
 	if (S_ISDIR(self.st_mode) && pp_fo_within(dir, rel)) return FO_INTO_ITSELF;
-	if (root_dev(c->root, &dev) < 0) return FO_BAD_PATH;
+	if (ds.st_dev != self.st_dev) return FO_BAD_PATH; /* to the other card: before anything there is replaced */
 	pp_fo_parent(rel, from, sizeof from);
 	const char *old = pp_fo_base(rel);
 	struct pbuf fb;
-	struct stat fs, ds;
-	int same_dir = walk(c->root, from, &fb, &fs) == FO_OK && stat(d.p, &ds) == 0 && fs.st_ino == ds.st_ino &&
-	               fs.st_dev == ds.st_dev;
+	struct stat fs;
+	int same_dir = walk(c->root, from, &fb, &fs) == FO_OK && fs.st_ino == ds.st_ino && fs.st_dev == ds.st_dev;
 	if (same_dir && !strcmp(old, name)) return FO_SAME_PLACE;
 	if (same_dir && ci_eq(old, name)) return pp_fo_rename(c, rel, name); /* case only */
 	int k = entry_named(d.p, name, target, sizeof target);
@@ -1614,7 +1640,7 @@ int pp_fo_move_to(const struct pp_fo_ctx *c, const char *rel, const char *dir, c
 		if (S_ISDIR(ex.st_mode) || !S_ISREG(self.st_mode)) {
 			/* A folder replaced, or a file by a folder: what is there goes first. A file by a file
 			 * is one rename(), which replaces it. */
-			if ((r = rm_tree(&e, 0, NULL, dev)) != FO_OK) return r;
+			if ((r = rm_tree(&e, 0, NULL, ds.st_dev)) != FO_OK) return r;
 		}
 		if (replaced) *replaced = 1;
 	} else {
@@ -1622,7 +1648,7 @@ int pp_fo_move_to(const struct pp_fo_ctx *c, const char *rel, const char *dir, c
 	}
 	long o = pb_push(&d, target);
 	if (o < 0) return FO_TOO_DEEP;
-	if (rename_synced(b.p, d.p) < 0) return fail("rename", b.p);
+	if (rename_moved(c->root, b.p, d.p) < 0) return fail("rename", b.p);
 	pb_pop(&d, o);
 	sync_dir(d.p);
 	if (!same_dir) sync_dir(fb.p);
