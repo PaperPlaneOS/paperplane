@@ -1,0 +1,40 @@
+{
+  "comment": "Handy (Atari Lynx), a libretro core of the menu, built per chip. SOURCE_DATE_EPOCH is the same for every core.",
+  "format": 1,
+  "name": "libretro-handy",
+  "version": "bc55d462f0b2",
+  "licence": "Zlib (lynx/license.txt)",
+  "source": {
+    "name": "handy",
+    "repo": "https://github.com/libretro/libretro-handy",
+    "commit": "bc55d462f0b2d6b073ea93dc552ebd73cec60fd1",
+    "file": "handy-bc55d462f0b2d6b073ea93dc552ebd73cec60fd1.tar.gz",
+    "url": "https://codeload.github.com/libretro/libretro-handy/tar.gz/bc55d462f0b2d6b073ea93dc552ebd73cec60fd1",
+    "sha256": "65ad333df22aab7f3c8156c21ffd0b8da1ef09c7a7f1775df964b89986aa7324",
+    "licence": "Zlib (lynx/license.txt)"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-handy/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "handy_libretro.so"
+    ]
+  }
+}

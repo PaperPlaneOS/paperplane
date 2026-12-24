@@ -134,6 +134,36 @@
      "bytes": 78936
     }
    },
+   "libretro-fbneo": {
+    "rk3326": {
+     "sha256": "f0b5abb7aeafe44380584efb18ad7573fc546f024b46346bb509e837319b0983",
+     "bytes": 65882512
+    },
+    "h700": {
+     "sha256": "029584d4f3ace776f04dd4701ff17d40c3305e499b4441cbb16d6124413f086a",
+     "bytes": 65882512
+    }
+   },
+   "libretro-stella": {
+    "rk3326": {
+     "sha256": "6da3f8a21bcff8206524c362bdc5cad3a307c8f590446bebea650468e08d312c",
+     "bytes": 5331168
+    },
+    "h700": {
+     "sha256": "4324b224c8dc52ce892b9b7891e387d6d77bbc214e3d58c05f7233406bb1eeb8",
+     "bytes": 5331168
+    }
+   },
+   "libretro-handy": {
+    "rk3326": {
+     "sha256": "e8705c2d9086e347bf63d7ed7aae1e06c99a45520c47b113559b5ba93695e522",
+     "bytes": 887024
+    },
+    "h700": {
+     "sha256": "c2725fa9b5f0b24690d7df5daf80aed1525ab28985e601eec763b98f64cb5800",
+     "bytes": 887024
+    }
+   },
    "libretro-parallel-n64": {
     "rk3326": {
      "sha256": "690bf8c14c9e007a42d45c9fe81befc98aaffc46041b5a740f85f6f546ec6db1",

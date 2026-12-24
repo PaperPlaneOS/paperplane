@@ -2529,7 +2529,7 @@
         ]
       },
       "cores": {
-        "objects": 16,
+        "objects": 19,
         "all_resolved": true,
         "missing": [],
         "version_errors": [],
@@ -2707,6 +2707,20 @@
       },
       {
         "group": "cores",
+        "path": "/cores/fbneo_libretro.so",
+        "needed": [
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libmvec.so.1",
+          "libgcc_s.so.1",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
         "path": "/cores/fceumm_libretro.so",
         "needed": [
           "libm.so.6",
@@ -2747,6 +2761,18 @@
         "group": "cores",
         "path": "/cores/gpsp_libretro.so",
         "needed": [
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
+        "group": "cores",
+        "path": "/cores/handy_libretro.so",
+        "needed": [
+          "libstdc++.so.6",
+          "libgcc_s.so.1",
           "libc.so.6"
         ],
         "missing": [],
@@ -2880,6 +2906,19 @@
         "undefined": []
       },
       {
+        "group": "cores",
+        "path": "/cores/stella_libretro.so",
+        "needed": [
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libgcc_s.so.1",
+          "libc.so.6"
+        ],
+        "missing": [],
+        "version_errors": [],
+        "undefined": []
+      },
+      {
         "group": "retroarch",
         "path": "/retroarch/retroarch",
         "needed": [
@@ -2923,7 +2962,7 @@
     "method": "In the container, the check's root (the tree, glvnd's run-time set, Mesa's runtime files, the H700 RetroArch, the H700 cores, nothing else) plus /dev/null, /dev/zero, /dev/urandom, generated test programs and the H700's retroarch.cfg; RetroArch started inside it (chroot) with the null video, audio and joypad drivers, stopped by SIGTERM. Then the alsa driver with and without usr/share/alsa.",
     "result": "SMOKE-OK",
     "lines": [
-      "--version rc=0: PP_TIMING ra_main 596540 | RetroArch - Frontend for libretro | Version: 1.22.2 Nov 20 2025 | Compiler: GCC (14.2.0) 64-bit",
+      "--version rc=0: PP_TIMING ra_main 98985 | RetroArch - Frontend for libretro | Version: 1.22.2 Nov 20 2025 | Compiler: GCC (14.2.0) 64-bit",
       "--features rc=0:",
       "ok   gpsp_libretro.so test.gba rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   gambatte_libretro.so test.gb rc=0 early_exit=False ra_main=1 ra_first_frame=1",
@@ -2935,6 +2974,9 @@
       "ok   race_libretro.so test.ngp rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   mednafen_wswan_libretro.so test.wsc rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   potator_libretro.so test.sv rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   fbneo_libretro.so pptest.zip rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   stella_libretro.so test.a26 rc=0 early_exit=False ra_main=1 ra_first_frame=1",
+      "ok   handy_libretro.so test.lnx rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   pokemini_libretro.so test.min rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   fake08_libretro.so test.p8 rc=0 early_exit=False ra_main=1 ra_first_frame=1",
       "ok   mgba_libretro.so test.gba rc=0 early_exit=False ra_main=1 ra_first_frame=1",

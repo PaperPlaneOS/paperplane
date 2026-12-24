@@ -1,0 +1,41 @@
+{
+  "comment": "Stella (Atari 2600), a libretro core of the menu, built per chip. SOURCE_DATE_EPOCH is the same for every core.",
+  "format": 1,
+  "name": "libretro-stella",
+  "version": "7.0",
+  "licence": "GPL-2.0-or-later (License.txt)",
+  "source": {
+    "name": "stella",
+    "repo": "https://github.com/stella-emu/stella",
+    "commit": "d55b1aec0d067a4c901a6dcdf81cb8f579685659",
+    "file": "stella-d55b1aec0d067a4c901a6dcdf81cb8f579685659.tar.gz",
+    "url": "https://codeload.github.com/stella-emu/stella/tar.gz/d55b1aec0d067a4c901a6dcdf81cb8f579685659",
+    "sha256": "8ef5e3602caf41f2175bed6a605ca5d9ebf6b827e4245127cbeb1c81d4b0eaf6",
+    "licence": "GPL-2.0-or-later (License.txt)",
+    "tag": "7.0"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-stella/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "stella_libretro.so"
+    ]
+  }
+}

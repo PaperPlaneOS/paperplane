@@ -12,8 +12,9 @@ package's own `copyright` file at `/usr/share/doc/<package>/copyright`. BOOT car
 so a copy there would go stale after the first system update.
 
 The frontend folder is covered by the PaperPlane menu's `THIRD_PARTY.md`; the notices file covers RetroArch, the
-cores and PPSSPP, which PaperPlane's package recipes pin. The Snes9x, PicoDrive and ParaLLEl N64
-cores and the Art Book Next theme are for non-commercial use only.
+cores and PPSSPP, which PaperPlane's package recipes pin. The Snes9x, PicoDrive, FinalBurn
+Neo and ParaLLEl N64 cores and the Art Book Next theme are for non-commercial use only. FinalBurn Neo's licence also
+forbids asking for donations for a project that uses it.
 
 ## Boot loader
 

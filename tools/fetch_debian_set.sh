@@ -563,6 +563,8 @@ SMOKE_CORES = (("gpsp_libretro.so", "test.gba", 3, True), ("gambatte_libretro.so
                ("pcsx_rearmed_libretro.so", "test.exe", 3, True), ("mednafen_pce_fast_libretro.so", "test.pce", 2, True),
                ("race_libretro.so", "test.ngp", 2, True), ("mednafen_wswan_libretro.so", "test.wsc", 2, True),
                ("potator_libretro.so", "test.sv", 2, True),
+               ("fbneo_libretro.so", "pptest.zip", 2, True), ("stella_libretro.so", "test.a26", 2, True),
+               ("handy_libretro.so", "test.lnx", 2, True),
                ("pokemini_libretro.so", "test.min", 2, True), ("fake08_libretro.so", "test.p8", 3, True),
                ("mgba_libretro.so", "test.gba", 3, True))
 

@@ -268,6 +268,81 @@
     }
    }
   },
+  "libretro-fbneo": {
+   "file": "fbneo_libretro.so",
+   "rk3326": {
+    "package": "libretro-fbneo",
+    "chip": "rk3326",
+    "output": "fbneo_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-fbneo",
+    "chip": "h700",
+    "output": "fbneo_libretro.so",
+    "needed": [
+     "libstdc++.so.6",
+     "libm.so.6",
+     "libmvec.so.1",
+     "libgcc_s.so.1",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "CXXABI": "CXXABI_1.3",
+     "GCC": "GCC_3.0",
+     "GLIBC": "GLIBC_2.40",
+     "GLIBCXX": "GLIBCXX_3.4.29"
+    }
+   }
+  },
+  "libretro-stella": {
+   "file": "stella_libretro.so",
+   "rk3326": {
+    "package": "libretro-stella",
+    "chip": "rk3326",
+    "output": "stella_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-stella",
+    "chip": "h700",
+    "output": "stella_libretro.so",
+    "needed": [
+     "libstdc++.so.6",
+     "libm.so.6",
+     "libgcc_s.so.1",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "CXXABI": "CXXABI_1.3.15",
+     "GCC": "GCC_3.3.1",
+     "GLIBC": "GLIBC_2.38",
+     "GLIBCXX": "GLIBCXX_3.4.32"
+    }
+   }
+  },
+  "libretro-handy": {
+   "file": "handy_libretro.so",
+   "rk3326": {
+    "package": "libretro-handy",
+    "chip": "rk3326",
+    "output": "handy_libretro.so"
+   },
+   "h700": {
+    "package": "libretro-handy",
+    "chip": "h700",
+    "output": "handy_libretro.so",
+    "needed": [
+     "libstdc++.so.6",
+     "libgcc_s.so.1",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "CXXABI": "CXXABI_1.3.9",
+     "GCC": "GCC_3.0",
+     "GLIBC": "GLIBC_2.38",
+     "GLIBCXX": "GLIBCXX_3.4"
+    }
+   }
+  },
   "libretro-parallel-n64": {
    "file": "parallel_n64_libretro.so",
    "rk3326": {

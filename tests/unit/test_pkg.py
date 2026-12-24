@@ -36,7 +36,8 @@ CORES = {"libretro-gpsp": "gpsp_libretro.so", "libretro-gambatte": "gambatte_lib
          "libretro-mgba": "mgba_libretro.so", "libretro-beetle-pce-fast": "mednafen_pce_fast_libretro.so",
          "libretro-race": "race_libretro.so", "libretro-fake08": "fake08_libretro.so",
          "libretro-pokemini": "pokemini_libretro.so", "libretro-beetle-wswan": "mednafen_wswan_libretro.so",
-         "libretro-potator": "potator_libretro.so",
+         "libretro-potator": "potator_libretro.so", "libretro-fbneo": "fbneo_libretro.so",
+         "libretro-stella": "stella_libretro.so", "libretro-handy": "handy_libretro.so",
          "libretro-parallel-n64": "parallel_n64_libretro.so", "libretro-flycastvl": "flycastvl_libretro.so",
          "libretro-ppsspp": "ppsspp_libretro.so"}
 # PPSSPP's package also gives the files for RetroArch's system folder (packages/libretro/pins.json system_files);

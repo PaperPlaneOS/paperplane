@@ -1,0 +1,51 @@
+{
+  "comment": "FinalBurn Neo, a libretro core of the menu, built per chip. SOURCE_DATE_EPOCH is the same for every core.",
+  "format": 1,
+  "name": "libretro-fbneo",
+  "version": "c552b2da74ca",
+  "licence": "FinalBurn Neo licence: non-commercial, no donations asked for a project with its code (src/license.txt); MAME licence",
+  "sources": [
+    {
+      "name": "fbneo",
+      "repo": "https://github.com/libretro/FBNeo",
+      "commit": "c552b2da74caf7461ac4669975757ae16443da77",
+      "file": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+      "url": "https://codeload.github.com/libretro/FBNeo/tar.gz/c552b2da74caf7461ac4669975757ae16443da77",
+      "sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+      "licence": "FinalBurn Neo licence: non-commercial, no donations asked for a project with its code (src/license.txt); MAME licence"
+    },
+    {
+      "name": "mame_licence",
+      "repo": "https://github.com/mamedev/mame",
+      "commit": "5cef4e1f91010f0d573bbd662208979fa39e73ec",
+      "file": "mamelicense.txt",
+      "url": "https://raw.githubusercontent.com/mamedev/mame/5cef4e1f91010f0d573bbd662208979fa39e73ec/docs/mamelicense.txt",
+      "sha256": "42f4fd8ab87595919d28824337e53fd0040e9d7354d1da4189701742e1f50465",
+      "licence": "The licence FinalBurn Neo's own names for its MAME code; for the notices, not built"
+    }
+  ],
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-fbneo/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "fbneo_libretro.so"
+    ]
+  }
+}

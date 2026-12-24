@@ -781,6 +781,142 @@
   },
   {
    "section": "RetroArch and cores",
+   "name": "FinalBurn Neo",
+   "version": null,
+   "licence": "FinalBurn Neo licence, non-commercial; MAME licence",
+   "url": "https://github.com/libretro/FBNeo",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/license.txt"
+    },
+    {
+     "archive": "mamelicense.txt",
+     "archive_sha256": "42f4fd8ab87595919d28824337e53fd0040e9d7354d1da4189701742e1f50465"
+    },
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/burn/snd/ymfm_LICENSE.txt"
+    },
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/burn/drv/gba/license.txt"
+    },
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/burn/drv/snes/license.txt"
+    },
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/burn/snd/c6280.cpp",
+     "lines": [
+      39,
+      53
+     ]
+    },
+    {
+     "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+     "archive_sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+     "path": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d/ext/ffmpeg/COPYING.LGPLv2.1"
+    },
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/dep/libs/libchdr/LICENSE.txt"
+    },
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/dep/libs/lzma/LICENSE"
+    },
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/dep/libs/dr_libs/LICENSE.txt"
+    },
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/dep/libs/plutosvg/LICENSE-plutosvg"
+    },
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/dep/libs/plutosvg/LICENSE-plutovg"
+    },
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/dep/libs/zlib/zlib.h",
+     "lines": [
+      1,
+      23
+     ]
+    },
+    {
+     "archive": "fbneo-c552b2da74caf7461ac4669975757ae16443da77.tar.gz",
+     "archive_sha256": "21bc92415196478860361974c72d650b04ccc78e3cdb0cff8454cff8d02fe373",
+     "path": "FBNeo-c552b2da74caf7461ac4669975757ae16443da77/src/burner/libretro/deps/ugui/LICENSE.md"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "Stella",
+   "version": "7.0",
+   "licence": "GPL-2.0-or-later",
+   "url": "https://github.com/stella-emu/stella",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "stella-d55b1aec0d067a4c901a6dcdf81cb8f579685659.tar.gz",
+     "archive_sha256": "8ef5e3602caf41f2175bed6a605ca5d9ebf6b827e4245127cbeb1c81d4b0eaf6",
+     "path": "stella-d55b1aec0d067a4c901a6dcdf81cb8f579685659/Copyright.txt"
+    },
+    {
+     "archive": "stella-d55b1aec0d067a4c901a6dcdf81cb8f579685659.tar.gz",
+     "archive_sha256": "8ef5e3602caf41f2175bed6a605ca5d9ebf6b827e4245127cbeb1c81d4b0eaf6",
+     "path": "stella-d55b1aec0d067a4c901a6dcdf81cb8f579685659/License.txt"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
+   "name": "Handy",
+   "version": null,
+   "licence": "Zlib; Blip_Buffer LGPL-2.1-or-later",
+   "url": "https://github.com/libretro/libretro-handy",
+   "where": "/frontend/paperplane/cores",
+   "texts": [
+    {
+     "archive": "handy-bc55d462f0b2d6b073ea93dc552ebd73cec60fd1.tar.gz",
+     "archive_sha256": "65ad333df22aab7f3c8156c21ffd0b8da1ef09c7a7f1775df964b89986aa7324",
+     "path": "libretro-handy-bc55d462f0b2d6b073ea93dc552ebd73cec60fd1/lynx/license.txt"
+    },
+    {
+     "archive": "handy-bc55d462f0b2d6b073ea93dc552ebd73cec60fd1.tar.gz",
+     "archive_sha256": "65ad333df22aab7f3c8156c21ffd0b8da1ef09c7a7f1775df964b89986aa7324",
+     "path": "libretro-handy-bc55d462f0b2d6b073ea93dc552ebd73cec60fd1/blip/Blip_Buffer.cpp",
+     "lines": [
+      11,
+      20
+     ]
+    },
+    {
+     "archive": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d.tar.gz",
+     "archive_sha256": "ffa7223974a7fc60630d6b88cba36f9bedff6dfbc568428866c8391d8046d881",
+     "path": "ppsspp-ad7d2994573f1778f20d14fb0f503e4a87c9015d/ext/ffmpeg/COPYING.LGPLv2.1"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
    "name": "ParaLLEl N64",
    "version": null,
    "licence": "GPL-2.0 and others",
