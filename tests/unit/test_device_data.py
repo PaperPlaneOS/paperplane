@@ -85,14 +85,13 @@ class Differences(unittest.TestCase):
                        "display.height_px", "capabilities.sticks", "boot.kernel_args", "wireless.chip",
                        "wireless.usb_id", "wireless.firmware_files", "boot_files"},
             # The H700 stick models' gamepad is another input device (the joypad driver: its name, its identity, L3, R3
-            # and the four axes). The RG CubeXX's screen is square (720x720). The RG28XX has no Wi-Fi or Bluetooth:
+            # and the right stick's axes). The RG CubeXX's screen is square (720x720). The RG28XX has no Wi-Fi or Bluetooth:
             # no wireless section and no Wi-Fi host.
             "h700": {"name", "title", "display.panels", "display.width_px", "display.height_px",
                      "capabilities.lid", "wireless", "wifi.sdio_host_node",
                      "capabilities.sticks", "capabilities.rumble", "input.joypad", "input.gamepad.vendor",
                      "input.gamepad.product", "input.gamepad.buttons.leftstick", "input.gamepad.buttons.rightstick",
-                     "input.gamepad.axes.leftx", "input.gamepad.axes.lefty", "input.gamepad.axes.rightx",
-                     "input.gamepad.axes.righty"},
+                     "input.gamepad.axes.rightx", "input.gamepad.axes.righty"},
         }
         for chip in want:
             data = [devicedata.load(ROOT, d)["data"] for d in DEVICES if DEVICES[d] == chip]
@@ -137,7 +136,7 @@ class Facts(unittest.TestCase):
         # The analog sticks, for the menu (none given: the joypad's own report decides there).
         self.assertEqual({d: devicedata.load(ROOT, d)["facts"]["PP_CAP_STICKS"] for d in DEVICES},
                          {"a10mini-v4": "0", "r36s": "2", "r36s-universal": "2", "r36h-promax": "2", "rg-sp": "0",
-                          "rg34xx": "", "rg40xxh": "2", "rg35xx-plus": "0", "rg35xx-sp": "0", "rg40xxv": "1",
+                          "rg34xx": "0", "rg40xxh": "2", "rg35xx-plus": "0", "rg35xx-sp": "0", "rg40xxv": "1",
                           "rgcubexx": "2", "rg35xx-h": "2", "rg35xx-pro": "2", "rg34xx-sp": "2", "rg28xx": "0"})
         one = copy.deepcopy(devicedata.load(ROOT, "rg40xxh")["data"])
         one["capabilities"]["sticks"] = 1

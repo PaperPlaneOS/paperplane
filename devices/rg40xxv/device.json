@@ -18,10 +18,6 @@
       "buttons": {
         "leftstick": 317,
         "rightstick": 318
-      },
-      "axes": {
-        "leftx": 0,
-        "lefty": 1
       }
     }
   },

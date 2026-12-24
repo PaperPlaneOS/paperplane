@@ -102,8 +102,8 @@ class Gamepad(unittest.TestCase):
                       "rightshoulder:b5,rightstick:b15,righttrigger:b7,rightx:a2,righty:a3,start:b13,x:b2,y:b3,"
                       "platform:Linux,\n",
         "rg-sp": "19007b94010000000100000000010000,gpio-keys-gamepad,crc:947b,a:b1,b:b0,back:b8,dpdown:b12,dpleft:b13,"
-                 "dpright:b14,dpup:b11,guide:b10,leftshoulder:b4,lefttrigger:b6,rightshoulder:b5,righttrigger:b7,"
-                 "start:b9,x:b3,y:b2,platform:Linux,\n"}
+                 "dpright:b14,dpup:b11,guide:b10,leftshoulder:b4,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,"
+                 "righttrigger:b7,start:b9,x:b3,y:b2,platform:Linux,\n"}
 
     def test_every_device_s_line(self):
         for device, line in dict(self.LINES, r36s=self.LINES["a10mini-v4"], rg34xx=self.LINES["rg-sp"]).items():

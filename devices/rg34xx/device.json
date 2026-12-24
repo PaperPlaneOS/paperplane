@@ -28,5 +28,8 @@
         "pe6": "low"
       }
     ]
+  },
+  "capabilities": {
+    "sticks": 0
   }
 }

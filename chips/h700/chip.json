@@ -32,6 +32,10 @@
      "dpdown": 545,
      "dpleft": 546,
      "dpright": 547
+    },
+    "axes": {
+     "leftx": 0,
+     "lefty": 1
     }
    }
   },
