@@ -465,22 +465,65 @@ static int rename_synced(const char *from, const char *to)
 	return 0;
 }
 
+/* path (below root) by the games card's own mount, in out. Its Roms may be another system's top folder, and its Bios
+ * ROCKNIX's roms/bios. 0, or -1: not on that card. */
+static int on_card(const char *root, const char *path, char out[PATH_CAP])
+{
+	const char *rel = path[strlen(root)] == '/' ? path + strlen(root) + 1 : "", *top = top_of(rel);
+	char p[PATH_CAP], at[3][24];
+	struct stat x, y;
+	if (!top || (size_t)snprintf(p, sizeof p, "%s/%s", root, top) >= sizeof p || stat(p, &x) < 0) return -1;
+	snprintf(at[0], sizeof at[0], "/%s", top);
+	snprintf(at[1], sizeof at[1], "%s", !strcmp(top, "Bios") ? "/Roms/bios" : at[0]);
+	snprintf(at[2], sizeof at[2], "%s", !strcmp(top, "Roms") ? "" : at[0]);
+	for (int i = 0; i < 3; i++) {
+		if ((size_t)snprintf(p, sizeof p, "%s%s", pp_fo_games_card, at[i]) >= sizeof p || stat(p, &y) < 0) continue;
+		if (x.st_dev == y.st_dev && x.st_ino == y.st_ino)
+			return (size_t)snprintf(out, PATH_CAP, "%s%s%s", pp_fo_games_card, at[i], rel + strlen(top)) < PATH_CAP ? 0 : -1;
+	}
+	return -1;
+}
+
 /* from to to, both of one filesystem. Two folders of a games card are two mounts, and rename() refuses to go from one
  * to the other: then the same names on the card's own mount. */
 static int rename_moved(const char *root, const char *from, const char *to)
 {
 	char a[PATH_CAP], b[PATH_CAP];
-	struct stat x, y;
-	size_t n = strlen(root);
 	if (rename_synced(from, to) == 0) return 0;
 	if (errno != EXDEV) return -1;
-	if ((size_t)snprintf(a, sizeof a, "%s%s", pp_fo_games_card, from + n) >= sizeof a ||
-	    (size_t)snprintf(b, sizeof b, "%s%s", pp_fo_games_card, to + n) >= sizeof b ||
-	    lstat(from, &x) < 0 || lstat(a, &y) < 0 || x.st_dev != y.st_dev || x.st_ino != y.st_ino) {
+	if (on_card(root, from, a) < 0 || on_card(root, to, b) < 0) {
 		errno = EXDEV;
 		return -1;
 	}
 	return rename_synced(a, b);
+}
+
+/* The folder st is dir (below root) or holds it, by where dir is on the games card: Roms holds Saves when it is the
+ * card's top folder. */
+static int holds(const char *root, const struct stat *st, const char *dir)
+{
+	char p[PATH_CAP];
+	struct stat up;
+	const size_t card = strlen(pp_fo_games_card);
+	if (!S_ISDIR(st->st_mode) || on_card(root, dir, p) < 0) return 0;
+	for (char *end = p + strlen(p); end && (size_t)(end - p) >= card; end = strrchr(p, '/')) {
+		*end = 0;
+		if (stat(p, &up) == 0 && up.st_dev == st->st_dev && up.st_ino == st->st_ino) return 1;
+	}
+	return 0;
+}
+
+/* pp_fo_can_change, and rel is not one of the games' folders by another name (Roms/Saves, Roms/bios on such a card). */
+static int may_change(const char *root, const char *rel, const struct stat *st)
+{
+	char p[PATH_CAP];
+	struct stat top;
+	if (!pp_fo_can_change(rel)) return 0;
+	for (size_t i = 0; S_ISDIR(st->st_mode) && i < sizeof g_top / sizeof g_top[0]; i++)
+		if ((size_t)snprintf(p, sizeof p, "%s/%s", root, g_top[i]) < sizeof p && stat(p, &top) == 0 &&
+		    top.st_dev == st->st_dev && top.st_ino == st->st_ino)
+			return 0;
+	return 1;
 }
 
 /* The journal becomes text (n bytes): written to a temporary file, flushed, renamed over it.
@@ -863,7 +906,7 @@ int pp_fo_rename(const struct pp_fo_ctx *c, const char *rel, const char *name)
 	if (pp_fo_name_check(name) != NAME_OK) return FO_BAD_NAME;
 	int r = walk(c->root, rel, &b, &self);
 	if (r != FO_OK) return r;
-	if (!pp_fo_can_change(rel)) return FO_PROTECTED;
+	if (!may_change(c->root, rel, &self)) return FO_PROTECTED;
 	const char *old = pp_fo_base(rel);
 	if (!strcmp(old, name)) return FO_OK; /* nothing to do */
 	pp_fo_parent(rel, dir, sizeof dir);
@@ -911,10 +954,10 @@ int pp_fo_move(const struct pp_fo_ctx *c, const char *rel, const char *dir)
 	char from[PP_FO_REL_MAX];
 	int r = walk(c->root, rel, &b, &self);
 	if (r != FO_OK) return r;
-	if (!pp_fo_can_change(rel)) return FO_PROTECTED;
+	if (!may_change(c->root, rel, &self)) return FO_PROTECTED;
 	if ((r = walk_dir(c->root, dir, &d, &ds)) != FO_OK) return r;
 	if (!pp_fo_can_write_in(dir)) return FO_PROTECTED;
-	if (pp_fo_within(dir, rel)) return FO_INTO_ITSELF;
+	if (pp_fo_within(dir, rel) || holds(c->root, &self, d.p)) return FO_INTO_ITSELF;
 	if (ds.st_dev != self.st_dev) return FO_OTHER_CARD;
 	pp_fo_parent(rel, from, sizeof from);
 	if (ci_eq(from, dir)) return FO_SAME_PLACE;
@@ -999,7 +1042,7 @@ static int copy_one(const struct pp_fo_ctx *c, const char *rel, const char *dir,
 	if (!*rel) return FO_PROTECTED; /* all of GAMES */
 	if ((r = walk_dir(c->root, dir, &d, &ds)) != FO_OK) return r;
 	if (!pp_fo_can_write_in(dir)) return FO_PROTECTED;
-	if (S_ISDIR(st.st_mode) && pp_fo_within(dir, rel)) return FO_INTO_ITSELF;
+	if ((S_ISDIR(st.st_mode) && pp_fo_within(dir, rel)) || holds(c->root, &st, d.p)) return FO_INTO_ITSELF;
 	if (as) {
 		int k = entry_named(d.p, as, name, sizeof name);
 		if (k < 0) return fail("look in", d.p);
@@ -1010,7 +1053,7 @@ static int copy_one(const struct pp_fo_ctx *c, const char *rel, const char *dir,
 			if (lstat(e.p, &ex) < 0) return fail("lstat", e.p);
 			if (ex.st_ino == st.st_ino && ex.st_dev == st.st_dev) return FO_SAME_PLACE;
 			if (pp_fo_within(rel, exrel)) return FO_INTO_ITSELF; /* the source is inside what goes */
-			if (!pp_fo_can_change(exrel)) return FO_PROTECTED;
+			if (!may_change(c->root, exrel, &ex)) return FO_PROTECTED;
 			have = 1;
 			pre_delete = S_ISDIR(ex.st_mode) || !S_ISREG(st.st_mode);
 		} else {
@@ -1094,7 +1137,7 @@ static int delete_one(const struct pp_fo_ctx *c, const char *rel, int totals)
 	struct stat st;
 	int r = walk(c->root, rel, &b, &st);
 	if (r != FO_OK) return r;
-	if (!pp_fo_can_change(rel)) return FO_PROTECTED;
+	if (!may_change(c->root, rel, &st)) return FO_PROTECTED;
 	if (c->prog && totals) atomic_store(&c->prog->items_total, S_ISDIR(st.st_mode) ? count_tree(&b, 0, c) : 1);
 	uint64_t t0 = pp_now_ms();
 	unsigned base = c->prog ? atomic_load(&c->prog->items_done) : 0;
@@ -1618,10 +1661,10 @@ int pp_fo_move_to(const struct pp_fo_ctx *c, const char *rel, const char *dir, c
 	if (pp_fo_name_check_long(name) != NAME_OK) return FO_BAD_NAME;
 	int r = walk(c->root, rel, &b, &self);
 	if (r != FO_OK) return r;
-	if (!pp_fo_can_change(rel)) return FO_PROTECTED;
+	if (!may_change(c->root, rel, &self)) return FO_PROTECTED;
 	if ((r = walk_dir(c->root, dir, &d, &ds)) != FO_OK) return r;
 	if (!pp_fo_can_write_in(dir)) return FO_PROTECTED;
-	if (S_ISDIR(self.st_mode) && pp_fo_within(dir, rel)) return FO_INTO_ITSELF;
+	if ((S_ISDIR(self.st_mode) && pp_fo_within(dir, rel)) || holds(c->root, &self, d.p)) return FO_INTO_ITSELF;
 	if (ds.st_dev != self.st_dev) return FO_OTHER_CARD; /* before anything there is replaced */
 	pp_fo_parent(rel, from, sizeof from);
 	const char *old = pp_fo_base(rel);
@@ -1639,7 +1682,7 @@ int pp_fo_move_to(const struct pp_fo_ctx *c, const char *rel, const char *dir, c
 		if (lstat(e.p, &ex) < 0) return fail("lstat", e.p);
 		if (ex.st_ino == self.st_ino && ex.st_dev == self.st_dev) return FO_SAME_PLACE;
 		if (pp_fo_within(rel, exrel)) return FO_INTO_ITSELF;
-		if (!pp_fo_can_change(exrel)) return FO_PROTECTED;
+		if (!may_change(c->root, exrel, &ex)) return FO_PROTECTED;
 		if (S_ISDIR(ex.st_mode) || !S_ISREG(self.st_mode)) {
 			/* A folder replaced, or a file by a folder: what is there goes first. A file by a file
 			 * is one rename(), which replaces it. */

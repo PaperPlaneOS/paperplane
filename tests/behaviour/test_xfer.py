@@ -765,6 +765,62 @@ class GamesCard(unittest.TestCase):
         self.assertEqual(self.cat(f"{self.CARD}/Roms/copied/f.txt"), "system\n")
 
 
+@unittest.skipUnless(have_docker() and os.path.exists(server_binary()), "needs Docker and the build cache's ppxferd")
+class TopFolderCard(unittest.TestCase):
+    """A games card of a system that keeps its systems' folders, bios and all, in the top folder: that one is Roms."""
+
+    CARD = "/run/paperplane-gamescard"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.box = b = Box(size_mb=64, name="xfertop")
+        r = b.sh(f"truncate -s 256M /tmp/card.img && mkfs.vfat -F 32 /tmp/card.img >/dev/null && mkdir -p {cls.CARD} && "
+                 f"mount -o loop,rw,noatime,utf8,iocharset=ascii /tmp/card.img {cls.CARD} && cd /mnt/games && "
+                 f"mkdir -p Roms Saves Bios PaperPlane {cls.CARD}/snes {cls.CARD}/bios {cls.CARD}/Saves && "
+                 f"mount -o bind {cls.CARD} Roms && mount -o bind {cls.CARD}/Saves Saves && mount -o bind {cls.CARD}/bios Bios")
+        assert r.returncode == 0, r.stderr
+        b.start()
+        cls.c = Client(b)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.box.stop()
+        cls.box.close()
+
+    def ask(self, method, path, to=None):
+        return self.c.request(method, path, headers={"Destination": to} if to else {})[0]
+
+    def files(self, path=""):
+        return self.box.sh(f"cd {self.CARD}/{path} && find . -mindepth 1 | sort").stdout.split()
+
+    def test_a_save_beside_its_game_moves_to_saves_and_back(self):
+        self.assertEqual(self.c.request("PUT", "/Roms/snes/a.srm", b"sram")[0], 201)
+        for src, dst, at in (("/Roms/snes/a.srm", "/Saves/a.srm", "Saves"), ("/Saves/a.srm", "/Bios/a.srm", "bios"),
+                             ("/Bios/a.srm", "/Roms/snes/a.srm", "snes")):
+            self.assertEqual(self.ask("MOVE", src, dst), 201, src)
+            self.assertEqual(self.files(at), ["./a.srm"])
+        self.assertEqual(self.ask("DELETE", "/Roms/snes/a.srm"), 204)
+
+    def test_the_games_folders_are_kept_by_their_other_name_too(self):
+        for path in ("/Roms/Saves", "/Roms/bios"):
+            self.assertEqual(self.ask("DELETE", path), 403)
+            self.assertEqual(self.ask("MOVE", path, "/Roms/snes/x"), 403)
+        self.assertEqual(self.files(), ["./Saves", "./bios", "./snes"])
+
+    def test_roms_is_not_copied_into_a_folder_it_holds(self):
+        for src, dst in (("/Roms", "/Saves/all"), ("/Roms/Saves", "/Saves/again")):
+            self.assertEqual(self.ask("COPY", src, dst), self.into_itself())
+        self.assertEqual(self.files(), ["./Saves", "./bios", "./snes"])
+
+    def into_itself(self):
+        """What a folder copied into itself by its name gets."""
+        self.box.sh(f"mkdir -p {self.CARD}/snes/d")
+        status = self.ask("COPY", "/Roms/snes/d", "/Roms/snes/d/e")
+        self.box.sh(f"rmdir {self.CARD}/snes/d")
+        self.assertGreaterEqual(status, 400)
+        return status
+
+
 COOKIE_RE = r"^pps=[0-9a-f]{32}; Path=/; HttpOnly; SameSite=Strict$"
 
 

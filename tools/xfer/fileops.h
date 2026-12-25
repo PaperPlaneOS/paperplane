@@ -17,7 +17,8 @@
  * Protection (pp_fo_protection), by name without case:
  *   FO_READONLY  PaperPlane, at the top, and everything in it. Browse and copy from only.
  *   FO_KEEP      Roms, Bios, Saves, States and Screenshots at the top, and Roms/<each system's folder>: never
- *                deleted, moved or renamed; what is in them is free.
+ *                deleted, moved or renamed; what is in them is free. The same for one of the first five that a games
+ *                card has in its Roms.
  *   FO_FREE      everything else.
  *
  * Safe writes: after a free-space check, a copy goes to a hidden temporary name in the destination folder, is
@@ -53,7 +54,7 @@ void pp_log_event(const char *event, const char *fmt, ...) __attribute__((format
  * skeleton (its --systems: the folders in Roms/ there, which the image builder made from the
  * frontend's list). Until it is set, the list is empty: no Roms/<folder> is kept. */
 extern const char *const *pp_fo_system_folders;
-/* Where the games card itself is mounted, its folders by the same names as GAMES's. */
+/* Where the games card itself is mounted. */
 extern const char *pp_fo_games_card;
 
 #define PP_FO_REL_MAX 2048   /* a relative path, with its NUL */
