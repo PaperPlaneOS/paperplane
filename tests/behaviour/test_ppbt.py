@@ -256,6 +256,23 @@ P off; wait_for bt=off; wait_log "off done"
 finish
 '''
 
+# The bus daemon's listen() comes this long after its socket file is there, as under load.
+LATE_BUS = r'''
+cat >$T/late.c <<'EOF'
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <sys/socket.h>
+#include <unistd.h>
+int listen(int fd, int n) { usleep(700000); return ((int (*)(int, int))dlsym(RTLD_NEXT, "listen"))(fd, n); }
+EOF
+gcc -O1 -shared -fPIC -o $T/late.so $T/late.c || echo "TIMEOUT no late.so" >>$OUT/steps
+printf '#!/bin/sh\nLD_PRELOAD=%s exec %s "$@"\n' $T/late.so $PPBT_DBUS_DAEMON >$T/late-bus; chmod +x $T/late-bus
+export PPBT_DBUS_DAEMON=$T/late-bus
+step on; P on; wait_for bt=on
+P off; wait_for bt=off; wait_log "off done"
+step again; P on; wait_for bt=on; finish
+'''
+
 SILENT = r'''
 export FAKE_SILENT=all
 step on; P on; wait_log "on FAILED"; wait_log "off done"; snap s1; finish
@@ -855,6 +872,13 @@ class Scenario(unittest.TestCase):
         self.assertIn("radio no_hci0 try=1", log)
         self.assertRegex(log, r"on done .* radio=reload ")
         self.assertIn("off done", log)
+
+    def test_a_bus_that_listens_late(self):
+        out = self.run_scenario("late-bus", LATE_BUS)
+        log = self.read(out, "bt.log")
+        self.assertNotIn("TIMEOUT", self.read(out, "steps"), log)
+        self.assertNotIn("FAILED", log)
+        self.assertEqual(log.count("on done"), 2, log)
 
     def test_a_silent_chip_ends_fully_off(self):
         out = self.run_scenario("silent", SILENT)

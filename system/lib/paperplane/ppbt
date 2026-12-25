@@ -1232,11 +1232,13 @@ do_on() {
     if [ -z "$step" ]; then
         step=dbus
         mkdir -p "${DBUS_SOCKET%/*}"
-        rm -f "$DBUS_SOCKET"
-        "$DBUS_DAEMON" --config-file="$DBUS_CONF" --nofork --nopidfile --nosyslog </dev/null >>"$R/dbus.log" 2>&1 &
+        rm -f "$DBUS_SOCKET" "$R/dbus.address"
+        # The socket is there before the daemon listens on it; it says its address once it does.
+        "$DBUS_DAEMON" --config-file="$DBUS_CONF" --nofork --nopidfile --nosyslog --print-address=1 \
+            </dev/null >"$R/dbus.address" 2>>"$R/dbus.log" &
         n=0
-        while [ "$n" -lt "$T_SOCKET" ] && [ ! -S "$DBUS_SOCKET" ]; do sleep 0.1; n=$(( n + 1 )); done
-        [ -S "$DBUS_SOCKET" ] && step=
+        while [ "$n" -lt "$T_SOCKET" ] && [ ! -s "$R/dbus.address" ]; do sleep 0.1; n=$(( n + 1 )); done
+        [ -s "$R/dbus.address" ] && step=
     fi
     if [ -z "$step" ]; then
         restore_pairings
