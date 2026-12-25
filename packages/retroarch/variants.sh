@@ -1,5 +1,5 @@
 # RetroArch's configure options. Sourced (POSIX sh) by packages/retroarch/build.sh: ra_flags ship prints
-# the options of the shipping build, the pinned source and patches.
+# the options of the shipping build, the pinned source and patches; RA_MAKE is what make gets.
 
 # Off: no such hardware, library or service on this device.
 RA_NEVER="--disable-x11 --disable-wayland --disable-xrandr --disable-xinerama --disable-xshm --disable-xvideo \
@@ -37,6 +37,11 @@ RA_GROUP_REST="--enable-7zip --enable-builtinflac --enable-chd --enable-zstd \
 # menu languages, menu sounds.
 RA_GROUP_UI_SHIP="--enable-rgui --disable-xmb --disable-ozone --enable-gfx_widgets --enable-stb_font --enable-langextra \
  --enable-audiomixer --enable-dr_mp3 --enable-stb_vorbis --enable-ibxm --enable-rwav"
+
+# Cloud Sync off: Makefile.common turns it on for every Linux build, and configure has no option for it. It keeps one
+# record for the save folder, and each system has a folder of its own here: after a game of one system, the saves of
+# every other would count as deleted.
+RA_MAKE="HAVE_CLOUDSYNC=0"
 
 ra_flags() {
   case "$1" in

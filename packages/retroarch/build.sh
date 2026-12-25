@@ -42,13 +42,15 @@ export CXXFLAGS="$CFLAGS"
 export LDFLAGS="-Wl,--gc-sections -s"
 # shellcheck disable=SC2086
 ./configure $FLAGS > "$RA_OUT/configure.log" 2>&1 || { tail -30 "$RA_OUT/configure.log"; exit 1; }
-make -j"$J" V=0 > "$RA_OUT/make.log" 2>&1 || { tail -60 "$RA_OUT/make.log"; exit 1; }
+# shellcheck disable=SC2086
+make -j"$J" V=0 $RA_MAKE > "$RA_OUT/make.log" 2>&1 || { tail -60 "$RA_OUT/make.log"; exit 1; }
 cp retroarch "$RA_OUT/retroarch"
 strip -s "$RA_OUT/retroarch"
 cp config.mk config.h "$RA_OUT/"
 
 {
   echo "configure $FLAGS"
+  echo "make $RA_MAKE"
   echo "CFLAGS $CFLAGS"
   echo "LDFLAGS $LDFLAGS"
   echo "SOURCE_DATE_EPOCH ${SOURCE_DATE_EPOCH:-}"

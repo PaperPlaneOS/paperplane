@@ -277,6 +277,20 @@ class FrontendPackages(unittest.TestCase):
         self.assertIn('for p in "$P"/patches/[0-9][0-9][0-9][0-9]-*.patch; do', code)
         self.assertLess(code.index("/patches/[0-9]"), code.index("grep -qiE 'fuzz|offset|reject|fail'"))
 
+    def test_retroarch_is_built_without_cloud_sync(self):
+        """Cloud Sync keeps one record for every system's save folder, so it would delete saves on the user's server. The
+        rest of the network code stays."""
+        for chip in CHIPS:
+            path = os.path.join(pkg.entry_dir(f"retroarch:{chip}"), "retroarch")
+            if not os.path.isfile(path):
+                self.skipTest(f"retroarch:{chip} is not in the build cache (tools/pkg.py build retroarch:{chip})")
+            with open(path, "rb") as fh:
+                data = fh.read()
+            found = [t for t in (b"[CloudSync]", b"Cloud Sync in progress", b"WWW-Authenticate") if t in data]
+            self.assertEqual(found, [], chip)
+            missing = [t for t in (b"cheevos_enable", b"netplay_nickname", b"ca-certificates.crt") if t not in data]
+            self.assertEqual(missing, [], chip)
+
     def test_every_chip_has_its_cpu_flag_and_its_lock(self):
         flag = {"retroarch": "CPU", "ppsspp-standalone": "PP_CPU", **{n: "PP_CPU" for n in CORES}}
         for name, outputs in PER_CHIP.items():
