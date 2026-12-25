@@ -66,8 +66,7 @@ R36S universal is for genuine R36S boards with Panel 4 (V12 Panel 4, V21, V22, R
 boards and clones are not supported; on a clone (a different power map) its image can damage the device.
 
 ROMs and BIOS files are not included. Games go in `Roms/` on the `GAMES` partition, a folder for each system with
-ES-DE's name (`gba`, `psx`, `megadrive`); the names knulli, muOS, NextUI and MinUI use are read too. BIOS files go in
-`Bios/`. `README.txt` on `GAMES` lists the folders and files.
+ES-DE's name (`gba`, `psx`, `megadrive`). BIOS files go in `Bios/`. `README.txt` on `GAMES` lists the folders and files.
 
 ## Features
 
