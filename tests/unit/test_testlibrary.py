@@ -87,7 +87,7 @@ class Library(unittest.TestCase):
         self.assertLess(len(self.lib["gamelist"]), 2 << 20)
         self.assertEqual(len(self.games), 2000)
         files = {p for p, d in self.lib["members"] if d == b""}
-        self.assertEqual({"Roms/GBA/" + p[2:] for p in self.games}, files)
+        self.assertEqual({"Roms/gba/" + p[2:] for p in self.games}, files)
         for g in self.lib["games"]:
             self.assertEqual(self.games["./" + g["file"]].findtext("name"), g["name"])
         descs = [g.findtext("desc") for g in self.root]
@@ -133,7 +133,7 @@ class Library(unittest.TestCase):
         self.assertGreaterEqual(sum(t == ["path", "name"] for t in tags), 5)
 
     def test_covers_are_pngs_for_nine_games_in_ten(self):
-        covers = {p: d for p, d in self.lib["members"] if p.startswith("Roms/GBA/boxart/")}
+        covers = {p: d for p, d in self.lib["members"] if p.startswith("Roms/gba/boxart/")}
         self.assertTrue(1700 <= len(covers) <= 1900, len(covers))
         shapes = collections.Counter(png_info(d) for d in covers.values())
         self.assertEqual(set(shapes), {(200, 280), (240, 240), (280, 200)})
@@ -141,19 +141,19 @@ class Library(unittest.TestCase):
         for g in self.root:
             image = g.findtext("image")
             if image is not None:
-                self.assertIn("Roms/GBA/" + image[2:], covers)
-        named = {"Roms/GBA/boxart/" + p[2:-4] + ".png" for p in self.games}
+                self.assertIn("Roms/gba/" + image[2:], covers)
+        named = {"Roms/gba/boxart/" + p[2:-4] + ".png" for p in self.games}
         self.assertLessEqual(set(covers), named)
 
     def test_the_archive(self):
         with tarfile.open(fileobj=io.BytesIO(self.data), mode="r:gz") as tar:
             members = tar.getmembers()
             self.assertEqual([m.name for m in members], [p for p, _d in self.lib["members"]])
-            self.assertEqual([m.name for m in members[:3]], ["Roms", "Roms/GBA", "Roms/GBA/boxart"])
+            self.assertEqual([m.name for m in members[:3]], ["Roms", "Roms/gba", "Roms/gba/boxart"])
             for m in members:
                 self.assertEqual((m.uid, m.gid, m.mtime), (0, 0, common.FIXED_EPOCH), m.name)
                 self.assertEqual(m.mode, 0o755 if m.isdir() else 0o644, m.name)
-            self.assertEqual(tar.extractfile("Roms/GBA/gamelist.xml").read(), self.lib["gamelist"])
+            self.assertEqual(tar.extractfile("Roms/gba/gamelist.xml").read(), self.lib["gamelist"])
         raw = gzip.decompress(self.data)
         self.assertEqual(raw[257:263], b"ustar\0")
         self.assertNotIn(b"PaxHeader", raw)

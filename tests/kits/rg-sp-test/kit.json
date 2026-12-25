@@ -33,7 +33,7 @@
   "and takes longer.",
   "",
   "Boot 1: power on, wait for the menu, copy a GBA game to",
-  "Roms/GBA and PortMaster with a port you know to Roms/PORTS from",
+  "Roms/gba and PortMaster with a port you know to Roms/ports from",
   "a computer, power off.",
   "Boot 2: Wi-Fi on, connect to a network. Bluetooth on, pair a",
   "pad, then at once turn Bluetooth off and on again: the pad is",

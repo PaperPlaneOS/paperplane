@@ -31,8 +31,8 @@ BuildError = common.BuildError
 
 KIT_KEY = "test_library"
 ARCHIVE = "usr/share/paperplane/test-library.tar.gz"
-# The systems a library can be made for: GAMES's folder (Roms/<SYS>) and the games' extension.
-SYSTEMS = {"GBA": "gba"}
+# The systems a library can be made for: the folder under Roms and the games' extension.
+SYSTEMS = {"GBA": ("gba", "gba")}
 MAX_GAMES = 5000
 # The applets the hook runs (tar -z unpacks with BusyBox's own gzip code, which its gunzip applet is).
 APPLETS = ("tar", "gunzip")
@@ -359,10 +359,10 @@ def make(spec: dict) -> dict:
     """The library of spec (check): {"games": [_game], "gamelist": bytes, "members": [(path, bytes or None for a
     folder)] in the archive's order}."""
     system, count = spec["system"], spec["games"]
-    ext = SYSTEMS[system]
+    folder, ext = SYSTEMS[system]
     games = [_game(i, count, name, ext) for i, name in enumerate(game_names(count))]
     gamelist = gamelist_xml(games)
-    top = f"Roms/{system}"
+    top = f"Roms/{folder}"
     members = [("Roms", None), (top, None), (f"{top}/boxart", None), (f"{top}/gamelist.xml", gamelist)]
     members += [(f"{top}/{g['file']}", b"") for g in games]
     members += [(f"{top}/boxart/{g['name']}.png", cover_png(g["name"])) for g in games if g["art"]]

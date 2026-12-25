@@ -225,6 +225,17 @@ guard_folders() {
     rm -f "$R/guard" "$R/config.new" "$R/cards.new"
 }
 
+# The patterns 0.1.0 wrote for the ports' folder, whose name was PORTS then: Syncthing tells case apart on any disk.
+ports_ignores() {
+    local f
+    for f in "$GAMES_DIR/config.xml" "$GAMES_MNT/Saves/.stignore" "$GAMES_MNT/.stignore"; do
+        grep -qE '^( *<line>)?PORTS/\.(config|cache)' "$f" 2>/dev/null || continue
+        "$BUSYBOX" sed -E 's#^( *<line>)?PORTS/\.(config|cache)#\1(?i)ports/.\2#' "$f" >"$R/ignores.new" &&
+            cp "$R/ignores.new" "$f.tmp" && sync && mv -f "$f.tmp" "$f" && sync
+        rm -f "$R/ignores.new"
+    done
+}
+
 # The pid file still names PID: no stop or newer start has taken over since this start wrote it.
 own_pid() {
     read_first_line "$R/pid"
@@ -246,6 +257,7 @@ cmd_start() {
     if [ ! -s "$GAMES_DIR/config.xml" ] || [ ! -s "$GAMES_DIR/key.pem" ]; then
         first_config || { failed no_config; return 1; }
     fi
+    ports_ignores
     guard_folders || { failed card; return 1; }
     [ "$HELD_FOLDERS" = 0 ] || na_log "$LOG" "folders held=$HELD_FOLDERS why=another_card"
     mkdir -p "$DB" 2>/dev/null

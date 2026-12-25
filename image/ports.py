@@ -21,7 +21,7 @@ _inside = common.inside
 
 # ----------------------------------------------------------------- Ports ---
 # PortMaster's needs: when the frontend asks for Ports (frontend.json "ports": true) and games are on, the root gets
-# the Ports userland. PortMaster itself and every port live on GAMES (Roms/PORTS), never in the image.
+# the Ports userland. PortMaster itself and every port live on GAMES (Roms/ports), never in the image.
 #   - Debian's bash, Python 3.13, pgrep, pkill, taskset, curl and dbus-run-session with their libraries, and the
 #     session bus configuration (--ports-libs DIR);
 #   - SDL2, SDL2_image, SDL2_ttf and SDL2_mixer built against PaperPlane's Mesa, and Python's .pyc files

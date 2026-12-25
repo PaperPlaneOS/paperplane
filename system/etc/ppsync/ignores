@@ -1,9 +1,9 @@
 // What stays on this device: its own settings and caches, and other systems' clutter.
 // Standalone PPSSPP's settings and controls (Saves/PSP/SYSTEM).
 PSP/SYSTEM
-// Ports' settings and caches (their home is Saves/PORTS).
-PORTS/.config
-PORTS/.cache
+// Ports' settings and caches (their home is Saves/ports).
+(?i)ports/.config
+(?i)ports/.cache
 // Files and folders still being copied by Files and the file transfer (their temporary names).
 (?d).pp-tmp-*
 (?d).DS_Store

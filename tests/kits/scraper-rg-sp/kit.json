@@ -34,7 +34,7 @@
   "",
   "Boot 1: power on, wait for the menu. From a computer, copy",
   "about 10 GBA and 10 Mega Drive games you own (one or two as",
-  ".zip) to Roms/GBA and Roms/MD. Power off.",
+  ".zip) to Roms/gba and Roms/megadrive. Power off.",
   "Boot 2: Wi-Fi on, connect. Settings, Apps, Scraper.",
   "Account: sign in. Systems: GBA and Mega Drive only. Start.",
   "Watch for a minute, then B: the icon and count show top",
@@ -50,7 +50,7 @@
   "Boot 5 and later: the plain image. Bring back",
   "GAMES/PaperPlane/logs (and BOOT/logs if it is there),",
   "GAMES/PaperPlane/scraper and the",
-  "gamelist.xml of Roms/GBA and Roms/MD, with your notes and a",
+  "gamelist.xml of Roms/gba and Roms/megadrive, with your notes and a",
   "photo of a game list. Never send PaperPlane/accounts: it",
   "holds your password."
  ]

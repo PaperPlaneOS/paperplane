@@ -3217,8 +3217,8 @@ class Shutdown(unittest.TestCase):
         """A port's mounts (PortMaster's squashfs on a loop device, a bind of GAMES, mounts below GAMES) go before
         GAMES, newest first, and the loop devices whose files are on GAMES are freed; nothing else is touched."""
         fx = self.fixture()
-        for loop, backing in (("loop0", "/mnt/games/Roms/PORTS/PortMaster/libs/frt_3.5.2.squashfs\n"),
-                              ("loop1", "/mnt/games/Roms/PORTS/PortMaster/libs/mono-6.12.squashfs\n"),
+        for loop, backing in (("loop0", "/mnt/games/Roms/ports/PortMaster/libs/frt_3.5.2.squashfs\n"),
+                              ("loop1", "/mnt/games/Roms/ports/PortMaster/libs/mono-6.12.squashfs\n"),
                               ("loop2", "/tmp/elsewhere.img\n")):
             os.makedirs(os.path.join(fx.root, "sys/block", loop, "loop"))
             fx.write(f"sys/block/{loop}/loop/backing_file", backing)
@@ -3226,13 +3226,13 @@ class Shutdown(unittest.TestCase):
         fx.write("proc/mounts", "/dev/root / ext4 ro 0 0\n/dev/mmcblk0p3 /mnt/games vfat rw 0 0\n"
                                 "/dev/loop0 /run/user/0/godot squashfs ro 0 0\n"
                                 "/dev/mmcblk0p3 /run/user/0/mono vfat rw 0 0\n"
-                                "/dev/loop1 /mnt/games/Roms/PORTS/celeste/mono squashfs ro 0 0\n"
+                                "/dev/loop1 /mnt/games/Roms/ports/celeste/mono squashfs ro 0 0\n"
                                 "/dev/loop2 /run/other squashfs ro 0 0\n"
-                                "tmpfs /mnt/games/Roms/PORTS/x\\040y tmpfs rw 0 0\n")
+                                "tmpfs /mnt/games/Roms/ports/x\\040y tmpfs rw 0 0\n")
         self.run_action(fx, "poweroff")
         c = fx.commands()
         r = fx.root
-        order = [f"umount {r}/mnt/games/Roms/PORTS/x y", f"umount {r}/mnt/games/Roms/PORTS/celeste/mono",
+        order = [f"umount {r}/mnt/games/Roms/ports/x y", f"umount {r}/mnt/games/Roms/ports/celeste/mono",
                  f"umount {r}/run/user/0/mono", f"umount {r}/run/user/0/godot"]
         self.assertEqual([x for x in c if x in order], order)
         self.assertNotIn(f"umount {r}/run/other", c)

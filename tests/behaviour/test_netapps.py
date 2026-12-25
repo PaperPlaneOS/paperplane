@@ -481,7 +481,7 @@ say "without-the-guard pc=[$(pc)]"
 /r/mnt/games/Saves
 /r/mnt/games/Saves/
 /r/mnt/games//saves/GBA
-/r/mnt/games/./Roms/PORTS
+/r/mnt/games/./Roms/ports
 /r/mnt/games
 /r/mnt/games/
 /r/mnt
@@ -501,6 +501,11 @@ rm -f $G/PaperPlane/sync/cards
 cp $C /tmp/once
 ( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; guard_folders )
 say "twice $(cmp -s $C /tmp/once && echo same || echo changed)"
+# ---- the ports' folder was PORTS: its patterns from then, in the configuration and in a folder
+printf 'PORTS/.config\nPORTS/.cache\nPORTS/kept\n' >$G/Saves/.stignore
+( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; printf '                <line>PORTS/.config</line>\n' >>$C; ports_ignores; ports_ignores )
+say "ports-ignores [$($B/tr '\n' '|' <$G/Saves/.stignore)] conf=[$(tail -n 1 $C)]"
+rm -f $G/Saves/.stignore; cp /tmp/once $C
 card none
 ( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; guard_folders; echo "@@ paths-back held=$HELD_FOLDERS paused=$(grep -c '<paused>true' $C) hold=$(grep -c "$HOLD_MARKER" $C)" )
 # ---- a configuration cut short: nothing starts
@@ -620,6 +625,8 @@ class SyncthingOnAnotherCard(InContainer):
     def test_which_paths_change_with_the_card(self):
         self.assertEqual(self.line("paths"), "rc=0 held=11 ids=[" + "".join(f"f{n} " for n in range(1, 12)) + "] left=5")
         self.assertEqual(self.line("twice"), "same")
+        self.assertEqual(self.line("ports-ignores"), "[(?i)ports/.config|(?i)ports/.cache|PORTS/kept|] "
+                         "conf=[                <line>(?i)ports/.config</line>]")
         self.assertEqual(self.line("paths-back"), "held=0 paused=0 hold=0")
 
     def test_a_configuration_that_cannot_be_read_starts_nothing(self):
@@ -662,7 +669,7 @@ class Services(InContainer):
         # The default ignore patterns for new folders: each device's own settings and caches, copies in progress and
         # other systems' clutter. PSP states sync like any other.
         self.assertEqual(self.line("ignore-lines").strip("[]|").split("|"),
-                         ["PSP/SYSTEM", "PORTS/.config", "PORTS/.cache", "(?d).pp-tmp-*", "(?d).DS_Store", "(?d)._*",
+                         ["PSP/SYSTEM", "(?i)ports/.config", "(?i)ports/.cache", "(?d).pp-tmp-*", "(?d).DS_Store", "(?d)._*",
                           "(?d)Thumbs.db", "(?d)desktop.ini"])
         self.assertEqual(self.kv("keys"), {"cert": "1", "key": "1", "default_hash": "1"})
 

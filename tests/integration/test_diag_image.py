@@ -1100,7 +1100,7 @@ def rehearsal_frontend(path: str) -> None:
             "release": {"asset": "stand-in.zip", "cache_path": "release/stand-in.zip",
                         "sha256": common.sha256_file(zip_path)},
             "zip_prefix": "", "root_path": f"/frontend/{REHEARSAL_FRONTEND}", "files": ["menu"],
-            "game_partition_dirs": ["Roms", "Roms/PORTS"], "wifi_sleep_hook": True, "ports": True, "logo": "off"}
+            "game_partition_dirs": ["Roms", "Roms/ports"], "wifi_sleep_hook": True, "ports": True, "logo": "off"}
     with open(os.path.join(path, "frontend.json"), "w") as fh:
         json.dump(spec, fh, indent=1)
 
