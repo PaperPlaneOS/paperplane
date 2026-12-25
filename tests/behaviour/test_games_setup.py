@@ -35,7 +35,7 @@ from image import testlibrary  # noqa: E402
 
 TEST_IMAGE = "a10cfw-gamestest:trixie-1"
 # The custom menu's folders and other names: spaces, brackets, dot folders.
-DIRS = ["Roms", "Roms/GBA", "Roms/Game Boy Color (GBC)", "Roms/PICO8", "Bios", "Bios/PS", "Saves",
+DIRS = ["Roms", "Roms/gba", "Roms/Game Boy Color (GBC)", "Roms/pico8", "Bios", "Bios/dc", "Saves",
         "States", "PaperPlane", "PaperPlane/logs", ".hidden", ".hidden/menu", ".hidden/menu/logs"]
 SIZES = ("full_8", "full_32", "full_128")
 CUTS = ("cut_games_check", "cut_ppgrow_create-zeroed", "cut_ppgrow_create-mbr", "cut_games_create",
