@@ -39,7 +39,15 @@
       "what": "a file that needs all of a 4 GiB cluster chain keeps its size"
     },
     {
-      "file": "0003-check-a-shared-short-name-keeps-the-long-names.patch",
+      "file": "0003-check-remove-a-long-name-cluster-by-cluster.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "removing a long name writes to its own entries only, also when they lie in two separate clusters"
+    },
+    {
+      "file": "0004-check-a-shared-short-name-keeps-the-long-names.patch",
       "fuzz": 0,
       "origin": {
         "by": "ours"

@@ -123,6 +123,10 @@ DUPLICATES = [
     (b"B          ", None, files((b"MYSAVE~1SRM", "My save file.srm"), (b"MYSAVE~1SRM", "My Save File.srm"))),
     (b"C          ", None, files((b"SAVE    SRM", None), (b"SAVE    SRM", "Save.srm"))),
 ]
+# So many that some of their long names begin in one cluster and end in another.
+SAME = "The same name, long enough for several entries.sav"
+SPREAD = [(b"SAVES      ", None, [e for n in range(40) for e in (
+    (b"THESAM~1SAV", SAME, b"same %d" % n), (b"OTHER%03dSAV" % n, f"Other {n}.sav", b"other %d" % n))])]
 # 0x20 in the byte after the attributes: Windows' mark of an encrypted file.
 FLAGGED = [
     (b"SECRETS    ", None, files((b"INNER   TXT", None), (b"INNERM~1TXT", "Inner memo.txt")), 0x20),
@@ -297,7 +301,7 @@ class OnLoopDevices(unittest.TestCase):
             fh.write(exfat_volume())
         os.makedirs(os.path.join(inp, "names"))
         for name, tree in (("pairs", PAIRS), ("many", MANY), ("others", OTHERS), ("duplicates", DUPLICATES),
-                           ("flagged", FLAGGED)):
+                           ("flagged", FLAGGED), ("spread", SPREAD)):
             fat_volume.volume(os.path.join(inp, "names", name + ".img"), tree)
         cls.before = {name: fat_volume.read(os.path.join(inp, "names", name + ".img")) for name in ("pairs", "many", "others", "flagged")}
         fat_volume.volume(os.path.join(inp, "sizes.img"), [(b"SIZE%d   ISO" % n, name, size) for n, (name, size) in enumerate(SIZES.items())], 64, 400000)
@@ -515,6 +519,14 @@ class OnLoopDevices(unittest.TestCase):
         self.assert_repaired(case)
         self.assertEqual(self.text(case, "as_debian", default=""), "same\n")
         self.assertEqual(self.text(case, "listing").count("FSCK0000.000"), 3)
+
+    def test_a_long_name_removed_from_two_clusters_leaves_the_other_files_whole(self):
+        case = os.path.join("names", "spread")
+        self.assert_repaired(case)
+        got = dict(line.split("\t") for line in self.text(case, "contents").splitlines())
+        self.assertEqual(got, {f"SAVES/{SAME}": "same 0",
+                               **{f"SAVES/Other {n}.sav": f"other {n}" for n in range(40)},
+                               **{f"SAVES/FSCK0000.{n - 1:03d}": f"same {n}" for n in range(1, 40)}})
 
     def test_a_folder_marked_as_encrypted_keeps_its_name_and_files(self):
         self.assert_names_kept("flagged", FLAGGED, judges=("again",))

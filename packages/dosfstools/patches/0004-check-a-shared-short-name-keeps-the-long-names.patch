@@ -6,7 +6,7 @@ that is free in the directory. Entries that also have the same long name, or non
 
 --- a/src/check.c
 +++ b/src/check.c
-@@ -279,6 +279,96 @@ static void auto_rename(DOS_FILE * file)
+@@ -288,6 +288,87 @@ static void auto_rename(DOS_FS * fs, DOS_FILE * file)
      die("Can't generate a unique name.");
  }
  
@@ -39,15 +39,6 @@ that is free in the directory. Entries that also have the same long name, or non
 +	    same_name(file->lfn, walk->lfn ? walk->lfn : file_name(walk->dir_ent.name)))
 +	    return 1;
 +    return 0;
-+}
-+
-+/* Offset of the directory entry after the one at offset */
-+static off_t next_entry(DOS_FS * fs, off_t offset)
-+{
-+    offset += sizeof(DIR_ENT);
-+    if (offset <= fs->data_start || (offset - fs->data_start) % fs->cluster_size)
-+	return offset;
-+    return cluster_start(fs, next_cluster(fs, (offset - fs->data_start) / fs->cluster_size + 1));
 +}
 +
 +/**
@@ -100,10 +91,10 @@ that is free in the directory. Entries that also have the same long name, or non
 +    }
 +}
 +
- static void rename_file(DOS_FILE * file)
+ static void rename_file(DOS_FS * fs, DOS_FILE * file)
  {
      unsigned char name[46];
-@@ -636,6 +726,7 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
+@@ -645,6 +726,7 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
      DOS_FILE *parent, **walk, **scan;
      int skip, redo;
      int good, bad;
@@ -111,7 +102,7 @@ that is free in the directory. Entries that also have the same long name, or non
  
      if (!*root)
  	return 0;
-@@ -698,6 +789,23 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
+@@ -707,6 +789,23 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
  		if (!((*scan)->dir_ent.attr & ATTR_VOLUME) &&
  		    !memcmp((*walk)->dir_ent.name, (*scan)->dir_ent.name,
  			    MSDOS_NAME)) {

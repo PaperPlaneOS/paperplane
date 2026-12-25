@@ -134,7 +134,7 @@
   "fat_repair": {
    "binaries": {
     "fsck_fat": {
-     "sha256": "e7f8712a1bf46870c4272b77f1cfa241a0f87e2eb5ceb97bfad790271dc890ec",
+     "sha256": "4353e10edc2873300d204667e2958ce09082a260abf292b3dcb17105497ce8d8",
      "bytes": 132896
     },
     "fsck_exfat": {
