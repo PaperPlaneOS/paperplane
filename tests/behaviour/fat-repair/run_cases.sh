@@ -2,8 +2,9 @@
 # The cases of tests/behaviour/test_fat_repair.py, inside a privileged arm64 container (loop devices): the
 # games-setup test image (tests/behaviour/games-setup/Dockerfile: Debian's dosfstools, fdisk, mtools).
 # Inputs in /in: busybox (the pinned one), lib/ (system/lib/paperplane), fsck.fat and fsck.exfat (packages/dosfstools
-# and packages/exfatprogs from the build cache, the programs under test), exfat.img (an empty exFAT volume). Debian's own fsck.fat (/usr/sbin) is only the independent judge afterwards
-# (-n, never writing), and mkfs.fat makes the volumes. Results in /out/<case>/. Run one case by name,
+# and packages/exfatprogs from the build cache, the programs under test), exfat.img (an empty exFAT volume), names/
+# (volumes from fat_volume.py). Debian's own fsck.fat (/usr/sbin) is only the independent judge afterwards
+# (-n, never writing; -a on a copy to compare with), and mkfs.fat makes the volumes. Results in /out/<case>/. Run one case by name,
 # or "all". Card files live in the container's own /x, never on the host; only this script's own
 # loop devices are ever detached.
 #
@@ -405,6 +406,41 @@ case_exfat() {
     pgrep -f 'sleep 1000' >"$d/stopped/left"
 }
 
+# contents DIR CARD: every file and what is in it, on a mount with the device's options.
+contents() {
+    attach "$2"
+    mount -t vfat -o ro,utf8,iocharset=ascii "$LOOP" "$MNT" 2>"$1/mount.err" &&
+        (cd "$MNT" && find . -type f -printf '%P\0' | while IFS= read -r -d '' f; do printf '%s\t%s\n' "$f" "$(cat "$f")"; done) >"$1/contents"
+    detach_all
+}
+
+# Volumes with shared short names, repaired by the program under test and, to compare, by Debian's.
+case_names() {
+    local f d c=/x/cards/names.img
+    for f in /in/names/*.img; do
+        d=/out/names/$(basename "$f" .img)
+        cp "$f" "$c"
+        boot_games "$c"; record "$d"
+        judge "$d" "$c"
+        contents "$d" "$c"
+        /x/fsck.fat -n "$c" >"$d/again.txt" 2>&1; echo "$?" >"$d/again_rc"
+        cp --sparse=always "$c" "$d/card.img"
+        cp "$f" "$c"
+        fsck.fat -a "$c" >"$d/debian.txt" 2>&1
+        cmp -s "$c" "$d/card.img" && echo same >"$d/as_debian"
+    done
+}
+
+# Stopped part way: it reports more than a pipe holds, so it is still checking when the reader goes.
+case_names_stopped() {
+    local d=/out/names_stopped c=/x/cards/stopped.img
+    mkdir -p "$d"
+    cp /in/names/many.img "$c"
+    /x/fsck.fat -a "$c" 2>&1 | head -c 4096 >"$d/log"
+    echo "${PIPESTATUS[0]}" >"$d/rc"
+    cmp -s "$c" /in/names/many.img && echo same >"$d/unchanged"
+}
+
 # 128 GB, sparse, with SIZE_FILES files in nested folders through the kernel, then dirty (the bit, as
 # the kernel sets it: copying a sparse 128 GB file while mounted is too slow here). The repair's time
 # and how much it read from the card (the loop device's sectors read, page cache dropped first).
@@ -449,7 +485,7 @@ case_timing() {
     rm -f "$c"
 }
 
-ALL="oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2 exfat"
+ALL="oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2 exfat names names_stopped"
 want=${1:-all}
 [ "$want" = all ] && want=$ALL
 for c in $want; do

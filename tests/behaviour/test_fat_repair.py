@@ -28,6 +28,8 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
 sys.path.insert(0, ROOT)  # image/
 from image import common  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "tests", "behaviour", "fat-repair"))
+import fat_volume  # noqa: E402
 
 LIB = os.path.join(ROOT, "system", "lib", "paperplane")
 TEST_IMAGE = "a10cfw-gamestest:trixie-1"
@@ -72,6 +74,65 @@ def exfat_volume(mib=32) -> bytes:
     struct.pack_into("<I", out, root + 36, check)
     struct.pack_into("<IQ", out, root + 52, 3, len(upcase))
     return bytes(out)
+
+
+def files(*names):
+    """(short name, long name) entries whose content is the name they are seen by."""
+    return [(short, name, (name or short.decode()).encode()) for short, name in names]
+
+
+# What macOS leaves: numbered short names that are not checked against the others in the folder.
+PAIRS = [
+    (b"ROMS       ", "Roms", [
+        (b"GAMEBO~2   ", "Game Boy Advance (GBA)", files(
+            (b"ADVANC~2GBA", "Advance Wars 2 - Black Hole Rising.gba"), (b"ADVANC~2GBA", "Advance Wars.gba"),
+            (b"ADVANC~3GBA", "Advance Guardian Heroes.gba"))),
+        (b"NES        ", "nes", [(b"VIDEO      ", None, files(
+            (b"ADVENT~2MP4", "Adventures of Lolo.mp4"), (b"ADVENT~2MP4", "Adventure Island IV.mp4")))]),
+        (b"SEGA32X    ", "sega32x", [(b"LABELS     ", None, files(
+            (b"_IMAGE~2PNG", "._image4.png"), (b"_IMAGE~2PNG", "._image5.png"), (b"IMAGE4  PNG", "image4.png")))])]),
+    (b"SPOTLI~2   ", ".Spotlight-V100", files(
+        (b"LIVE0I~2IND", "live.0.indexHead"), (b"LIVE0I~2IND", "live.0.indexIds"),
+        (b"LIVE0I~3IND", "live.0.indexPostings"), (b"LIVE0I~3IND", "live.0.indexPositions"))),
+]
+MANY = [(b"ROMS       ", "Roms", files(*[(b"GAMENU~2GBA", f"Game number {n} (USA).gba") for n in range(900)]))]
+LONG = "A name of the greatest length, ".ljust(251, "é") + ".gba"
+OTHERS = [
+    (b"THREE      ", None, files(
+        (b"SUPERM~1SFC", "Super Mario World.sfc"), (b"SUPERM~1SFC", "Super Mario Kart.sfc"), (b"SUPERM~2SFC", "Super Metroid.sfc"),
+        (b"SUPERM~1SFC", "Super Mario All-Stars.sfc"), (b"SUPERM~3SFC", None))),
+    (b"SCRIPTS    ", None, files(
+        (b"______~1NES", "超级马里奥兄弟.nes"), (b"______~1NES", "魂斗罗.nes"), (b"______~1NES", "Pokémon Édition.nes"),
+        (b"______~1NES", "POKÉMON édition.nes"), (b"______~1NES", "🎮 游戏.nes"), (b"______~1NES", "🎯 游戏.nes"),
+        ("ÉTÉÉTÉ~1NES".encode("cp850"), "Été à la mer.nes"), ("ÉTÉÉTÉ~1NES".encode("cp850"), "Été à la montagne.nes"))),
+    (b"LENGTHS    ", None, files(
+        (b"THIRTE~1   ", "Thirteen name"), (b"THIRTE~1   ", "Thirteen more"),
+        (b"TWENTY~1GBA", "Twenty-six letters 01.gbax"), (b"TWENTY~1GBA", "Twenty-six letters 02.gbax"),
+        (b"ANAMEO~1GBA", "A name of 8.gba"), (b"ANAMEO~1GBA", LONG), (b"ANAMEO~1GBA", LONG.replace("é", "è")))),
+    (b"ONELONG    ", None, files(
+        (b"ZELDA~1 GB ", "Zelda - Link's Awakening.gb"), (b"ZELDA~1 GB ", None),
+        (b"METROI~1GB ", None), (b"METROI~1GB ", "Metroid II.gb"),
+        (b"TETRIS~2GB ", "Tetris DX.gb"), (b"TETRIS~2GB ", "Tetris Plus.gb"), (b"TETRIS1 GB ", "tetris~4.gb"))),
+    (b"FOLDERS    ", None, [
+        (b"GAMEBO~2   ", "Game Boy (GB)", files((b"TETRIS  GB ", None))),
+        (b"GAMEBO~2   ", "Game Boy Color (GBC)", files((b"WARIO   GBC", None)))]),
+]
+# The same name twice, whatever the case of its letters.
+DUPLICATES = [
+    (b"A          ", None, files((b"SAVE    SRM", None), (b"SAVE    SRM", None))),
+    (b"B          ", None, files((b"MYSAVE~1SRM", "My save file.srm"), (b"MYSAVE~1SRM", "My Save File.srm"))),
+    (b"C          ", None, files((b"SAVE    SRM", None), (b"SAVE    SRM", "Save.srm"))),
+]
+
+
+def seen(tree, where=""):
+    """{path: content} of a tree of fat_volume.volume."""
+    out = {}
+    for short, name, content in tree:
+        base, ext = short[:8].decode("cp850").strip(), short[8:].decode("cp850").strip()
+        path = where + (name or base + ("." + ext if ext else ""))
+        out.update({path: content.decode()} if isinstance(content, bytes) else seen(content, path + "/"))
+    return out
 
 
 def read(path, default=None):
@@ -226,6 +287,10 @@ class OnLoopDevices(unittest.TestCase):
         shutil.copy(pinned("fsck_exfat"), os.path.join(inp, "fsck.exfat"))
         with open(os.path.join(inp, "exfat.img"), "wb") as fh:
             fh.write(exfat_volume())
+        os.makedirs(os.path.join(inp, "names"))
+        for name, tree in (("pairs", PAIRS), ("many", MANY), ("others", OTHERS), ("duplicates", DUPLICATES)):
+            fat_volume.volume(os.path.join(inp, "names", name + ".img"), tree)
+        cls.before = {name: fat_volume.read(os.path.join(inp, "names", name + ".img")) for name in ("pairs", "many", "others")}
         cls.sectors = oracle_sectors()
         for name, data in cls.sectors.items():
             with open(os.path.join(inp, "oracle", name), "wb") as fh:
@@ -233,7 +298,7 @@ class OnLoopDevices(unittest.TestCase):
         cases = ["all"]
         env = []
         if os.environ.get("PP_FAT_TIMING"):
-            cases = ["oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot timing"]
+            cases = ["oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2 exfat names names_stopped timing"]
             env = ["-e", f"SIZE_FILES={os.environ.get('SIZE_FILES', '20000')}"]
         run = subprocess.run(["docker", "run", "--rm", "--pull=never", "--privileged", "--platform", "linux/arm64",
                               "--network", "none", *env, "-v", f"{inp}:/in:ro", "-v", f"{cls.out}:/out",
@@ -399,6 +464,50 @@ class OnLoopDevices(unittest.TestCase):
         self.assertRegex(self.text(case, "fat_repair").splitlines()[-1], r"^name=SD2 device=\S+ result=stopped ")
         self.assertEqual(int(self.text(case, "flags")) & 2, 2)
         self.assertEqual(self.text(case, "left"), "")
+
+    def assert_names_kept(self, name, tree):
+        case = os.path.join("names", name)
+        self.assert_repaired(case)
+        self.assertEqual((self.text(case, "again_rc"), self.text(case, "judge_rc")), ("0\n", "0\n"), self.text(case, "again.txt"))
+        got = dict(line.split("\t") for line in self.text(case, "contents").splitlines())
+        self.assertEqual(got, seen(tree))
+        after = fat_volume.read(self.path(case, "card.img"))
+        for folder, entries in self.before[name].items():
+            now = after[folder]
+            self.assertEqual([long for _short, long in now], [long for _short, long in entries], folder)
+            shorts = [short for short, _long in now]
+            self.assertEqual(len(set(shorts)), len(shorts), folder)
+            for (was, long), (short, _long) in zip(entries, now):
+                if short != was:
+                    self.assertIsNotNone(long, "a file without a long name is seen by its short one")
+                    self.assertRegex(short, rb"^(?=.{8}" + re.escape(was[8:]) + rb"$)[!-}]{0,6}~[1-9][0-9]* *.{3}$")
+        return after
+
+    def test_files_with_one_short_name_keep_their_long_names(self):
+        after = self.assert_names_kept("pairs", PAIRS)
+        self.assertEqual(after["/Roms/Game Boy Advance (GBA)"], [
+            (b"ADVANC~2GBA", "Advance Wars 2 - Black Hole Rising.gba"), (b"ADVANC~1GBA", "Advance Wars.gba"),
+            (b"ADVANC~3GBA", "Advance Guardian Heroes.gba")])
+
+    def test_a_folder_full_of_one_short_name(self):
+        self.assert_names_kept("many", MANY)
+
+    def test_other_scripts_lengths_and_neighbours(self):
+        self.assertEqual([len(name) for _short, name in self.before["others"]["/LENGTHS"]], [13, 13, 26, 26, 15, 255, 255])
+        after = self.assert_names_kept("others", OTHERS)
+        self.assertEqual(after["/ONELONG"][0][0], b"ZELDA~2 GB ", "the one with a long name changes, first or second")
+        self.assertEqual(after["/ONELONG"][5][0], b"TETRIS~5GB ", "not a short name that another file has as its long one")
+
+    def test_the_same_name_twice_is_repaired_as_upstream_does(self):
+        case = os.path.join("names", "duplicates")
+        self.assert_repaired(case)
+        self.assertEqual(self.text(case, "as_debian", default=""), "same\n")
+        self.assertEqual(self.text(case, "listing").count("FSCK0000.000"), 3)
+
+    def test_a_check_stopped_part_way_has_written_nothing(self):
+        self.assertEqual(self.text("names_stopped", "rc"), "141\n", "ended by SIGPIPE")
+        self.assertIn("New short name", self.text("names_stopped", "log"))
+        self.assertEqual(self.text("names_stopped", "unchanged", default=""), "same\n")
 
     @unittest.skipUnless(os.environ.get("PP_FAT_TIMING"), "PP_FAT_TIMING=1 for the 128 GB card")
     def test_timing_128_gb(self):

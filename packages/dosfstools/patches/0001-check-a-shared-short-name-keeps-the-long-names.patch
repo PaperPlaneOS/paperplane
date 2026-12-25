@@ -1,0 +1,137 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as dosfstools.
+Two files with different long names can have the same short name: macOS 27 numbers short names without looking whether
+one is taken. Renaming such a file to FSCKnnnn.nnn takes its long name away, so only its short name is changed, to one
+that is free in the directory. Entries that also have the same long name, or none, are renamed as before.
+
+--- a/src/check.c
++++ b/src/check.c
+@@ -298,6 +298,96 @@ static void auto_rename(DOS_FILE * file)
+     die("Can't generate a unique name.");
+ }
+ 
++/* Are these the same name to a FAT driver, which ignores the case of letters?
++ * After a ':' cnv_unicode() has put three characters whose case matters. */
++static int same_name(const char *a, const char *b)
++{
++    int esc = 0;
++
++    for (; *a && *b; a++, b++) {
++	if (*a != *b &&
++	    (esc || !isascii(*a) || !isascii(*b) || toupper(*a) != toupper(*b)))
++	    return 0;
++	if (esc)
++	    esc--;
++	else if (*a == ':')
++	    esc = 3;
++    }
++    return *a == *b;
++}
++
++/* Does another entry of the directory have the long name of file? */
++static int long_name_taken(DOS_FILE * file)
++{
++    DOS_FILE *walk;
++
++    for (walk = file->parent ? file->parent->first : root; walk; walk = walk->next)
++	if (walk != file && !IS_FREE(walk->dir_ent.name) &&
++	    !(walk->dir_ent.attr & ATTR_VOLUME) &&
++	    same_name(file->lfn, walk->lfn ? walk->lfn : file_name(walk->dir_ent.name)))
++	    return 1;
++    return 0;
++}
++
++/* Offset of the directory entry after the one at offset */
++static off_t next_entry(DOS_FS * fs, off_t offset)
++{
++    offset += sizeof(DIR_ENT);
++    if (offset <= fs->data_start || (offset - fs->data_start) % fs->cluster_size)
++	return offset;
++    return cluster_start(fs, next_cluster(fs, (offset - fs->data_start) / fs->cluster_size + 1));
++}
++
++/**
++ * Give a file with a long name another short name and keep the long one.
++ *
++ * @param[in]       fs      Information about the filesystem
++ * @param[inout]    file    dentry to change
++ * @param[inout]    number  Last number used for a name in this directory,
++ *                          0 at first
++ */
++static void new_short_name(DOS_FS * fs, DOS_FILE * file, uint32_t * number)
++{
++    unsigned char *name = file->dir_ent.name;
++    unsigned char base[8];
++    char tail[12], shown[256];
++    DOS_FILE *walk;
++    off_t slot, next;
++    int len, tail_len, i;
++
++    /* the old name without its own ~number */
++    for (len = 8; len > 0 && name[len - 1] == ' '; len--) ;
++    for (i = len; i > 0 && isdigit(name[i - 1]); i--) ;
++    if (i > 0 && i < len && name[i - 1] == '~')
++	len = i - 1;
++    /* a cut must not leave half of a double-byte character */
++    for (i = 0; i < len; i++)
++	base[i] = name[i] > ' ' && name[i] < 0x7f ? name[i] : '_';
++
++    do {
++	if (++*number > 9999999)
++	    die("Too many files need repair.");
++	tail_len = sprintf(tail, "~%lu", (unsigned long)*number);
++	if (len > 8 - tail_len)
++	    len = 8 - tail_len;
++	memset(name, ' ', 8);
++	memcpy(name, base, len);
++	memcpy(name + len, tail, tail_len);
++	strcpy(shown, file_name(name));
++	for (walk = file->parent ? file->parent->first : root; walk; walk = walk->next)
++	    if (walk != file &&
++		(!memcmp(walk->dir_ent.name, name, MSDOS_NAME) ||
++		 (walk->lfn && same_name(walk->lfn, shown))))
++		break;
++    } while (walk);
++
++    fs_write(file->offset, MSDOS_NAME, name);
++    for (slot = file->lfn_offset; slot != file->offset; slot = next) {
++	next = next_entry(fs, slot);
++	lfn_fix_checksum(slot, slot + sizeof(DIR_ENT), (const char *)name);
++    }
++}
++
+ static void rename_file(DOS_FILE * file)
+ {
+     unsigned char name[46];
+@@ -658,6 +748,7 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
+     DOS_FILE *parent, **walk, **scan;
+     int skip, redo;
+     int good, bad;
++    uint32_t number = 0;
+ 
+     if (!*root)
+ 	return 0;
+@@ -720,6 +811,23 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
+ 		if (!((*scan)->dir_ent.attr & ATTR_VOLUME) &&
+ 		    !memcmp((*walk)->dir_ent.name, (*scan)->dir_ent.name,
+ 			    MSDOS_NAME)) {
++		    DOS_FILE *file = (*scan)->lfn ? *scan : *walk;
++
++		    if (file->lfn && !long_name_taken(file)) {
++			printf("%s  and\n", path_name(*walk));
++			printf("%s\n  have the same short name.\n", path_name(*scan));
++			if (get_choice(1, file == *scan ? "  Changing that of the second." :
++				       "  Changing that of the first.",
++				       2,
++				       1, "Change it, the long names stay",
++				       2, "Keep it") == 1) {
++			    new_short_name(fs, file, &number);
++			    printf("  New short name %s\n",
++				   file_name(file->dir_ent.name));
++			}
++			scan = &(*scan)->next;
++			continue;
++		    }
+ 		    printf("%s\n  Duplicate directory entry.\n  First  %s\n",
+ 			   path_name(*walk), file_stat(*walk));
+ 		    printf("  Second %s\n", file_stat(*scan));

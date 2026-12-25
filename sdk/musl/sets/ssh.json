@@ -1,6 +1,6 @@
 {
- "note": "The build packages of packages/dropbear, packages/openssh-sftp and packages/dosfstools, installed offline on the musl SDK (sdk/musl/base.json) by sdk/musl/Dockerfile (stage set). The set is what `apk add gcc musl-dev binutils make` installed on the base image in the earlier build image, less the base set (Alpine 3.20 is end of life: its repository does not change). Pins: size and apk's checksum (C:) from that image's package database, written by apk after checking the signed APKINDEX; sha256 recorded at the first download after apk checked the file's signature and the checksum. Build only.",
- "request": "gcc musl-dev binutils make",
+ "note": "The build packages of packages/dropbear, packages/openssh-sftp and packages/dosfstools, installed offline on the musl SDK (sdk/musl/base.json) by sdk/musl/Dockerfile (stage set). The set is what `apk add gcc musl-dev binutils make` installed on the base image in the earlier build image, less the base set, and patch (Alpine 3.20 is end of life: its repository does not change). Pins: size and apk's checksum (C:) from that image's package database, written by apk after checking the signed APKINDEX (patch: from the APKINDEX); sha256 recorded at the first download after apk checked the file's signature and the checksum. Build only.",
+ "request": "gcc musl-dev binutils make patch",
  "base_image": "alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
  "repository": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main",
  "apks": [
@@ -12,6 +12,15 @@
    "size": 121195,
    "apk_checksum": "Q1LPYuiSNV6eOgg1jiZYT61w6kz8Y=",
    "sha256": "31ea6d6e49f4d7fed93d821958b81978a4abe8431d416ffa23c13871afe10d68"
+  },
+  {
+   "package": "patch",
+   "version": "2.7.6-r10",
+   "file": "patch-2.7.6-r10.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/patch-2.7.6-r10.apk",
+   "size": 83218,
+   "apk_checksum": "Q1gqGoegDh9sfAFSarLMGGXHnsVEA=",
+   "sha256": "0ce412028a2a88243d2adf7fc69b63c0199c0b062acbbab95afc8b8b08076f1a"
   }
  ]
 }

@@ -36,6 +36,7 @@ SERIES = (
     ("packages/libretro-flycastvl/patches", "packages/libretro-flycastvl/package.json", 1, 999),
     ("packages/libretro-ppsspp/patches", "packages/libretro-ppsspp/package.json", 1, 999),
     ("packages/libretro-stella/patches", "packages/libretro-stella/package.json", 1, 999),
+    ("packages/dosfstools/patches", "packages/dosfstools/package.json", 1, 999),
     ("packages/ppsspp-standalone/patches", "packages/ppsspp-standalone/package.json", 1, 999),
 )
 

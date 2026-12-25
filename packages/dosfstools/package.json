@@ -1,5 +1,5 @@
 {
-  "comment": "fsck.fat from dosfstools, the start-up FAT repair: upstream's release tarball, the same bytes as Debian trixie's dosfstools_4.2.orig.tar.gz (dosfstools_4.2-1.2.dsc, Checksums-Sha256), unchanged.",
+  "comment": "fsck.fat from dosfstools, the start-up FAT repair: upstream's release tarball, the same bytes as Debian trixie's dosfstools_4.2.orig.tar.gz (dosfstools_4.2-1.2.dsc, Checksums-Sha256), with PaperPlane's patches.",
   "format": 1,
   "name": "dosfstools",
   "version": "4.2",
@@ -13,10 +13,21 @@
     "sha256": "64926eebf90092dca21b14259a5301b7b98e7b1943e8a201c7d726084809b527",
     "bytes": 320917
   },
+  "patches": [
+    {
+      "file": "0001-check-a-shared-short-name-keeps-the-long-names.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "src/check.c: of two files with one short name but different long names the second gets a new short name and keeps its long one"
+    }
+  ],
   "build": {
     "sdk": "musl",
     "set": "ssh",
     "script": "packages/dosfstools/build.sh",
+    "inputs": ["packages/dosfstools/patches"],
     "outputs": ["fsck.fat"],
     "toolchain": "Alpine 3.20 gcc 13.2.1_git20240309-r1, musl-dev 1.2.5-r4, binutils 2.42-r1, make 4.4.1-r2 (sdk/musl, set ssh)"
   }
