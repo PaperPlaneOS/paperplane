@@ -65,7 +65,9 @@ From the SoC's timer start at power-on (boot ROM included) to the menu's first f
 R36S universal is for genuine R36S boards with Panel 4 (V12 Panel 4, V21, V22, R36XX, D3, R36H V20 and V21). Panel 0
 boards and clones are not supported; on a clone (a different power map) its image can damage the device.
 
-ROMs and BIOS files are not included.
+ROMs and BIOS files are not included. Games go in `Roms/` on the `GAMES` partition, a folder for each system with
+ES-DE's name (`gba`, `psx`, `megadrive`); the names knulli, muOS, NextUI and MinUI use are read too. BIOS files go in
+`Bios/`. `README.txt` on `GAMES` lists the folders and files.
 
 ## Features
 
