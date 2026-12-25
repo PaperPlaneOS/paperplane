@@ -21,6 +21,14 @@
         "by": "ours"
       },
       "what": "core/rend/gles: glDrawRangeElements with each draw's exact index range (GLES 3), so Mesa's Panfrost does not read the index buffer back to find it; the same draws"
+    },
+    {
+      "file": "0002-bios-in-the-system-folder-too.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "core/hw/holly/sb_mem.cpp: dc_boot.bin and dc_flash.bin are also read from the system folder itself"
     }
   ],
   "build": {

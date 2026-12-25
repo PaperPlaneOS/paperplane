@@ -176,11 +176,11 @@
    },
    "libretro-flycastvl": {
     "rk3326": {
-     "sha256": "70426f9b5ccde81881b10879f79f64e590132aea494d8e0ce570bca531aa534e",
+     "sha256": "a3dd4ad8a315bf1f894a96b93073c19877933f29d8e6072e621b675a925be6f4",
      "bytes": 22617464
     },
     "h700": {
-     "sha256": "e7374b470ab04eae139db8e1f0a778959a2a8800f7f484b39d0accb6c0548e2c",
+     "sha256": "3a850d5fca0b7eb9673bde3cb7fc52d3a3301025a2864db5e76c77f948cf583d",
      "bytes": 22617464
     }
    },

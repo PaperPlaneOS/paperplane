@@ -1,0 +1,42 @@
+Origin: ours (PaperPlane).
+Licence: GPL-2.0, as Flycast VL.
+The BIOS and the flash (dc_boot.bin, dc_flash.bin) are also found in the system folder itself, where other systems'
+files are, when its dc/ doesn't have them. What the core writes stays in dc/.
+
+--- a/core/hw/holly/sb_mem.cpp
++++ b/core/hw/holly/sb_mem.cpp
+@@ -193,6 +193,14 @@ void FixUpFlash()
+ 	}
+ }
+ 
++extern const char *retro_get_system_directory();
++
++// The system folder itself, looked in for what dc/ doesn't have.
++static std::string system_root()
++{
++	return std::string(retro_get_system_directory()) + "/";
++}
++
+ static bool nvmem_load(const std::string& root,
+       const std::string& s1, const char *s2)
+ {
+@@ -200,7 +208,8 @@ static bool nvmem_load(const std::string& root,
+    {
+       case DC_PLATFORM_DREAMCAST:
+       case DC_PLATFORM_DEV_UNIT:
+-         sys_nvmem_flash.Load(root, get_rom_prefix(), s1.c_str(), s2);
++         if (!sys_nvmem_flash.Load(root, get_rom_prefix(), s1.c_str(), s2))
++            sys_nvmem_flash.Load(system_root(), get_rom_prefix(), s1.c_str(), s2);
+         	return true;
+       case DC_PLATFORM_ATOMISWAVE:
+          return sys_nvmem_sram.Load(nvmem_file) && sys_nvmem_flash.Load(nvmem_file2);
+@@ -216,7 +225,8 @@ bool LoadRomFiles(const std::string& root)
+ {
+    if (settings.System != DC_PLATFORM_ATOMISWAVE)
+    {
+-	  if (!sys_rom.Load(root, get_rom_prefix(), get_rom_names(), "bootrom"))
++	  if (!sys_rom.Load(root, get_rom_prefix(), get_rom_names(), "bootrom")
++	      && !sys_rom.Load(system_root(), get_rom_prefix(), get_rom_names(), "bootrom"))
+ 	  {
+ 		 if (settings.System == DC_PLATFORM_DREAMCAST || settings.System == DC_PLATFORM_DEV_UNIT)
+ 		 {

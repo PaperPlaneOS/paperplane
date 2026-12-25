@@ -12,11 +12,12 @@ mesa flycastvl
 # the Makefile's -O3; -Ofast brings libmvec.so.1, which the roots have. SOURCE_DATE_EPOCH: the pinned
 # commit's time.
 unpack flycastvl 'flycastvl-*.tar.gz'; cd /build/flycastvl
-# Every chip: PaperPlane's idxrange patch (glDrawRangeElements with each draw's exact index range;
-# packages/libretro-flycastvl/patches/0001-idxrange.patch says why), applied exactly: any offset, fuzz or reject in flycastvl-patch.log
-# stops the build.
-patch -p1 < /in/packages/libretro-flycastvl/patches/0001-idxrange.patch > /out/flycastvl-patch.log 2>&1 \
-  || { cat /out/flycastvl-patch.log; echo "FAILED flycastvl: patch"; exit 1; }
+# PaperPlane's patches (what each is for: package.json and the patch's header), applied exactly: any offset, fuzz or
+# reject in flycastvl-patch.log stops the build.
+for p in /in/packages/libretro-flycastvl/patches/[0-9][0-9][0-9][0-9]-*.patch; do
+  patch -p1 < "$p" >> /out/flycastvl-patch.log 2>&1 \
+    || { cat /out/flycastvl-patch.log; echo "FAILED flycastvl: patch"; exit 1; }
+done
 if grep -qiE 'fuzz|offset|reject|fail' /out/flycastvl-patch.log; then
   cat /out/flycastvl-patch.log; echo "FAILED flycastvl: patch"; exit 1; fi
 run flycastvl env SOURCE_DATE_EPOCH=1633314013 \
