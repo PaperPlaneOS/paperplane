@@ -236,6 +236,26 @@ ports_ignores() {
     done
 }
 
+# The systems' folders that have another name since 0.1.0. The menu renames them; one that is a shared folder itself
+# (Saves/PS) would stop with "folder path missing", so its path follows the name that is there.
+MOVED_FOLDERS="MD:megadrive SMS:mastersystem GG:gamegear SG1000:sg-1000 32X:sega32x DC:dreamcast PS:psx PCE:pcengine
+    WSC:wonderswancolor WS:wonderswan SUPA:supervision A2600:atari2600 LYNX:atarilynx PKM:pokemini"
+moved_paths() {
+    local conf top pair from to
+    conf=$GAMES_DIR/config.xml
+    grep -qiE "^    <folder id=.* path=\"$GAMES_MNT/(Roms|Saves|States)/[^/\"]" "$conf" || return 0
+    for top in Roms Saves States; do
+        for pair in $MOVED_FOLDERS; do
+            from=$GAMES_MNT/$top/${pair%:*} to=$GAMES_MNT/$top/${pair#*:}
+            [ -d "$from" ] && { from=$to; to=$GAMES_MNT/$top/${pair%:*}; }
+            [ -d "$to" ] && [ ! -d "$from" ] && grep -qi "^    <folder id=.* path=\"$from[/\"]" "$conf" || continue
+            "$BUSYBOX" sed "s#^\(    <folder id=.* path=\"\)$from\([/\"]\)#\1$to\2#I" "$conf" >"$R/paths.new" &&
+                cp "$R/paths.new" "$conf.tmp" && sync && mv -f "$conf.tmp" "$conf" && sync
+            rm -f "$R/paths.new"
+        done
+    done
+}
+
 # The pid file still names PID: no stop or newer start has taken over since this start wrote it.
 own_pid() {
     read_first_line "$R/pid"
@@ -258,6 +278,7 @@ cmd_start() {
         first_config || { failed no_config; return 1; }
     fi
     ports_ignores
+    moved_paths
     guard_folders || { failed card; return 1; }
     [ "$HELD_FOLDERS" = 0 ] || na_log "$LOG" "folders held=$HELD_FOLDERS why=another_card"
     mkdir -p "$DB" 2>/dev/null

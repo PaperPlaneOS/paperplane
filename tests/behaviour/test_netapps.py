@@ -506,6 +506,16 @@ printf 'PORTS/.config\nPORTS/.cache\nPORTS/kept\n' >$G/Saves/.stignore
 ( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; printf '                <line>PORTS/.config</line>\n' >>$C; ports_ignores; ports_ignores )
 say "ports-ignores [$($B/tr '\n' '|' <$G/Saves/.stignore)] conf=[$(tail -n 1 $C)]"
 rm -f $G/Saves/.stignore; cp /tmp/once $C
+# ---- shared folders that are one system's: their paths follow the menu's rename, and back with a card that has the old name
+{ for p in Saves/PS States/PS/ Saves/GBA Roms/MD/Hacks Roms/WS Saves/PS2 Saves; do printf '    <folder id="PS" label="PS" path="%s" type="sendreceive">\n' "$G/$p"; done; printf '        <folder id="" path="%s">\n' "$G/Saves/PS"; } >$C
+paths() { sed -n 's|.* path="'"$G"'/\([^"]*\)".*|\1|p' $C | $B/tr '\n' ' '; }
+mkdir -p $G/Saves/PS $G/Roms/WS $G/Roms/wonderswan
+( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; moved_paths ); say "names-before $(paths)"
+mkdir -p $G/Saves/psx $G/States/psx $G/Roms/megadrive; rmdir $G/Saves/PS
+( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; moved_paths ); say "names-after $(paths)"
+mkdir -p $G/Saves/PS; rmdir $G/Saves/psx
+( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; moved_paths ); say "names-back $(paths)"
+rm -rf $G/Saves/PS $G/States/psx $G/Roms/megadrive $G/Roms/WS $G/Roms/wonderswan; cp /tmp/once $C
 card none
 ( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; guard_folders; echo "@@ paths-back held=$HELD_FOLDERS paused=$(grep -c '<paused>true' $C) hold=$(grep -c "$HOLD_MARKER" $C)" )
 # ---- a configuration cut short: nothing starts
@@ -628,6 +638,12 @@ class SyncthingOnAnotherCard(InContainer):
         self.assertEqual(self.line("ports-ignores"), "[(?i)ports/.config|(?i)ports/.cache|PORTS/kept|] "
                          "conf=[                <line>(?i)ports/.config</line>]")
         self.assertEqual(self.line("paths-back"), "held=0 paused=0 hold=0")
+
+    def test_a_shared_folder_s_path_follows_the_menu_s_rename(self):
+        kept = "Roms/WS Saves/PS2 Saves Saves/PS"
+        self.assertEqual(self.line("names-before"), f"Saves/PS States/PS/ Saves/GBA Roms/MD/Hacks {kept} ")
+        self.assertEqual(self.line("names-after"), f"Saves/psx States/psx/ Saves/GBA Roms/megadrive/Hacks {kept} ")
+        self.assertEqual(self.line("names-back"), f"Saves/PS States/psx/ Saves/GBA Roms/megadrive/Hacks {kept} ")
 
     def test_a_configuration_that_cannot_be_read_starts_nothing(self):
         self.assertRegex(self.line("cut-short"), r"^procs=0 \[enabled=1 state=failed error=card \] size=700$")
