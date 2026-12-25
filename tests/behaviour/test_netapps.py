@@ -518,6 +518,22 @@ mkdir -p $G/Saves/PS; rmdir $G/Saves/psx
 rm -rf $G/Saves/PS $G/States/psx $G/Roms/megadrive $G/Roms/WS $G/Roms/wonderswan; cp /tmp/once $C
 card none
 ( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; guard_folders; echo "@@ paths-back held=$HELD_FOLDERS paused=$(grep -c '<paused>true' $C) hold=$(grep -c "$HOLD_MARKER" $C)" )
+# ---- Bios is the card's only while its files are in use: a folder in it, and one with all of them
+{ echo '<configuration version="52">'
+  for n in saves:/Saves bios:/Bios all:; do printf '    <folder id="%s" label="x" path="%s" type="sendreceive">\n        <paused>false</paused>\n        <markerName>.stfolder</markerName>\n    </folder>\n' "${n%%:*}" "/r/mnt/games${n#*:}"; done
+  echo '</configuration>'; } >$C
+held() { ( PPSYNC_SOURCE_ONLY=1; . "$L/ppsync"; guard_folders; echo "$1=[$(sed -n 's/^held.*\t//p' $CARDS | $B/tr '\n' ' ')]" ) | $B/tr '\n' ' '; }
+own_bios() { echo "/dev/mmcblk1p1 /mnt/games/Bios exfat rw 0 0" >>/r/proc/mounts; }
+rm -f $G/PaperPlane/sync/cards
+say "bios-system $(held none; card 1234ABCD; held card; own_bios; held own; card none; held back)"
+card 1234ABCD
+printf 'last\t1234ABCD\tsystem\n' >$G/PaperPlane/sync/cards
+say "bios-card $(held made; own_bios; held own; card 1234ABCD; held back; card none; held none)"
+card 1234ABCD
+printf 'last\t1234ABCD\nfolder\t1234ABCD\tall\nfolder\t1234ABCD\tsaves\nfolder\t1234ABCD\tbios\n' >$G/PaperPlane/sync/cards
+own_bios
+say "bios-before $(held first; card 1234ABCD; held after)"
+cp /tmp/once $C
 # ---- a configuration cut short: nothing starts
 head -c 700 /tmp/once >$C
 "$L/ppsync" follow
@@ -638,6 +654,11 @@ class SyncthingOnAnotherCard(InContainer):
         self.assertEqual(self.line("ports-ignores"), "[(?i)ports/.config|(?i)ports/.cache|PORTS/kept|] "
                          "conf=[                <line>(?i)ports/.config</line>]")
         self.assertEqual(self.line("paths-back"), "held=0 paused=0 hold=0")
+
+    def test_bios_is_the_cards_only_while_its_files_are_in_use(self):
+        self.assertEqual(self.line("bios-system").split("] "), ["none=[", "card=[saves all ", "own=[saves bios all ", "back=[", ""])
+        self.assertEqual(self.line("bios-card").split("] "), ["made=[", "own=[bios all ", "back=[", "none=[saves all ", ""])
+        self.assertEqual(self.line("bios-before").split("] "), ["first=[", "after=[bios all ", ""])
 
     def test_a_shared_folder_s_path_follows_the_menu_s_rename(self):
         kept = "Roms/WS Saves/PS2 Saves Saves/PS"

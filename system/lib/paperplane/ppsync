@@ -114,11 +114,13 @@ first_config() {
 }
 
 # CARD: whose Roms, Saves and so on are at GAMES's now: "system", a games card's volume serial (written by the frontend
-# that mounted it), or empty when that is not known.
+# that mounted it), or empty when that is not known. CARD_BIOS: the same for Bios, which stays GAMES's own while the card
+# has no BIOS file.
 card_now() {
     local dev path rest name
-    CARD=system
+    CARD=system CARD_BIOS=system
     while read -r dev path rest; do
+        [ "$path" = /mnt/games/Bios ] && CARD_BIOS=
         for name in $CARD_FOLDERS; do
             [ "$path" = "/mnt/games/$name" ] && CARD=
         done
@@ -127,6 +129,7 @@ card_now() {
     is_mounted "$CARD_DIR" || return 0
     read_first_line "$CARD_KEY"
     CARD=$LINE
+    [ -n "$CARD_BIOS" ] || CARD_BIOS=$CARD
 }
 
 # Syncthing takes every file of a folder's index that is not in the folder for deleted, and tells the other devices. It
@@ -134,16 +137,17 @@ card_now() {
 # start, a folder on another card than the one it was synced on is held: paused, and with a marker name that no card
 # has, so that it does not run even when the web page unpauses it. Held folders come back with their card.
 #
-# CARDS: "last CARD", the card of the last start; "folder CARD ID", a folder's; "held PAUSED MARKER ID", what a held
-# one's configuration had (tabs between). A folder with no line was made since the last start, on its card. False when
-# the configuration could not be made: then nothing may start.
+# CARDS: "last CARD CARD_BIOS", the last start's; "folder CARD ID", a folder's (CARD_BIOS for one in Bios, both with a "+"
+# between for one that holds them all); "held PAUSED MARKER ID", what a held one's configuration had (tabs between). A
+# folder with no line was made since the last start, on its card. False when the configuration could not be made: then
+# nothing may start.
 guard_folders() {
     local conf
     conf=$GAMES_DIR/config.xml
     card_now
     [ -e "$CARDS" ] || na_put "$CARDS" ''
-    "$BUSYBOX" awk -v card="$CARD" -v games="$GAMES_MNT" -v card_dir="$PAPERPLANE_ROOT$CARD_DIR" -v names="$CARD_FOLDERS" \
-        -v hold="$HOLD_MARKER" '
+    "$BUSYBOX" awk -v card="$CARD" -v bios="$CARD_BIOS" -v games="$GAMES_MNT" -v card_dir="$PAPERPLANE_ROOT$CARD_DIR" \
+        -v names="$CARD_FOLDERS" -v hold="$HOLD_MARKER" '
     function attr(name,   i, s) {
         i = index($0, " " name "=\"")
         if (!i) return ""
@@ -154,23 +158,25 @@ guard_folders() {
         s = substr($0, index($0, gt) + 1)
         return substr(s, 1, index(s, "<") - 1)
     }
-    # A path whose files change with the games card; one that cannot be told counts as such.
+    # A path whose files change with the games card: 1 one folder of games, 2 Bios, 3 all of them, or a path that cannot be
+    # told.
     function on_card(p,   n, i, part) {
         p = tolower(p) "/"
         gsub(/\/(\.?\/)+/, "/", p)
-        if (substr(p, 1, 1) != "/" || index(p, "/../")) return 1
-        if (index(tolower(games) "/", p) == 1) return 1
+        if (substr(p, 1, 1) != "/" || index(p, "/../")) return 3
+        if (index(tolower(games) "/", p) == 1) return 3
         if (index(p, tolower(card_dir) "/") == 1) return 1
         if (index(p, tolower(games) "/") != 1) return 0
         p = substr(p, length(games) + 2)
         n = split(tolower(names), part, " ")
-        for (i = 1; i <= n; i++) if (index(p, part[i] "/") == 1) return 1
+        for (i = 1; i <= n; i++) if (index(p, part[i] "/") == 1) return part[i] == "bios" ? 2 : 1
         return 0
     }
+    function whose(kind, c, b) { return kind == 2 ? b : kind == 3 && c != "" && c != "system" ? c "+" b : c }
     BEGIN { gt = sprintf("%c", 62) }
     file == 1 {
         split($0, f, "\t")
-        if (f[1] == "last") last = f[2]
+        if (f[1] == "last") { last = f[2]; last_bios = f[3] == "" ? last : f[3] }
         else if (f[1] == "folder") on[f[3]] = f[2]
         else if (f[1] == "held") { was[f[4]] = 1; paused[f[4]] = f[2]; marker[f[4]] = f[3] }
         next
@@ -181,17 +187,21 @@ guard_folders() {
         if (inside && /^        <markerName/) is_marker[id] = text()
         if (/^    <\/folder/) {
             inside = 0
-            if (last == "") last = "system"
+            if (last == "") last = last_bios = "system"
             # Its hold is gone from the configuration: made again, or taken over by hand, since the last start.
             if ((id in was) && is_marker[id] != hold) { delete was[id]; delete on[id] }
             if (!(id in was)) {
                 paused[id] = is_marker[id] == hold ? "true" : is_paused[id]
                 marker[id] = is_marker[id] == hold ? ".stfolder" : is_marker[id]
             }
-            if (!on_card(path)) held[id] = 0
+            kind = on_card(path)
+            if (!kind) held[id] = 0
             else {
-                if (!(id in on)) on[id] = last
-                held[id] = card == "" || on[id] != card
+                here = whose(kind, card, bios)
+                if (!(id in on)) on[id] = whose(kind, last, last_bios)
+                # A line from before Bios was told apart.
+                if (kind == 3 && here != "" && on[id] == card) on[id] = here
+                held[id] = here == "" || on[id] != here
                 records = records "folder\t" on[id] "\t" id "\n"
             }
             if (held[id]) {
@@ -209,7 +219,7 @@ guard_folders() {
     { print "conf\t" $0 }
     END {
         if (!whole || bad) exit 1
-        printf "last\t%s\n%s", (card == "" ? last : card), records
+        printf "last\t%s\t%s\n%s", (card == "" ? last : card), (card == "" ? last_bios : bios), records
         print "count\t" n_held + 0
     }' file=1 "$CARDS" file=2 "$conf" file=3 "$conf" >"$R/guard" 2>>"$ERR" || return 1
     "$BUSYBOX" sed -n 's/^conf\t//p' "$R/guard" >"$R/config.new"
