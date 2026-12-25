@@ -6,7 +6,7 @@ that is free in the directory. Entries that also have the same long name, or non
 
 --- a/src/check.c
 +++ b/src/check.c
-@@ -298,6 +298,96 @@ static void auto_rename(DOS_FILE * file)
+@@ -279,6 +279,96 @@ static void auto_rename(DOS_FILE * file)
      die("Can't generate a unique name.");
  }
  
@@ -103,7 +103,7 @@ that is free in the directory. Entries that also have the same long name, or non
  static void rename_file(DOS_FILE * file)
  {
      unsigned char name[46];
-@@ -658,6 +748,7 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
+@@ -636,6 +726,7 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
      DOS_FILE *parent, **walk, **scan;
      int skip, redo;
      int good, bad;
@@ -111,7 +111,7 @@ that is free in the directory. Entries that also have the same long name, or non
  
      if (!*root)
  	return 0;
-@@ -720,6 +811,23 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
+@@ -698,6 +789,23 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
  		if (!((*scan)->dir_ent.attr & ATTR_VOLUME) &&
  		    !memcmp((*walk)->dir_ent.name, (*scan)->dir_ent.name,
  			    MSDOS_NAME)) {

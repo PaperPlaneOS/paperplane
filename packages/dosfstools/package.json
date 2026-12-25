@@ -1,5 +1,5 @@
 {
-  "comment": "fsck.fat from dosfstools, the start-up FAT repair: upstream's release tarball, the same bytes as Debian trixie's dosfstools_4.2.orig.tar.gz (dosfstools_4.2-1.2.dsc, Checksums-Sha256), with PaperPlane's patches.",
+  "comment": "fsck.fat from dosfstools, the start-up FAT repair: upstream's release tarball, the same bytes as Debian trixie's dosfstools_4.2.orig.tar.gz (dosfstools_4.2-1.2.dsc, Checksums-Sha256), with two later commits of upstream's and PaperPlane's patches.",
   "format": 1,
   "name": "dosfstools",
   "version": "4.2",
@@ -15,12 +15,36 @@
   },
   "patches": [
     {
-      "file": "0001-check-a-shared-short-name-keeps-the-long-names.patch",
+      "file": "0001-check-drop-the-no-83-name-flag.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "dosfstools",
+        "project": "dosfstools/dosfstools",
+        "commit": "c3a71fd25cc9b4e32934d59c62eda7e8ede941c2",
+        "path": "src/check.c",
+        "sha256_as_published": "8249f454bfbb73d7c7cd3856b4d4802ee36304306976b858c11a8f78ecdf0ff0"
+      },
+      "what": "an entry that Windows marked as encrypted is not renamed, and a folder stays a folder"
+    },
+    {
+      "file": "0002-check-files-in-a-chain-of-4-gib.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "dosfstools",
+        "project": "dosfstools/dosfstools",
+        "commit": "ae94d63c46092bf95683dd964e4c1dc5c393458e",
+        "path": "src/check.c",
+        "sha256_as_published": "fb685e9e5b4322db72f9292d79cbdce97ab3704732068de1f01b5e20dc7cf32e"
+      },
+      "what": "a file that needs all of a 4 GiB cluster chain keeps its size"
+    },
+    {
+      "file": "0003-check-a-shared-short-name-keeps-the-long-names.patch",
       "fuzz": 0,
       "origin": {
         "by": "ours"
       },
-      "what": "src/check.c: of two files with one short name but different long names the second gets a new short name and keeps its long one"
+      "what": "of two files with one short name but different long names the second gets a new short name and keeps its long one"
     }
   ],
   "build": {

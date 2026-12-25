@@ -3,7 +3,7 @@
 # games-setup test image (tests/behaviour/games-setup/Dockerfile: Debian's dosfstools, fdisk, mtools).
 # Inputs in /in: busybox (the pinned one), lib/ (system/lib/paperplane), fsck.fat and fsck.exfat (packages/dosfstools
 # and packages/exfatprogs from the build cache, the programs under test), exfat.img (an empty exFAT volume), names/
-# (volumes from fat_volume.py). Debian's own fsck.fat (/usr/sbin) is only the independent judge afterwards
+# and sizes.img (volumes from fat_volume.py). Debian's own fsck.fat (/usr/sbin) is only the independent judge afterwards
 # (-n, never writing; -a on a copy to compare with), and mkfs.fat makes the volumes. Results in /out/<case>/. Run one case by name,
 # or "all". Card files live in the container's own /x, never on the host; only this script's own
 # loop devices are ever detached.
@@ -431,6 +431,33 @@ case_names() {
     done
 }
 
+# Files up to 4 GiB in clusters of 32 KiB, repaired twice. The volume's file ends after the root folder; nothing but
+# their last bytes is ever written.
+case_sizes() {
+    local d=/out/sizes c=/x/cards/sizes.img f n size
+    mkdir -p "$d"
+    size=$(stat -c %s /in/sizes.img)
+    cp /in/sizes.img "$c"; truncate -s 16G "$c"
+    attach "$c"
+    mount -t vfat -o rw,noatime,utf8,iocharset=ascii "$LOOP" "$MNT"
+    for f in "$MNT"/*; do printf 'the end' | dd of="$f" bs=1 seek=$(( $(stat -c %s "$f") - 7 )) conv=notrunc 2>/dev/null; done
+    umount "$MNT"
+    detach_all
+    for n in 1 2; do
+        put8 "$c" 65 1
+        head -c "$size" "$c" >"$d/before$n"
+        boot_games "$c"; record "$d/$n"
+        /x/fsck.fat -n "$c" >"$d/$n/again.txt" 2>&1; echo "$?" >"$d/$n/again_rc"
+        head -c "$size" "$c" >"$d/after$n"
+        attach "$c"
+        mount -t vfat -o ro,utf8,iocharset=ascii "$LOOP" "$MNT"
+        for f in "$MNT"/*; do printf '%s\t%s\t%s\n' "${f##*/}" "$(stat -c %s "$f")" "$(tail -c 7 "$f")"; done >"$d/$n/files"
+        umount "$MNT"
+        detach_all
+    done
+    rm -f "$c"
+}
+
 # Stopped part way: it reports more than a pipe holds, so it is still checking when the reader goes.
 case_names_stopped() {
     local d=/out/names_stopped c=/x/cards/stopped.img
@@ -485,7 +512,7 @@ case_timing() {
     rm -f "$c"
 }
 
-ALL="oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2 exfat names names_stopped"
+ALL="oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2 exfat names names_stopped sizes"
 want=${1:-all}
 [ "$want" = all ] && want=$ALL
 for c in $want; do

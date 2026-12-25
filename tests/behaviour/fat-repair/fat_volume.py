@@ -3,10 +3,19 @@
 import struct
 
 RESERVED, CLUSTERS, SECTOR = 32, 70000, 512
-FAT_SECTORS = (CLUSTERS + 2) * 4 // SECTOR + 1
-DATA = (RESERVED + 2 * FAT_SECTORS) * SECTOR
 END = 0x0FFFFFFF
 DATE = 45 << 9 | 1 << 5 | 1
+
+
+def fat_sectors(clusters: int) -> int:
+    return (clusters + 2) * 4 // SECTOR + 1
+
+
+def data_start(clusters: int) -> int:
+    return (RESERVED + 2 * fat_sectors(clusters)) * SECTOR
+
+
+DATA = data_start(CLUSTERS)
 
 
 def checksum(short: bytes) -> int:
@@ -16,8 +25,8 @@ def checksum(short: bytes) -> int:
     return total
 
 
-def entry(short: bytes, attr: int, start: int, size: int) -> bytes:
-    return struct.pack("<11sBBBHHHHHHHI", short, attr, 0, 0, 0, DATE, DATE, start >> 16, 0, DATE, start & 0xFFFF, size)
+def entry(short: bytes, attr: int, start: int, size: int, flags=0) -> bytes:
+    return struct.pack("<11sBBBHHHHHHHI", short, attr, flags, 0, 0, DATE, DATE, start >> 16, 0, DATE, start & 0xFFFF, size)
 
 
 def slots(short: bytes, name: str) -> bytes:
@@ -33,66 +42,75 @@ def slots(short: bytes, name: str) -> bytes:
     return out
 
 
-def volume(path: str, tree: list, dirty=True) -> None:
-    """tree: (short name of 11 bytes, long name or None, content as bytes or a list for a folder) entries. Clusters are
-    one sector, and a folder's clusters lie apart, with its files' data between them."""
+def volume(path: str, tree: list, sectors=1, clusters=CLUSTERS) -> None:
+    """tree: (short name of 11 bytes, long name or None, content, flags of the short entry or nothing) entries. Content
+    is bytes (one cluster at most), a list for a folder, or a size: clusters nothing is written to. A folder's clusters
+    lie apart, with its files' data between them. The volume is marked as not unmounted."""
+    size_of = sectors * SECTOR
     fat = {0: 0x0FFFFFF8, 1: END}
     used = [2]
     data = {}
 
-    def take() -> int:
-        used[0] += 1
-        return used[0] - 1
+    def take(count=1) -> int:
+        used[0] += count
+        return used[0] - count
 
     def folder(items, start, parent, head=b""):
-        size = len(head) + sum(32 + (len(slots(s, name)) if name else 0) for s, name, _ in items)
+        size = len(head) + sum(32 + (len(slots(i[0], i[1])) if i[1] else 0) for i in items)
         chain, starts = [start], []
-        for i, (_short, _name, content) in enumerate(items):
-            starts.append(take())
-            if isinstance(content, bytes):
-                fat[starts[-1]] = END
-                data[starts[-1]] = content
-            if len(chain) * SECTOR < size:
+        for _short, _name, content, *_flags in items:
+            if isinstance(content, int):
+                count = -(-content // size_of)
+                at = take(count)
+                fat.update((c, c + 1) for c in range(at, at + count - 1))
+                fat[at + count - 1] = END
+            else:
+                at = take()
+                if isinstance(content, bytes):
+                    fat[at] = END
+                    data[at] = content
+            starts.append(at)
+            if len(chain) * size_of < size:
                 chain.append(take())
-        while len(chain) * SECTOR < size:
+        while len(chain) * size_of < size:
             chain.append(take())
         for a, b in zip(chain, chain[1:] + [END]):
             fat[a] = b
         raw = head
-        for (short, name, content), at in zip(items, starts):
-            is_file = isinstance(content, bytes)
-            raw += (slots(short, name) if name else b"") + entry(short, 0x20 if is_file else 0x10, at, len(content) if is_file else 0)
+        for (short, name, content, *flags), at in zip(items, starts):
+            length = content if isinstance(content, int) else len(content) if isinstance(content, bytes) else None
+            raw += (slots(short, name) if name else b"") + entry(short, 0x10 if length is None else 0x20, at, length or 0, *flags)
         for i, c in enumerate(chain):
-            data[c] = raw[i * SECTOR:(i + 1) * SECTOR]
-        for (_short, _name, content), at in zip(items, starts):
-            if not isinstance(content, bytes):
+            data[c] = raw[i * size_of:(i + 1) * size_of]
+        for (_short, _name, content, *_flags), at in zip(items, starts):
+            if isinstance(content, list):
                 folder(content, at, start, entry(b".          ", 0x10, at, 0) + entry(b"..         ", 0x10, 0 if start == 2 else start, 0))
 
     folder(tree, take(), 0, entry(b"GAMES      ", 8, 0, 0))
     boot = bytearray(SECTOR)
     boot[:11] = b"\xEB\x58\x90mkfs.fat"
-    struct.pack_into("<HBHBHHBHHHIIIHHIHH", boot, 11, SECTOR, 1, RESERVED, 2, 0, 0, 0xF8, 0, 32, 64, 0,
-                     DATA // SECTOR + CLUSTERS, FAT_SECTORS, 0, 0, 2, 1, 6)
-    boot[64:90] = struct.pack("<BBBI11s8s", 0x80, dirty, 0x29, 0x5050ABCD, b"GAMES      ", b"FAT32   ")
+    struct.pack_into("<HBHBHHBHHHIIIHHIHH", boot, 11, SECTOR, sectors, RESERVED, 2, 0, 0, 0xF8, 0, 32, 64, 0,
+                     data_start(clusters) // SECTOR + clusters * sectors, fat_sectors(clusters), 0, 0, 2, 1, 6)
+    boot[64:90] = struct.pack("<BBBI11s8s", 0x80, 1, 0x29, 0x5050ABCD, b"GAMES      ", b"FAT32   ")
     boot[510:] = b"\x55\xAA"
     spare = bytes(boot[:65]) + b"\0" + bytes(boot[66:])
     info = bytearray(SECTOR)
     info[:4] = b"RRaA"
-    struct.pack_into("<4sII", info, 484, b"rrAa", CLUSTERS - used[0] + 2, used[0])
+    struct.pack_into("<4sII", info, 484, b"rrAa", clusters - used[0] + 2, used[0])
     info[508:] = b"\0\0\x55\xAA"
     table = b"".join(struct.pack("<I", fat.get(c, 0)) for c in range(used[0]))
     with open(path, "wb") as fh:
-        fh.truncate(DATA + CLUSTERS * SECTOR)
-        for at, what in ((0, boot), (1, info), (6, spare), (7, info), (RESERVED, table), (RESERVED + FAT_SECTORS, table)):
+        fh.truncate(data_start(clusters) + clusters * size_of)
+        for at, what in ((0, boot), (1, info), (6, spare), (7, info), (RESERVED, table), (RESERVED + fat_sectors(clusters), table)):
             fh.seek(at * SECTOR)
             fh.write(what)
         for c, what in data.items():
-            fh.seek(DATA + (c - 2) * SECTOR)
+            fh.seek(data_start(clusters) + (c - 2) * size_of)
             fh.write(what)
 
 
 def read(path: str) -> dict:
-    """{folder: [(short name, long name or None)]} of a volume made here; ValueError for a long name whose slots don't
+    """{folder: [(short name, long name or None)]} of a volume made here with clusters of one sector; ValueError for a long name whose slots don't
     fit its short name."""
     with open(path, "rb") as fh:
         raw = fh.read()

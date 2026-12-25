@@ -29,11 +29,12 @@ GITHUB_LIMIT = 100 * 1000 * 1000
 # files the image builders read.
 VENDORED = ("tools/uboot-lz4-host/u-boot/",)
 IDENTITY = "xpank@" + "outlook.com"
-# Other projects' kernel and loader patches and device trees, kept unchanged: they carry their
+# Other projects' patches and device trees, kept unchanged: they carry their
 # authors' addresses (From: and Signed-off-by: lines), which stay. Only the address check is
 # lifted for them; local paths and the other checks still apply.
 AUTHORS_KEPT = (
-    # Upstream Linux commits kept as published, with their authors' addresses.
+    # Upstream commits kept as published, with their authors' addresses.
+    "packages/dosfstools/patches/0002-check-files-in-a-chain-of-4-gib.patch",
     "packages/linux/patches/0005-regulator-core-use-system_freezable_wq-for-init-complete-work.patch",
     "chips/h700/kernel/patches/",
     "chips/rk3326/kernel/patches/",

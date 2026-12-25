@@ -1,0 +1,96 @@
+Origin: dosfstools/dosfstools commit c3a71fd25cc9b4e32934d59c62eda7e8ede941c2, src/check.c, GPL-3.0-or-later (after 4.2); the commit's patch from GitHub follows unchanged.
+From c3a71fd25cc9b4e32934d59c62eda7e8ede941c2 Mon Sep 17 00:00:00 2001
+From: msuhanov <fuf@localhost>
+Date: Thu, 18 Nov 2021 00:45:02 +0300
+Subject: [PATCH] Remove logic related to FAT_NO_83NAME. This flag wasn't
+ implemented in the kernel. This flag breaks compatibility with encryption
+ metadata from Windows.
+
+---
+ src/check.c    | 39 ++-------------------------------------
+ src/fsck.fat.h |  3 ---
+ 2 files changed, 2 insertions(+), 40 deletions(-)
+
+diff --git a/src/check.c b/src/check.c
+index 1097d57..eee91c2 100644
+--- a/src/check.c
++++ b/src/check.c
+@@ -153,16 +153,6 @@ static int bad_name(DOS_FILE * file)
+     if (!file->offset)
+ 	return 0;
+ 
+-    /* check if we have neither a long filename nor a short name */
+-    if ((file->lfn == NULL) && (file->dir_ent.lcase & FAT_NO_83NAME)) {
+-	return 1;
+-    }
+-
+-    /* don't complain about the dummy 11 bytes used by patched Linux
+-       kernels */
+-    if (file->dir_ent.lcase & FAT_NO_83NAME)
+-	return 0;
+-
+     for (i = 0; i < MSDOS_NAME; i++) {
+ 	if ((name[i] < ' ' && !(i == 0 && name[0] == 0x05)) || name[i] == 0x7f)
+ 	    return 1;
+@@ -274,16 +264,7 @@ static void auto_rename(DOS_FILE * file)
+ 			    (const char *)file->dir_ent.name, MSDOS_NAME))
+ 		break;
+ 	if (!walk) {
+-	    if (file->dir_ent.lcase & FAT_NO_83NAME) {
+-		/* as we only assign a new 8.3 filename, reset flag that 8.3 name is not
+-		   present */
+-		file->dir_ent.lcase &= ~FAT_NO_83NAME;
+-		/* reset the attributes, only keep DIR and VOLUME */
+-		file->dir_ent.attr &= ~(ATTR_DIR | ATTR_VOLUME);
+-		fs_write(file->offset, MSDOS_NAME + 2, &file->dir_ent);
+-	    } else {
+-		fs_write(file->offset, MSDOS_NAME, file->dir_ent.name);
+-	    }
++	    fs_write(file->offset, MSDOS_NAME, file->dir_ent.name);
+ 	    if (file->lfn) {
+ 		lfn_remove(file->lfn_offset, file->offset);
+ 		file->lfn = NULL;
+@@ -316,16 +297,7 @@ static void rename_file(DOS_FILE * file)
+ 	    walk[1] = 0;
+ 	    for (walk = name; *walk == ' ' || *walk == '\t'; walk++) ;
+ 	    if (file_cvt(walk, file->dir_ent.name)) {
+-		if (file->dir_ent.lcase & FAT_NO_83NAME) {
+-		    /* as we only assign a new 8.3 filename, reset flag that 8.3 name is not
+-		       present */
+-		    file->dir_ent.lcase &= ~FAT_NO_83NAME;
+-		    /* reset the attributes, only keep DIR and VOLUME */
+-		    file->dir_ent.attr &= ~(ATTR_DIR | ATTR_VOLUME);
+-		    fs_write(file->offset, MSDOS_NAME + 2, &file->dir_ent);
+-		} else {
+-		    fs_write(file->offset, MSDOS_NAME, file->dir_ent.name);
+-		}
++		fs_write(file->offset, MSDOS_NAME, file->dir_ent.name);
+ 		if (file->lfn) {
+ 		    lfn_remove(file->lfn_offset, file->offset);
+ 		    file->lfn = NULL;
+@@ -428,13 +400,6 @@ static int handle_dot(DOS_FS * fs, DOS_FILE * file, int dotdot)
+ 	    }
+ 	}
+     }
+-    if (file->dir_ent.lcase & FAT_NO_83NAME) {
+-	/* Some versions of mtools write these directory entries with random data in
+-	   this field. */
+-	printf("%s\n  Is a dot with no 8.3 name flag set, clearing.\n", path_name(file));
+-	file->dir_ent.lcase &= ~FAT_NO_83NAME;
+-	MODIFY(file, lcase, file->dir_ent.lcase);
+-    }
+ 
+     return 0;
+ 
+diff --git a/src/fsck.fat.h b/src/fsck.fat.h
+index ad2b354..d937671 100644
+--- a/src/fsck.fat.h
++++ b/src/fsck.fat.h
+@@ -194,7 +194,4 @@ extern void *mem_queue;
+ /* return -16 as a number with fs->fat_bits bits */
+ #define FAT_EXTD(fs)	(((1 << fs->eff_fat_bits)-1) & ~0xf)
+ 
+-/* marker for files with no 8.3 name */
+-#define FAT_NO_83NAME 32
+-
+ #endif

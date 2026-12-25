@@ -123,12 +123,20 @@ DUPLICATES = [
     (b"B          ", None, files((b"MYSAVE~1SRM", "My save file.srm"), (b"MYSAVE~1SRM", "My Save File.srm"))),
     (b"C          ", None, files((b"SAVE    SRM", None), (b"SAVE    SRM", "Save.srm"))),
 ]
+# 0x20 in the byte after the attributes: Windows' mark of an encrypted file.
+FLAGGED = [
+    (b"SECRETS    ", None, files((b"INNER   TXT", None), (b"INNERM~1TXT", "Inner memo.txt")), 0x20),
+    (b"SECRET  TXT", None, b"SECRET  TXT", 0x20),
+]
+GIB4 = 1 << 32
+SIZES = {"One byte less than 4 GiB.iso": GIB4 - 1, "One byte into the last cluster.iso": GIB4 - 32768 + 1,
+         "One cluster less than 4 GiB.iso": GIB4 - 32768}
 
 
 def seen(tree, where=""):
     """{path: content} of a tree of fat_volume.volume."""
     out = {}
-    for short, name, content in tree:
+    for short, name, content, *_flags in tree:
         base, ext = short[:8].decode("cp850").strip(), short[8:].decode("cp850").strip()
         path = where + (name or base + ("." + ext if ext else ""))
         out.update({path: content.decode()} if isinstance(content, bytes) else seen(content, path + "/"))
@@ -288,9 +296,12 @@ class OnLoopDevices(unittest.TestCase):
         with open(os.path.join(inp, "exfat.img"), "wb") as fh:
             fh.write(exfat_volume())
         os.makedirs(os.path.join(inp, "names"))
-        for name, tree in (("pairs", PAIRS), ("many", MANY), ("others", OTHERS), ("duplicates", DUPLICATES)):
+        for name, tree in (("pairs", PAIRS), ("many", MANY), ("others", OTHERS), ("duplicates", DUPLICATES),
+                           ("flagged", FLAGGED)):
             fat_volume.volume(os.path.join(inp, "names", name + ".img"), tree)
-        cls.before = {name: fat_volume.read(os.path.join(inp, "names", name + ".img")) for name in ("pairs", "many", "others")}
+        cls.before = {name: fat_volume.read(os.path.join(inp, "names", name + ".img")) for name in ("pairs", "many", "others", "flagged")}
+        fat_volume.volume(os.path.join(inp, "sizes.img"), [(b"SIZE%d   ISO" % n, name, size) for n, (name, size) in enumerate(SIZES.items())], 64, 400000)
+        os.truncate(os.path.join(inp, "sizes.img"), fat_volume.data_start(400000) + 32768)
         cls.sectors = oracle_sectors()
         for name, data in cls.sectors.items():
             with open(os.path.join(inp, "oracle", name), "wb") as fh:
@@ -298,7 +309,7 @@ class OnLoopDevices(unittest.TestCase):
         cases = ["all"]
         env = []
         if os.environ.get("PP_FAT_TIMING"):
-            cases = ["oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2 exfat names names_stopped timing"]
+            cases = ["oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2 exfat names names_stopped sizes timing"]
             env = ["-e", f"SIZE_FILES={os.environ.get('SIZE_FILES', '20000')}"]
         run = subprocess.run(["docker", "run", "--rm", "--pull=never", "--privileged", "--platform", "linux/arm64",
                               "--network", "none", *env, "-v", f"{inp}:/in:ro", "-v", f"{cls.out}:/out",
@@ -320,11 +331,12 @@ class OnLoopDevices(unittest.TestCase):
     def text(self, *parts, default=None):
         return read(self.path(*parts), default)
 
-    def assert_repaired(self, case, name="GAMES"):
+    def assert_repaired(self, case, name="GAMES", judge="judge"):
+        """judge: Debian's fsck.fat -n, or "again", our own, for volumes on which 4.2 finds faults that are none."""
         rec = self.text(case, "fat_repair")
         self.assertRegex(rec, rf"^name={name} device=\S+ result=repaired rc=1 ms=\d+ limit_s=60 last=\S+: \d+ files, "
                               r"\d+/\d+ clusters\n$", self.text(case, f"fat_repair_{name}.log", default=""))
-        self.assertEqual(self.text(case, "judge_rc").strip(), "0", self.text(case, "judge.txt", default=""))
+        self.assertEqual(self.text(case, judge + "_rc").strip(), "0", self.text(case, judge + ".txt", default=""))
         self.assertIn(f"fat-repair-{name}-repaired", self.text(case, "failure"))
         self.assertRegex(self.text(case, "kmsg"), rf"^pp_fat: {name} repaired in \d+ ms rc=1\n$")
         self.assertRegex(self.text(case, "notes"), rf"^fat repair \({name}\): repaired in \d+ ms \(fsck.fat rc=1, limit 60 s\)\n"
@@ -465,10 +477,10 @@ class OnLoopDevices(unittest.TestCase):
         self.assertEqual(int(self.text(case, "flags")) & 2, 2)
         self.assertEqual(self.text(case, "left"), "")
 
-    def assert_names_kept(self, name, tree):
+    def assert_names_kept(self, name, tree, judges=("judge", "again")):
         case = os.path.join("names", name)
-        self.assert_repaired(case)
-        self.assertEqual((self.text(case, "again_rc"), self.text(case, "judge_rc")), ("0\n", "0\n"), self.text(case, "again.txt"))
+        for judge in judges:
+            self.assert_repaired(case, judge=judge)
         got = dict(line.split("\t") for line in self.text(case, "contents").splitlines())
         self.assertEqual(got, seen(tree))
         after = fat_volume.read(self.path(case, "card.img"))
@@ -503,6 +515,20 @@ class OnLoopDevices(unittest.TestCase):
         self.assert_repaired(case)
         self.assertEqual(self.text(case, "as_debian", default=""), "same\n")
         self.assertEqual(self.text(case, "listing").count("FSCK0000.000"), 3)
+
+    def test_a_folder_marked_as_encrypted_keeps_its_name_and_files(self):
+        self.assert_names_kept("flagged", FLAGGED, judges=("again",))
+
+    def test_files_up_to_4_gib_keep_their_size(self):
+        for n in "12":
+            with self.subTest(repair=n):
+                self.assert_repaired(os.path.join("sizes", n), judge="again")
+                got = [line.split("\t") for line in self.text("sizes", n, "files").splitlines()]
+                self.assertEqual({name: (int(size), end) for name, size, end in got}, {name: (size, "the end") for name, size in SIZES.items()})
+                with open(self.path("sizes", "before" + n), "rb") as a, open(self.path("sizes", "after" + n), "rb") as b:
+                    before, after = bytearray(a.read()), b.read()
+                before[65] = 0
+                self.assertTrue(before == after, "only the mark is changed: no size, no cluster chain")
 
     def test_a_check_stopped_part_way_has_written_nothing(self):
         self.assertEqual(self.text("names_stopped", "rc"), "141\n", "ended by SIGPIPE")
