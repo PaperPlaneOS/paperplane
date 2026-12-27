@@ -193,6 +193,16 @@
      "sha256": "719c7d495141acfb3f1a2587ef695ff7c35a5cd2a58564a279e31ce5690e8952",
      "bytes": 20116976
     }
+   },
+   "libretro-supafaust": {
+    "h700": {
+     "sha256": "6ecb25720c49158be82f0cb3ac1e988c67b2d6c208307ab3bdb2c3da2ff0ad09",
+     "bytes": 1117744
+    },
+    "rk3326": {
+     "sha256": "c135662fd98cfb15917baadbb4868d87c1a3b8a81248c204c0b87388e7645366",
+     "bytes": 1117744
+    }
    }
   },
   "system_files": {

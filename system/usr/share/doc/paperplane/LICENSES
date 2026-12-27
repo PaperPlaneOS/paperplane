@@ -8193,6 +8193,15 @@ library.  If this is what you want to do, use the GNU Library General
 Public License instead of this License.
 
 -------------------------------------------------------------------------------
+Beetle Supafaust
+Licence: GPL-2.0
+Source: https://github.com/libretro/supafaust
+On the card: /frontend/paperplane/cores (optional)
+-------------------------------------------------------------------------------
+
+[COPYING] The same text as [GPL-2.0-only.txt] of [PaperPlane], above.
+
+-------------------------------------------------------------------------------
 Snes9x
 Licence: Snes9x licence, non-commercial
 Source: https://github.com/libretro/snes9x

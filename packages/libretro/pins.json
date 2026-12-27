@@ -423,6 +423,31 @@
      "GLIBCXX": "GLIBCXX_3.4.32"
     }
    }
+  },
+  "libretro-supafaust": {
+   "file": "mednafen_supafaust_libretro.so",
+   "h700": {
+    "package": "libretro-supafaust",
+    "chip": "h700",
+    "output": "mednafen_supafaust_libretro.so",
+    "needed": [
+     "libstdc++.so.6",
+     "libm.so.6",
+     "libgcc_s.so.1",
+     "libc.so.6"
+    ],
+    "newest_symbols": {
+     "CXXABI": "CXXABI_1.3.15",
+     "GCC": "GCC_3.0",
+     "GLIBC": "GLIBC_2.38",
+     "GLIBCXX": "GLIBCXX_3.4.29"
+    }
+   },
+   "rk3326": {
+    "package": "libretro-supafaust",
+    "chip": "rk3326",
+    "output": "mednafen_supafaust_libretro.so"
+   }
   }
  },
  "system_files": {

@@ -616,6 +616,21 @@
   },
   {
    "section": "RetroArch and cores",
+   "name": "Beetle Supafaust",
+   "version": null,
+   "licence": "GPL-2.0",
+   "url": "https://github.com/libretro/supafaust",
+   "where": "/frontend/paperplane/cores (optional)",
+   "texts": [
+    {
+     "archive": "supafaust-642d1d1b6684aa7e306a02a89885f3f5456a5157.tar.gz",
+     "archive_sha256": "257b3e3d5c6a1db16b9fe8d3b6fff956732df7d8c8b0a4865ca6d6534fc9145c",
+     "path": "supafaust-642d1d1b6684aa7e306a02a89885f3f5456a5157/COPYING"
+    }
+   ]
+  },
+  {
+   "section": "RetroArch and cores",
    "name": "Snes9x",
    "version": null,
    "licence": "Snes9x licence, non-commercial",

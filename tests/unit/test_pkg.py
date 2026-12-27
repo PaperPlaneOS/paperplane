@@ -43,7 +43,9 @@ CORES = {"libretro-gpsp": "gpsp_libretro.so", "libretro-gambatte": "gambatte_lib
          "libretro-ppsspp": "ppsspp_libretro.so"}
 # FinalBurn Neo's and PPSSPP's packages also give files for the image's system folder (packages/libretro/pins.json
 # system_files); standalone PPSSPP is a package of its own (packages/ppsspp-standalone/pins.json).
+OPTIONAL_CORES = {"libretro-supafaust": "mednafen_supafaust_libretro.so"}
 PER_CHIP = {"retroarch": ["retroarch"], **{name: [out] for name, out in CORES.items()},
+            **{name: [out] for name, out in OPTIONAL_CORES.items()},
             "libretro-fbneo": ["fbneo_libretro.so", "fbneo-system.tar"],
             "libretro-ppsspp": ["ppsspp_libretro.so", "ppsspp-system.tar"],
             "ppsspp-standalone": ["ppsspp-standalone.tar"]}
@@ -293,7 +295,7 @@ class FrontendPackages(unittest.TestCase):
             self.assertEqual(missing, [], chip)
 
     def test_every_chip_has_its_cpu_flag_and_its_lock(self):
-        flag = {"retroarch": "CPU", "ppsspp-standalone": "PP_CPU", **{n: "PP_CPU" for n in CORES}}
+        flag = {"retroarch": "CPU", "ppsspp-standalone": "PP_CPU", **{n: "PP_CPU" for n in (*CORES, *OPTIONAL_CORES)}}
         for name, outputs in PER_CHIP.items():
             recipe = pkg.load(f"{name}:h700")
             self.assertEqual(recipe["build"]["chips"], {"rk3326": {flag[name]: "-mcpu=cortex-a35"},
@@ -301,9 +303,11 @@ class FrontendPackages(unittest.TestCase):
             gl = name in ("retroarch", "libretro-parallel-n64", "libretro-flycastvl", "libretro-ppsspp", "ppsspp-standalone")
             self.assertEqual([d["as"] for d in recipe["build"].get("deps", [])],
                              ["mesa-install.tar.gz", "glvnd", "gl-build"] if gl else [], name)
+            if name in OPTIONAL_CORES and not any(pkg.locks(f"{name}:{chip}") for chip in CHIPS):
+                continue
             for chip in CHIPS:
                 self.assertEqual(sorted(pkg.locks(f"{name}:{chip}")), sorted(outputs), f"{name}:{chip}")
-        for name in list(CORES) + ["ppsspp-standalone"]:
+        for name in [*CORES, *OPTIONAL_CORES, "ppsspp-standalone"]:
             with open(os.path.join(ROOT, "packages", name, "build.sh")) as fh:
                 self.assertIn(". /in/packages/libretro/core.sh\n", fh.read(), name)
             self.assertIn("packages/libretro/core.sh", pkg.load(f"{name}:h700")["build"]["inputs"], name)

@@ -1,0 +1,40 @@
+{
+  "comment": "Beetle Supafaust for SNES. Build on demand with tools/pkg.py. The menu still uses Snes9x by default.",
+  "format": 1,
+  "name": "libretro-supafaust",
+  "version": "642d1d1b6684",
+  "licence": "GPL-2.0 (COPYING)",
+  "source": {
+    "name": "supafaust",
+    "repo": "https://github.com/libretro/supafaust",
+    "commit": "642d1d1b6684aa7e306a02a89885f3f5456a5157",
+    "file": "supafaust-642d1d1b6684aa7e306a02a89885f3f5456a5157.tar.gz",
+    "url": "https://codeload.github.com/libretro/supafaust/tar.gz/642d1d1b6684aa7e306a02a89885f3f5456a5157",
+    "sha256": "257b3e3d5c6a1db16b9fe8d3b6fff956732df7d8c8b0a4865ca6d6534fc9145c",
+    "licence": "GPL-2.0 (COPYING)"
+  },
+  "build": {
+    "sdk": "glibc",
+    "set": "retroarch",
+    "script": "packages/libretro-supafaust/build.sh",
+    "inputs": [
+      "packages/libretro/core.sh"
+    ],
+    "env": {
+      "SOURCE_DATE_EPOCH": "1793309867",
+      "TZ": "UTC",
+      "LC_ALL": "C"
+    },
+    "chips": {
+      "rk3326": {
+        "PP_CPU": "-mcpu=cortex-a35"
+      },
+      "h700": {
+        "PP_CPU": "-mcpu=cortex-a53"
+      }
+    },
+    "outputs": [
+      "mednafen_supafaust_libretro.so"
+    ]
+  }
+}

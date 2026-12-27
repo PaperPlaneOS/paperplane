@@ -49,6 +49,11 @@ python3 -I tools/locks.py check      # check every lock against its pins file
 The SDK images (`sdk/glibc`, `sdk/musl`) are named by the hash of their inputs and are made from the download cache
 when missing (`tools/sdk.py`).
 
+To build Beetle Supafaust separately for SNES, run
+`python3 -I tools/pkg.py build libretro-supafaust:h700` or use `:rk3326` for the RK3326.
+The output is `mednafen_supafaust_libretro.so`, with build outputs locked for both chips.
+The companion menu build can stage it with `PP_SUPAFAUST=1`; Snes9x remains the default.
+
 ## Full build
 
 `tools/clean_build.sh` builds every default image from fresh clones, in a folder of its own:
