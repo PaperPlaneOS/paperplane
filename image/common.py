@@ -105,6 +105,7 @@ GAMES_UPDATE_DIR = "Update"
 # logger.sh on such a BOOT, before either is mounted. Pinned in the manifest's fat_repair.
 FAT_REPAIR_TOOL = "usr/sbin/fsck.fat"
 EXFAT_REPAIR_TOOL = "usr/sbin/fsck.exfat"  # a games card's
+EXT4_REPAIR_TOOL = "usr/sbin/e2fsck"  # a games card's
 GAME_DIR_PART = re.compile(r"[^/\\:*?\"<>|\x00-\x1f]{1,255}")
 EXT4_BLOCK_SIZE = 4096
 # Off unless the frontend's frontend.json or --logo says on (choose_logo).
@@ -157,7 +158,8 @@ ROOT_DIRS = ("bin", "sbin", "etc", "lib", "lib/paperplane", "proc", "sys", "dev"
              "mnt/games", "usr/bin", "usr/lib/aarch64-linux-gnu")
 
 # Kernel: EXT4_FEATURE_{COMPAT,INCOMPAT,RO_COMPAT}_SUPP in linux/fs/ext4/ext4.h
-# limit what may be set. Everything else is off, including the journal.
+# limit what may be set. Everything else is off, including the journal (the read-only root needs none; the kernel's
+# JBD2 still serves ext4 games cards in the second slot).
 EXT4_FEATURES = "none,filetype,extent,sparse_super,large_file"
 
 # BusyBox's GNU ABI note may ask for no newer kernel than the oldest one PaperPlane runs (Linux 7.2).
@@ -1437,10 +1439,11 @@ def stage_games_setup(stage: str, pins: dict, repo_root: str, readme: bytes, dir
     """What the first boot needs to make GAMES: ppgrow, the layout file, and the skeleton that
     GAMES had in the image before (README.txt and the frontend's folders) with the empty GAMES_UPDATE_DIR, unless the
     frontend lists it (FAT compares names without case). And what repairs a volume left dirty: fsck.fat, and
-    fsck.exfat for a games card."""
+    fsck.exfat and e2fsck for a games card."""
     tools = {GAMES_TOOL: pins["games_setup"]["binaries"]["ppgrow"],
              FAT_REPAIR_TOOL: pins["fat_repair"]["binaries"]["fsck_fat"],
-             EXFAT_REPAIR_TOOL: pins["fat_repair"]["binaries"]["fsck_exfat"]}
+             EXFAT_REPAIR_TOOL: pins["fat_repair"]["binaries"]["fsck_exfat"],
+             EXT4_REPAIR_TOOL: pins["fat_repair"]["binaries"]["e2fsck"]}
     blobs = {}
     for rel, tool in tools.items():
         data = read_pinned(repo_root, tool, "games setup")
@@ -1448,7 +1451,7 @@ def stage_games_setup(stage: str, pins: dict, repo_root: str, readme: bytes, dir
         if info["machine"] != "AArch64" or info.get("interp") or info.get("needed"):
             raise BuildError(f"{pin_label(tool)}: must be a static AArch64 program")
         blobs[rel] = data
-    for rel in (GAMES_TOOL, FAT_REPAIR_TOOL, EXFAT_REPAIR_TOOL, GAMES_LAYOUT_FILE, GAMES_SKEL_DIR):
+    for rel in (GAMES_TOOL, FAT_REPAIR_TOOL, EXFAT_REPAIR_TOOL, EXT4_REPAIR_TOOL, GAMES_LAYOUT_FILE, GAMES_SKEL_DIR):
         if os.path.lexists(os.path.join(stage, rel)):
             raise BuildError(f"{rel} is already on the root: only the builder writes it")
     for rel, data in blobs.items():
@@ -1478,6 +1481,7 @@ def stage_games_setup(stage: str, pins: dict, repo_root: str, readme: bytes, dir
         "tool": "/" + GAMES_TOOL, "tool_sha256": tools[GAMES_TOOL]["sha256"],
         "fat_repair_tool": "/" + FAT_REPAIR_TOOL, "fat_repair_tool_sha256": tools[FAT_REPAIR_TOOL]["sha256"],
         "exfat_repair_tool": "/" + EXFAT_REPAIR_TOOL, "exfat_repair_tool_sha256": tools[EXFAT_REPAIR_TOOL]["sha256"],
+        "ext4_repair_tool": "/" + EXT4_REPAIR_TOOL, "ext4_repair_tool_sha256": tools[EXT4_REPAIR_TOOL]["sha256"],
         "layout_file": "/" + GAMES_LAYOUT_FILE, "layout_sha256": sha256_bytes(layout.encode()),
         "skeleton": "/" + GAMES_SKEL_DIR, "readme_sha256": sha256_bytes(readme), "dirs": list(dirs),
     }

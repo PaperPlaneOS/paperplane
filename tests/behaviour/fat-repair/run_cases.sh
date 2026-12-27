@@ -1,12 +1,12 @@
 #!/bin/bash
 # The cases of tests/behaviour/test_fat_repair.py, inside a privileged arm64 container (loop devices): the
-# games-setup test image (tests/behaviour/games-setup/Dockerfile: Debian's dosfstools, fdisk, mtools).
-# Inputs in /in: busybox (the pinned one), lib/ (system/lib/paperplane), fsck.fat and fsck.exfat (packages/dosfstools
-# and packages/exfatprogs from the build cache, the programs under test), exfat.img (an empty exFAT volume), names/
-# and sizes.img (volumes from fat_volume.py). Debian's own fsck.fat (/usr/sbin) is only the independent judge afterwards
-# (-n, never writing; -a on a copy to compare with), and mkfs.fat makes the volumes. Results in /out/<case>/. Run one case by name,
-# or "all". Card files live in the container's own /x, never on the host; only this script's own
-# loop devices are ever detached.
+# games-setup test image (tests/behaviour/games-setup/Dockerfile: Debian's dosfstools, e2fsprogs, fdisk, mtools).
+# Inputs in /in: busybox (the pinned one), lib/ (system/lib/paperplane), fsck.fat, fsck.exfat and e2fsck
+# (packages/dosfstools, packages/exfatprogs and packages/e2fsprogs from the build cache, the programs under test),
+# exfat.img (an empty exFAT volume), names/ and sizes.img (volumes from fat_volume.py). Debian's own fsck.fat and
+# e2fsck (/usr/sbin) are only the independent judges afterwards (-n, never writing; -a on a copy to compare with),
+# and mkfs.fat/mkfs.ext4 make the volumes. Results in /out/<case>/. Run one case by name, or "all". Card files live in
+# the container's own /x, never on the host; only this script's own loop devices are ever detached.
 #
 # A "boot" attaches the volume to a loop device, makes a fixture root whose /dev/mmcblk0p3 (GAMES)
 # or /dev/mmcblk0p1 (BOOT) is that loop device, and runs, under the pinned BusyBox ash, boot.sh's
@@ -30,6 +30,8 @@ EOF
 chmod 755 /x/fsck-logged
 cp /in/fsck.exfat /x/fsck.exfat; chmod 755 /x/fsck.exfat
 sed 's/fsck\.fat/fsck.exfat/g' /x/fsck-logged >/x/fsck-exfat-logged; chmod 755 /x/fsck-exfat-logged
+cp /in/e2fsck /x/e2fsck; chmod 755 /x/e2fsck
+sed 's/fsck\.fat/e2fsck/g' /x/fsck-logged >/x/e2fsck-logged; chmod 755 /x/e2fsck-logged
 # Stand-ins for the timeout case: one that never ends, one that ends at once with 2.
 printf '#!/bin/sh\necho "slow $*" >>/x/fsck-calls\nexec /x/bb/busybox sleep 1000\n' >/x/fsck-slow; chmod 755 /x/fsck-slow
 # The lines of boot.sh's start that check GAMES, cut out of boot.sh as the device runs them.
@@ -65,7 +67,8 @@ node() {
 run_env() {
     env -i PATH="$BB" PAPERPLANE_ROOT=/x/root PAPERPLANE_LIB=/x/lib PAPERPLANE_PATH="$BB" \
         PAPERPLANE_BUSYBOX="$BB/busybox" PAPERPLANE_BUILD_ID_FILE=/x/none \
-        PAPERPLANE_FSCK_FAT="${FSCK:-/x/fsck-logged}" PAPERPLANE_FSCK_EXFAT="${FSCK_EXFAT:-/x/fsck-exfat-logged}" "$@"
+        PAPERPLANE_FSCK_FAT="${FSCK:-/x/fsck-logged}" PAPERPLANE_FSCK_EXFAT="${FSCK_EXFAT:-/x/fsck-exfat-logged}" \
+        PAPERPLANE_FSCK_EXT4="${FSCK_EXT4:-/x/e2fsck-logged}" "$@"
 }
 
 # boot_games CARD [ENV=VALUE...]: one boot's GAMES check. BOOT_RC, BOOT_MS.
@@ -130,6 +133,9 @@ judge() {
 
 # fat32 FILE MiB SPC: a FAT32 volume as ppgrow makes GAMES (32 KiB clusters) or BOOT (4 sectors).
 fat32() { rm -f "$1"; truncate -s "${2}M" "$1"; mkfs.fat -F 32 -s "$3" -n GAMES -i 5050abcd "$1" >/dev/null; }
+
+# ext4 FILE MiB: an ext4 volume as another firmware makes a games card.
+ext4() { rm -f "$1"; truncate -s "${2}M" "$1"; mkfs.ext4 -q -F -L GAMES "$1"; }
 
 # populate CARD: folders and files through the kernel, unmounted cleanly.
 populate() {
@@ -370,6 +376,23 @@ judge_exfat() {
     detach_all
 }
 
+# judge_ext4 DIR CARD: the state and incompat bytes, the independent e2fsck's look (-fn, never writes) and a read-only
+# mount's listing.
+judge_ext4() {
+    byte "$2" 1082 >"$1/state"
+    byte "$2" 1120 >"$1/incompat"
+    e2fsck -fn "$2" >"$1/judge.txt" 2>&1
+    echo "$?" >"$1/judge_rc"
+    grep -qE 'Fix\? no|WARNING' "$1/judge.txt" && echo 1 >"$1/judge_clean" || echo 0 >"$1/judge_clean"
+    attach "$2"
+    if mount -t ext4 -o ro,norecovery "$LOOP" "$MNT" 2>"$1/mount.err"; then
+        (cd "$MNT" && find . | sort) >"$1/listing"
+        cat "$MNT/Saves/kept.srm" >"$1/kept" 2>/dev/null
+        umount "$MNT"
+    fi
+    detach_all
+}
+
 # exFAT cards of the second slot, one after the other in one boot: clean; pulled while written to; the same card again,
 # now clean, with and without "force"; one whose folders and allocation bitmap disagree; a checker that never ends.
 case_exfat() {
@@ -403,6 +426,44 @@ case_exfat() {
     put8 "$cut" 106 2
     FSCK_EXFAT=/x/fsck-slow LIMIT=1 slot2 "$cut"; record "$d/stopped"
     byte "$cut" 106 >"$d/stopped/flags"
+    pgrep -f 'sleep 1000' >"$d/stopped/left"
+}
+
+# ext4 cards of the second slot: clean; copied while written to (the journal needs recovery); again clean; forced;
+# a counter wrong (damage); and a checker that never ends.
+case_ext4() {
+    local d=/out/ext4 c=/x/cards/ext4.img cut=/x/cards/ext4-cut.img sum
+    mkdir -p "$d/clean" "$d/cut" "$d/again" "$d/force" "$d/damaged" "$d/stopped"
+    ext4 "$c" 64
+    attach "$c"; mount -t ext4 -o rw,noatime "$LOOP" "$MNT"
+    mkdir -p "$MNT/Roms/GBA" "$MNT/Saves"; echo save >"$MNT/Saves/kept.srm"; echo card >"$MNT/Roms/GBA/card.gba"
+    sync; umount "$MNT"; detach_all
+    fresh_root
+    sum=$(sha256sum <"$c"); slot2 "$c"; record "$d/clean"
+    [ "$sum" = "$(sha256sum <"$c")" ] && echo same >"$d/clean/unchanged"
+
+    attach "$c"; mount -t ext4 -o rw,noatime "$LOOP" "$MNT"
+    head -c 300000 /dev/urandom >"$MNT/Roms/GBA/new.gba"
+    echo save2 >"$MNT/Saves/kept.srm"
+    sync
+    cp --sparse=always "$c" "$cut"
+    umount "$MNT"; detach_all
+    byte "$cut" 1082 >"$d/cut/state_before"
+    byte "$cut" 1120 >"$d/cut/incompat_before"
+    rm -f /x/fsck-calls
+    slot2 "$cut"; record "$d/cut"; judge_ext4 "$d/cut" "$cut"
+    rm -f /x/fsck-calls
+    slot2 "$cut"; record "$d/again"
+    rm -f /x/fsck-calls
+    slot2 "$cut" force; record "$d/force"
+
+    # A preened repair of damage: the free-block count one block, with the superblock checksum updated.
+    cp --sparse=always "$c" "$cut"
+    debugfs -w -R "ssv free_blocks_count 1" "$cut" >"$d/damaged/setup.log" 2>&1
+    rm -f /x/fsck-calls
+    slot2 "$cut" force; record "$d/damaged"; judge_ext4 "$d/damaged" "$cut"
+
+    FSCK_EXT4=/x/fsck-slow LIMIT=1 slot2 "$cut" force; record "$d/stopped"
     pgrep -f 'sleep 1000' >"$d/stopped/left"
 }
 
@@ -512,7 +573,7 @@ case_timing() {
     rm -f "$c"
 }
 
-ALL="oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2 exfat names names_stopped sizes"
+ALL="oracle clean dirty_kernel dirty_bit other_bits fat16 damaged timeout no_tool not_fat boot sd2 exfat ext4 names names_stopped sizes"
 want=${1:-all}
 [ "$want" = all ] && want=$ALL
 for c in $want; do

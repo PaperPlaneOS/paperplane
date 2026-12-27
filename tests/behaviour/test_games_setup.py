@@ -33,7 +33,7 @@ from image.boot import rockchip as builder  # noqa: E402
 common = sys.modules["image.common"]
 from image import testlibrary  # noqa: E402
 
-TEST_IMAGE = "a10cfw-gamestest:trixie-1"
+TEST_IMAGE = "a10cfw-gamestest:trixie-2"
 # The custom menu's folders and other names: spaces, brackets, dot folders.
 DIRS = ["Roms", "Roms/gba", "Roms/Game Boy Color (GBC)", "Roms/pico8", "Bios", "Bios/dc", "Saves",
         "States", "PaperPlane", "PaperPlane/logs", ".hidden", ".hidden/menu", ".hidden/menu/logs"]

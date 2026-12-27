@@ -46,7 +46,7 @@ import test_ppupdate as tp  # noqa: E402
 sys.path.insert(0, ROOT)  # image/
 from image import common  # noqa: E402
 
-TEST_IMAGE = "a10cfw-gamestest:trixie-1"
+TEST_IMAGE = "a10cfw-gamestest:trixie-2"
 RUNNING = "0.0.1"  # http is accepted only on a development version
 NEWER = "0.0.2"
 NAME = f"paperplane-{tp.DEVICE}-{NEWER}.update"

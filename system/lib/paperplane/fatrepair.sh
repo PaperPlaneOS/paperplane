@@ -1,14 +1,16 @@
 #!/bin/sh
-# The start-up FAT repair. common.sh's fat_marked_dirty (builtins only, every start) may say a partition could be
-# dirty; only then this script decides exactly and repairs it with fsck.fat -a before anything mounts it. Whatever
-# happens, the caller then mounts the partition as before. boot.sh runs it for GAMES before the frontend starts and
-# logger.sh for BOOT before its first mount, once per boot each; the menu for the games card, FAT or exFAT, whenever
-# it is about to use one that was not unmounted.
+# The start-up file system repair. common.sh's fat_marked_dirty (builtins only, every start) may say a partition
+# could be dirty; only then this script decides exactly and repairs it with fsck.fat -a before anything mounts it.
+# Whatever happens, the caller then mounts the partition as before. boot.sh runs it for GAMES before the frontend
+# starts and logger.sh for BOOT before its first mount, once per boot each; the menu for the games card, FAT, exFAT
+# or ext4, whenever it is about to use one that was not unmounted.
 #
 # fsck.fat -a (dosfstools 4.2) writes nothing until the check has finished, so a stop part way leaves the partition
 # unchanged; lost cluster chains become FSCKnnnn.REC files in the root. Its exit code is 1 both for a repair and for
 # giving up, so the flag, read again afterwards, says whether it was repaired. fsck.exfat -p (exfatprogs) writes as it
-# goes, but the volume keeps its flag until it has finished, so a stop part way is repaired the next time.
+# goes, but the volume keeps its flag until it has finished, so a stop part way is repaired the next time. e2fsck -p
+# (e2fsprogs) replays an ext4 journal and repairs safe faults; its exit codes 0 and 1 mean clean or repaired and 2 a
+# repair after which a restart is advised, safe here since the card is unmounted.
 #
 # Usage: fatrepair.sh GAMES|BOOT       repair p3 or p1 of the card if its flag is set
 #        fatrepair.sh SD2 DEVICE [force]   the same for a partition of the card in the second slot (/dev/mmcblk1*);
@@ -20,6 +22,7 @@ LIB=${PAPERPLANE_LIB:-/lib/paperplane}
 
 FSCK=${PAPERPLANE_FSCK_FAT:-$PAPERPLANE_ROOT/usr/sbin/fsck.fat}
 FSCK_EXFAT=${PAPERPLANE_FSCK_EXFAT:-$PAPERPLANE_ROOT/usr/sbin/fsck.exfat}
+FSCK_EXT4=${PAPERPLANE_FSCK_EXT4:-$PAPERPLANE_ROOT/usr/sbin/e2fsck}
 FSCK_OPT=-a
 TOOL=fsck.fat
 # The check is stopped after this many seconds. It reads both FATs and every folder: a 128 GB GAMES has
@@ -69,11 +72,35 @@ is_exfat() {
     [ "$(head -c 11 "$1" 2>/dev/null | tail -c 8)" = 'EXFAT   ' ]
 }
 
+# ext4: the superblock's magic 0xEF53 at byte 1080 (little-endian 53 EF) and a block size of 1024 << 0..6 at byte
+# 1048.
+is_ext4() {
+    local dev=$1
+    set -- $(od -An -tx1 -j 1080 -N 2 "$dev" 2>/dev/null)
+    [ "${1:-}${2:-}" = 53ef ] || return 1
+    set -- $(od -An -tu4 -j 1048 -N 4 "$dev" 2>/dev/null)
+    [ -n "${1:-}" ] && [ "$1" -le 6 ]
+}
+
+# ext4_marked DEV: s_state at byte 1082 lacks EXT4_VALID_FS (bit 0), or has EXT4_ERROR_FS (bit 1) or EXT4_ORPHAN_FS
+# (bit 2); or s_feature_incompat at byte 1120 has EXT4_FEATURE_INCOMPAT_RECOVER (bit 2, the journal needs recovery).
+# Low byte of each little-endian field: one byte read each is enough.
+ext4_marked() {
+    local state incompat
+    byte "$1" 1082
+    state=$BYTE
+    byte "$1" 1120
+    incompat=$BYTE
+    [ $(( state & 1 )) -eq 0 ] || [ $(( state & 6 )) -ne 0 ] || [ $(( incompat & 4 )) -ne 0 ]
+}
+
 # marked DEV: its volume was not unmounted. exFAT: VolumeDirty, bit 1 of the volume flags (fs/exfat/exfat_raw.h).
 marked() {
     if is_exfat "$1"; then
         byte "$1" 106
         [ $(( BYTE & 2 )) -ne 0 ]
+    elif is_ext4 "$1"; then
+        ext4_marked "$1"
     else
         flag_set "$1"
     fi
@@ -104,6 +131,10 @@ if [ "$NAME" = SD2 ] && is_exfat "$DEVICE"; then
     FSCK=$FSCK_EXFAT
     FSCK_OPT=-p
     TOOL=fsck.exfat
+elif is_ext4 "$DEVICE"; then
+    FSCK=$FSCK_EXT4
+    FSCK_OPT=-p
+    TOOL=e2fsck
 fi
 
 LOG=$RUN_DIR/fat_repair_$NAME.log
@@ -161,7 +192,11 @@ if [ "$result" = done ]; then
     if marked "$DEVICE"; then
         result=failed
     else
-        case $rc in 0|1) result=repaired ;; *) result=failed ;; esac
+        case $rc in
+            0|1) result=repaired ;;
+            2) [ "$TOOL" = e2fsck ] && result=repaired || result=failed ;;
+            *) result=failed ;;
+        esac
     fi
 fi
 now_ms

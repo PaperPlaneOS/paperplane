@@ -422,7 +422,7 @@
     }
   },
   "fat_repair": {
-    "comment": "The start-up FAT repair: fsck.fat from dosfstools 4.2, static musl, run by boot.sh and logger.sh only on a volume marked not properly unmounted; and fsck.exfat from exfatprogs 1.4.5, the same for an exFAT games card, run by the menu.",
+    "comment": "The start-up FAT repair: fsck.fat from dosfstools 4.2, static musl, run by boot.sh and logger.sh only on a volume marked not properly unmounted; fsck.exfat from exfatprogs 1.4.5 and e2fsck from e2fsprogs 1.47.4, the same for a games card, run by the menu.",
     "binaries": {
       "fsck_fat": {
         "package": "dosfstools",
@@ -431,6 +431,10 @@
       "fsck_exfat": {
         "package": "exfatprogs",
         "output": "fsck.exfat"
+      },
+      "e2fsck": {
+        "package": "e2fsprogs",
+        "output": "e2fsck"
       }
     }
   },

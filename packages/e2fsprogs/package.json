@@ -1,0 +1,22 @@
+{
+  "comment": "e2fsck from e2fsprogs, the repair of an ext4 games card: upstream's release tarball, unchanged.",
+  "format": 1,
+  "name": "e2fsprogs",
+  "version": "1.47.4",
+  "licence": "GPL-2.0-only (NOTICE, lib/uuid/COPYING)",
+  "source": {
+    "name": "e2fsprogs",
+    "version": "1.47.4",
+    "file": "e2fsprogs-1.47.4.tar.xz",
+    "url": "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.4/e2fsprogs-1.47.4.tar.xz",
+    "sha256": "fd5bf388cbdbe006a3d3b318d983b2948382440acc85a87f1e7d108653e8db0b",
+    "bytes": 7337236
+  },
+  "build": {
+    "sdk": "musl",
+    "set": "wifi",
+    "script": "packages/e2fsprogs/build.sh",
+    "outputs": ["e2fsck"],
+    "toolchain": "Alpine 3.20 gcc 13.2.1_git20240309-r1, musl-dev 1.2.5-r4, binutils 2.42-r1, linux-headers 6.6-r0 (sdk/musl, set wifi)"
+  }
+}

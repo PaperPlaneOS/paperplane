@@ -1,5 +1,5 @@
 {
- "note": "The build packages of the menu's pp-menu (its scripts/build_menu.sh) and its Linux unit tests, installed offline on the musl SDK (sdk/musl/base.json) by sdk/musl/Dockerfile (stage set). The set is what `apk add gcc musl-dev linux-headers make binutils` installed on the base image in the earlier build image, less the base set (Alpine 3.20 is end of life: its repository does not change). Pins: size and apk's checksum (C:) from that image's package database, written by apk after checking the signed APKINDEX; sha256 recorded at the first download after apk checked the file's signature and the checksum. Build only.",
+ "note": "The build packages of the menu's pp-menu (its scripts/build_menu.sh), its Linux unit tests and its games-card check: installed offline on the musl SDK (sdk/musl/base.json) by sdk/musl/Dockerfile (stage set). The set is what `apk add gcc musl-dev linux-headers make binutils` installed on the base image in the earlier build image, less the base set, plus e2fsprogs and its libraries for the games-card check's ext4 volumes. Pins: size and apk's checksum (C:) from that image's package database, written by apk after checking the signed APKINDEX; sha256 recorded at the first download after apk checked the file's signature and the checksum. Build only.",
  "request": "gcc musl-dev linux-headers make binutils",
  "base_image": "alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
  "repository": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main",
@@ -21,6 +21,60 @@
    "size": 121195,
    "apk_checksum": "Q1LPYuiSNV6eOgg1jiZYT61w6kz8Y=",
    "sha256": "31ea6d6e49f4d7fed93d821958b81978a4abe8431d416ffa23c13871afe10d68"
+  },
+  {
+   "package": "e2fsprogs",
+   "version": "1.47.0-r5",
+   "file": "e2fsprogs-1.47.0-r5.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/e2fsprogs-1.47.0-r5.apk",
+   "size": 187086,
+   "apk_checksum": "Q1rSC8KQwgMnXXQVhf+HD4rLOohQc=",
+   "sha256": "610f68cc46a63fd60124c85adf09b8ccd80e97f9d624b641aaa2006139e76fca"
+  },
+  {
+   "package": "e2fsprogs-libs",
+   "version": "1.47.0-r5",
+   "file": "e2fsprogs-libs-1.47.0-r5.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/e2fsprogs-libs-1.47.0-r5.apk",
+   "size": 216873,
+   "apk_checksum": "Q18j1H6cp7hgQ9Zjp1VBJpu5u08WA=",
+   "sha256": "16d1de6bacdbe102d900c12f6dbf92863ec67a035d0e0d1ca6e0c0b9196f96d4"
+  },
+  {
+   "package": "libcom_err",
+   "version": "1.47.0-r5",
+   "file": "libcom_err-1.47.0-r5.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libcom_err-1.47.0-r5.apk",
+   "size": 6533,
+   "apk_checksum": "Q1PpPFgqVD6ZRGS7Ff+aEKTjLRJVk=",
+   "sha256": "fcfaf6d0ab9c4074d765f298f2b7b14c162709e55b79740635f1990f9f69c865"
+  },
+  {
+   "package": "libblkid",
+   "version": "2.40.1-r1",
+   "file": "libblkid-2.40.1-r1.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libblkid-2.40.1-r1.apk",
+   "size": 96190,
+   "apk_checksum": "Q1dSN3z3pPdL7X9tY65D3GPekm4Kw=",
+   "sha256": "b35ad19ff31a4ea9c6a7dcf10975cc76a3c36bc999c4a44fe3d5bda996853bc7"
+  },
+  {
+   "package": "libeconf",
+   "version": "0.6.3-r0",
+   "file": "libeconf-0.6.3-r0.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libeconf-0.6.3-r0.apk",
+   "size": 25355,
+   "apk_checksum": "Q1Uj3bhWIWaNgik4FkEZ6k9logZaY=",
+   "sha256": "796e421d403e0430e73455f817083233ed81ac77f18c8beda5c10150615626ff"
+  },
+  {
+   "package": "libuuid",
+   "version": "2.40.1-r1",
+   "file": "libuuid-2.40.1-r1.apk",
+   "url": "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libuuid-2.40.1-r1.apk",
+   "size": 14671,
+   "apk_checksum": "Q1xy1+wzdrBzqidLxt2F5bULJEI7g=",
+   "sha256": "bd27a657687ab32604f0d5d5760d8c51645caf5563f3aef37254ded79c7629d2"
   }
  ]
 }

@@ -213,6 +213,26 @@
   },
   {
    "section": "System",
+   "name": "e2fsprogs",
+   "version": "1.47.4",
+   "licence": "GPL-2.0-only",
+   "url": "https://e2fsprogs.sourceforge.net",
+   "where": "/usr/sbin/e2fsck",
+   "texts": [
+    {
+     "archive": "e2fsprogs-1.47.4.tar.xz",
+     "archive_sha256": "fd5bf388cbdbe006a3d3b318d983b2948382440acc85a87f1e7d108653e8db0b",
+     "path": "e2fsprogs-1.47.4/NOTICE"
+    },
+    {
+     "archive": "e2fsprogs-1.47.4.tar.xz",
+     "archive_sha256": "fd5bf388cbdbe006a3d3b318d983b2948382440acc85a87f1e7d108653e8db0b",
+     "path": "e2fsprogs-1.47.4/lib/uuid/COPYING"
+    }
+   ]
+  },
+  {
+   "section": "System",
    "name": "wpa_supplicant",
    "version": "2.12",
    "licence": "BSD-3-Clause",
