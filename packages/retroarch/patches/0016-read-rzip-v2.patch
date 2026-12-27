@@ -1,0 +1,241 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+Read the Zstandard chunks introduced by libretro/RetroArch@fc7f805b114183fd617f8b698f931d04d6f7fc92.
+Use the existing HAVE_ZSTD build and keep the v1 writer for older devices.
+
+--- a/libretro-common/streams/rzip_stream.c
++++ b/libretro-common/streams/rzip_stream.c
+@@ -28,8 +28,14 @@
+ 
+ #include <streams/rzip_stream.h>
+ 
+-/* Current RZIP file format version */
++#ifdef HAVE_ZSTD
++#include <zstd.h>
++#endif
++
++/* Keep writing deflate for older readers. */
+ #define RZIP_VERSION 1
++#define RZIP_VERSION_ZSTD 2
++#define RZIP_MAX_CHUNK_SIZE (64 * 1024 * 1024)
+ 
+ /* Compression level
+  * > zlib default of 6 provides the best
+@@ -64,6 +70,7 @@
+    uint32_t out_buf_ptr;
+    uint32_t out_buf_occupancy;
+    uint32_t chunk_size;
++   bool use_zstd;
+    bool is_compressed;
+    bool is_writing;
+ };
+@@ -92,21 +99,7 @@
+         header_bytes, sizeof(header_bytes))) <= 0)
+       return false;
+ 
+-   /* If file length is less than header size
+-    * then assume this is uncompressed data */
+-
+-   /* Check 'magic numbers' - first 8 bytes
+-    * of header */
+-   if (
+-          (length       < RZIP_HEADER_SIZE)
+-       || (header_bytes[0] !=           35)  /* # */
+-       || (header_bytes[1] !=           82)  /* R */
+-       || (header_bytes[2] !=           90)  /* Z */
+-       || (header_bytes[3] !=           73)  /* I */
+-       || (header_bytes[4] !=           80)  /* P */
+-       || (header_bytes[5] !=          118)  /* v */
+-       || (header_bytes[6] != RZIP_VERSION)  /* file format version number */
+-       || (header_bytes[7] !=           35)) /* # */
++   if (length < 6 || memcmp(header_bytes, "#RZIPv", 6) != 0)
+    {
+       /* Reset file to start */
+       filestream_seek(stream->file, 0, SEEK_SET);
+@@ -116,6 +109,18 @@
+       return true;
+    }
+ 
++   /* A damaged or unsupported RZIP file must not reach the core as raw data. */
++   if (length != RZIP_HEADER_SIZE || header_bytes[7] != '#')
++      return false;
++
++   stream->use_zstd = header_bytes[6] == RZIP_VERSION_ZSTD;
++#ifdef HAVE_ZSTD
++   if (!stream->use_zstd && header_bytes[6] != RZIP_VERSION)
++#else
++   if (header_bytes[6] != RZIP_VERSION)
++#endif
++      return false;
++
+    /* Get uncompressed chunk size - next 4 bytes */
+    if ((stream->chunk_size = (
+                             (uint32_t)header_bytes[11] << 24)
+@@ -136,6 +141,9 @@
+                    | (uint64_t)header_bytes[12]) == 0)
+       return false;
+ 
++   if (stream->chunk_size > RZIP_MAX_CHUNK_SIZE || stream->size > INT64_MAX)
++      return false;
++
+    stream->is_compressed = true;
+    return true;
+ }
+@@ -288,23 +296,15 @@
+     * stream (or buffers) if source file is uncompressed */
+    else if (stream->is_compressed)
+    {
+-      /* Decompression */
+-      if (!(stream->inflate_backend = trans_stream_get_zlib_inflate_backend()))
+-         return false;
+-
+-      if (!(stream->inflate_stream = stream->inflate_backend->stream_new()))
+-         return false;
++      if (!stream->use_zstd)
++      {
++         if (!(stream->inflate_backend = trans_stream_get_zlib_inflate_backend()))
++            return false;
++         if (!(stream->inflate_stream = stream->inflate_backend->stream_new()))
++            return false;
++      }
+ 
+-      /* Buffers
+-       * > Input: compressed
+-       * > Output: uncompressed
+-       * Note 1: Actual compressed chunk sizes are read
+-       *         from the file - just allocate a sensible
+-       *         default to minimise memory reallocations
+-       * Note 2: If file header is valid, output buffer
+-       *         should have a size of exactly stream->chunk_size.
+-       *         Allocate some additional space, just for
+-       *         redundant safety... */
++      /* Bound both allocations before reading chunk lengths. */
+       stream->in_buf_size  = stream->chunk_size * 2;
+       stream->out_buf_size = stream->chunk_size + (stream->chunk_size >> 2);
+ 
+@@ -444,7 +444,10 @@
+    uint32_t inflate_read;
+    uint32_t inflate_written;
+ 
+-   if (!stream || !stream->inflate_backend || !stream->inflate_stream)
++   enum trans_stream_error inflate_err;
++   uint64_t expected;
++
++   if (!stream || stream->virtual_ptr >= stream->size)
+       return false;
+ 
+    for (i = 0; i < RZIP_CHUNK_HEADER_SIZE; i++)
+@@ -461,57 +464,53 @@
+                            | ((uint32_t)chunk_header_bytes[2] << 16)
+                            | ((uint32_t)chunk_header_bytes[1] <<  8)
+                            | (uint32_t)chunk_header_bytes[0];
+-   if (compressed_chunk_size == 0)
++   if (!compressed_chunk_size || compressed_chunk_size > stream->in_buf_size)
+       return false;
+ 
+-   /* Resize input buffer, if required */
+-   if (compressed_chunk_size > stream->in_buf_size)
+-   {
+-      free(stream->in_buf);
+-      stream->in_buf      = NULL;
+-
+-      stream->in_buf_size = compressed_chunk_size;
+-      stream->in_buf      = (uint8_t *)calloc(stream->in_buf_size, 1);
+-      if (!stream->in_buf)
+-         return false;
+-
+-      /* Note: Uncompressed data size is fixed, and read
+-       * from the file header - we therefore don't attempt
+-       * to resize the output buffer (if it's too small, then
+-       * that's an error condition) */
+-   }
+-
+    /* Read compressed chunk from file */
+    if (filestream_read(
+          stream->file, stream->in_buf, compressed_chunk_size) !=
+          compressed_chunk_size)
+       return false;
+ 
+-   /* Decompress chunk data */
+-   stream->inflate_backend->set_in(
+-         stream->inflate_stream,
+-         stream->in_buf, compressed_chunk_size);
+-
+-   stream->inflate_backend->set_out(
+-         stream->inflate_stream,
+-         stream->out_buf, stream->out_buf_size);
+-
+-   /* Note: We have to set 'flush == true' here, otherwise we
+-    * can't guarantee that the entire chunk will be written
+-    * to the output buffer - this is inefficient, but not
+-    * much we can do... */
+-   if (!stream->inflate_backend->trans(
+-         stream->inflate_stream, true,
+-         &inflate_read, &inflate_written, NULL))
+-      return false;
+-
+-   /* Error checking */
+-   if (inflate_read != compressed_chunk_size)
+-      return false;
++   expected = stream->size - stream->virtual_ptr;
++   if (expected > stream->chunk_size)
++      expected = stream->chunk_size;
++
++#ifdef HAVE_ZSTD
++   if (stream->use_zstd)
++   {
++      size_t written = ZSTD_decompress(stream->out_buf, (size_t)expected,
++            stream->in_buf, compressed_chunk_size);
++      if (ZSTD_isError(written) || written != expected)
++         return false;
++      inflate_written = (uint32_t)written;
++   }
++   else
++#endif
++   {
++      /* Decompress chunk data */
++      stream->inflate_backend->set_in(
++            stream->inflate_stream,
++            stream->in_buf, compressed_chunk_size);
++
++      stream->inflate_backend->set_out(
++            stream->inflate_stream,
++            stream->out_buf, stream->out_buf_size);
++
++      /* Note: We have to set 'flush == true' here, otherwise we
++       * can't guarantee that the entire chunk will be written
++       * to the output buffer - this is inefficient, but not
++       * much we can do... */
++      if (!stream->inflate_backend->trans(
++            stream->inflate_stream, true,
++            &inflate_read, &inflate_written, &inflate_err))
++         return false;
+ 
+-   if (   (inflate_written == 0)
+-       || (inflate_written > stream->out_buf_size))
+-      return false;
++      if (inflate_err != TRANS_STREAM_ERROR_NONE ||
++          inflate_read != compressed_chunk_size || inflate_written != expected)
++         return false;
++   }
+ 
+    /* Record current output buffer occupancy
+     * and reset pointer */
+@@ -973,13 +972,10 @@
+          if (filestream_error(stream->file))
+             return;
+ 
+-         /* Read chunk */
+-         if (!rzipstream_read_chunk(stream))
+-            return;
+-
+-         /* Reset pointers */
+-         stream->virtual_ptr = 0;
+-         stream->out_buf_ptr = 0;
++         /* Refill on the next read so a decode error reaches the caller. */
++         stream->virtual_ptr       = 0;
++         stream->out_buf_ptr       = 0;
++         stream->out_buf_occupancy = 0;
+       }
+    }
+ }
