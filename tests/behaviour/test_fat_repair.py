@@ -215,7 +215,7 @@ class Static(unittest.TestCase):
     def test_fsck_runs_in_automatic_mode_without_immediate_writes(self):
         text = source("fatrepair.sh")
         self.assertEqual(re.findall(r'(?m)^\s+"\$FSCK"[^\n]*', text), ['        "$FSCK" "$FSCK_OPT" "$DEVICE" </dev/null >"$RUN_DIR/fat_repair_$NAME.log" 2>&1 &'])
-        self.assertEqual(re.findall(r"FSCK_OPT=(\S+)", text), ["-a", "-p", "-p"])
+        self.assertEqual(re.findall(r"FSCK_OPT=(\S+)", text), ["-a", "-p", "-p", "-fp"])
         self.assertIn("LIMIT_S=${PAPERPLANE_FAT_REPAIR_LIMIT_S:-60}", text)
 
     def test_the_screen_text_is_the_approved_one(self):
@@ -506,13 +506,13 @@ class OnLoopDevices(unittest.TestCase):
 
     def test_an_ext4_card_again_and_forced_is_looked_at(self):
         self.assertFalse(os.path.exists(self.path("ext4", "again", "fsck-calls")), "clean now")
-        self.assertEqual(self.text("ext4", "force", "fsck-calls"), "e2fsck -p /x/root/dev/mmcblk1p1\n")
+        self.assertEqual(self.text("ext4", "force", "fsck-calls"), "e2fsck -fp /x/root/dev/mmcblk1p1\n")
         self.assertEqual(self.text("ext4", "force", "rc").strip(), "0")
 
     def test_a_damaged_ext4_card_is_put_right(self):
         case = os.path.join("ext4", "damaged")
         self.assertEqual(self.text(case, "rc").strip(), "0", self.text(case, "fat_repair_SD2.log", default=""))
-        self.assertEqual(self.text(case, "fsck-calls"), "e2fsck -p /x/root/dev/mmcblk1p1\n")
+        self.assertEqual(self.text(case, "fsck-calls"), "e2fsck -fp /x/root/dev/mmcblk1p1\n")
         self.assertEqual((self.text(case, "judge_clean").strip(), self.text(case, "judge_rc").strip()), ("0", "0"),
                          self.text(case, "judge.txt", default=""))
         self.assertIn("./Roms/GBA/card.gba\n", self.text(case, "listing"))

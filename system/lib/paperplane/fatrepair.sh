@@ -9,8 +9,9 @@
 # unchanged; lost cluster chains become FSCKnnnn.REC files in the root. Its exit code is 1 both for a repair and for
 # giving up, so the flag, read again afterwards, says whether it was repaired. fsck.exfat -p (exfatprogs) writes as it
 # goes, but the volume keeps its flag until it has finished, so a stop part way is repaired the next time. e2fsck -p
-# (e2fsprogs) replays an ext4 journal and repairs safe faults; its exit codes 0 and 1 mean clean or repaired and 2 a
-# repair after which a restart is advised, safe here since the card is unmounted.
+# (e2fsprogs) replays an ext4 journal and repairs safe faults; with force it runs -fp, since -p skips a card marked
+# clean. Its exit codes 0 and 1 mean clean or repaired and 2 a repair after which a restart is advised, safe here
+# since the card is unmounted.
 #
 # Usage: fatrepair.sh GAMES|BOOT       repair p3 or p1 of the card if its flag is set
 #        fatrepair.sh SD2 DEVICE [force]   the same for a partition of the card in the second slot (/dev/mmcblk1*);
@@ -134,6 +135,7 @@ if [ "$NAME" = SD2 ] && is_exfat "$DEVICE"; then
 elif is_ext4 "$DEVICE"; then
     FSCK=$FSCK_EXT4
     FSCK_OPT=-p
+    [ "${3:-}" = force ] && FSCK_OPT=-fp
     TOOL=e2fsck
 fi
 
