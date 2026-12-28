@@ -61,6 +61,10 @@
   {
    "path": "packages/sdl2/patches/0009-kmsdrm-quarter-turned-panel-turned-at-the-swap.patch",
    "sha256": "a7a14e5e5f948cd721e0aae05f0290a301957013add50a0c7259ee55e518b499"
+  },
+  {
+   "path": "packages/sdl2/patches/0010-kmsdrm-hiding-a-cursor-that-is-not-shown-is-no-error.patch",
+   "sha256": "692c78fe3615245863ce79e99e139b53bf45c41781bff6b4ffbb43303d9fbc1c"
   }
  ],
  "container": "pp-sdk-glibc-ports:ae129b4c6e43",
