@@ -31,7 +31,8 @@ _inside = common.inside
 #   - links: /bin/bash, /usr/bin/python3, the SDL libraries in /usr/lib (PortMaster's GUI loads them from there),
 #     /roms -> /mnt/games/Roms (ports look in /roms/ports; FAT ignores case), the TLS roots, the BusyBox applets
 #     ports call (PORTS_APPLETS), the unversioned names ports open and /usr/lib/libc.so.6 for PortMaster's glibc
-#     check (PORTS_LIB_LINKS); /etc/os-release names PaperPlane, which PortMaster shows as the CFW.
+#     check (PORTS_LIB_LINKS); /etc/os-release names PaperPlane, which PortMaster shows as the CFW;
+#   - /etc/fonts/fonts.conf, which gives fontconfig RetroArch's fonts (PORTS_FONTS_XML).
 # Nothing here is opened before the menu's first frame: files on the read-only root cost no boot time.
 PORTS_PYTHON = "usr/bin/python3.13"
 # pgrep and pkill (Debian's procps; pkill is its link to pgrep): PortMaster's GUI runs pgrep -f and pkill -f at
@@ -81,6 +82,13 @@ PORTS_LIB_LINKS = {GAMES_LIB_DIR + "/libopenal.so": "libopenal.so.1", GAMES_LIB_
                    GAMES_LIB_DIR + "/libSDL2.so": "libSDL2-2.0.so.0",
                    "usr/lib/libc.so.6": "aarch64-linux-gnu/libc.so.6"}
 PORTS_OS_RELEASE = "NAME=\"PaperPlane\"\nID=paperplane\nPRETTY_NAME=\"PaperPlane\"\n"
+# fontconfig's configuration, at Debian's built-in path: without one, libfontconfig.so.1 finds no font at all and a port
+# that asks it for one shows no text. RetroArch's own fonts are on every root with games, so none is added; the cache
+# goes to /tmp, as the root is read-only.
+PORTS_FONTS_CONF = "etc/fonts/fonts.conf"
+PORTS_FONTS_DIR = "/frontend/paperplane/assets/pkg"
+PORTS_FONTS_XML = ("<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n<fontconfig>\n"
+                   f"  <dir>{PORTS_FONTS_DIR}</dir>\n  <cachedir>/tmp/fontconfig</cachedir>\n</fontconfig>\n")
 # The device's gamepad for SDL: its mapping, one line in SDL's gamecontrollerdb form, made from the device data
 # (input.joypad and input.gamepad: gamepad_line). PaperPlane's boot.sh exports SDL_GAMECONTROLLERCONFIG_FILE with this
 # path for the frontend (system/lib/paperplane/boot.sh), so every SDL program of a port has it; the custom menu reads
@@ -233,8 +241,8 @@ def ports_links(applets: list, stage: str, wireless_on: bool) -> dict:
 
 
 def stage_ports(stage: str, ports: dict, applets: list, wireless_on: bool, shared=(), gamepad: str = None) -> dict:
-    """Writes both Ports trees, the links, /etc/os-release and the device's gamepad mapping (gamepad: gamepad_line's,
-    at GAMEPAD_DB) onto the staged root (after the games files and
+    """Writes both Ports trees, the links, /etc/os-release, fontconfig's configuration and the device's gamepad mapping
+    (gamepad: gamepad_line's, at GAMEPAD_DB) onto the staged root (after the games files and
     Bluetooth). Refused: anything already at one of these paths, but the libs' paths in shared (load_inputs: the same
     files in Bluetooth's set, staged by it), which must hold the same bytes or link. Returns the report."""
     wanted, report = {}, {"files": {}, "links": {}, "shared_with_bluetooth": []}
@@ -257,6 +265,7 @@ def stage_ports(stage: str, ports: dict, applets: list, wireless_on: bool, share
     for rel, target in ports_links(applets, stage, wireless_on).items():
         wanted[rel] = ("links", {"link": target})
     wanted["etc/os-release"] = ("os-release", {"data": PORTS_OS_RELEASE.encode(), "mode": 0o644})
+    wanted[PORTS_FONTS_CONF] = ("fonts", {"data": PORTS_FONTS_XML.encode(), "mode": 0o644})
     if gamepad:
         wanted[GAMEPAD_DB] = ("gamepad", {"data": gamepad.encode(), "mode": 0o644})
     for rel, (source, item) in sorted(wanted.items()):

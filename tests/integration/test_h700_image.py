@@ -5182,6 +5182,7 @@ class PortsImage(unittest.TestCase):
         p = self.manifest["ports"]
         self.assertEqual(p["staged"]["links"]["/bin/bash"]["from"], "links")
         self.assertEqual(p["staged"]["files"]["/etc/os-release"]["from"], "os-release")
+        self.assertEqual(self.node("/" + ports_lib.PORTS_FONTS_CONF)[1].decode(), ports_lib.PORTS_FONTS_XML)
         # The device's gamepad for SDL (image/ports.py gamepad_line).
         self.assertEqual(self.node("/" + ports_lib.GAMEPAD_DB)[1].decode(), ports_lib.gamepad_line(
             common.device_data(ROOT, "rg-sp")["data"]["input"], "rg-sp"))
@@ -5220,6 +5221,7 @@ class PortsImage(unittest.TestCase):
         self.assertIsNone(manifest["ports"])
         tree = read_image(os.path.join(out, manifest["image"]))["tree"]
         for path in ("/usr/bin/bash", "/bin/bash", "/roms", "/etc/os-release", "/usr/bin/awk", "/" + ports_lib.GAMEPAD_DB,
+                     "/" + ports_lib.PORTS_FONTS_CONF,
                      f"/lib/modules/{GAMES_UNAME}/kernel/drivers/block/loop.ko"):
             self.assertNotIn(path, tree)
 

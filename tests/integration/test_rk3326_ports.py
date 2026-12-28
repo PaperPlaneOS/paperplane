@@ -12,6 +12,7 @@ import os
 import sys
 import tempfile
 import unittest
+from xml.etree import ElementTree
 
 sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -80,6 +81,15 @@ class Stage(unittest.TestCase):
         self.assertEqual(links["/usr/bin/awk"]["target"], "/bin/busybox")
         with open(os.path.join(self.stage, "etc", "os-release")) as fh:
             self.assertIn('NAME="PaperPlane"', fh.read())
+
+    def test_fontconfig_gets_the_frontend_s_fonts(self):
+        """Without /etc/fonts/fonts.conf fontconfig finds no font, and a port that asks it for one shows no text."""
+        report = ports.stage_ports(self.stage, stand_in_ports(), [], False)
+        self.assertEqual(report["files"]["/etc/fonts/fonts.conf"]["from"], "fonts")
+        conf = ElementTree.parse(os.path.join(self.stage, "etc", "fonts", "fonts.conf")).getroot()
+        self.assertEqual(conf.tag, "fontconfig")
+        self.assertEqual([d.text for d in conf.findall("dir")], ["/frontend/paperplane/assets/pkg"])
+        self.assertEqual([d.text for d in conf.findall("cachedir")], ["/tmp/fontconfig"], "the root is read-only")
 
     def test_os_release_from_elsewhere_is_refused(self):
         write(self.stage, "etc/os-release", b"NAME=Other\n")

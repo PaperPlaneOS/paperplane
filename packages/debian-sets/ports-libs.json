@@ -11932,7 +11932,7 @@
       "version": "2.15.0-2.3",
       "architecture": "arm64",
       "suite": "trixie",
-      "why": "libfontconfig.so.1 for the installed port Battle for Wesnoth (wesnoth/sim-cursor/wesnoth and its bundled libcairo, libpango), DT_NEEDED. Its configuration (fontconfig-config's /etc/fonts) is not taken: the root's Ports paths are the library and Python folders, so fontconfig is expected to run on its built-in fallback.",
+      "why": "libfontconfig.so.1 for the installed port Battle for Wesnoth (wesnoth/sim-cursor/wesnoth and its bundled libcairo, libpango), DT_NEEDED. Its configuration (fontconfig-config's /etc/fonts) is not taken: image/ports.py writes a short one that names RetroArch's fonts.",
       "take": [
         "usr/lib/aarch64-linux-gnu/libfontconfig.so.1*"
       ],
