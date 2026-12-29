@@ -57,7 +57,10 @@
      "test": "tests/unit/test_retroarch_frame_log.py (pp_frame_log.h's sums on the host)"},
     {"file": "0015-save-file-never-cut-short.patch", "fuzz": 0, "origin": {"by": "ours"},
      "what": "save.c: a save file longer than the core's save RAM keeps its rest, at every write (the exit, the autosave, the commands, the resume request's and the game switcher's saves), compressed or not: mGBA and arqGBA report a small save until the game has used the whole chip. The two writers take turns",
-     "test": "the menu's tests/run_smoke_retroarch_saves.sh"}
+     "test": "the menu's tests/run_smoke_retroarch_saves.sh"},
+    {"file": "0016-cheevos-n64-game-in-an-archive.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "cheevos/cheevos.c and pp_archive_rom.h: an N64 game in a .zip or .7z is known to RetroAchievements by its own bytes; ParaLLEl N64 opens the archive itself, so upstream hashed the archive's name, as an arcade set's. Without an N64 game in the archive nothing changes",
+     "test": "tests/unit/test_retroarch_archive_rom.py (pp_archive_rom.h on the host)"}
   ],
   "build": {
     "sdk": "glibc",
