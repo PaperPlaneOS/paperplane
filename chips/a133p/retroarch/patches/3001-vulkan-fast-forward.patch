@@ -1,0 +1,45 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+RetroArch on Vulkan on the A133P, after packages/retroarch/patches: fast-forward draws every second picture, and none
+that no swapchain image is free for.
+
+--- a/gfx/drivers/vulkan.c
++++ b/gfx/drivers/vulkan.c
+@@ -4622,6 +4622,22 @@
+    bool overlay_behind_menu                      = video_info->overlay_behind_menu;
+    bool use_main_buffer                          = true;
+ 
++   /* PaperPlane: while fast-forwarding, no work for a picture that no swapchain image is free for. */
++   if (     input_driver_nonblock_state
++         && !(vk->context->flags & VK_CTX_FLAG_HAS_ACQUIRED_SWAPCHAIN)
++         && !(vk->flags & (VK_FLAG_HW_ENABLE | VK_FLAG_MENU_ENABLE | VK_FLAG_SHOULD_RESIZE
++                         | VK_FLAG_READBACK_PENDING | VK_FLAG_READBACK_STREAMED))
++         && !(vk->context->flags & VK_CTX_FLAG_INVALID_SWAPCHAIN)
++         && vk->ctx_driver->swap_buffers)
++   {
++      vk->ctx_driver->swap_buffers(vk->ctx_data);
++      if (     !(vk->context->flags & VK_CTX_FLAG_HAS_ACQUIRED_SWAPCHAIN)
++            || (vk->context->flags & VK_CTX_FLAG_INVALID_SWAPCHAIN))
++         return true;
++      frame_index     = vk->context->current_frame_index;
++      swapchain_index = vk->context->current_swapchain_index;
++   }
++
+    /* Fast toggle shader filter chain logic */
+    filter_chain = vk->filter_chain;
+ 
+--- a/gfx/video_driver.c
++++ b/gfx/video_driver.c
+@@ -3043,6 +3043,12 @@
+    video_info->fastforward_frameskip       = settings->bools.fastforward_frameskip;
+    video_info->frame_time_target           = 1000000.0f / video_info->refresh_rate;
+ 
++#ifdef HAVE_VULKAN
++   /* PaperPlane: every second picture while fast-forwarding on Vulkan (the A133P): the time goes to the game. */
++   if (string_is_equal(video_driver_get_ident(), "vulkan"))
++      video_info->frame_time_target       *= 2.0f;
++#endif
++
+ #ifdef _WIN32
+ #ifdef HAVE_VULKAN
+    /* Vulkan in Windows does mailbox emulation

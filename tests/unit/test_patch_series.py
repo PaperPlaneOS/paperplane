@@ -32,6 +32,7 @@ SERIES = (
     ("chips/rk3326/loader-mainline/patches", "chips/rk3326/loader-mainline/loader.json", 1001, 1999),
     ("chips/a133p/kernel/patches", "chips/a133p/kernel/kernels.json", 3001, 3999),
     ("chips/a133p/loader/patches", "chips/a133p/loader/loader.json", 3001, 3999),
+    ("chips/a133p/retroarch/patches", "chips/a133p/retroarch/retroarch.json", 3001, 3999),
     ("packages/sdl2/patches", "packages/sdl2/package.json", 1, 999),
     ("packages/mesa/patches", "packages/mesa/package.json", 1, 999),
     ("packages/retroarch/patches", "packages/retroarch/package.json", 1, 999),
