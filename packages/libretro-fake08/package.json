@@ -26,12 +26,26 @@
       "path": "libs/z8lua"
     }
   ],
+  "patches": [
+    {
+      "file": "0001-save-states-hold-the-game.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "Eugene Yunak",
+        "project": "yunake/fake-08",
+        "commit": "978ad397fb26bc804609c76cc056560be2901931",
+        "path": "platform/libretro and source"
+      },
+      "what": "save states hold the cart's Lua state, the clock, the held buttons and the open cart data file, and one loaded before the first frame stays; btn() and btnp() for every player, with PICO-8's repeat"
+    }
+  ],
   "build": {
     "sdk": "glibc",
     "set": "retroarch",
     "script": "packages/libretro-fake08/build.sh",
     "inputs": [
-      "packages/libretro/core.sh"
+      "packages/libretro/core.sh",
+      "packages/libretro-fake08/patches"
     ],
     "env": {
       "SOURCE_DATE_EPOCH": "1793309867",
