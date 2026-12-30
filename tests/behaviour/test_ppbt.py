@@ -295,6 +295,44 @@ export FAKE_SILENT=all
 step on; P on; wait_log "on FAILED"; wait_log "off done"; snap s1; finish
 '''
 
+# A chip whose firmware a program loads (device.conf's PPBT_ATTACH, the A133P's XR829): no enable or wake pin, hci0 comes
+# from the program and goes with it. FAKE_ATTACH_FAILS=N: its first N starts end without one.
+ATTACH = r'''
+sed -i -e '/^PPBT_ENABLE_/d' -e '/^PPBT_WAKE_/d' $R/etc/ppbt/device.conf; echo PPBT_ATTACH=ppattach >>$R/etc/ppbt/device.conf
+cat >$R/usr/sbin/ppattach <<'EOF'
+#!/bin/bash
+c=$(cat /t/attach_starts 2>/dev/null || echo 0); c=$((c + 1)); echo $c >/t/attach_starts
+echo "attach start chip_lock=$(cat /t/root/run/ppwifi/chip/pid 2>/dev/null || echo none)" >>/out/kernel.log
+[ $c -le "${FAKE_ATTACH_FAILS:-0}" ] && { echo "no answer from the chip"; exit 1; }
+trap 'rm -rf /t/root/sys/class/bluetooth/hci0; echo "attach stop" >>/out/kernel.log; exit 0' TERM
+sleep 0.3; mkdir -p /t/root/sys/class/bluetooth/hci0
+while :; do sleep 0.05; done
+EOF
+chmod +x $R/usr/sbin/ppattach
+export FAKE_SILENT=all
+'''
+
+ATTACH_WORKS = ATTACH + r'''
+step on; P on; wait_for bt=on; snap s1; ls $R/run/ppwifi/chip >$OUT/chip.on 2>&1
+step off; P off; wait_for bt=off; wait_log "off done"; finish
+'''
+
+ATTACH_NO_WIFI = ATTACH + r'''
+rm -rf $R/run/ppwifi
+step on; P on; wait_for bt=on; ls $R/run/ppwifi/chip >$OUT/chip.on 2>&1
+step off; P off; wait_for bt=off; wait_log "off done"; finish
+'''
+
+ATTACH_AGAIN = ATTACH + r'''
+export FAKE_ATTACH_FAILS=1
+step on; P on; wait_for bt=on; P off; wait_for bt=off; wait_log "off done"; finish
+'''
+
+ATTACH_SILENT = ATTACH + r'''
+export FAKE_ATTACH_FAILS=9
+step on; P on; wait_log "on FAILED"; wait_log "off done"; snap s1; finish
+'''
+
 # A pairing's save that starts late (under load it can run after the off and the next on, read that run's empty store
 # and remove pairings.tar). The gate holds the agent's __save; the off must wait for it, and the next on's store must
 # not be what it saves. SAVE_LATE: the gate opens once the off waits; SAVE_STUCK: never (T_SAVE 1 s), the old tar stays.
@@ -909,6 +947,49 @@ class Scenario(unittest.TestCase):
         self.assertEqual(self.kv(self.read(out, "s1/summary"))["bt"], "off")
         self.assertEqual(self.read(out, "modules.txt"), "")
         self.assertIn("error=on: radio failed", self.read(out, "s1/status"))
+
+    def test_a_program_that_attaches_the_chip(self):
+        out = self.run_scenario("attach", ATTACH_WORKS)
+        log = self.read(out, "bt.log")
+        self.assertNotIn("TIMEOUT", self.read(out, "steps"), log)
+        self.assertRegex(log, r"on done .* radio=attached ")
+        self.assertIn("off done", log)
+        kernel = self.read(out, "kernel.log").splitlines()
+        # After the radio module and with the chip lock held (a Wi-Fi start would spoil the upload), free once on.
+        start = next(i for i, line in enumerate(kernel) if line.startswith("attach start"))
+        self.assertGreater(start, next(i for i, line in enumerate(kernel) if line.startswith("insmod hci_uart")))
+        self.assertNotIn("chip_lock=none", kernel[start])
+        self.assertIn("No such file", self.read(out, "chip.on"))
+        # Ended before its module goes; nothing of it left.
+        self.assertLess(kernel.index("attach stop"), kernel.index("rmmod hci_uart"))
+        self.assertNotIn("ppattach", self.read(out, "ps.txt"))
+        self.assertEqual(self.read(out, "modules.txt"), "")
+
+    def test_the_first_radio_of_a_boot_without_wifi(self):
+        """Wi-Fi not used since the start: its folder, where the chip lock is, is made, not waited for without an end."""
+        out = self.run_scenario("attach-no-wifi", ATTACH_NO_WIFI)
+        log = self.read(out, "bt.log")
+        self.assertNotIn("TIMEOUT", self.read(out, "steps"), log)
+        self.assertRegex(log, r"on done .* radio=attached ")
+        self.assertNotIn("chip_lock", log)
+        self.assertNotIn("chip_lock=none", self.read(out, "kernel.log"))
+        self.assertIn("No such file", self.read(out, "chip.on"))
+
+    def test_a_program_that_attaches_at_the_second_start(self):
+        out = self.run_scenario("attach-again", ATTACH_AGAIN)
+        log = self.read(out, "bt.log")
+        self.assertNotIn("TIMEOUT", self.read(out, "steps"), log)
+        self.assertIn("attach failed last='no answer from the chip'", log)
+        self.assertRegex(log, r"on done .* radio=attached_again ")
+
+    def test_a_program_that_never_attaches_ends_fully_off(self):
+        out = self.run_scenario("attach-silent", ATTACH_SILENT)
+        log = self.read(out, "bt.log")
+        self.assertNotIn("TIMEOUT", self.read(out, "steps"), log)
+        self.assertEqual(log.count("attach failed"), 2, log)
+        self.assertIn('on FAILED step="radio failed"', log)
+        self.assertEqual(self.kv(self.read(out, "s1/summary"))["bt"], "off")
+        self.assertEqual(self.read(out, "modules.txt"), "")
 
     def test_bluetooth_left_on(self):
         out = self.run_scenario("choice", CHOICE)
