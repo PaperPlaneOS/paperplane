@@ -32,7 +32,9 @@ python3 -I tools/run_suites.py --tier full --only test_wifi,test_xfer
 python3 -I tests/behaviour/test_wifi.py
 ```
 
-The last form runs one test file by itself. Useful options of the runner:
+The last form runs one test file by itself. `tools/dev test fast` and `tools/dev test full` run both
+repositories' tiers in a container and first build what they read ([development.md](development.md#testing)). Useful
+options of the runner:
 
 | Option | Effect |
 | --- | --- |
@@ -40,6 +42,7 @@ The last form runs one test file by itself. Useful options of the runner:
 | `--layer LAYER` | Only the jobs of one layer: `unit`, `behaviour` or `integration` |
 | `--fail-fast` | Stop at the first failed or timed-out job and print the end of its log |
 | `--no-alone` | Leave out the timing jobs, for a run on a busy machine |
+| `--no-prepare` | Leave out the tier's prepare steps, for `--only` with jobs that do not read what they build |
 | `--list` | List the jobs and run nothing |
 | `--preflight` | Check the built inputs the selected jobs read, and run nothing |
 | `--recheck` | After a failed run, run each failed job again by itself; the run still fails |

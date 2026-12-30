@@ -54,7 +54,8 @@ Settings > General > Update lists the newest file on `GAMES` that is signed by a
 card, and is newer than the running system. Installing it verifies the file again, writes the system to the
 partition that is not running, reads it back and compares its hash, and only then puts the new system on trial. A
 power cut before that last step leaves the running system in place. The menu checks the battery level before an
-install.
+install. Files put onto the running system with `tools/dev push` ([push.md](push.md)) stay with that system and are not
+in the new one.
 
 `tools/make_update.py build` makes an update file from a built image; `tools/make_update.py verify` performs every
 check the device performs that needs no card. On the device, `/usr/sbin/ppupdate` checks, installs and downloads

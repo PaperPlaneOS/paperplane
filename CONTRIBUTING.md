@@ -6,13 +6,14 @@ sent as one pull request to each.
 
 ## Building and testing
 
-[docs/building.md](docs/building.md) describes the requirements and the builds, and
-[docs/testing.md](docs/testing.md) the tests. The main commands are:
+[docs/development.md](docs/development.md) sets a Linux, Windows or macOS computer up and describes the daily work,
+[docs/building.md](docs/building.md) the builds, and [docs/testing.md](docs/testing.md) the tests. The main commands
+are:
 
 ```sh
-python3 -I tools/prepare_tests.py               # once, and after a change to a pinned input
-python3 -I tools/run_suites.py --tier fast      # after each change
-python3 -I tools/run_suites.py --tier full      # before a pull request, by itself
+tools/dev build DEVICE     # an image
+tools/dev test fast        # after each change
+tools/dev test full        # before a pull request, by itself
 ```
 
 ## Changes
