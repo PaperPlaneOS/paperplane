@@ -1,0 +1,621 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""tools/dev emulate: a PaperPlane image in QEMU, as an arm64 computer with the device's screen size, chip and buttons.
+
+  tools/dev emulate [OPTIONS]               start; the window's keyboard is the gamepad
+  tools/dev emulate keys STEPS              press buttons in the running emulator
+  tools/dev emulate screenshot FILE.png     its screen
+  tools/dev emulate ssh [COMMAND...]        a shell in it, or one command (as root)
+  tools/dev emulate stop                    power it off as the device does
+  tools/dev emulate reset                   delete the emulated card, games and settings included
+
+Which image, first match:
+  --image FILE        a .img or .img.xz; its device is read from the image
+  --release VERSION   the published image of --device, such as 0.2.0, downloaded once and checked
+  (neither)           the newest image in work/images-DEVICE, where tools/dev build puts it
+Which device: --device NAME; else the image's; else the only device with a built image; else rg35xx-sp.
+
+Options:
+  --headless          no window; without --keys or --screenshot it runs until "stop"
+  --keys STEPS        once the menu is drawn, press these, then power off (without --headless: stay)
+  --screenshot FILE   once the menu is drawn (and --keys are done), save the screen as a PNG, then the same; FILE is
+                      inside the checkout, and a relative one starts at its top folder
+  --ssh-port PORT     the port on 127.0.0.1 that leads to the emulator's SSH (default 2222)
+  --card GIB          a new emulated card's size, a power of 2 (default 8)
+  --timeout SECONDS   how long the menu may take to appear (default 300)
+
+STEPS are buttons in order, separated by spaces: up down left right a b x y l1 r1 l2 r2 l3 r3 select start menu volup
+voldown power. "down*3" presses three times, "a:1500" holds for 1500 ms, "wait:500" waits, "shot:FILE.png" saves the
+screen.
+
+Keyboard: arrows D-pad, X A, Z B, S X, A Y, Q L1, W R1, 1 L2, 2 R2, 3 L3, 4 R3, Backspace Select, Enter Start, Esc Menu,
+- and = volume, P power, F12 power off.
+
+The image's file is never changed: it is copied to an emulated card, work/emulate/DEVICE/card.img, which keeps its GAMES
+between starts. A different image is put on that card as a flash would, and GAMES stays. The kernel is the emulator's
+own (tools/devenv/emulate/), so nothing here says anything about the device's kernel, drivers, speed, sound, Wi-Fi,
+Bluetooth or sleep, and games do not start (no GPU)."""
+
+import argparse
+import glob
+import json
+import lzma
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, ROOT)
+sys.dont_write_bytecode = True
+from image import common, devicedata  # noqa: E402
+
+DEFAULT_DEVICE = "rg35xx-sp"
+STATE = os.path.join(ROOT, "work", "emulate")
+KERNEL = os.path.join(STATE, "kernel")
+# In the container only, where host-emulate.sh runs every command for this emulator: a Mac's shared folders carry no
+# sockets.
+RUN = "/run/pp-emulate"
+RELEASE_URL = "https://github.com/PaperPlaneOS/paperplane/releases/download/v{0}/paperplane-{1}-{0}.img.xz"
+SECTOR = 512
+GIB = 1 << 30
+CHUNK = 1 << 20
+# QEMU's model of each chip's CPU core: the "cpu" of the image's own device tree.
+CPUS = {"arm,cortex-a35": "cortex-a35", "arm,cortex-a53": "cortex-a53", "arm,cortex-a55": "cortex-a55"}
+
+# Each button: its name here, the name in the device data's input.gamepad.buttons, the keyboard's key as QEMU names it
+# and as Linux numbers it (linux/input-event-codes.h).
+BUTTONS = [
+    ("up", "dpup", "up", 103), ("down", "dpdown", "down", 108), ("left", "dpleft", "left", 105),
+    ("right", "dpright", "right", 106), ("a", "a", "x", 45), ("b", "b", "z", 44), ("x", "x", "s", 31),
+    ("y", "y", "a", 30), ("l1", "leftshoulder", "q", 16), ("r1", "rightshoulder", "w", 17),
+    ("l2", "lefttrigger", "1", 2), ("r2", "righttrigger", "2", 3), ("l3", "leftstick", "3", 4),
+    ("r3", "rightstick", "4", 5), ("select", "back", "backspace", 14), ("start", "start", "ret", 28),
+    ("menu", "guide", "esc", 1),
+]
+# The keys beside the gamepad: KEY_VOLUMEDOWN, KEY_VOLUMEUP and KEY_POWER.
+SIDE_KEYS = [("voldown", 114, "minus", 12), ("volup", 115, "equal", 13), ("power", 116, "p", 25)]
+QCODES = {b[0]: b[2] for b in BUTTONS} | {k[0]: k[2] for k in SIDE_KEYS}
+POWER_OFF_QCODE = "f12"  # init.c POWER_OFF_KEY
+
+
+class EmulateError(Exception):
+    pass
+
+
+# ---- the pure parts (tests/unit/test_emulate.py)
+
+def parse_steps(text: str) -> list:
+    """STEPS as [("key", qcode, hold ms) | ("wait", ms) | ("shot", file)]."""
+    steps = []
+    for word in text.split():
+        head, _, arg = word.partition(":")
+        if head == "shot" and arg:
+            steps.append(("shot", picture_path(arg)))
+            continue
+        if head == "wait" and arg.isdigit():
+            steps.append(("wait", int(arg)))
+            continue
+        m = re.fullmatch(r"([a-z0-9]+)(?:\*([1-9][0-9]?))?(?::([1-9][0-9]{0,4}))?", word.lower())
+        if not m or m[1] not in QCODES:
+            raise EmulateError(f"{word!r} is not a step: a button ({' '.join(QCODES)}), wait:MS or shot:FILE")
+        steps += [("key", QCODES[m[1]], int(m[3] or 100))] * int(m[2] or 1)
+    return steps
+
+
+def picture_path(path: str) -> str:
+    """Where a screenshot goes. The container sees only the checkout: a file elsewhere would vanish with it."""
+    full = os.path.realpath(os.path.join(ROOT, path))
+    if not full.startswith(os.path.realpath(ROOT) + os.sep):
+        raise EmulateError(f"{path}: a screenshot goes inside the checkout, such as work/shot.png")
+    return full
+
+
+def screen_size(display: dict) -> tuple:
+    """The screen as the player sees it. A panel mounted on its side or upside down is shown upright."""
+    w, h = display["width_px"], display["height_px"]
+    return (h, w) if h > w else (w, h)
+
+
+def kernel_words(append: str, size: tuple) -> str:
+    """The image's own kernel command line, for the emulator: what the loader fills in (${...}) goes, the screen's words
+    say what QEMU shows, and the first card's first system is the root."""
+    ours = ("root=", "pp_screen=", "pp_rotate=", "pp_panel=", "video=", "console=", "ip=")
+    words = [w for w in append.split() if "${" not in w and not w.startswith(ours)]
+    return " ".join(["root=/dev/mmcblk0p2", "console=ttyAMA0", "console=tty0", *words,
+                     f"pp_screen={size[0]}x{size[1]}", "pp_rotate=0",
+                     # QEMU's own network, given here because the image's Wi-Fi scripts have no radio to bring up.
+                     "ip=10.0.2.15::10.0.2.2:255.255.255.0:emulator:eth0:off"])
+
+
+def boot_entry(conf: str) -> tuple:
+    """(FDT pattern, APPEND) of the first entry of an extlinux.conf; the loader's ${variables} match anything."""
+    fdt = re.search(r"^\s*FDT\s+(\S+)", conf, re.M)
+    append = re.search(r"^\s*APPEND\s+(.+)$", conf, re.M)
+    if not fdt or not append:
+        raise EmulateError("the image's extlinux.conf has no entry with FDT and APPEND")
+    return re.sub(r"\$\{[^}]*\}", "*", fdt[1]), append[1].strip()
+
+
+def init_conf(data: dict, ssh_key: str = "") -> str:
+    """/emulate.conf (init.c read_conf): the device's gamepad and power key, and the keyboard's keys that press them."""
+    pad = data["input"]["gamepad"]
+    ids = " ".join(pad[k] for k in ("bus", "vendor", "product", "version"))
+    lines = [f"pad 0 {ids} {data['input']['joypad']}", f"pad 1 0x19 0x1 0x2 0x100 {data['input']['power_key']}"]
+    lines += [f"key 0 {key} {pad['buttons'][label]}" for _, label, _, key in BUTTONS if label in pad["buttons"]]
+    lines += [f"key 1 {key} {code}" for _, code, _, key in SIDE_KEYS]
+    if ssh_key:
+        lines.append(f"sshkey {ssh_key}")
+    return "\n".join(lines) + "\n"
+
+
+def cpio(entries: list) -> bytes:
+    """A start-up archive (cpio newc). entries: (name, mode, data, (major, minor) or None)."""
+    out = bytearray()
+    for ino, (name, mode, data, dev) in enumerate(entries + [("TRAILER!!!", 0, b"", None)], 1):
+        major, minor = dev or (0, 0)
+        raw = name.encode() + b"\0"
+        fields = (ino, mode, 0, 0, 1, 0, len(data), 0, 0, major, minor, len(raw), 0)
+        out += b"070701" + b"".join(b"%08X" % f for f in fields) + raw
+        out += b"\0" * (-len(out) % 4) + data
+        out += b"\0" * (-len(out) % 4)
+    return bytes(out)
+
+
+def startup_archive(init: bytes, conf: str) -> bytes:
+    return cpio([("dev", 0o40755, b"", None), ("dev/console", 0o20600, b"", (5, 1)), ("proc", 0o40755, b"", None),
+                 ("root", 0o40755, b"", None), ("init", 0o100755, init, None),
+                 ("emulate.conf", 0o100644, conf.encode(), None)])
+
+
+def partition(sector0: bytes, number: int) -> tuple:
+    """(first sector, sectors) of an MBR partition, (0, 0) when it is not there."""
+    if sector0[510:512] != b"\x55\xaa":
+        raise EmulateError("not a card image: no partition table")
+    entry = sector0[446 + 16 * (number - 1):][:16]
+    return int.from_bytes(entry[8:12], "little"), int.from_bytes(entry[12:16], "little")
+
+
+def keep_games(new: bytes, old: bytes) -> bytes:
+    """The new image's sector 0 with the card's GAMES entry (partition 3), which the image itself does not have: the
+    first start makes it. Unchanged when the card has none, or the two do not agree on the other partitions."""
+    if old[510:512] != b"\x55\xaa" or not partition(old, 3)[1] or partition(new, 3)[1]:
+        return new
+    if any(partition(new, n) != partition(old, n) for n in (1, 2, 4)):
+        return new
+    return new[:478] + old[478:494] + new[494:]
+
+
+def qemu_command(folder: str, kernel: str, dtb: str, append: str, cpu: str, size: tuple, port: int, display: list) -> list:
+    """QEMU's command line. dtb "" starts nothing useful: it is for the machine's own tree (dumpdtb)."""
+    return ["qemu-system-aarch64", "-M", "virt,gic-version=3", "-cpu", cpu, "-accel", "tcg,thread=multi", "-smp", "4",
+            "-m", "1024", "-nodefaults", "-no-reboot", "-name", "PaperPlane",
+            "-kernel", kernel, "-initrd", f"{folder}/start.cpio", *(["-dtb", dtb] if dtb else []), "-append", append,
+            # The card, on an SDHCI controller: /dev/mmcblk0, as on a device.
+            "-device", "sdhci-pci", "-drive", f"if=none,id=card,format=raw,file={folder}/card.img,discard=unmap",
+            "-device", "sd-card,drive=card",
+            # A screen whose size a window cannot change.
+            "-device", f"bochs-display,xres={size[0]},yres={size[1]},romfile=", *display,
+            "-device", "virtio-keyboard-pci", "-device", "virtio-rng-pci",
+            "-netdev", f"user,id=net,hostfwd=tcp::{port}-:22", "-device", "virtio-net-pci,netdev=net",
+            "-serial", f"file:{folder}/console.log", "-qmp", f"unix:{RUN}/qmp.sock,server=on,wait=off"]
+
+
+def colours(ppm: bytes) -> int:
+    """How many colours a screen (binary PPM) has. The text console has a handful, the menu many."""
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", ppm)
+    if not m:
+        raise EmulateError("QEMU's screen is not a PPM")
+    px = ppm[m.end():]
+    return len(set(zip(px[0::3], px[1::3], px[2::3])))
+
+
+MENU_COLOURS = 32
+
+
+# ---- images and the card
+
+def copy_sparse(src, dst) -> int:
+    """src's bytes into dst (open for update), holes where they are zero; returns the length."""
+    at, zero = 0, bytes(CHUNK)
+    while True:
+        block = src.read(CHUNK)
+        if not block:
+            return at
+        if block != zero[:len(block)] or at < os.fstat(dst.fileno()).st_size:
+            dst.seek(at)
+            dst.write(block)
+        at += len(block)
+
+
+def open_image(path: str):
+    return lzma.open(path, "rb") if path.endswith(".xz") else open(path, "rb")
+
+
+def built_images(device: str) -> list:
+    """The device's images in tools/dev build's folder, oldest first."""
+    found = [p for e in ("img", "img.xz") for p in glob.glob(os.path.join(ROOT, "work", f"images-{device}", f"*.{e}"))]
+    return sorted(found, key=os.path.getmtime)
+
+
+def device_names() -> list:
+    return sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(ROOT, "devices/*/device.json")))
+
+
+def pick_device(asked: str) -> str:
+    if asked:
+        if asked not in device_names():
+            raise EmulateError(f"no device {asked}: {' '.join(device_names())}")
+        return asked
+    built = [d for d in device_names() if built_images(d)]
+    return built[0] if len(built) == 1 else DEFAULT_DEVICE
+
+
+def release_image(version: str, device: str) -> str:
+    """The published image, from the download cache or GitHub, checked against its published SHA-256."""
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)+[0-9A-Za-z.-]*", version):
+        raise EmulateError(f"--release {version}: a version is a number such as 0.2.0")
+    url = RELEASE_URL.format(version, device)
+    folder = os.path.join(os.environ.get("PP_DL") or os.path.expanduser("~/.cache/paperplane"), "releases")
+    path = os.path.join(folder, url.rsplit("/", 1)[1])
+    os.makedirs(folder, exist_ok=True)
+    fetch = [sys.executable, "-I", os.path.join(ROOT, "tools/fetch.py"), "get"]
+    if not os.path.exists(path + ".sha256"):
+        subprocess.run([*fetch, "--url", url + ".sha256", "--out", path + ".sha256"], check=True, stdout=sys.stderr)
+    with open(path + ".sha256") as f:
+        m = re.match(r"[0-9a-f]{64}\b", f.read())
+    if not m:
+        raise EmulateError(f"{path}.sha256 holds no SHA-256: delete it to fetch it again")
+    subprocess.run([*fetch, "--url", url, "--out", path, "--sha256", m[0]], check=True, stdout=sys.stderr)
+    return path
+
+
+def fill_card(image: str, card: str, gib: int, asked: bool = False) -> None:
+    """The image on the card, as a flash writes it. A card that has GAMES keeps it (keep_games)."""
+    stat = os.stat(image)
+    source = {"file": os.path.abspath(image), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+    if os.path.exists(card) and os.path.getsize(card) > SECTOR and os.path.getsize(card) != gib * GIB and asked:
+        raise EmulateError(f"the emulated card has {os.path.getsize(card) / GIB:g} GiB already: tools/dev emulate reset "
+                           "makes a new one, without its games")
+    note = card + ".json"
+    if os.path.exists(card) and os.path.exists(note):
+        with open(note) as f:
+            if json.load(f) == source:
+                return
+    print(f"== putting {os.path.basename(image)} on the emulated card", file=sys.stderr)
+    if os.path.exists(note):
+        os.remove(note)
+    old = b""
+    if os.path.exists(card):
+        with open(card, "rb") as f:
+            old = f.read(SECTOR)
+    with open_image(image) as src:
+        new = src.read(SECTOR)
+        partition(new, 1)
+        first = keep_games(new, old) if len(old) == SECTOR else new
+        if first == new and old:
+            if old[510:512] == b"\x55\xaa" and partition(old, 3)[1]:
+                print("== this image divides the card differently: the emulated card's GAMES is not kept", file=sys.stderr)
+            os.remove(card)  # nothing to keep
+    with open_image(image) as src, open(card, "r+b" if os.path.exists(card) else "w+b") as dst:
+        length = copy_sparse(src, dst)
+        dst.seek(0)
+        dst.write(first)
+        if length > gib * GIB:
+            raise EmulateError(f"the image is larger than a {gib} GiB card: --card")
+        if os.fstat(dst.fileno()).st_size < gib * GIB:
+            dst.truncate(gib * GIB)
+    with open(note, "w") as f:
+        json.dump(source, f)
+
+
+class System:
+    """The first system partition of a card, read with debugfs: nothing is mounted."""
+
+    def __init__(self, card: str):
+        with open(card, "rb") as f:
+            self.where = f"{card}?offset={partition(f.read(SECTOR), 2)[0] * SECTOR}"
+
+    def _ask(self, request: str) -> bytes:
+        return subprocess.run(["debugfs", "-R", request, self.where], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout
+
+    def read(self, path: str) -> bytes:
+        data = self._ask(f"cat {path}")
+        if not data:
+            raise EmulateError(f"the image has no {path}")
+        return data
+
+    def match(self, pattern: str) -> str:
+        """The first file, by name, that a path with * in its last part matches."""
+        folder, _, last = pattern.rpartition("/")
+        names = [line.split("/")[5] for line in self._ask(f"ls -p {folder}").decode().splitlines() if "/" in line]
+        rule = re.compile(".*".join(re.escape(p) for p in last.split("*")))
+        for name in sorted(names):
+            if rule.fullmatch(name):
+                return f"{folder}/{name}"
+        raise EmulateError(f"the image has no {pattern}")
+
+
+def image_device(system: System) -> str:
+    m = re.search(r"^PP_DEVICE='([a-z0-9-]+)'$", system.read("/etc/paperplane-device").decode(), re.M)
+    if not m or m[1] not in device_names():
+        raise EmulateError("the image's /etc/paperplane-device names no device of devices/")
+    return m[1]
+
+
+def fdtget(dtb: str, node: str, prop: str) -> list:
+    out = subprocess.run(["fdtget", dtb, node, prop], capture_output=True, text=True, check=True).stdout
+    return out.split()
+
+
+def machine_tree(command: list, real: str, out: str) -> None:
+    """QEMU's own device tree for this machine, with the device's compatible names added: the menu takes the chip from
+    the root's. Both lists are kept, the device's first, as a board's tree has them."""
+    dump = [*command]
+    dump[dump.index("-M") + 1] += f",dumpdtb={out}"
+    subprocess.run(dump, check=True, stdout=subprocess.DEVNULL)
+    names = fdtget(real, "/", "compatible") + fdtget(out, "/", "compatible")
+    subprocess.run(["fdtput", "-t", "s", out, "/", "compatible", *names], check=True)
+    model = subprocess.run(["fdtget", real, "/", "model"], capture_output=True, text=True, check=True).stdout.strip()
+    subprocess.run(["fdtput", "-t", "s", out, "/", "model", model], check=True)
+
+
+def cpu_of(real: str) -> str:
+    for node in subprocess.run(["fdtget", "-l", real, "/cpus"], capture_output=True, text=True, check=True).stdout.split():
+        if node.startswith("cpu@"):
+            for name in fdtget(real, f"/cpus/{node}", "compatible"):
+                if name in CPUS:
+                    return CPUS[name]
+    raise EmulateError("the image's device tree names no CPU core this knows (CPUS)")
+
+
+# ---- the running emulator
+
+class Qmp:
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(60)
+        try:
+            self.sock.connect(f"{RUN}/qmp.sock")
+        except OSError:
+            raise EmulateError("the emulator has not started yet, or has ended")
+        self.file = self.sock.makefile("rw")
+        self.file.readline()
+        self.do("qmp_capabilities")
+
+    def do(self, command: str, **arguments):
+        self.file.write(json.dumps({"execute": command, "arguments": arguments}) + "\n")
+        self.file.flush()
+        for line in self.file:
+            answer = json.loads(line)
+            if "error" in answer:
+                raise EmulateError(f"QEMU: {answer['error']['desc']}")
+            if "return" in answer:
+                return answer["return"]
+        raise EmulateError("QEMU ended")
+
+    def close(self) -> None:
+        """QEMU takes one client at a time: the next command's turn."""
+        self.file.close()
+        self.sock.close()
+
+    def key(self, qcode: str, ms: int) -> None:
+        for down in (True, False):
+            self.do("input-send-event", events=[{"type": "key", "data": {
+                "down": down, "key": {"type": "qcode", "data": qcode}}}])
+            time.sleep(ms / 1000)
+
+    def screenshot(self, path: str) -> None:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.do("screendump", filename=path, format="png")
+        # entry.sh gives files to the user only when the container ends.
+        if os.environ.get("PP_DEV_OWNED") and os.path.exists(path):
+            for made in (path, os.path.dirname(path)):
+                if os.stat(made).st_uid == 0:
+                    os.chown(made, int(os.environ["PP_DEV_UID"]), int(os.environ["PP_DEV_GID"]))
+
+
+REDRAW = 0.5  # seconds a press gets to reach the screen before a picture of it
+
+
+def play(qmp: Qmp, steps: list) -> None:
+    pressed = False
+    for what, *args in steps:
+        if pressed and what == "shot":
+            time.sleep(REDRAW)
+        pressed = what == "key"
+        if pressed:
+            qmp.key(*args)
+        elif what == "wait":
+            time.sleep(args[0] / 1000)
+        else:
+            qmp.screenshot(args[0])
+
+
+def wait_for_menu(qmp: Qmp, folder: str, alive, timeout: float) -> None:
+    ppm = os.path.join(folder, "screen.ppm")
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if not alive():
+            raise EmulateError(f"QEMU ended before the menu was drawn: {folder}/console.log")
+        qmp.do("screendump", filename=ppm)
+        with open(ppm, "rb") as f:
+            if colours(f.read()) >= MENU_COLOURS:
+                return
+        time.sleep(0.25)
+    qmp.screenshot(os.path.join(folder, "failed.png"))
+    raise EmulateError(f"no menu after {timeout:.0f} s: {folder}/failed.png and {folder}/console.log")
+
+
+def power_off(qmp: Qmp, ended) -> None:
+    """The image's own power-off (init.c), which unmounts GAMES; after 40 s, the plug."""
+    qmp.key(POWER_OFF_QCODE, 100)
+    end = time.monotonic() + 40
+    while time.monotonic() < end:
+        if ended():
+            return
+        time.sleep(0.2)
+    print("tools/dev emulate: it did not power off in 40 s, stopping QEMU", file=sys.stderr)
+    try:
+        qmp.do("quit")
+    except (OSError, EmulateError):
+        pass
+
+
+# ---- the commands
+
+def start(args) -> int:
+    if args.card not in (0, 4, 8, 16, 32, 64, 128):
+        raise EmulateError("--card: 4, 8, 16, 32, 64 or 128")
+    steps = parse_steps(args.keys)
+    picture = picture_path(args.screenshot) if args.screenshot else ""
+    if args.image and args.release:
+        raise EmulateError("--image or --release, not both")
+    device = pick_device(args.device)
+    if args.image:
+        image = args.image
+        if not os.path.isfile(image):
+            raise EmulateError(f"{image}: no such file")
+        if not args.device:
+            device = name_from_file(image) or device
+    elif args.release:
+        image = release_image(args.release, device)
+    else:
+        built = built_images(device)
+        if not built:
+            raise EmulateError(f"no image of {device} in work/images-{device}: tools/dev build {device}, or "
+                               "--release VERSION for a published one")
+        image = built[-1]
+    subprocess.run([os.path.join(ROOT, "tools/devenv/emulate/build_kernel.sh"), KERNEL], check=True, stdout=sys.stderr)
+
+    folder = os.path.join(STATE, device)
+    os.makedirs(folder, exist_ok=True)
+    card = os.path.join(folder, "card.img")
+    fill_card(image, card, args.card or 8, bool(args.card))
+    system = System(card)
+    if image_device(system) != device:
+        found = image_device(system)
+        os.remove(card)
+        raise EmulateError(f"{image} is an image of {found}: --device {found}")
+    data = common.device_data(ROOT, device)["data"]
+    size = screen_size(data["display"])
+    tree, append = boot_entry(system.read("/boot/extlinux/extlinux.conf").decode())
+    real = os.path.join(folder, "device.dtb")
+    with open(real, "wb") as f:
+        f.write(system.read(system.match(tree)))
+    key = os.path.join(STATE, "ssh_key")
+    if not os.path.exists(key):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "emulator", "-f", key], check=True)
+    with open(key + ".pub") as f, open(os.path.join(KERNEL, "init"), "rb") as init:
+        archive = startup_archive(init.read(), init_conf(data, f.read().strip()))
+    with open(os.path.join(folder, "start.cpio"), "wb") as f:
+        f.write(archive)
+    # The window: what tools/devenv/host-emulate.sh found, Wayland or X11, or a VNC screen on a Mac.
+    os.makedirs(RUN, exist_ok=True)
+    display = ["-display", "none"]
+    if args.headless:
+        pass
+    elif os.environ.get("PP_VNC_PASSWORD"):
+        with open(f"{RUN}/vnc", "w") as f:
+            f.write(os.environ["PP_VNC_PASSWORD"])
+        display += ["-object", f"secret,id=vnc,file={RUN}/vnc", "-vnc", ":0,password-secret=vnc"]
+    elif os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
+        display = ["-display", "gtk,zoom-to-fit=off,show-menubar=off"]
+    else:
+        raise EmulateError("no display (WAYLAND_DISPLAY or DISPLAY): use --headless")
+    where = (folder, os.path.join(KERNEL, "Image"))
+    rest = (kernel_words(append, size), cpu_of(real), size, args.ssh_port)
+    dtb = os.path.join(folder, "machine.dtb")
+    machine_tree(qemu_command(*where, "", *rest, ["-display", "none"]), real, dtb)
+    with open(f"{RUN}/ssh_port", "w") as f:
+        f.write(f"{args.ssh_port}\n")
+    print(f"== {data['name']}: {size[0]}x{size[1]}, {rest[1]}; ssh on 127.0.0.1:{args.ssh_port}; "
+          f"console log {folder}/console.log", file=sys.stderr)
+    began = time.monotonic()
+    qemu = subprocess.Popen(qemu_command(*where, dtb, *rest, display), stdin=subprocess.DEVNULL)
+    try:
+        qmp = None
+        while not qmp:
+            if qemu.poll() is not None:
+                raise EmulateError("QEMU did not start")
+            time.sleep(0.05)
+            try:
+                qmp = Qmp()
+            except EmulateError:
+                pass  # not listening yet
+        wait_for_menu(qmp, folder, lambda: qemu.poll() is None, args.timeout)
+        print(f"== the menu is drawn after {time.monotonic() - began:.1f} s", file=sys.stderr)
+        steps += [("shot", picture)] if picture else []
+        play(qmp, steps)
+        scripted = bool(steps)
+        if args.headless and scripted:
+            power_off(qmp, lambda: qemu.poll() is not None)
+        else:
+            qmp.close()
+        return qemu.wait()
+    finally:
+        if qemu.poll() is None:
+            qemu.terminate()
+            qemu.wait()
+
+
+def name_from_file(image: str) -> str:
+    """The device an image file says it is for: read from its system partition, so an unpacked copy is needed only
+    for a compressed one, whose name says it (paperplane-DEVICE-VERSION.img.xz)."""
+    if not image.endswith(".xz"):
+        return image_device(System(image))
+    base = os.path.basename(image)
+    return max((d for d in device_names() if base.startswith(f"paperplane-{d}-")), key=len, default="")
+
+
+def main(argv: list) -> int:
+    command = argv[0] if argv and not argv[0].startswith("-") else "start"
+    rest = argv[1:] if command != "start" or argv[:1] == ["start"] else argv
+    if set(rest[:1]) & {"-h", "--help"} or command == "help":
+        print(__doc__)
+        return 0
+    if command == "start":
+        p = argparse.ArgumentParser(prog="tools/dev emulate", add_help=False, allow_abbrev=False)
+        for name in ("--device", "--image", "--release", "--keys", "--screenshot"):
+            p.add_argument(name, default="")
+        p.add_argument("--headless", action="store_true")
+        p.add_argument("--ssh-port", type=int, default=2222)
+        p.add_argument("--card", type=int, default=0)
+        p.add_argument("--timeout", type=float, default=300)
+        return start(p.parse_args(rest))
+    if command == "keys" and rest:
+        steps = parse_steps(" ".join(rest))
+        play(Qmp(), steps)
+    elif command == "screenshot" and len(rest) == 1:
+        Qmp().screenshot(picture_path(rest[0]))
+    elif command == "ssh":
+        with open(f"{RUN}/ssh_port") as f:
+            port = f.read().strip()
+        return subprocess.run(["ssh", "-i", os.path.join(STATE, "ssh_key"), "-p", port,
+                               "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                               "-o", "LogLevel=ERROR", "root@127.0.0.1", *rest]).returncode
+    elif command == "stop" and not rest:
+        # The container ends with QEMU, and this command with it (host-emulate.sh).
+        power_off(Qmp(), lambda: False)
+    elif command == "reset" and not rest:
+        for card in glob.glob(os.path.join(STATE, "*", "card.img*")):
+            os.remove(card)
+            print(f"removed {os.path.relpath(card, ROOT)}")
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (EmulateError, common.BuildError, devicedata.DeviceDataError) as exc:
+        sys.exit(f"tools/dev emulate: {exc}")
+    except subprocess.CalledProcessError as exc:
+        sys.exit(f"tools/dev emulate: {os.path.basename(exc.cmd[0])} failed ({exc.returncode})")
+    except KeyboardInterrupt:
+        sys.exit(130)

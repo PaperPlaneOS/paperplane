@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The dev container's docker command, on an x86-64 computer: a glibc SDK container (sdk/glibc, arm64, emulated) gets the
+# compiler and the assembler of the same Debian version that run without emulation (/opt/cross, made by the
+# Dockerfile). They give the same bytes, which the locks check. Everything else goes to docker as it is.
+# PP_CROSS=0 leaves the emulated compiler in place.
+real=/usr/bin/docker
+[ "${1:-}" = run ] && [ "${PP_CROSS:-1}" != 0 ] && [ -s /opt/cross/id ] && [ -n "${PP_CACHE:-}" ] || exec "$real" "$@"
+sdk=
+for arg; do
+	case $arg in pp-sdk-glibc:* | pp-sdk-glibc-*:*) sdk=1 ;; esac
+done
+[ -n "$sdk" ] || exec "$real" "$@"
+
+# A container can only be given folders of the computer, so the tools are copied into the cache, once.
+dir=$PP_CACHE/cross/$(cat /opt/cross/id)
+if [ ! -d "$dir" ]; then
+	mkdir -p "$PP_CACHE/cross" && cp -a /opt/cross "$dir.$$" || exit 1
+	# Another command may have made it at the same moment.
+	mv -T "$dir.$$" "$dir" 2>/dev/null || rm -rf "$dir.$$"
+fi
+shift
+for tool in cc1 cc1plus lto1; do
+	set -- -v "$dir/launch:/usr/libexec/gcc/aarch64-linux-gnu/$(cat /opt/cross/gcc)/$tool:ro" "$@"
+done
+exec "$real" run -v "$dir:/pp-cross:ro" -v "$dir/launch:/usr/bin/aarch64-linux-gnu-as:ro" "$@"
