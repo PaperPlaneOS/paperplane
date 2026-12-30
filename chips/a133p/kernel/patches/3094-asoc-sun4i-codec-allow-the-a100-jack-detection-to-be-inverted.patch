@@ -1,0 +1,83 @@
+Origin: iDentitY4/TetsuOS commit 5efe85b5875920387abf93f2d2c0a7c34d4fe22a, board/a133/patches/linux/0034-ASoC-sun4i-codec-allow-the-A100-jack-detection-to-be-inverted.patch, GPL-2.0.
+Subject: [PATCH] ASoC: sun4i-codec: allow the A100 jack detection to be inverted
+
+On the TrimUI Brick the codec's jack detection raises its removal event
+when headphones are plugged in and its plug-in event when they are taken
+out (brick-test.13: at start, with nothing plugged in, the plug-in event
+came and the speaker was muted; plugging headphones in then left the
+speaker on, and taking them out muted it). The Smart Pro's jack works the
+other way. A board sets allwinner,jack-detect-inverted to swap the two.
+
+---
+diff --git a/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml b/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml
+index a00ea30ea..94a463b77 100644
+--- a/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml
++++ b/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml
+@@ -107,6 +107,13 @@ properties:
+     maxItems: 1
+     description: GPIO for headphone/line-out detection
+ 
++  allwinner,jack-detect-inverted:
++    type: boolean
++    description:
++      The codec's own jack detection (A100) raises its removal event when
++      headphones are plugged in and its plug-in event when they are removed,
++      as the jack's switch on the board works the other way round.
++
+ required:
+   - "#sound-dai-cells"
+   - compatible
+diff --git a/sound/soc/sunxi/sun4i-codec.c b/sound/soc/sunxi/sun4i-codec.c
+index 4dd6f23c9..3d4becb43 100644
+--- a/sound/soc/sunxi/sun4i-codec.c
++++ b/sound/soc/sunxi/sun4i-codec.c
+@@ -13,6 +13,7 @@
+ #include <linux/init.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/delay.h>
+ #include <linux/slab.h>
+@@ -359,6 +360,7 @@ struct sun4i_codec {
+ 	struct gpio_desc *gpio_hp;
+ 	int jack_irq;			/* codec jack detection, if > 0 */
+ 	bool jack_irq_enabled;
++	bool jack_inverted;		/* plug-in raises the removal event */
+ 
+ 	/* ADC_FIFOC register is at different offset on different SoCs */
+ 	struct regmap_field *reg_adc_fifoc;
+@@ -1627,6 +1629,7 @@ static irqreturn_t sun50i_a100_codec_jack_irq(int irq, void *dev_id)
+ {
+ 	struct sun4i_codec *scodec = dev_id;
+ 	unsigned int sts;
++	bool in, out;
+ 
+ 	regmap_read(scodec->regmap, SUN50I_A100_HMIC_STS_REG, &sts);
+ 	regmap_write(scodec->regmap, SUN50I_A100_HMIC_STS_REG,
+@@ -1635,10 +1638,14 @@ static irqreturn_t sun50i_a100_codec_jack_irq(int irq, void *dev_id)
+ 			    SUN50I_A100_JACK_DET_IIRQ));
+ 
+ 	/* There is no state bit, only plug-in and removal events. */
+-	if (sts & SUN50I_A100_JACK_DET_IIRQ)
++	in = sts & SUN50I_A100_JACK_DET_IIRQ;
++	out = sts & SUN50I_A100_JACK_DET_OIRQ;
++	if (scodec->jack_inverted)
++		swap(in, out);
++	if (in)
+ 		snd_soc_jack_report(&sun4i_headphone_jack, SND_JACK_HEADPHONE,
+ 				    SND_JACK_HEADPHONE);
+-	if (sts & SUN50I_A100_JACK_DET_OIRQ)
++	if (out)
+ 		snd_soc_jack_report(&sun4i_headphone_jack, 0,
+ 				    SND_JACK_HEADPHONE);
+ 
+@@ -2616,6 +2623,8 @@ static int sun4i_codec_probe(struct platform_device *pdev)
+ 
+ 	/* A detection GPIO, if the board has one, takes precedence. */
+ 	if (quirks->has_jack_detect && !scodec->gpio_hp) {
++		scodec->jack_inverted = of_property_read_bool(pdev->dev.of_node,
++						"allwinner,jack-detect-inverted");
+ 		ret = platform_get_irq_optional(pdev, 0);
+ 		if (ret > 0) {
+ 			scodec->jack_irq = ret;

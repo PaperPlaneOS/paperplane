@@ -1,0 +1,34 @@
+Origin: GetTuh/trimui-a133-mainline-port commit e8ff99cc8cc200892c0fd0ac0e53c2493fc71612, patches/linux/0104-drm-imagination-Don-t-have-the-firmware-wait-for-job.patch, GPL-2.0.
+From 4ef26bdaf1e1658e33d32705466212c32e182336 Mon Sep 17 00:00:00 2001
+From: GetTuh <27581581+GetTuh@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 06:06:27 +0100
+Subject: [PATCH 104/104] drm/imagination: Don't have the firmware wait for
+ jobs of the same queue
+
+Dependencies on native fences are turned into firmware waits, also when
+the fence belongs to an earlier job of the same queue. The firmware runs
+the jobs of a queue in order, so such a wait never blocks, but checking it
+delays the start of the next job. Leave it out.
+
+On the PowerVR GE8300 of the Allwinner A133 this makes vkmark's clear,
+cube and vertex scenes 1% faster.
+
+Assisted-by: Claude Opus 5.6
+---
+diff --git a/drivers/gpu/drm/imagination/pvr_queue.c b/drivers/gpu/drm/imagination/pvr_queue.c
+index 3f34e1588..df1103871 100644
+--- a/drivers/gpu/drm/imagination/pvr_queue.c
++++ b/drivers/gpu/drm/imagination/pvr_queue.c
+@@ -687,6 +687,12 @@ static void pvr_queue_submit_job_to_cccb(struct pvr_job *job)
+ 		if (!jfence)
+ 			continue;
+ 
++		/* The firmware runs the jobs of a queue in order, and only starts
++		 * one when the previous one is done.
++		 */
++		if (jfence->queue == queue)
++			continue;
++
+ 		/* Some dependencies might have been signaled since prepare_job() */
+ 		if (dma_fence_is_signaled(&jfence->base))
+ 			continue;

@@ -1,0 +1,129 @@
+{
+  "comment": "The A133P boot loader (u-boot-sunxi-with-spl.bin: SPL, BL31, U-Boot proper) for the TrimUI Brick, built by tools/build_loader_a133p.sh. Patch order: packages/u-boot-sunxi/patches, then patches below (one with \"to\": \"tf-a\" goes to TF-A), then the loader's start-up patches. The H700 series' chip-neutral patches are used from their own folder, so there is one copy of each; 2013, 2014 and 2016 are H616 or Anbernic board code and are left out. b1: PaperPlane's loader. b1plain: the same sources without PaperPlane's start-up patches and with a serial console, to tell a loader problem from a board problem.",
+  "format": 1,
+  "sources": {
+    "u-boot": "packages/u-boot-sunxi/package.json",
+    "tf-a": {
+      "name": "TF-A 5f1b5d6d",
+      "version": "5f1b5d6d8b3bd93fa4735e41de49cda888c8396f",
+      "url": "https://github.com/ARM-software/arm-trusted-firmware/archive/5f1b5d6d8b3bd93fa4735e41de49cda888c8396f.tar.gz",
+      "sha256": "3a19af182e1e3392dbbc6fcdb49d0f70a1a620e69cc36f3612919ee39e7c56e7",
+      "saved_as": "arm-trusted-firmware-5f1b5d6d8b3bd93fa4735e41de49cda888c8396f.tar.gz",
+      "unpacks_to": "arm-trusted-firmware-5f1b5d6d8b3bd93fa4735e41de49cda888c8396f",
+      "pinned_by": "iDentitY4/TetsuOS board/a133/buildroot.config (the A133 platform is in no TF-A release yet)",
+      "licence": "BSD-3-Clause (docs/license.rst)"
+    }
+  },
+  "tf_a_platform": "sun50i_a133",
+  "tf_a_make_args": [
+    "LOG_LEVEL=10"
+  ],
+  "patches": [
+    {
+      "file": "3001-sunxi-a133-dram-driver-of-u-boot-2026.10.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "u-boot",
+        "project": "u-boot/u-boot",
+        "commit": "5508406582f6f7120dce0c4b3059819a41788db2",
+        "path": "arch/arm/mach-sunxi/dram_sun50i_a133.c"
+      }
+    },
+    {
+      "file": "3002-sunxi-a133-lpddr3-timings.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/uboot/0001-sunxi-A133-add-LPDDR3-timings.patch",
+        "sha256_as_published": "c9618358e3273414a219fcb5c3a108fbf29df350830c301bc28a94c5e5f59cf0"
+      }
+    },
+    {
+      "file": "3003-sunxi-a133-load-bl31-at-the-start-of-dram.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/uboot/0002-sunxi-A133-load-BL31-at-the-start-of-DRAM.patch",
+        "sha256_as_published": "29baa11e2036ada8695797ed217b36d5bc4741838a8064552609e12f9fe6b185"
+      }
+    },
+    {
+      "file": "3004-sunxi-add-the-trimui-brick.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/uboot/0003-sunxi-add-the-TrimUI-Brick.patch",
+        "sha256_as_published": "1cd24717045d77f4a26a1e041f768c0aeb5eccd47c7ec6bd5cc7c8a60837be4e"
+      }
+    },
+    {
+      "file": "3005-power-axp-set-only-a-dcdcs-voltage-field-in-the-spl.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/uboot/0004-power-axp-set-only-a-DCDC-s-voltage-field-in-the-SPL.patch",
+        "sha256_as_published": "8d92ce5859918bde189dc037f99a425d30064af1e5d896aa97a2980b2b9e2a65"
+      }
+    },
+    {
+      "file": "3006-tf-a-allwinner-restart-the-watchdog-count-on-system-reset.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/arm-trusted-firmware/0001-fix-allwinner-restart-the-watchdog-count-on-system-reset.patch",
+        "sha256_as_published": "d70d79ff297fb38ccf2d43d3783d3e91a64f0b59aeaf6f1881a938e17e6c0cfb"
+      },
+      "to": "tf-a"
+    },
+    {
+      "file": "3007-sunxi-a133-dram-set-the-nsi-port-priorities.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/u-boot/0003-sunxi-a133-dram-Set-the-NSI-port-priorities.patch",
+        "sha256_as_published": "7f9f3d6371bec3bd05b2ca41912457415019df40ddbc1f7a4128e3c5768790f0"
+      }
+    }
+  ],
+  "start_up_patches": [
+    "chips/h700/loader/patches/2001-boot-stage-marks-from-spl-to-the-kernel.patch",
+    "chips/h700/loader/patches/2002-boot-stage-marks-made-before-board_init_r.patch",
+    "chips/h700/loader/patches/2003-silent-console.patch",
+    "chips/h700/loader/patches/2004-no-kernel-move.patch",
+    "chips/h700/loader/patches/2005-lz4-word-copies.patch",
+    "chips/h700/loader/patches/2006-initcall-durations-and-jump-mark.patch",
+    "chips/h700/loader/patches/2007-spl-icache-after-dram.patch",
+    "chips/h700/loader/patches/2008-proper-icache-before-relocation.patch",
+    "chips/h700/loader/patches/2009-no-device-scan-before-relocation.patch",
+    "chips/h700/loader/patches/2010-memmove-backward-in-words.patch",
+    "chips/h700/loader/patches/2011-marks-per-fit-image-serial-split-heap-peak.patch",
+    "chips/h700/loader/patches/2012-axp717-rail-registers-read-at-spl-exit.patch",
+    "chips/h700/loader/patches/2015-ppslot-boot-control-command.patch"
+  ],
+  "loaders": {
+    "b1": {
+      "defconfig": "trimui_brick_defconfig",
+      "fragment": "chips/a133p/loader/u-boot.fragment",
+      "patches": "all"
+    },
+    "b1plain": {
+      "defconfig": "trimui_brick_defconfig",
+      "fragment": "chips/a133p/loader/u-boot-plain.fragment",
+      "patches": [
+        "chips/h700/loader/patches/2015-ppslot-boot-control-command.patch"
+      ]
+    }
+  }
+}

@@ -1,0 +1,26 @@
+# U-Boot's options for the diagnostic A133P loader b1plain (chips/a133p/loader/loader.json): the boot command and board
+# settings of u-boot.fragment and nothing else, with a serial console at 115200 baud (PB9, PB10).
+
+# The boot command (patch 2015): ppslot chooses the system partition (2 or 4) from the card's boot control record and
+# its extlinux.conf boots (root=/dev/mmcblk0p${pp_slot} ${pp_bc} in APPEND); after a trial slot's boot returned, the
+# good slot; then extlinux.conf on BOOT (partition 1), then the distro boot.
+CONFIG_BOOTCOMMAND="ppslot select mmc 0; sysboot mmc 0:${pp_slot} any ${scriptaddr} /boot/extlinux/extlinux.conf; ppslot other && sysboot mmc 0:${pp_slot} any ${scriptaddr} /boot/extlinux/extlinux.conf; sysboot mmc 0:1 any ${scriptaddr} /extlinux/extlinux.conf; run distro_bootcmd"
+CONFIG_CMD_PPSLOT=y
+
+# No stored environment: the built-in one.
+CONFIG_ENV_IS_NOWHERE=y
+# CONFIG_ENV_IS_IN_FAT is not set
+
+# DCDC2 (vdd-gpu-sys) stays at 900 mV, its value under the vendor's system; 0 would turn it off, and U-Boot's AXP717
+# default is 1000 mV (TetsuOS, board/a133/uboot.fragment).
+CONFIG_AXP_DCDC2_VOLT=900
+
+# No key check at boot: nothing may drive the Brick's UART RX pin (PB10), and a stray byte would stop the boot, even
+# with a delay of 0. No panic without a serial console either (both: TetsuOS, seen on a device).
+CONFIG_BOOTDELAY=-2
+# CONFIG_REQUIRE_SERIAL_CONSOLE is not set
+
+# The data delays of the Brick this is tested on, as its boot0 found them (docs/a133p.md); the board patch has another
+# Brick's, a step lower.
+CONFIG_DRAM_SUNXI_TPR11=0x1a181012
+CONFIG_DRAM_SUNXI_TPR12=0x10121211

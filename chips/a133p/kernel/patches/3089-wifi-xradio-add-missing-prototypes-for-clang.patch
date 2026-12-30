@@ -1,0 +1,28 @@
+Origin: GetTuh/trimui-a133-mainline-port commit e8ff99cc8cc200892c0fd0ac0e53c2493fc71612, patches/linux/0113-wifi-xradio-Add-missing-prototypes-for-clang.patch, GPL-2.0.
+From 422d410ea936f619165becb71e6df5abe4f6c6db Mon Sep 17 00:00:00 2001
+From: GetTuh <27581581+GetTuh@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:50:22 +0000
+Subject: [PATCH 113/115] wifi: xradio: Add missing prototypes for clang
+
+clang treats function declarations without a prototype as errors.
+
+Assisted-by: Claude Opus 5.6
+---
+diff --git a/drivers/net/wireless/xradio/sdio.c b/drivers/net/wireless/xradio/sdio.c
+index 676822019..91c0d8cda 100644
+--- a/drivers/net/wireless/xradio/sdio.c
++++ b/drivers/net/wireless/xradio/sdio.c
+@@ -295,11 +295,11 @@ static struct sdio_driver sdio_driver = {
+ };
+ 
+ 
+-int xradio_sdio_register(){
++int xradio_sdio_register(void){
+ 	return sdio_register_driver(&sdio_driver);
+ }
+ 
+-void xradio_sdio_unregister(){
++void xradio_sdio_unregister(void){
+ 	sdio_unregister_driver(&sdio_driver);
+ }
+ 

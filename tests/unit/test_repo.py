@@ -37,6 +37,8 @@ AUTHORS_KEPT = (
     # Upstream commits kept as published, with their authors' addresses.
     "packages/dosfstools/patches/0002-check-files-in-a-chain-of-4-gib.patch",
     "packages/linux/patches/0005-regulator-core-use-system_freezable_wq-for-init-complete-work.patch",
+    "chips/a133p/kernel/patches/",
+    "chips/a133p/loader/patches/",
     "chips/h700/kernel/patches/",
     "chips/rk3326/kernel/patches/",
     "devices/rg-sp/dts/",

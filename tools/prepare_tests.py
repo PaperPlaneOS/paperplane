@@ -96,6 +96,8 @@ def pinned_builds(pp):
     RK3326 U-Boot variants (chips/rk3326/chip.json) and the H700 loaders (chips/h700/loader/pins.json)."""
     out = []
     for chip in sorted(os.listdir(os.path.join(pp, "chips"))):
+        if not os.path.isfile(os.path.join(pp, "chips", chip, "chip.json")):
+            continue    # a chip in bring-up (a133p): no image of the builder reads its builds yet, so nothing is pinned
         path = os.path.join(pp, "chips", chip, "kernel", "kernels.json")
         if os.path.isfile(path):
             with open(path) as fh:

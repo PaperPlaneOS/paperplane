@@ -1,0 +1,40 @@
+Origin: GetTuh/trimui-a133-mainline-port commit e8ff99cc8cc200892c0fd0ac0e53c2493fc71612, patches/linux/0114-regulator-fan53555-Cache-the-registers.patch, GPL-2.0.
+From 1f852e093444b1e2d2ee17fa4ab24c5caa873969 Mon Sep 17 00:00:00 2001
+From: GetTuh <27581581+GetTuh@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:50:22 +0000
+Subject: [PATCH 114/115] regulator: fan53555: Cache the registers
+
+cpufreq changes the CPU voltage up to 250 times a second. Every change read
+registers back over I2C several times. With a cache it is a single write.
+
+On the TrimUI Smart Pro that is 4.5 instead of 33 I2C interrupts per change of
+the CPU clock, and 1100 instead of 7000 a second in an idle menu.
+
+Assisted-by: Claude Opus 5.6
+---
+diff --git a/drivers/regulator/fan53555.c b/drivers/regulator/fan53555.c
+index c28223695..842987dd2 100644
+--- a/drivers/regulator/fan53555.c
++++ b/drivers/regulator/fan53555.c
+@@ -614,9 +614,21 @@ static int fan53555_regulator_register(struct fan53555_device_info *di,
+ 	return PTR_ERR_OR_ZERO(rdev);
+ }
+ 
++static bool fan53555_volatile_reg(struct device *dev, unsigned int reg)
++{
++	return reg == FAN53555_MONITOR;
++}
++
++/*
++ * cpufreq changes the voltage up to a hundred times a second. With a cache
++ * that is a single write instead of several reads and a write.
++ */
+ static const struct regmap_config fan53555_regmap_config = {
+ 	.reg_bits = 8,
+ 	.val_bits = 8,
++	.max_register = 0x2f,
++	.volatile_reg = fan53555_volatile_reg,
++	.cache_type = REGCACHE_MAPLE,
+ };
+ 
+ static struct fan53555_platform_data *fan53555_parse_dt(struct device *dev,

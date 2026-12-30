@@ -1,0 +1,26 @@
+Origin: GetTuh/trimui-a133-mainline-port commit e8ff99cc8cc200892c0fd0ac0e53c2493fc71612, patches/linux/0027-dt-bindings-serial-snps-dw-apb-uart-Add-Allwinner-A1.patch, GPL-2.0.
+From d38c930ab1f2d49a4be4a688b0602b8cdd40e7d5 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 8 Nov 2026 12:58:37 +0100
+Subject: [PATCH 027/100] dt-bindings: serial: snps-dw-apb-uart: Add Allwinner
+ A100
+
+The A100/A133 UARTs are DesignWare 8250s with an Allwinner UART_HALT
+register that allows changing the line settings while the line is busy.
+Add a SoC-specific compatible with the snps,dw-apb-uart fallback.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+diff --git a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
+index 49f51b002..0b8e308e5 100644
+--- a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
++++ b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
+@@ -51,6 +51,7 @@ properties:
+           - const: renesas,rzn1-uart
+       - items:
+           - enum:
++              - allwinner,sun50i-a100-uart
+               - anlogic,dr1v90-uart
+               - brcm,bcm11351-dw-apb-uart
+               - brcm,bcm21664-dw-apb-uart
