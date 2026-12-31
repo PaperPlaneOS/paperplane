@@ -47,7 +47,7 @@ class Pploader(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="pp-pploader-")
-        flags = ["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O2", "-I", SHA256_H]
+        flags = ["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Os", "-I", SHA256_H]
         cls.device_tool = os.path.join(cls.tmp, "pploader-device")
         cls.tool = os.path.join(cls.tmp, "pploader")
         subprocess.run(flags + ["-o", cls.device_tool, SRC], check=True)
