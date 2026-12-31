@@ -115,14 +115,29 @@ class Screen(unittest.TestCase):
             command(False)
 
 
-    def test_the_window_is_the_users_program(self):
+    def viewer(self, desktop: str) -> list:
+        """The programs of start_viewer for a 720x720 device."""
         with tempfile.TemporaryDirectory() as run, mock.patch.object(emulate, "RUN", run), \
                 mock.patch.object(emulate.os, "chown") as chown, mock.patch.object(emulate.subprocess, "Popen") as popen, \
+                mock.patch.object(emulate.subprocess, "run", return_value=mock.Mock(stdout=desktop)) as asked, \
                 mock.patch.dict(os.environ, PP_DEV_UID="1234", PP_DEV_GID="56"):
-            emulate.start_viewer(None)
+            emulate.start_viewer(None, (720, 720), "PaperPlane: X")
             chown.assert_any_call(emulate.VNC_SOCKET, 1234, 56)
             chown.assert_any_call(popen.call_args.kwargs["env"]["HOME"], 1234, 56)
-        self.assertEqual([popen.call_args.kwargs[k] for k in ("user", "group", "extra_groups")], [1234, 56, []])
+        for call in asked.call_args_list + popen.call_args_list:
+            self.assertEqual([call.kwargs[k] for k in ("user", "group", "extra_groups")], [1234, 56, []])
+        return [call.args[0] for call in popen.call_args_list]
+
+    def test_the_window_gets_the_devices_size(self):
+        for desktop in ("1920 1080\n", ""):
+            viewer, resize = self.viewer(desktop)
+            self.assertNotIn("-FullScreen=1", viewer)
+            self.assertEqual(resize[-4:], [r"^PaperPlane:\ X - TigerVNC$", "windowsize", "720", "720"])
+
+    def test_the_window_fills_a_small_desktop(self):
+        for desktop in ("1366 768\n", "700 1200\n"):
+            [viewer] = self.viewer(desktop)
+            self.assertIn("-FullScreen=1", viewer)
 
 
 class Steps(unittest.TestCase):

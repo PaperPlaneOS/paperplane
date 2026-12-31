@@ -408,17 +408,28 @@ def x_command(size: tuple, title: str, headless: bool, env: dict) -> list:
     raise EmulateError("no X display (DISPLAY): use --headless")
 
 
-def start_viewer(log) -> subprocess.Popen:
-    """The window, as the computer's user: a desktop's X server may refuse root."""
+def start_viewer(log, size: tuple, title: str) -> subprocess.Popen:
+    """The window, as the computer's user: a desktop's X server may refuse root. On a desktop without room for the
+    device's screen, a title bar and a panel, it fills the desktop, so the whole picture is seen."""
     uid, gid = int(os.environ.get("PP_DEV_UID", 0)), int(os.environ.get("PP_DEV_GID", 0))
     home = f"{RUN}/home"
     os.makedirs(home, exist_ok=True)
     for path in (home, VNC_SOCKET):
         os.chown(path, uid, gid)
-    return subprocess.Popen(["xtigervncviewer", "-RemoteResize=0", "-AutoSelect=0", "-PreferredEncoding=Raw",
-                             "-FullColor=1", "-ReconnectOnError=0", "-AlertOnFatalError=0", VNC_SOCKET],
-                            stdin=subprocess.DEVNULL, stdout=log, stderr=log, env={**os.environ, "HOME": home},
-                            user=uid, group=gid, extra_groups=[], start_new_session=True)
+    user = {"stdin": subprocess.DEVNULL, "env": {**os.environ, "HOME": home}, "user": uid, "group": gid,
+            "extra_groups": [], "start_new_session": True}
+    asked = subprocess.run(["timeout", "5", "xdotool", "getdisplaygeometry"], stdout=subprocess.PIPE, stderr=log,
+                           text=True, check=False, **user)
+    desktop = [int(n) for n in asked.stdout.split()]
+    small = len(desktop) == 2 and (desktop[0] < size[0] or desktop[1] < size[1] + 100)
+    viewer = subprocess.Popen(["xtigervncviewer", "-RemoteResize=0", "-AutoSelect=0", "-PreferredEncoding=Raw",
+                               "-FullColor=1", "-ReconnectOnError=0", "-AlertOnFatalError=0",
+                               *(["-FullScreen=1"] if small else []), VNC_SOCKET], stdout=log, stderr=log, **user)
+    if not small:  # COSMIC cuts a new window to two thirds of the desktop, but takes a size that is asked for later
+        subprocess.Popen(["timeout", "20", "xdotool", "search", "--sync", "--onlyvisible", "--name",
+                          f"^{re.escape(title)} - TigerVNC$", "windowsize", str(size[0]), str(size[1])],
+                         stdout=log, stderr=log, **user)
+    return viewer
 
 
 def screen_log() -> str:
@@ -439,7 +450,7 @@ def start_screen(size: tuple, title: str, headless: bool) -> list:
         window = "-rfbunixpath" in command
         for _ in range(200):
             if os.path.exists(VNC_SOCKET if window else f"/tmp/.X11-unix/X{XDISPLAY[1:]}"):
-                return [server, start_viewer(log)] if window else [server]
+                return [server, start_viewer(log, size, title)] if window else [server]
             if server.poll() is not None:
                 break
             time.sleep(0.05)
@@ -508,13 +519,13 @@ class Qmp:
             self.sock.connect(f"{RUN}/qmp.sock")
         except OSError:
             raise EmulateError("the emulator has not started yet, or has ended")
-        self.file = self.sock.makefile("rw")
+        self.file = self.sock.makefile("r")
         self.file.readline()
         self.do("qmp_capabilities")
 
     def do(self, command: str, **arguments):
-        self.file.write(json.dumps({"execute": command, "arguments": arguments}) + "\n")
-        self.file.flush()
+        # Not through the file: it would keep what an ended QEMU did not take, and complain about it later.
+        self.sock.sendall(json.dumps({"execute": command, "arguments": arguments}).encode() + b"\n")
         for line in self.file:
             answer = json.loads(line)
             if "error" in answer:

@@ -81,8 +81,8 @@ F12, `stop` and closing the window power it off through the image's own shutdown
 time.
 
 On Linux and Windows the window is an ordinary one, and the sound comes from the computer's speakers. The volume buttons
-show PaperPlane's volume bar but change nothing: they set the devices' sound chips, so use the computer's volume. A
-window taller than the desktop shows a part of the screen; F8 opens its menu, with Full screen. A window that stays black
+show PaperPlane's volume bar but change nothing: they set the devices' sound chips, so use the computer's volume. On a
+desktop too small for the device's screen it fills the desktop; F8 opens its menu, with Full screen. A window that stays black
 on Windows, with `[WARN:COPY MODE]` in its title, is a fault of WSL's display: `wsl --shutdown` and another start end it.
 
 A program in a container cannot open a window on a Mac, so there the command opens macOS's own Screen Sharing on the
