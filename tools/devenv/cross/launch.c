@@ -26,7 +26,7 @@ int main(int argc, char **argv)
 	int cxx = !strcmp(name, "cc1plus"), headers = cxx || !strcmp(name, "cc1");
 	char tool[64], **out = calloc((size_t)argc + 32, sizeof *out);
 	int n = 0;
-	if (!out || snprintf(tool, sizeof tool, "/pp-cross/bin/%s", name) >= (int)sizeof tool)
+	if (!out || snprintf(tool, sizeof tool, "/pp-cross/" GCC_MAJOR "/%s", name) >= (int)sizeof tool)
 		return 1;
 	out[n++] = "/pp-cross/lib/ld-linux-x86-64.so.2";
 	out[n++] = "--library-path";

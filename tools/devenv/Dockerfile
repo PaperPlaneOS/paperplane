@@ -64,20 +64,20 @@ RUN set -eux; cd /src; for f in e2fsprogs-*.tar.xz freetype-*.tar.xz; do tar -xJ
 # On an x86-64 computer the arm64 SDK containers are emulated, and most of a build's time is the compiler's. These are
 # Debian's cross builds of the SDK's own compiler and assembler, from the same snapshot, with the libraries they need;
 # cross/docker puts them into those containers. /opt/binfmt has the emulator itself, for guard.sh. On arm64 both folders
-# stay empty.
+# stay empty. GCC 14 is sdk/glibc's; sdk/glibc-gcc13 also has GCC 13.
 FROM base AS cross
 COPY cross/launch.c /src/
 COPY --from=binfmt /usr/bin/ /src/binfmt/
-RUN set -eux; mkdir -p /opt/binfmt /opt/cross/bin /opt/cross/lib; [ "$(dpkg --print-architecture)" = amd64 ] || exit 0; \
+RUN set -eux; mkdir -p /opt/binfmt /opt/cross/lib; [ "$(dpkg --print-architecture)" = amd64 ] || exit 0; \
     cp /src/binfmt/qemu-aarch64 /opt/binfmt/; \
-    apt-get install -y -qq --no-install-recommends gcc-14-aarch64-linux-gnu g++-14-aarch64-linux-gnu >/dev/null; \
-    cp /usr/libexec/gcc-cross/aarch64-linux-gnu/14/cc1 /usr/libexec/gcc-cross/aarch64-linux-gnu/14/cc1plus \
-      /usr/libexec/gcc-cross/aarch64-linux-gnu/14/lto1 /opt/cross/bin/; \
-    cp -L /usr/bin/aarch64-linux-gnu-as /opt/cross/bin/as; \
-    ldd /opt/cross/bin/* | sed -n 's/.*=> \(\/[^ ]*\) .*/\1/p' | sort -u | xargs -I{} cp -L {} /opt/cross/lib/; \
+    apt-get install -y -qq --no-install-recommends gcc-13-aarch64-linux-gnu g++-13-aarch64-linux-gnu \
+      gcc-14-aarch64-linux-gnu g++-14-aarch64-linux-gnu >/dev/null; \
+    for v in 13 14; do mkdir -p /opt/cross/$v; \
+      for t in cc1 cc1plus lto1; do cp /usr/libexec/gcc-cross/aarch64-linux-gnu/$v/$t /opt/cross/$v/; done; \
+      cp -L /usr/bin/aarch64-linux-gnu-as /opt/cross/$v/as; \
+      gcc -O2 -static -Wall -Wextra -Werror -DGCC_MAJOR="\"$v\"" -o /opt/cross/$v/launch /src/launch.c; done; \
+    ldd /opt/cross/1?/cc1 /opt/cross/1?/cc1plus /opt/cross/1?/lto1 /opt/cross/1?/as | sed -n 's/.*=> \(\/[^ ]*\) .*/\1/p' | sort -u | xargs -I{} cp -L {} /opt/cross/lib/; \
     cp -L /lib64/ld-linux-x86-64.so.2 /opt/cross/lib/; \
-    gcc -O2 -static -Wall -Wextra -Werror -DGCC_MAJOR='"14"' -o /opt/cross/launch /src/launch.c; \
-    echo 14 > /opt/cross/gcc; \
     find /opt/cross -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12 > /src/id; mv /src/id /opt/cross/id
 
 FROM base AS dev

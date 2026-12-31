@@ -230,9 +230,10 @@ class Cross(unittest.TestCase):
             sdk = ("run", "--rm", "-v", "a b:/w", "pp-sdk-glibc-kernel:0123", "sh", "-c", "x y")
             self.assertEqual(run(*sdk), list(sdk), "arm64: the folder is empty")
             os.makedirs(tools)
-            for name, content in (("id", "0011"), ("gcc", "14"), ("launch", "")):
-                with open(os.path.join(tools, name), "w") as fh:
-                    fh.write(content)
+            for gcc in ("13", "14"):
+                os.makedirs(os.path.join(tools, gcc))
+            with open(os.path.join(tools, "id"), "w") as fh:
+                fh.write("0011")
             for args in (("run", "--rm", "pp-sdk-musl-menu:0123", "sh"), ("ps",), ("build", "-t", "pp-sdk-glibc:1", ".")):
                 self.assertEqual(run(*args), list(args))
             self.assertEqual(run(*sdk, PP_CROSS="0"), list(sdk))
@@ -243,6 +244,16 @@ class Cross(unittest.TestCase):
                 self.assertEqual({os.path.basename(m) for m in mounted},
                                  {"pp-cross", "cc1", "cc1plus", "lto1", "aarch64-linux-gnu-as"})
             self.assertEqual(os.listdir(tmp + "/c/cross"), ["0011"])
+            for image, versions in (("pp-sdk-glibc:01", {"14"}), ("pp-sdk-glibc-gcc13:01", {"13", "14"}),
+                                    ("pp-sdk-glibc-gcc13-cores:01", {"13", "14"}), ("pp-sdk-glibc-gcc12:01", {"14"})):
+                got = [a.split(":")[1].split("/") for a in run("run", image, "sh") if a.endswith("/cc1:ro")]
+                self.assertEqual({p[-2] for p in got}, versions, image)
+
+    def test_every_compiler_of_the_glibc_sdks_has_its_cross_build(self):
+        with open(os.path.join(DEV, "Dockerfile")) as fh:
+            made = set(re.search(r"for v in ([\d ]+); do", fh.read())[1].split())
+        named = {m[1] for m in (re.fullmatch(r"glibc-gcc(\d+)", n) for n in os.listdir(os.path.join(ROOT, "sdk"))) if m}
+        self.assertLessEqual(named | {"14"}, made)
 
 
 class Build(unittest.TestCase):

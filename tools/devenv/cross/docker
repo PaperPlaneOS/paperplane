@@ -3,12 +3,19 @@
 # The dev container's docker command, on an x86-64 computer: a glibc SDK container (sdk/glibc, arm64, emulated) gets the
 # compiler and the assembler of the same Debian version that run without emulation (/opt/cross, made by the
 # Dockerfile). They give the same bytes, which the locks check. Everything else goes to docker as it is.
+# Every glibc SDK has GCC 14; one named glibc-gccN has GCC N beside it, which stays emulated if /opt/cross lacks it.
 # PP_CROSS=0 leaves the emulated compiler in place.
 real=/usr/bin/docker
 [ "${1:-}" = run ] && [ "${PP_CROSS:-1}" != 0 ] && [ -s /opt/cross/id ] && [ -n "${PP_CACHE:-}" ] || exec "$real" "$@"
 sdk=
 for arg; do
-	case $arg in pp-sdk-glibc:* | pp-sdk-glibc-*:*) sdk=1 ;; esac
+	case $arg in
+	pp-sdk-glibc-gcc[0-9]*:*)
+		sdk=${arg#pp-sdk-glibc-gcc}
+		sdk="14 ${sdk%%[!0-9]*}"
+		;;
+	pp-sdk-glibc:* | pp-sdk-glibc-*:*) sdk=14 ;;
+	esac
 done
 [ -n "$sdk" ] || exec "$real" "$@"
 
@@ -20,7 +27,10 @@ if [ ! -d "$dir" ]; then
 	mv -T "$dir.$$" "$dir" 2>/dev/null || rm -rf "$dir.$$"
 fi
 shift
-for tool in cc1 cc1plus lto1; do
-	set -- -v "$dir/launch:/usr/libexec/gcc/aarch64-linux-gnu/$(cat /opt/cross/gcc)/$tool:ro" "$@"
+for gcc in $sdk; do
+	[ -d "$dir/$gcc" ] || continue
+	for tool in cc1 cc1plus lto1; do
+		set -- -v "$dir/$gcc/launch:/usr/libexec/gcc/aarch64-linux-gnu/$gcc/$tool:ro" "$@"
+	done
 done
-exec "$real" run -v "$dir:/pp-cross:ro" -v "$dir/launch:/usr/bin/aarch64-linux-gnu-as:ro" "$@"
+exec "$real" run -v "$dir:/pp-cross:ro" -v "$dir/14/launch:/usr/bin/aarch64-linux-gnu-as:ro" "$@"
