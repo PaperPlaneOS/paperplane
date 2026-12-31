@@ -10,6 +10,7 @@ tools/dev emulate --release 0.3.0                     # a published one, of the 
 tools/dev emulate --release 0.3.0 --device r36s       # another device
 tools/dev emulate --device rg35xx-sp                  # the newest image tools/dev build made
 tools/dev emulate --headless --release 0.3.0 --keys "a wait:1000" --screenshot work/shot.png
+tools/dev emulate --background --release 0.3.0        # for scripts: returns when the menu is drawn, and runs on
 ```
 
 While it runs, from another terminal:
@@ -156,7 +157,8 @@ another maker than Allwinner and Rockchip, needs a line (`CPUS`, `DISPLAY_DRIVER
 
 It says nothing about a device's kernel, drivers, panel, speed, battery, sound chip, Wi-Fi, Bluetooth or sleep: those
 need the device. That a game runs at full speed here, or does not, says nothing about the device, and a fault of the
-GPU's driver shows only there. A panel mounted turned or upside down is shown upright, so the code that turns the
+GPU's driver shows only there. Its display has a hardware cursor, and a device's may not, so a program that fails on the
+cursor can run here. A panel mounted turned or upside down is shown upright, so the code that turns the
 picture is not used. There are no analog sticks. As on a device without them, the D-pad is the stick in the systems that
 need one, and Menu+A (Esc and X) switches it. The menu shows no Wi-Fi, but programs reach the internet through the
 computer. An update made in the emulator is written to the other system on the card,

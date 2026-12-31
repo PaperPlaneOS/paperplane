@@ -18,6 +18,8 @@ Which device: --device NAME; else the image's; else the only device with a built
 
 Options:
   --headless          no window; without --keys or --screenshot it runs until "stop"
+  --background        no window; returns once the menu is drawn (and --keys are done), and it runs on until "stop".
+                      Its messages: work/emulate/emulator.log
   --keys STEPS        once the menu is drawn, press these, then power off (without --headless: stay)
   --screenshot FILE   once the menu is drawn (and --keys are done), save the screen as a PNG, then the same; FILE is
                       inside the checkout, and a relative one starts at its top folder
@@ -30,8 +32,8 @@ voldown power. "down*3" presses three times, "a:1500" holds for 1500 ms, "wait:5
 screen.
 
 Keyboard and controllers, both at once; F10 in the window maps them, work/emulate/input.conf keeps it. A controller's
-buttons go by their place: the right one is A, the lower B. Keys: arrows D-pad, X A, Z B, S X, A Y, Q L1, W R1, 1 L2, 2 R2, 3 L3, 4 R3, Backspace Select, Enter Start, Esc Menu,
-- and = volume, P power, F12 power off.
+buttons go by their place: the right one is A, the lower B. Keys: arrows D-pad, X A, Z B, S X, A Y, Q L1, W R1, 1 L2,
+2 R2, 3 L3, 4 R3, Backspace Select, Enter Start, Esc Menu, - and = volume, P power, F12 power off.
 
 The image's file is never changed: it is copied to an emulated card, work/emulate/DEVICE/card.img, which keeps its GAMES
 between starts. A different image is put on that card as a flash would, and GAMES stays. Games go on it with
@@ -710,7 +712,9 @@ def start(args) -> int:
         if not args.headless:  # not earlier: wait_for_menu would take its text for the menu
             with contextlib.suppress(EmulateError, OSError), pad_socket() as sock:
                 sock.sendall(b"hint\n")
-        scripted = bool(steps)
+        if args.background:  # host-emulate.sh waits for this line
+            print('== ready: "tools/dev emulate stop" powers it off', file=sys.stderr, flush=True)
+        scripted = bool(steps) and not args.background
         if args.headless and scripted:
             power_off(qmp, lambda: qemu.poll() is not None)
         else:
@@ -757,10 +761,13 @@ def main(argv: list) -> int:
         for name in ("--device", "--image", "--release", "--keys", "--screenshot"):
             p.add_argument(name, default="")
         p.add_argument("--headless", action="store_true")
+        p.add_argument("--background", action="store_true")
         p.add_argument("--ssh-port", type=int, default=2222)
         p.add_argument("--card", type=int, default=0)
         p.add_argument("--timeout", type=float, default=300)
-        return start(p.parse_args(rest))
+        args = p.parse_args(rest)
+        args.headless |= args.background
+        return start(args)
     if command == "keys" and rest:
         steps = parse_steps(" ".join(rest))
         play(Qmp(), steps)

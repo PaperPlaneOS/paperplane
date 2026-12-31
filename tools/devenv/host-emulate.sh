@@ -3,11 +3,11 @@
 # with the computer's display and, on 127.0.0.1 only, the port of its SSH server. The commands for a running emulator
 # run in its container.
 _name=pp-emulator-$(printf %s "$ROOT" | dev_sha256 | cut -c1-8)
-_port=2222 _window=1 _image= _next=
+_port=2222 _window=1 _image= _next= _back=
 for _a in "$@"; do
 	case $_next in port) _port=$_a ;; image) _image=$_a ;; esac
 	_next=
-	case $_a in --ssh-port) _next=port ;; --ssh-port=*) _port=${_a#*=} ;; --image) _next=image ;; --image=*) _image=${_a#*=} ;; --headless) _window= ;; esac
+	case $_a in --ssh-port) _next=port ;; --ssh-port=*) _port=${_a#*=} ;; --image) _next=image ;; --image=*) _image=${_a#*=} ;; --headless) _window= ;; --background) _window= _back=1 ;; esac
 done
 case $_port in '' | *[!0-9]*) dev_die "--ssh-port $_port: not a number" ;; esac
 DEV_ARGS=${DEV_ARGS:-}
@@ -42,6 +42,31 @@ keys | pad | screenshot | ssh | stop)
 reset) ! emulator_runs || dev_die "the emulator is running: tools/dev emulate stop" ;;
 '' | start | -*)
 	! emulator_runs || dev_die "an emulator is already running: tools/dev emulate stop"
+	if [ -n "$_back" ] && [ -z "${PP_EMULATE_LOG:-}" ]; then
+		# This command again, in a session of its own (a Mac has no setsid), so it outlives the terminal. Its messages are
+		# shown until it says that it is ready.
+		export PP_EMULATE_LOG="$ROOT/work/emulate/emulator.log"
+		install -d "$ROOT/work/emulate"
+		_own=$(command -v setsid) || _own=
+		nohup $_own sh "$ROOT/tools/dev" emulate "$@" </dev/null >"$PP_EMULATE_LOG" 2>&1 &
+		_pid=$! _seen=0
+		trap 'docker exec "$_name" python3 -I "$ENVDIR/emulate/emulate.py" stop >/dev/null 2>&1 ||
+			kill -TERM "$_pid" 2>/dev/null; exit 130' INT TERM HUP
+		while :; do
+			_alive=1
+			kill -0 "$_pid" 2>/dev/null || _alive=
+			_lines=$(wc -l <"$PP_EMULATE_LOG")
+			[ "$_lines" -le "$_seen" ] || sed -n "$((_seen + 1)),$((_lines))p" "$PP_EMULATE_LOG" >&2
+			_seen=$((_lines))
+			! grep -q '^== ready: ' "$PP_EMULATE_LOG" || exit 0
+			[ -n "$_alive" ] || break
+			sleep 1
+		done
+		_rc=0
+		wait "$_pid" || _rc=$?
+		[ "$_rc" != 0 ] || _rc=1 # it ended before it was ready
+		exit "$_rc"
+	fi
 	DEV_ARGS="$DEV_ARGS --name $_name -p 127.0.0.1:$_port:$_port"
 	# The X server's socket for DISPLAY=:N or :N.S; a Wayland desktop has one too.
 	_x=${DISPLAY:-}

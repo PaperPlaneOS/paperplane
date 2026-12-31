@@ -201,6 +201,24 @@ esac
             r = self.dev("emulate", command)
             self.assertEqual((r.returncode, r.stderr), (1, "tools/dev: no emulator is running: tools/dev emulate\n"))
 
+    def test_the_emulator_in_the_background(self):
+        """tools/dev returns when the emulator says that it is ready, with its messages, or with its error."""
+        for tool in ("nohup", "wc", "grep", "install"):
+            os.symlink(shutil.which(tool), os.path.join(self.bin, tool))
+        shutil.copytree(os.path.join(ROOT, "tools"), os.path.join(self.tmp, "tools"))  # the log is in the checkout
+        env = {"PATH": self.bin, "HOME": self.tmp, "PAPERPLANE_MENU": os.path.join(self.tmp, "no-menu")}
+        for run, want, last in (("echo '== ready: x'; exec sleep 3\n", 0, "== ready: x"),
+                                ("echo no image; exit 7\n", 7, "no image"), ("echo early; exit 0\n", 1, "early")):
+            with self.subTest(run=run):
+                with contextlib.suppress(FileNotFoundError):
+                    for tool in ("docker", "mkdir", "sleep", "rmdir"):
+                        os.remove(os.path.join(self.bin, tool))
+                self.fake_docker(run)
+                r = subprocess.run(["sh", os.path.join(self.tmp, "tools/dev"), "emulate", "--background"], env=env,
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+                self.assertEqual(r.returncode, want, r.stderr)
+                self.assertIn(last + "\n", r.stderr)
+
     def test_a_command_that_needs_docker_says_so(self):
         r = self.dev("build", "rg-sp")
         self.assertEqual(r.returncode, 1)
