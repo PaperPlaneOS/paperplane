@@ -31,7 +31,8 @@ the device's state:
 R36S universal is for genuine R36S boards with Panel 4 (V12 Panel 4, V21, V22, R36XX, D3, R36H V20 and V21). Panel 0
 boards and clones are not supported; on a clone (a different power map) its image can damage the device.
 
-R36 Plus, also sold as R36S Plus, is an R36S board with a square 720 x 720 panel.
+R36 Plus, also sold as R36S Plus, is an R36S board with a square 720 x 720 panel. Its image is not for the R36 Max
+or R36 Ultra, which have the same screen size but a different power map: it can damage them.
 
 Support for the Miyoo Flip (Rockchip RK3566) is planned; it has no device folder yet.
 
