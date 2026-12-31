@@ -410,6 +410,11 @@ class Prepare(unittest.TestCase):
             rc = tests.main([*argv, "--repo", "paperplane"])
         return rc, self.done, out.getvalue()
 
+    def test_a_new_or_changed_input_is_built_first(self):
+        for state, wanted in (("current", False), ("not pinned", True), ("missing", True)):
+            with mock.patch.object(tests.prepare_tests, "inputs", lambda root, s=state: [mock.Mock(state=lambda r: s)]):
+                self.assertEqual(tests.stale_inputs(), wanted, state)
+
     def test_missing_inputs_are_built_and_the_tests_then_run(self):
         self.assertEqual(self.main(lacks=True)[:2], (0, ["prepare", "sdk", "pull", "run"]))
         self.assertEqual(self.main(stale=True)[:2], (0, ["prepare", "sdk", "pull", "run"]))

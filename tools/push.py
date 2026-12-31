@@ -84,6 +84,7 @@ def chip_places(pins):
               ("fat_repair", "e2fsck"): common.EXT4_REPAIR_TOOL,
               ("boot_control", "ppbootctl"): common.BOOT_CONTROL_TOOL,
               ("update", "ppupdate"): common.UPDATE_TOOL,
+              ("loader_upgrade", "pploader"): common.LOADER_UPGRADE_TOOL,
               ("power_hold", "pphold"): common.POWER_HOLD_TOOL}
     for name in wireless.WIFI_TOOL_NAMES:
         places["wireless", name] = f"{wireless.WIFI_TOOLS_DIR}/{name}"

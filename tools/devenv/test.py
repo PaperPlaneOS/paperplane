@@ -135,8 +135,9 @@ def lacks_inputs(folder, env, options):
 
 
 def stale_inputs():
-    """Whether a built input is there but not the one that is pinned now, as after a change of its pins."""
-    return any(i.state(ROOT) == "not pinned" for i in prepare_tests.inputs(ROOT))
+    """Whether a built input is not the one that is pinned now, or not there: after an update of the checkout, a new
+    loader is missing and no job of the tier may say that it reads it."""
+    return any(i.state(ROOT) in ("not pinned", "missing") for i in prepare_tests.inputs(ROOT))
 
 
 def menu_media(menu, env):
