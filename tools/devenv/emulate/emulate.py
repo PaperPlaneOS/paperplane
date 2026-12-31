@@ -466,19 +466,30 @@ def pad(words: list) -> None:
         steps = None if words == ["-"] else controls.pad_steps(" ".join(words))
     except ValueError as exc:
         raise EmulateError(str(exc)) from None
-    with socket.socket(socket.AF_UNIX) as sock:
-        try:
-            sock.connect(PAD_SOCKET)
-        except OSError:
-            raise EmulateError("the emulator has not started yet, or has ended") from None
-        try:
-            for line in sys.stdin if steps is None else ():
-                sock.sendall(line.encode())
-            for line, ms in steps or ():
+    if steps is not None:
+        with pad_socket() as sock:
+            for line, ms in steps:
                 sock.sendall(line.encode() + b"\n")
                 time.sleep(ms / 1000)
-        except BrokenPipeError:
-            pass  # the emulator ended
+        return
+    sock = pad_socket()
+    for line in sys.stdin:
+        try:
+            sock.sendall(line.encode())
+        except OSError:  # inputs.py starts again; the next line comes within two seconds
+            sock.close()
+            time.sleep(1.5)
+            sock = pad_socket()
+
+
+def pad_socket() -> socket.socket:
+    sock = socket.socket(socket.AF_UNIX)
+    try:
+        sock.connect(PAD_SOCKET)
+    except OSError:
+        sock.close()
+        raise EmulateError("the emulator has not started yet, or has ended") from None
+    return sock
 
 
 def grab_screen(path: str) -> None:

@@ -17,8 +17,8 @@ BUTTONS = [
     ("x", "x", "s", 31, "key:s pad:north"),
     ("y", "y", "a", 30, "key:a pad:west"),
     ("l1", "leftshoulder", "q", 16, "key:q pad:l1"),
-    ("r1", "rightshoulder", "w", 17, "key:w pad:r1"),
     ("l2", "lefttrigger", "1", 2, "key:1 pad:l2"),
+    ("r1", "rightshoulder", "w", 17, "key:w pad:r1"),
     ("r2", "righttrigger", "2", 3, "key:2 pad:r2"),
     ("l3", "leftstick", "3", 4, "key:3 pad:l3"),
     ("r3", "rightstick", "4", 5, "key:4 pad:r3"),
@@ -31,6 +31,8 @@ SIDE_KEYS = [("voldown", 114, "minus", 12, "key:minus"), ("volup", 115, "equal",
              ("power", 116, "p", 25, "key:p")]
 QCODES = {b[0]: b[2] for b in BUTTONS} | {k[0]: k[2] for k in SIDE_KEYS}
 DEFAULTS = {b[0]: b[4].split() for b in BUTTONS + SIDE_KEYS}
+TITLES = {"voldown": "Volume down", "volup": "Volume up"} | {
+    b: b.upper() if len(b) < 3 and b != "up" else b.capitalize() for b in DEFAULTS if not b.startswith("vol")}
 STICK = {f"{s}{d}" for s in ("ls", "rs") for d in ("up", "down", "left", "right")}
 PAD_INPUTS = {"south", "east", "north", "west", "l1", "r1", "l2", "r2", "l3", "r3", "back", "start", "guide",
               "dpup", "dpdown", "dpleft", "dpright"} | STICK

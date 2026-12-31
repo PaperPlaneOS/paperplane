@@ -179,6 +179,11 @@ class Controls(unittest.TestCase):
         self.assertEqual(len(every), len(set(every)), "one input, two buttons")
         self.assertLessEqual({i[4:] for i in every if i.startswith("pad:")}, controls.PAD_INPUTS)
 
+    def test_the_screen_has_the_names_on_the_device(self):
+        self.assertEqual([controls.TITLES[b] for b in controls.DEFAULTS],
+                         "Up Down Left Right A B X Y L1 L2 R1 R2 L3 R3 Select Start Menu".split()
+                         + ["Volume down", "Volume up", "Power"])
+
     def test_the_mapping_file(self):
         mapping = controls.read_mapping("# mine\nA = key:Space  pad:south # both\n")
         self.assertEqual(mapping["a"], ["key:space", "pad:south"])

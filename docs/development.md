@@ -132,8 +132,8 @@ The defaults, on every computer and for every device:
 | B | Z | Lower button (A) |
 | X | S | Upper button (Y) |
 | Y | A | Left button (X) |
-| L1, R1 | Q, W | Shoulder buttons |
-| L2, R2 | 1, 2 | Triggers |
+| L1, L2 | Q, 1 | Left shoulder button, left trigger |
+| R1, R2 | W, 2 | Right shoulder button, right trigger |
 | L3, R3 | 3, 4 | Stick clicks |
 | Select, Start | Backspace, Enter | Back, Start |
 | Menu | Esc | Guide; also the right stick's click if the device has no R3 |
