@@ -96,8 +96,8 @@ class Inputs:
         self.tk.createfilehandler(source, tkinter.READABLE, lambda *_: call())
 
     def focus(self) -> None:
-        """There is no window manager, and QEMU's window takes the keyboard when it opens or the screen's size changes. Tk
-        does not notice that, so this does not ask it."""
+        """There is no window manager, and QEMU's window takes the keyboard when it opens. Tk does not notice that, so this
+        does not ask it."""
         (self.screen if self.mapper else self.tk).focus_force()
         self.tk.after(300, self.focus)
 

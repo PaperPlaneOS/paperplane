@@ -84,6 +84,10 @@ reset) ! emulator_runs || dev_die "the emulator is running: tools/dev emulate st
 			sleep 1
 		done </dev/null >/dev/null &
 	elif [ -S "$_x" ]; then
+		if grep -qs 'rdp_allocate_shared_memory: Failed' /mnt/wslg/weston.log; then
+			echo "note: WSL's display started with a fault, and the window may stay black. If so: tools/dev emulate stop," >&2
+			echo "      then \"wsl --shutdown\" in Windows, which ends every distro, and start again" >&2
+		fi
 		# The computer's own name, so the X server's cookie (Xauthority) is the one looked up.
 		DEV_ARGS="$DEV_ARGS -v $_x:$_x -e DISPLAY=$DISPLAY --hostname $(uname -n)"
 		_xa=${XAUTHORITY:-$HOME/.Xauthority}

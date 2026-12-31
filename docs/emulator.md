@@ -81,7 +81,8 @@ time.
 
 On Linux and Windows the window is an ordinary one, and the sound comes from the computer's speakers. The volume buttons
 show PaperPlane's volume bar but change nothing: they set the devices' sound chips, so use the computer's volume. A
-window taller than the desktop shows a part of the screen; F8 opens its menu, with Full screen.
+window taller than the desktop shows a part of the screen; F8 opens its menu, with Full screen. A window that stays black
+on Windows, with `[WARN:COPY MODE]` in its title, is a fault of WSL's display: `wsl --shutdown` and another start end it.
 
 A program in a container cannot open a window on a Mac, so there the command opens macOS's own Screen Sharing on the
 emulator's screen (VNC on 127.0.0.1, port 5905 or `PP_VNC_PORT`, with a new password each time), without sound. It prints

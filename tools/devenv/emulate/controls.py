@@ -193,5 +193,5 @@ def pad_steps(text: str) -> list:
         elif names and PAD_INPUTS.issuperset(names):
             steps += [(" ".join(names), int(m[3] or 100)), ("", 100)] * int(m[2] or 1)
         else:
-            raise ValueError(f"{word!r} is not a step: inputs joined with + ({' '.join(sorted(PAD_INPUTS))}) or wait:MS")
+            raise ValueError(f"{word!r} is not a step: wait:MS, or inputs joined with + ({' '.join(sorted(PAD_INPUTS))})")
     return steps

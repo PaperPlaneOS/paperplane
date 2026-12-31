@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Windows' controllers for the emulator: WSL has no driver for them. Started by host-emulate.sh, it writes a line for each
-# change, the inputs that are down, for "emulate.py pad -". XInput is a part of Windows, and has the controllers that
+# Windows' controllers for the emulator: WSL has no driver for them. Started by host-emulate.sh, it writes a line for
+# each change, the inputs that are down, for "emulate.py pad -". XInput is a part of Windows, and has the controllers that
 # work as an Xbox's. It ends when nobody reads any more, which the line of each second finds out.
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -11,7 +11,9 @@ using System.Threading;
 
 public static class PaperPlanePads {
     [StructLayout(LayoutKind.Sequential)]
-    struct State { public uint Packet; public ushort Buttons; public byte L2, R2; public short LX, LY, RX, RY; public uint Unused; }
+    struct State {
+        public uint Packet; public ushort Buttons; public byte L2, R2; public short LX, LY, RX, RY; public uint Unused;
+    }
 
     // XInputGetState without a name: the same, with the guide button.
     [DllImport("xinput1_4.dll", EntryPoint = "#100")]
