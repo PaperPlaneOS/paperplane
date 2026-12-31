@@ -3,7 +3,8 @@
  * in for what QEMU's machine lacks, then starts the image's own /init on the image's own root, which is unchanged:
  *   - the gamepad and the power key, made with uinput under the device's names, fed by the window's keyboard
  *   - the whole kernel log on the serial port (QEMU's console log); the screen shows what a device's screen shows
- *   - the image's own SSH server, once GAMES is mounted: a device starts it with Wi-Fi, and there is none here
+ *   - the image's own SSH server, once GAMES is mounted, and QEMU's name server: a device has both with Wi-Fi, and
+ *     there is none here
  * /emulate.conf (tools/devenv/emulate/emulate.py init_conf) says the names and codes, one item a line. */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -181,6 +182,8 @@ static int games_mounted(void)
 static void start_ssh(void)
 {
 	while (!games_mounted()) usleep(200000);
+	/* /etc/resolv.conf leads there. */
+	run("mkdir -p /run/ppwifi && echo nameserver 10.0.2.3 >/run/ppwifi/resolv.conf");
 	/* ppssh's own start. Its commands start the server only with Wi-Fi on, and "on" saves the choice on GAMES. */
 	run("PPSSH_SOURCE_ONLY=1; . /lib/paperplane/ppssh; cmd_start");
 	/* The emulator's own key, in the tmpfs home ppssh has just filled: nothing is written on the card. */

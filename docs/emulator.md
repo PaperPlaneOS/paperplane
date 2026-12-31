@@ -158,5 +158,6 @@ It says nothing about a device's kernel, drivers, panel, speed, battery, sound c
 need the device. That a game runs at full speed here, or does not, says nothing about the device, and a fault of the
 GPU's driver shows only there. A panel mounted turned or upside down is shown upright, so the code that turns the
 picture is not used. There are no analog sticks. As on a device without them, the D-pad is the stick in the systems that
-need one, and Menu+A (Esc and X) switches it. An update made in the emulator is written to the other system on the card,
+need one, and Menu+A (Esc and X) switches it. The menu shows no Wi-Fi, but programs reach the internet through the
+computer. An update made in the emulator is written to the other system on the card,
 but the emulator always starts the first.
