@@ -578,12 +578,14 @@ def wait_for_menu(qmp: Qmp, folder: str, alive, timeout: float) -> None:
 
 def power_off(qmp: Qmp, ended) -> None:
     """The image's own power-off (init.c), which unmounts GAMES; after 40 s, the plug."""
-    qmp.key(POWER_OFF_QCODE, 100)
     end = time.monotonic() + 40
     while time.monotonic() < end:
-        if ended():
-            return
-        time.sleep(0.2)
+        with contextlib.suppress(OSError, EmulateError):  # QEMU may end meanwhile
+            qmp.key(POWER_OFF_QCODE, 100)  # again and again: early in the start nothing listens yet
+        for _ in range(10):
+            if ended():
+                return
+            time.sleep(0.2)
     print("tools/dev emulate: it did not power off in 40 s, stopping QEMU", file=sys.stderr)
     try:
         qmp.do("quit")
@@ -673,9 +675,8 @@ def start(args) -> int:
         return subprocess.Popen(qemu_command(*where, dtb, *rest, display, sound), stdin=subprocess.DEVNULL, env=env,
                                 start_new_session=True)
 
-    qemu, inputs = boot(sound), None
+    qemu, inputs, qmp = boot(sound), None, None
     try:
-        qmp = None
         while not qmp:
             if qemu.poll() is not None:
                 if sound.startswith("none"):
@@ -703,6 +704,7 @@ def start(args) -> int:
             power_off(qmp, lambda: qemu.poll() is not None)
         else:
             qmp.close()
+            qmp = None
         while qemu.poll() is None and shown():
             time.sleep(0.2)
             if inputs.poll():
@@ -714,7 +716,7 @@ def start(args) -> int:
         return qemu.wait()
     except KeyboardInterrupt:
         print("== powering off", file=sys.stderr)
-        power_off(Qmp(), lambda: qemu.poll() is not None)
+        power_off(qmp or Qmp(), lambda: qemu.poll() is not None)
         raise
     finally:
         if qemu.poll() is None:

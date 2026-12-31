@@ -50,7 +50,8 @@ Enter together leave a game (Menu+Start). The defaults are in one table, `BUTTON
 
 A button is down while any of its keys or controller inputs is held. F10 asks for one button after the other: press what
 should be it, or hold anything to skip. A new key replaces the button's old keys and leaves the controller's inputs, and
-the other way round; after F9 it is added instead. F10 again saves.
+the other way round; after F9 it is added instead. F10 again saves. This screen belongs to the emulator: it is in no image,
+and changes nothing on a device.
 
 The choice is in `work/emulate/input.conf`, for every emulated device, and can be edited while no emulator runs. Delete it
 for the defaults:

@@ -142,7 +142,8 @@ The defaults, on every computer and for every device:
 | Map keys and buttons | F10 | |
 | Power off | F12 | |
 
-F10 in the window changes them for you. The defaults live in one table, `BUTTONS` in
+F10 in the window changes them for you. That screen belongs to the emulator: it is in no image, and changes nothing on a
+device. The defaults live in one table, `BUTTONS` in
 `tools/devenv/emulate/controls.py`. The device's own button codes come from `input.gamepad` in its data (`chips/CHIP/chip.json`, `devices/DEVICE/device.json`). What a button does
 in a game is PaperPlane's, as on a device. In the menu's repository, `frontend/chips/CHIP.json` has RetroArch's buttons
 and `scripts/render_frontend.py` the hotkeys. A player changes the hotkeys in the menu's Hotkeys settings. Esc

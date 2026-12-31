@@ -257,7 +257,8 @@ class Inputs:
         size, x = max(height // 34, 11), width // 32
 
         def text(at, line, colour="#ffffff", scale=1.0, anchor="nw"):
-            canvas.create_text(*at, text=line, fill=colour, anchor=anchor, font=("DejaVu Sans", -int(size * scale)))
+            return canvas.create_text(*at, text=line, fill=colour, anchor=anchor,
+                                      font=("DejaVu Sans", -int(size * scale)))
 
         canvas.delete("all")
         text((x, size), f"Press {controls.TITLES[mapper.button]}", scale=2)
@@ -271,7 +272,13 @@ class Inputs:
                 canvas.create_rectangle(left - 4, top - 2, left + width // 2 - x, top + step - 3, fill="#178040", width=0)
             text((left, top + step / 2 - 2), controls.TITLES[button], "#ffffff" if now else "#50a868", anchor="w")
             inputs = ", ".join(i[4:] if i.startswith("key:") else f"({i[4:]})" for i in mapper.mapping[button])
-            text((left + size * 8, top + step / 2 - 2), inputs, "#ffffff" if now else "#c8d0d8", 0.85, "w")
+            scale, right = 0.85, left + width // 2 - x
+            while True:  # smaller until it fits its column
+                drawn = text((left + size * 8, top + step / 2 - 2), inputs, "#ffffff" if now else "#c8d0d8", scale, "w")
+                if canvas.bbox(drawn)[2] <= right or scale < 0.5:
+                    break
+                canvas.delete(drawn)
+                scale -= 0.05
         mode = "adds to" if mapper.add else "replaces"
         text((x, height - size * 2.4), f"A new one {mode} the old (F9)", "#a0a8b0", 0.9)
         text((width - x, height - size * 2.4), "F7 defaults   F10 save", "#a0a8b0", 0.9, "ne")
