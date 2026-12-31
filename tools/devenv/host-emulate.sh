@@ -43,8 +43,13 @@ reset) ! emulator_runs || dev_die "the emulator is running: tools/dev emulate st
 '' | start | -*)
 	! emulator_runs || dev_die "an emulator is already running: tools/dev emulate stop"
 	DEV_ARGS="$DEV_ARGS --name $_name -p 127.0.0.1:$_port:$_port"
-	_wl=${WAYLAND_DISPLAY:-}
-	case $_wl in '' | /*) ;; *) _wl=${XDG_RUNTIME_DIR:-}/$_wl ;; esac
+	# The X server's socket for DISPLAY=:N or :N.S; a Wayland desktop has one too.
+	_x=${DISPLAY:-}
+	_x=/tmp/.X11-unix/X$(printf %s "${_x#:}" | cut -d. -f1)
+	# The sound server's: WSL's, or the desktop's (PulseAudio, or PipeWire in its place).
+	_pa=${PULSE_SERVER:-}
+	_pa=${_pa#unix:}
+	[ -n "$_pa" ] || _pa=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pulse/native
 	if [ -z "$_window" ]; then
 		:
 	elif [ -n "$DEV_MAC" ]; then
@@ -63,13 +68,16 @@ reset) ! emulator_runs || dev_die "the emulator is running: tools/dev emulate st
 			fi
 			sleep 1
 		done </dev/null >/dev/null &
-	elif [ -S "$_wl" ]; then
-		DEV_ARGS="$DEV_ARGS -v $_wl:/run/pp-wayland -e WAYLAND_DISPLAY=/run/pp-wayland -e XDG_RUNTIME_DIR=/tmp"
-	elif [ -n "${DISPLAY:-}" ] && [ -d /tmp/.X11-unix ]; then
+	elif [ -S "$_x" ]; then
 		# The computer's own name, so the X server's cookie (Xauthority) is the one looked up.
-		DEV_ARGS="$DEV_ARGS -v /tmp/.X11-unix:/tmp/.X11-unix:ro -e DISPLAY=$DISPLAY --hostname $(uname -n)"
+		DEV_ARGS="$DEV_ARGS -v $_x:$_x -e DISPLAY=$DISPLAY --hostname $(uname -n)"
 		_xa=${XAUTHORITY:-$HOME/.Xauthority}
 		[ ! -f "$_xa" ] || DEV_ARGS="$DEV_ARGS -v $_xa:/run/pp-xauthority:ro -e XAUTHORITY=/run/pp-xauthority"
+		if [ -S "$_pa" ]; then
+			DEV_ARGS="$DEV_ARGS -v $_pa:/run/pp-pulse -e PULSE_SERVER=unix:/run/pp-pulse"
+			_pc=${XDG_CONFIG_HOME:-$HOME/.config}/pulse/cookie
+			[ ! -f "$_pc" ] || DEV_ARGS="$DEV_ARGS -v $_pc:/run/pp-pulse-cookie:ro -e PULSE_COOKIE=/run/pp-pulse-cookie"
+		fi
 	fi
 	;;
 esac

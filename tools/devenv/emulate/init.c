@@ -27,7 +27,7 @@
 static struct uinput_setup g_setup[PADS];
 static int g_fd[PADS];
 static struct { int pad, to; } g_map[KEY_CNT];
-static char g_ssh_key[1200];
+static char g_ssh_key[1200], g_mesa[1200];
 
 static void say(const char *what, const char *detail)
 {
@@ -44,7 +44,7 @@ static void stop(const char *what)
 	for (;;) pause();
 }
 
-/* pad N BUS VENDOR PRODUCT VERSION NAME | key N FROM TO | sshkey LINE */
+/* pad N BUS VENDOR PRODUCT VERSION NAME | key N FROM TO | mesa FILE | sshkey LINE */
 static void read_conf(void)
 {
 	char line[1200];
@@ -62,11 +62,30 @@ static void read_conf(void)
 		           from < KEY_CNT && to > 0 && to < KEY_CNT) {
 			g_map[from].pad = n;
 			g_map[from].to = to;
+		} else if (!strncmp(line, "mesa ", 5)) {
+			snprintf(g_mesa, sizeof g_mesa, "%s", line + 5);
 		} else if (!strncmp(line, "sshkey ", 7)) {
 			snprintf(g_ssh_key, sizeof g_ssh_key, "%s", line + 7);
 		}
 	}
 	fclose(f);
+}
+
+/* The image's Mesa has only the devices' GPU drivers. The same Mesa with the driver of QEMU's GPU covers that one file of
+ * the root, for this start only. */
+static void cover_mesa(void)
+{
+	static const char dir[] = "/root/usr/lib/aarch64-linux-gnu";
+	DIR *d = opendir(dir);
+	struct dirent *e;
+	while (d && (e = readdir(d))) {
+		char path[400];
+		if (strncmp(e->d_name, "libgallium-", 11)) continue;
+		snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+		if (strcmp(e->d_name, g_mesa)) say("games do not start: the emulator has no graphics driver for", e->d_name);
+		else if (mount("/gallium.so", path, NULL, MS_BIND, NULL) < 0) say(path, strerror(errno));
+	}
+	if (d) closedir(d);
 }
 
 static void make_pads(void)
@@ -202,6 +221,7 @@ int main(int argc, char **argv)
 	if (kbd < 0) say("no keyboard", NULL);
 	for (int i = 0; i < 600 && access(root, F_OK); i++) usleep(50000);
 	if (mount(root, "/root", type, MS_RDONLY, NULL) < 0) stop(root);
+	cover_mesa();
 	if (mount("/dev", "/root/dev", NULL, MS_MOVE, NULL) < 0 || chdir("/root") < 0 ||
 	    mount(".", "/", NULL, MS_MOVE, NULL) < 0 || chroot(".") < 0 || chdir("/") < 0) stop("the image's root");
 	if (kbd >= 0 && fork() == 0) { feed_pads(kbd); _exit(0); }

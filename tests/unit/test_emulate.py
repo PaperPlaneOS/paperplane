@@ -74,6 +74,8 @@ class CommandLine(unittest.TestCase):
         self.assertEqual([w for w in words if w.startswith("pp_rotate=")], ["pp_rotate=0"])
         self.assertIn("frontend=paperplane", words)
         self.assertFalse([w for w in words if "$" in w or w.startswith(("pp_panel", "video="))])
+        self.assertNotIn("virtio_gpu", " ".join(words))
+        self.assertIn("virtio_gpu.name=rockchip", emulate.kernel_words(APPEND, (640, 480), "rockchip").split())
         # /dev/console, where the image writes, is the last console= word.
         self.assertEqual([w for w in words if w.startswith("console=")][-1], "console=tty0")
 
@@ -87,9 +89,27 @@ class CommandLine(unittest.TestCase):
     def test_ssh_is_the_only_way_in(self):
         command = emulate.qemu_command("/s", "/k", "/d", "x", "cortex-a53", (720, 480), 2300, ["-display", "none"])
         self.assertIn("user,id=net,hostfwd=tcp::2300-:22", command)
-        self.assertIn("bochs-display,xres=720,yres=480,romfile=", command)
+        self.assertIn("virtio-gpu-gl-pci,xres=720,yres=480,edid=off,romfile=", command)
         with open(os.path.join(ROOT, "tools/devenv/host-emulate.sh"), encoding="utf-8") as f:
             self.assertEqual(re.findall(r" -p (\S+)", f.read()), ['127.0.0.1:$_port:$_port"', "127.0.0.1:$_vnc:5900"])
+
+
+class Screen(unittest.TestCase):
+    def test_one_server_for_each_kind_of_screen(self):
+        def command(headless, **env):
+            return emulate.x_command((640, 480), "PaperPlane: X", headless, env)
+
+        self.assertEqual(command(True, DISPLAY=":0")[0], "Xvfb")
+        window = command(False, DISPLAY=":0")
+        self.assertIn("PaperPlane: X", window)
+        self.assertEqual(window[window.index("-rfbport") + 1], "-1", "the window's server is on no port")
+        vnc = command(False, PP_VNC_PASSWORD="x")
+        self.assertEqual((vnc[0], vnc[vnc.index("-SecurityTypes") + 1]), ("Xtigervnc", "VncAuth"))
+        for one in (command(True), window, vnc):
+            self.assertIn(emulate.XDISPLAY, one)
+            self.assertEqual(one[one.index("-nolisten") + 1], "tcp")
+        with self.assertRaisesRegex(emulate.EmulateError, "--headless"):
+            command(False)
 
 
 class Steps(unittest.TestCase):
@@ -108,6 +128,23 @@ class Steps(unittest.TestCase):
         for bad in ("/tmp/a.png", "../a.png", "work/../../a.png", ROOT + "-other/a.png"):
             with self.subTest(bad), self.assertRaises(emulate.EmulateError):
                 emulate.picture_path(bad)
+
+    def test_the_documents_have_the_keys(self):
+        """docs/development.md and docs/emulator.md show the same table, and it is BUTTONS."""
+        tables = []
+        for name in ("development.md", "emulator.md"):
+            with open(os.path.join(ROOT, "docs", name), encoding="utf-8") as f:
+                tables.append(re.search(r"\| Key \| Button \|(?:.*\n)+?\n", f.read())[0])
+        self.assertEqual(*tables)
+        shown = {}
+        for row in tables[0].splitlines()[2:]:
+            cells = [cell.strip() for cell in row.strip("|").split("|")]
+            for keys, buttons in zip(cells[::2], cells[1::2]):
+                shown.update(zip(keys.lower().split(", "), buttons.lower().split(", ")))
+        names = {"ret": "enter"}
+        for button, _, key, _ in emulate.BUTTONS:
+            if button not in ("up", "down", "left", "right"):
+                self.assertEqual(shown[names.get(key, key)], button)
 
     def test_every_key_is_in_the_help(self):
         for name in emulate.QCODES:
@@ -190,7 +227,7 @@ class Card(unittest.TestCase):
 
 class Files(unittest.TestCase):
     def test_archive(self):
-        raw = emulate.startup_archive(b"\x7fELF!", "pad\n")
+        raw = emulate.startup_archive(b"\x7fELF!", "pad\n", b"mesa")
         names, at = [], 0
         while True:
             self.assertEqual(raw[at:at + 6], b"070701")
@@ -203,6 +240,7 @@ class Files(unittest.TestCase):
             at = (data + field[6] + 3) // 4 * 4
         self.assertEqual(dict(names)["init"], b"\x7fELF!")
         self.assertEqual(dict(names)["emulate.conf"], b"pad\n")
+        self.assertEqual(dict(names)["gallium.so"], b"mesa")
 
     def test_colours(self):
         self.assertEqual(emulate.colours(b"P6\n2 2\n255\n" + b"\0\0\0" * 3 + b"\1\2\3"), 2)

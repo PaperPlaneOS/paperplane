@@ -1,7 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The two files tools/dev emulate starts an image with: a kernel for QEMU's "virt" machine (kernel.config here, on the
-# Linux source packages/linux/package.json pins) and the small first program of its start-up archive (init.c here).
+# The two files tools/dev emulate starts an image with: a kernel for QEMU's "virt" machine (kernel.config and
+# the patches here, on the Linux source packages/linux/package.json pins) and the small first program of its
+# start-up archive (init.c here).
 #
 #   tools/devenv/emulate/build_kernel.sh OUT_DIR      # Image and init; each is made again only when its inputs change
 #
@@ -16,8 +17,9 @@ IMAGE="pp-emulate-cc:$(sha256sum < "$HERE/Dockerfile" | cut -c1-12)"
 source_of() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["source"][sys.argv[2]])' \
   "$ROOT/packages/linux/package.json" "$1"; }
 VERSION="$(source_of version)"
+PATCHES="$ROOT/packages/linux/patches"
 stamp() { { echo "$IMAGE $VERSION"; cat "$@"; } | sha256sum | cut -c1-64; }
-KERNEL_KEY="$(stamp "$HERE/kernel.config" "$HERE/build_kernel.sh")"
+KERNEL_KEY="$(stamp "$HERE/kernel.config" "$HERE"/*.patch "$PATCHES"/0007-*.patch "$HERE/build_kernel.sh")"
 INIT_KEY="$(stamp "$HERE/init.c" "$HERE/build_kernel.sh")"
 current() { [ -f "$OUT/$1" ] && [ "$(cat "$OUT/$1.key" 2>/dev/null)" = "$2" ]; }
 if current Image "$KERNEL_KEY" && current init "$INIT_KEY"; then exit 0; fi
@@ -42,11 +44,13 @@ if ! current Image "$KERNEL_KEY"; then
   python3 -I "$ROOT/tools/fetch.py" get --url "$(source_of url)" --out "$SRC/linux-$VERSION.tar.xz" \
     --sha256 "$(source_of sha256)"
   echo "== the emulator's kernel: Linux $VERSION, $JOBS jobs (once; log: $OUT/build.log)"
-  sdk -v "$SRC:/src:ro" -v "$HERE:/in:ro" -v "$OUT:/out" -e JOBS="$JOBS" -e V="$VERSION" -e LC_ALL=C.UTF-8 \
+  sdk -v "$SRC:/src:ro" -v "$PATCHES:/patches:ro" \
+    -v "$HERE:/in:ro" -v "$OUT:/out" -e JOBS="$JOBS" -e V="$VERSION" -e LC_ALL=C.UTF-8 \
     -e KBUILD_BUILD_USER=paperplane -e KBUILD_BUILD_HOST=emulate "$IMAGE" bash -euc '
       mkdir /build && cd /build
       tar -xJf "/src/linux-$V.tar.xz"
       cd "linux-$V"
+      for p in /patches/0007-*.patch /in/*.patch; do patch -p1 < "$p"; done
       export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
       make -s KCONFIG_ALLCONFIG=/in/kernel.config allnoconfig
       cp .config /out/config

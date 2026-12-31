@@ -87,7 +87,9 @@ RUN set -eux; \
       dosfstools lz4 xz-utils zstd libarchive-tools p7zip-full device-tree-compiler \
       ffmpeg libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev librsvg2-bin fonts-dejavu-core \
       nodejs openssh-client sshpass rsync util-linux procps iproute2 \
-      qemu-system-arm qemu-system-gui qemu-utils ipxe-qemu; \
+      qemu-system-arm qemu-system-gui qemu-system-modules-opengl qemu-utils ipxe-qemu \
+      libgl1-mesa-dri xdotool \
+      xvfb tigervnc-standalone-server tigervnc-tools tigervnc-viewer; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
 COPY --from=built /opt/e2fsprogs /opt/e2fsprogs
 COPY --from=built /opt/mtools /opt/mtools

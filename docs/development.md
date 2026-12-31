@@ -116,12 +116,30 @@ tools/dev build rg35xx-sp                # or skip this and use --release below
 ```
 
 **2. Start it in the emulator** and leave it running. The window's keyboard is the gamepad. The first start
-builds the emulator's own kernel, once.
+builds the emulator's own kernel and graphics driver, once.
 
 ```sh
 tools/dev emulate --device rg35xx-sp     # the image just built
-tools/dev emulate --release 0.2.0        # or a published one
+tools/dev emulate --release 0.3.0        # or a published one
 ```
+
+The default keys, on every computer and for every device:
+
+| Key | Button | Key | Button |
+| --- | --- | --- | --- |
+| Arrows | D-pad | Enter | Start |
+| X | A | Backspace | Select |
+| Z | B | Esc | Menu |
+| S | X | - and = | Volume |
+| A | Y | P | Power |
+| Q, W | L1, R1 | 1, 2 | L2, R2 |
+| 3, 4 | L3, R3 | F12 | Power off |
+
+They live in one table, `BUTTONS` in `tools/devenv/emulate/emulate.py`: change a key there. The device's own button
+codes come from `input.gamepad` in its data (`chips/CHIP/chip.json`, `devices/DEVICE/device.json`). What a button does
+in a game is PaperPlane's, as on a device. In the menu's repository, `frontend/chips/CHIP.json` has RetroArch's buttons
+and `scripts/render_frontend.py` the hotkeys. A player changes the hotkeys in the menu's Hotkeys settings. Esc
+and Enter together (Menu+Start) leave a game. More in [emulator.md](emulator.md).
 
 **3. Change something, and push it into the emulator** from another terminal. This is the short way round: only what
 changed is built, and no image.
@@ -133,16 +151,17 @@ tools/dev push --undo --to 127.0.0.1:2222                               # back t
 ```
 
 The menu restarts at once. The rest takes effect at the next start: `tools/dev emulate stop`, then step 2 again. The
-card keeps pushed files and games between starts. Games, sound, Wi-Fi and sleep need a real device
-([emulator.md](emulator.md#what-it-cannot-show)).
+card keeps pushed files and [games](emulator.md#games) between starts. The emulator has a
+[graphics driver of its own](emulator.md#the-graphics-driver), so a change to Mesa cannot be tried in it. Speed,
+drivers, Wi-Fi and sleep need a real device ([emulator.md](emulator.md#what-it-cannot-show)).
 
 **4. Look at it on the other devices.** Screens differ from 640 x 480 to 1024 x 768, so a change to the menu needs
 this. One emulator runs at a time:
 
 ```sh
 tools/dev emulate stop
-tools/dev emulate --device rgcubexx --release 0.2.0                     # 720 x 720
-tools/dev emulate --headless --device r36h-promax --release 0.2.0 --keys "a wait:1000" --screenshot work/shot.png
+tools/dev emulate --device rgcubexx --release 0.3.0                     # 720 x 720
+tools/dev emulate --headless --device r36h-promax --release 0.3.0 --keys "a wait:1000" --screenshot work/shot.png
 ```
 
 A published image does not have the change: push it again, or build that device's image, which reuses everything

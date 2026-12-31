@@ -11,5 +11,5 @@ RUN set -eux; \
     printf 'Acquire::Retries "5";\n' > /etc/apt/apt.conf.d/80-retries; \
     apt-get update -qq; \
     apt-get install -y -qq --no-install-recommends gcc libc6-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
-      make bc bison flex perl python3 xz-utils libssl-dev libelf-dev; \
+      make patch bc bison flex perl python3 xz-utils libssl-dev libelf-dev; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin

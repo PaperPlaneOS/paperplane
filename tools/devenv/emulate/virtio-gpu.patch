@@ -1,0 +1,101 @@
+SPDX-License-Identifier: GPL-2.0-only
+The emulator's display as the menu and the games know a device's: a built-in panel with one mode, on a driver with the
+name of the chip's (virtio_gpu.name=sun4i-drm). So the menu keeps its picture up until a game draws, as on a device.
+Frames with an alpha channel are shown as opaque ones, as the chips' display drivers do: SDL (PPSSPP) makes such.
+
+--- a/drivers/gpu/drm/virtio/virtgpu_display.c
++++ b/drivers/gpu/drm/virtio/virtgpu_display.c
+@@ -192,7 +192,6 @@
+ 
+ 	width  = le32_to_cpu(output->info.r.width);
+ 	height = le32_to_cpu(output->info.r.height);
+-	count = drm_add_modes_noedid(connector, XRES_MAX, YRES_MAX);
+ 
+ 	if (width == 0 || height == 0) {
+ 		drm_set_preferred_mode(connector, XRES_DEF, YRES_DEF);
+@@ -301,7 +300,7 @@
+ 	drm_crtc_helper_add(crtc, &virtio_gpu_crtc_helper_funcs);
+ 
+ 	drm_connector_init(dev, connector, &virtio_gpu_connector_funcs,
+-			   DRM_MODE_CONNECTOR_VIRTUAL);
++			   DRM_MODE_CONNECTOR_DSI);
+ 	drm_connector_helper_add(connector, &virtio_gpu_conn_helper_funcs);
+ 	if (vgdev->has_edid)
+ 		drm_connector_attach_edid_property(connector);
+@@ -356,6 +355,31 @@
+ 	.atomic_commit = drm_atomic_helper_commit,
+ };
+ 
++/*
++ * A panel shows memory all the time: the menu draws into its mapped (dumb) buffer and tells nobody. This device shows
++ * only what it is sent, so such a buffer is sent for every frame.
++ */
++static struct virtio_gpu_device *panel;
++static void virtio_gpu_panel_refresh(struct work_struct *work);
++static DECLARE_DELAYED_WORK(panel_work, virtio_gpu_panel_refresh);
++
++static void virtio_gpu_panel_refresh(struct work_struct *work)
++{
++	struct drm_plane *plane = panel->outputs[0].crtc.primary;
++	struct drm_framebuffer *fb;
++
++	drm_modeset_lock(&plane->mutex, NULL);
++	fb = plane->state ? plane->state->fb : NULL;
++	if (fb)
++		drm_framebuffer_get(fb);
++	drm_modeset_unlock(&plane->mutex);
++	if (fb && gem_to_virtio_gpu_obj(fb->obj[0])->dumb)
++		drm_atomic_helper_dirtyfb(fb, NULL, 0, 0, NULL, 0);
++	if (fb)
++		drm_framebuffer_put(fb);
++	schedule_delayed_work(&panel_work, msecs_to_jiffies(16));
++}
++
+ int virtio_gpu_modeset_init(struct virtio_gpu_device *vgdev)
+ {
+ 	int i, ret;
+@@ -386,6 +410,8 @@
+ 		return ret;
+ 
+ 	drm_mode_config_reset(vgdev->ddev);
++	panel = vgdev;
++	schedule_delayed_work(&panel_work, HZ);
+ 	return 0;
+ }
+ 
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.c
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.c
+@@ -45,12 +45,13 @@
+ 
+ #define PCI_DEVICE_ID_VIRTIO_GPU 0x1050
+ 
+-static const struct drm_driver driver;
++static struct drm_driver driver;
+ 
+ static int virtio_gpu_modeset = -1;
+ 
+ MODULE_PARM_DESC(modeset, "Disable/Enable modesetting");
+ module_param_named(modeset, virtio_gpu_modeset, int, 0400);
++module_param_named(name, driver.name, charp, 0400);
+ 
+ static int virtio_gpu_pci_quirk(struct drm_device *dev)
+ {
+@@ -226,7 +227,7 @@
+ 
+ DEFINE_DRM_GEM_FOPS(virtio_gpu_driver_fops);
+ 
+-static const struct drm_driver driver = {
++static struct drm_driver driver = {
+ 	/*
+ 	 * If KMS is disabled DRIVER_MODESET and DRIVER_ATOMIC are masked
+ 	 * out via drm_device::driver_features:
+--- a/drivers/gpu/drm/virtio/virtgpu_plane.c
++++ b/drivers/gpu/drm/virtio/virtgpu_plane.c
+@@ -36,6 +36,7 @@
+ 
+ static const uint32_t virtio_gpu_formats[] = {
+ 	DRM_FORMAT_HOST_XRGB8888,
++	DRM_FORMAT_HOST_ARGB8888,
+ };
+ 
+ static const uint32_t virtio_gpu_cursor_formats[] = {
