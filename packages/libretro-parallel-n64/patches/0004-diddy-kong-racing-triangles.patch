@@ -1,0 +1,72 @@
+Origin: ours (PaperPlane).
+The triangles of Diddy Kong Racing's microcode were read, but none was handed on to be drawn. Each brings its own
+texture coordinates, so two that share a vertex may differ in them: the corners are copied past the loaded vertices
+and drawn from there. A change of the culling draws first what was collected with the old one. Jet Force Gemini and
+Mickey's Speedway USA use the same triangles.
+
+--- a/gles2n64/src/gSP_gles2n64.c
++++ b/gles2n64/src/gSP_gles2n64.c
+@@ -874,8 +874,8 @@ void gln64gSPSetVertexNormaleBase( uint32_t base )
+ void gln64gSPDMATriangles( uint32_t tris, uint32_t n )
+ {
+    unsigned int i;
+-   int32_t v0, v1, v2;
+-   struct SPVertex *pVtx;
++   /* The texture coordinates are the triangle's, not the vertex's: the corners are copied past the loaded vertices. */
++   unsigned int v = INDEXMAP_SIZE;
+    DKRTriangle *triangles;
+    uint32_t address = RSP_SegmentToPhysical( tris );
+ 
+@@ -897,24 +897,43 @@ void gln64gSPDMATriangles( uint32_t tris, uint32_t n )
+ 
+       if ((gSP.geometryMode&G_CULL_BOTH) != mode)
+       {
++         OGL_DrawTriangles();
++         v = INDEXMAP_SIZE;
+          gSP.geometryMode &= ~G_CULL_BOTH;
+          gSP.geometryMode |= mode;
+          gSP.changed |= CHANGED_GEOMETRYMODE;
+       }
+ 
+-      v0 = triangles->v0;
+-      v1 = triangles->v1;
+-      v2 = triangles->v2;
+-      OGL.triangles.vertices[v0].s = _FIXED2FLOAT( triangles->s0, 5 );
+-      OGL.triangles.vertices[v0].t = _FIXED2FLOAT( triangles->t0, 5 );
+-      OGL.triangles.vertices[v1].s = _FIXED2FLOAT( triangles->s1, 5 );
+-      OGL.triangles.vertices[v1].t = _FIXED2FLOAT( triangles->t1, 5 );
+-      OGL.triangles.vertices[v2].s = _FIXED2FLOAT( triangles->s2, 5 );
+-      OGL.triangles.vertices[v2].t = _FIXED2FLOAT( triangles->t2, 5 );
++      if (v + 3 > VERTBUFF_SIZE)
++      {
++         OGL_DrawTriangles();
++         v = INDEXMAP_SIZE;
++      }
++
++      if ((uint8_t)triangles->v0 < INDEXMAP_SIZE && (uint8_t)triangles->v1 < INDEXMAP_SIZE
++            && (uint8_t)triangles->v2 < INDEXMAP_SIZE)
++      {
++         struct SPVertex *pVtx = &OGL.triangles.vertices[v];
++
++         pVtx[0]   = OGL.triangles.vertices[(uint8_t)triangles->v0];
++         pVtx[0].s = _FIXED2FLOAT( triangles->s0, 5 );
++         pVtx[0].t = _FIXED2FLOAT( triangles->t0, 5 );
++         pVtx[1]   = OGL.triangles.vertices[(uint8_t)triangles->v1];
++         pVtx[1].s = _FIXED2FLOAT( triangles->s1, 5 );
++         pVtx[1].t = _FIXED2FLOAT( triangles->t1, 5 );
++         pVtx[2]   = OGL.triangles.vertices[(uint8_t)triangles->v2];
++         pVtx[2].s = _FIXED2FLOAT( triangles->s2, 5 );
++         pVtx[2].t = _FIXED2FLOAT( triangles->t2, 5 );
++         OGL_AddTriangle(v, v + 1, v + 2);
++         v += 3;
++      }
+       triangles++;
+    }
+ 
+    OGL_DrawTriangles();
++
++   if (depthBuffer.current) depthBuffer.current->cleared = false;
++   gDP.colorImage.height = (uint32_t)(MAX( gDP.colorImage.height, (uint32_t)gDP.scissor.lry ));
+ }
+ 
+ void gln64gSP1Quadrangle( int32_t v0, int32_t v1, int32_t v2, int32_t v3)

@@ -1,0 +1,28 @@
+Origin: ours (PaperPlane).
+gln64 and Glide64 cleared the RDP's freeze bit (DPC_STATUS) at every list of raw commands. Only a write by the game or
+the RSP changes it, as Angrylion has it. Donkey Kong 64 holds the RDP with it until its picture may be shown, and the
+core keeps the DP interrupt back that long (rdp_core.c, rsp_core.c): with the bit cleared the game ran ahead of itself
+and lost its sound after seven seconds.
+
+--- a/gles2n64/src/RDP.c
++++ b/gles2n64/src/RDP.c
+@@ -640,8 +640,6 @@ void gln64ProcessRDPList(void)
+    const uint32_t dp_end     = *(uint32_t*)gfx_info.DPC_END_REG & 0x00fffff8;
+    const uint32_t length     = dp_end - dp_current;
+ 
+-   (*(uint32_t*)gfx_info.DPC_STATUS_REG) &= ~0x0002;
+-
+    if (dp_end <= dp_current)
+       return;
+ 
+--- a/glide2gl/src/Glide64/glide64_rdp.c
++++ b/glide2gl/src/Glide64/glide64_rdp.c
+@@ -2169,8 +2169,6 @@ static void glide64ProcessRDPList_internal(void)
+    if (dp_end <= dp_current)
+       return;
+ 
+-   (*(uint32_t*)gfx_info.DPC_STATUS_REG) &= ~0x0002;
+-
+    __RSP.bLLE = true;
+ 
+    // load command data

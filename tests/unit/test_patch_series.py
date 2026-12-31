@@ -40,6 +40,7 @@ SERIES = (
     ("packages/libretro-dsperate/patches", "packages/libretro-dsperate/package.json", 1, 999),
     ("packages/libretro-flycastvl/patches", "packages/libretro-flycastvl/package.json", 1, 999),
     ("packages/libretro-mupen64plus-next/patches", "packages/libretro-mupen64plus-next/package.json", 1, 999),
+    ("packages/libretro-parallel-n64/patches", "packages/libretro-parallel-n64/package.json", 1, 999),
     ("packages/libretro-ppsspp/patches", "packages/libretro-ppsspp/package.json", 1, 999),
     ("packages/libretro-puae2021/patches", "packages/libretro-puae2021/package.json", 1, 999),
     ("packages/libretro-stella/patches", "packages/libretro-stella/package.json", 1, 999),

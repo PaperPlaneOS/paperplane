@@ -1,0 +1,56 @@
+Origin: ours (PaperPlane).
+gln64ProcessRDPList() compared and subtracted the addresses of the DPC registers, not their values. DPC_END's address
+is the lower one, so every list of raw RDP commands was left out, and with it the full sync that a game waits for.
+Games whose graphics microcode runs on the RSP's emulation give their pictures as such lists: Donkey Kong 64, Harvest
+Moon 64, Army Men - Sarge's Heroes 2 and others stayed black. The values are read now, 24 bits wide as in Angrylion's
+n64video_process_list(), and a list counts as a display list, or the screen would not be updated.
+
+--- a/gles2n64/src/RDP.c
++++ b/gles2n64/src/RDP.c
+@@ -11,6 +11,8 @@
+ #include "Common.h"
+ #include "gSP.h"
+ #include "RDP.h"
++#include "OpenGL.h"
++#include "VI.h"
+ 
+ #include "../../Graphics/RSP/gSP_state.h"
+ #include "../../Graphics/RDP/RDP_state.h"
+@@ -633,19 +635,27 @@ void gln64ProcessRDPList(void)
+ {
+    uint32_t i;
+    bool set_zero = true;
+-   const uint32_t length = gfx_info.DPC_END_REG - gfx_info.DPC_CURRENT_REG;
++   /* 24 bits wide, in steps of 8 bytes, as in Angrylion's n64video_process_list(). */
++   const uint32_t dp_current = *(uint32_t*)gfx_info.DPC_CURRENT_REG & 0x00fffff8;
++   const uint32_t dp_end     = *(uint32_t*)gfx_info.DPC_END_REG & 0x00fffff8;
++   const uint32_t length     = dp_end - dp_current;
+ 
+    (*(uint32_t*)gfx_info.DPC_STATUS_REG) &= ~0x0002;
+ 
+-   if (gfx_info.DPC_END_REG <= gfx_info.DPC_CURRENT_REG)
++   if (dp_end <= dp_current)
+       return;
+ 
++   /* A game may draw with such lists alone: they count as a display list, or no frame is ever shown. */
++   VI_UpdateSize();
++   OGL.frame_dl++;
++   OGL.mustRenderDlist = true;
++
+    __RSP.bLLE = true;
+ 
+    /* load command data */
+    for (i = 0; i < length; i += 4)
+    {
+-      __RDP.cmd_data[__RDP.cmd_ptr] = rdp_read_data(*gfx_info.DPC_CURRENT_REG + i);
++      __RDP.cmd_data[__RDP.cmd_ptr] = rdp_read_data(dp_current + i);
+       __RDP.cmd_ptr = (__RDP.cmd_ptr + 1) & maxCMDMask;
+    }
+ 
+@@ -683,5 +693,5 @@ void gln64ProcessRDPList(void)
+    __RSP.bLLE = false;
+    gSP.changed |= CHANGED_COLORBUFFER;
+ 
+-   gfx_info.DPC_START_REG = gfx_info.DPC_CURRENT_REG = gfx_info.DPC_END_REG;
++   *(uint32_t*)gfx_info.DPC_START_REG = *(uint32_t*)gfx_info.DPC_CURRENT_REG = *(uint32_t*)gfx_info.DPC_END_REG;
+ }

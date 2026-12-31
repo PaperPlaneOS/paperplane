@@ -1,0 +1,19 @@
+Origin: ours (PaperPlane).
+GBI.c knows the microcodes of some games by the CRC-32 of their first 4 KB. encoding_crc32() inverts the start value
+itself, as zlib's crc32() does, so with 0xffffffff no entry ever matched: Diddy Kong Racing, Jet Force Gemini,
+Mickey's Speedway USA, Perfect Dark, Conker's Bad Fur Day, Wave Race 64 and Shadows of the Empire were read as another
+microcode. Yoshi's Story, GoldenEye 007, Pilotwings 64 and Blast Corps match too, with the type they were given
+before.
+
+--- a/gles2n64/src/GBI.c
++++ b/gles2n64/src/GBI.c
+@@ -224,7 +224,8 @@ MicrocodeInfo *GBI_DetectMicrocode( uint32_t uc_start, uint32_t uc_dstart, uint1
+    current->type = NONE;
+ 
+    // See if we can identify it by CRC
+-   uc_crc = encoding_crc32(0xffffffff, &gfx_info.RDRAM[uc_start & 0x1FFFFFFF], 4096);
++   /* encoding_crc32() inverts the start value itself: 0 gives the plain CRC-32 of the table. */
++   uc_crc = encoding_crc32(0, &gfx_info.RDRAM[uc_start & 0x1FFFFFFF], 4096);
+    LOG(LOG_MINIMAL, "UCODE CRC=0x%x\n", uc_crc);
+ 
+    for (i = 0; i < sizeof( specialMicrocodes ) / sizeof( SpecialMicrocodeInfo ); i++)

@@ -1,5 +1,5 @@
 {
-  "comment": "ParaLLEl N64, a libretro core of the custom menu (parallel_n64_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-parallel-n64:rk3326, libretro-parallel-n64:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "comment": "ParaLLEl N64, a libretro core of the custom menu (parallel_n64_libretro.so): the pinned upstream source with patches/, built per chip by tools/pkg.py (libretro-parallel-n64:rk3326, libretro-parallel-n64:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
   "format": 1,
   "name": "libretro-parallel-n64",
   "version": "7c5fcd0b3152",
@@ -14,12 +14,63 @@
     "licence": "GPL-2.0 (mupen64plus-core and mupen64plus-rsp-hle LICENSES; Glide64, Rice and GLideN64 file headers); gles2n64 LGPL-3.0 (src/COPYING); rsp-cxd4 CC0 (COPYING); Angrylion RDP: no licence file or header in this tree, Unknown"
   },
   "note": "Angrylion (its RDP) has no licence file in this tree: the build is treated as non-commercial (the menu names it in NONCOMMERCIAL.txt beside the cores).",
+  "patches": [
+    {
+      "file": "0001-raw-rdp-lists-are-drawn.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "gles2n64 RDP.c: lists of raw RDP commands are drawn; games that draw with them alone stayed black"
+    },
+    {
+      "file": "0002-the-game-unfreezes-the-rdp.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "gles2n64 RDP.c, glide2gl glide64_rdp.c: the RDP stays frozen until the game says so (Donkey Kong 64 lost its sound)"
+    },
+    {
+      "file": "0003-microcodes-are-known-by-their-checksum.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "gles2n64 GBI.c: microcodes are found by their checksum (Diddy Kong Racing, Jet Force Gemini, Perfect Dark, Wave Race 64 and others)"
+    },
+    {
+      "file": "0004-diddy-kong-racing-triangles.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "gles2n64 gSP_gles2n64.c: the triangles of Diddy Kong Racing, Jet Force Gemini and Mickey's Speedway USA are drawn"
+    },
+    {
+      "file": "0005-scissor-and-viewport-follow-the-scale.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "gles2n64 OpenGL.c: scissor and viewport are set again when the picture's scale changes (Rocket - Robot on Wheels, Gex 64 and Midway's Greatest Arcade Hits stayed black)"
+    },
+    {
+      "file": "0006-a-task-without-a-matrix-stack.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "gles2n64 gles2n64_rsp.c: a matrix stack of size 0 has the usual limit of 32, as in Glide64 and GLideN64"
+    }
+  ],
   "build": {
     "sdk": "glibc",
     "set": "retroarch",
     "script": "packages/libretro-parallel-n64/build.sh",
     "inputs": [
-      "packages/libretro/core.sh"
+      "packages/libretro/core.sh",
+      "packages/libretro-parallel-n64/patches"
     ],
     "deps": [
       {

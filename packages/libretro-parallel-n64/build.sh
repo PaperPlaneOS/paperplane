@@ -4,6 +4,12 @@
 . /in/packages/libretro/core.sh
 mesa parallel_n64
 unpack parallel_n64 'parallel_n64-*.tar.gz'; cd /build/parallel_n64
+for p in /in/packages/libretro-parallel-n64/patches/[0-9][0-9][0-9][0-9]-*.patch; do
+  patch -p1 < "$p" >> /out/parallel_n64-patch.log 2>&1 \
+    || { cat /out/parallel_n64-patch.log; echo "FAILED parallel_n64: patch"; exit 1; }
+done
+if grep -qiE 'fuzz|offset|reject|fail' /out/parallel_n64-patch.log; then
+  cat /out/parallel_n64-patch.log; echo "FAILED parallel_n64: patch"; exit 1; fi
 # GLES 2 (gln64, glide64, rice), arm64 dynarec; ParaLLEl RDP and RSP (Vulkan) off. The makefile leaves GLideN64 out
 # of GLES 2 builds, though the core's options still name it.
 # Angrylion stays in (the unix block sets HAVE_THR_AL=1): with HAVE_THR_AL=0 the link fails,
