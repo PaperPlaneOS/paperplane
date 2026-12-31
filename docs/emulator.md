@@ -97,6 +97,15 @@ tools/dev emulate ssh "mkdir -p /mnt/games/Roms/gba; cat > /mnt/games/Roms/gba/g
 tools/dev emulate stop                                # the menu lists it at the next start
 ```
 
+A whole folder at once, here every file in `~/roms/gba`:
+
+```sh
+tar -C ~/roms/gba -c . | tools/dev emulate ssh "mkdir -p /mnt/games/Roms/gba; tar -C /mnt/games/Roms/gba -xo"
+```
+
+In WSL, a folder of Windows is under `/mnt`: `C:\Games` is `/mnt/c/Games`. The card holds about 5 GB of games;
+`reset`, then `--card 32` at the next start, makes a bigger one.
+
 They stay on the emulated card, with their saves and states, until `reset`.
 
 No graphics card is needed, and none is used. The time goes into the emulated processor, not into a handheld's few

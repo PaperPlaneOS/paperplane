@@ -40,6 +40,7 @@ between starts. A different image is put on that card as a flash would, and GAME
 sleep."""
 
 import argparse
+import contextlib
 import glob
 import json
 import lzma
@@ -694,6 +695,9 @@ def start(args) -> int:
         print(f"== the menu is drawn after {time.monotonic() - began:.1f} s", file=sys.stderr)
         steps += [("shot", picture)] if picture else []
         play(qmp, steps)
+        if not args.headless:  # not earlier: wait_for_menu would take its text for the menu
+            with contextlib.suppress(EmulateError, OSError), pad_socket() as sock:
+                sock.sendall(b"hint\n")
         scripted = bool(steps)
         if args.headless and scripted:
             power_off(qmp, lambda: qemu.poll() is not None)

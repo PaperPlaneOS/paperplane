@@ -101,6 +101,15 @@ class Inputs:
         (self.screen if self.mapper else self.tk).focus_force()
         self.tk.after(300, self.focus)
 
+    def show_hint(self) -> None:
+        """Below the viewer's own "Press F8 to open the context menu", and like it only for some seconds."""
+        hint = tkinter.Toplevel(self.tk)
+        tkinter.Label(hint, text="Press F10 to configure input", bg="#303030", fg="#ffffff", padx=14, pady=8,
+                      font=("DejaVu Sans", -15)).pack()
+        hint.update_idletasks()
+        hint.geometry(f"+{(hint.winfo_screenwidth() - hint.winfo_reqwidth()) // 2}+92")
+        hint.after(6000, hint.destroy)
+
     # ---- QEMU
 
     def from_qemu(self) -> None:
@@ -203,6 +212,9 @@ class Inputs:
             data = client.recv(4096)
             *lines, rest = (rest + data).split(b"\n")
             for line in lines:
+                if line == b"hint":  # from emulate.py
+                    self.show_hint()
+                    continue
                 self.set_held(client, controls.pad_line(line.decode("ascii", "replace")))
             if not data:
                 self.tk.deletefilehandler(client)

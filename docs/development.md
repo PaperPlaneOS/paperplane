@@ -115,7 +115,7 @@ An example with the RG35XX SP. On Windows, put `powershell -ExecutionPolicy Bypa
 tools/dev build rg35xx-sp                # or skip this and use --release below
 ```
 
-**2. Start it in the emulator** and leave it running. The keyboard and any game controller are the gamepad, both at once. The first start
+**2. Start it in the emulator** and leave it running ([how to put games on it](emulator.md#games)). The keyboard and any game controller are the gamepad, both at once. The first start
 builds the emulator's own kernel and graphics driver, once.
 
 ```sh
