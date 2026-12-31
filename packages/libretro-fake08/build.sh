@@ -5,8 +5,10 @@
 unpack fake08 'fake08-*.tar.gz'
 sub fake08 'fake08_z8lua-*.tar.gz' libs/z8lua
 cd /build/fake08
-patch -p1 < /in/packages/libretro-fake08/patches/0001-save-states-hold-the-game.patch > /out/fake08-patch.log 2>&1 \
-  || { cat /out/fake08-patch.log; echo "FAILED fake08: patch"; exit 1; }
+for p in /in/packages/libretro-fake08/patches/[0-9][0-9][0-9][0-9]-*.patch; do
+  patch -p1 < "$p" >> /out/fake08-patch.log 2>&1 \
+    || { cat /out/fake08-patch.log; echo "FAILED fake08: patch"; exit 1; }
+done
 if grep -qiE 'fuzz|offset|reject|fail' /out/fake08-patch.log; then
   cat /out/fake08-patch.log; echo "FAILED fake08: patch"; exit 1; fi
 cd platform/libretro

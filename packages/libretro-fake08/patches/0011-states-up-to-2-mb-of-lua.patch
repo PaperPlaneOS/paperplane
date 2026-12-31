@@ -1,0 +1,18 @@
+Origin: ours (PaperPlane).
+PICO-8 gives a cart 2 MB for Lua. A state had room for one, so a cart that used more could not be saved.
+
+--- a/platform/libretro/libretro.cpp
++++ b/platform/libretro/libretro.cpp
+@@ -543,10 +543,10 @@ EXPORT void retro_run()
+     frame++;
+ }
+ 
+-//lua memory is 2 MB in size. 1 MB enough for non-globals?
++//lua memory is 2 MB in size
+ //https://www.lexaloffle.com/dl/docs/pico-8_manual.html
+ //section 6.7: Memory
+-#define LUASTATEBUFFSIZE 1024*1024
++#define LUASTATEBUFFSIZE (2*1024*1024)
+ char luaStateBuffer[LUASTATEBUFFSIZE];
+ 
+ EXPORT size_t retro_serialize_size()

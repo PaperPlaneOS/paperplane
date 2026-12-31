@@ -1,0 +1,398 @@
+Origin: ours (PaperPlane).
+Restart, "reset cart" and an error in the cart led to fake-08's own cart browser, which has no way back to a game the
+frontend started, and the exit save then kept the browser. The core keeps a copy of the game and starts it again, after
+an error with a message. A game that stops within two seconds three times in a row still ends in the browser, which
+shows the error. The browser is never saved, and a state of it is refused.
+
+--- a/platform/libretro/libretro.cpp
++++ b/platform/libretro/libretro.cpp
+@@ -1,5 +1,6 @@
+ #include <stdio.h>
+ #include <string.h>
++#include <algorithm>
+ #include <array>
+ 
+ #include "libretro.h"
+@@ -286,7 +287,7 @@ EXPORT void retro_set_controller_port_device(unsigned port, unsigned device)
+ 
+ EXPORT void retro_reset()
+ {
+-    _vm->QueueCartChange(_vm->CurrentCartFilename());
++    _vm->QueueReset();
+ }
+ 
+ static std::array<int, 7> buttons
+@@ -415,6 +416,10 @@ EXPORT void retro_run()
+     setInputState(currKDown, currKHeld, picoMouseX, picoMouseY, mouseBtnState);
+ 
+     _vm->Step();
++    if (_vm->TakeErrorRestart()) {
++        struct retro_message message = { "The game stopped with an error and starts again", 240 };
++        enviro_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
++    }
+     //_vm->UpdateAndDraw();
+     kHeld = currKHeld;
+     kDown = currKDown;
+@@ -565,6 +570,11 @@ EXPORT bool retro_serialize(void *data, size_t size)
+     if (size < expectedSize) {
+         return false;
+     }
++    // The browser over a game that failed at its start: a state of it would
++    // take the place of the game's last good one.
++    if (_vm->HasFrontendGame() && _vm->InCartBrowser()) {
++        return false;
++    }
+     char* out = (char*)data;
+     memset(out, 0, expectedSize);
+     const char header[SAVE_STATE_HEADER_SIZE] = {'f', '8', 0, 2};
+@@ -603,6 +613,20 @@ EXPORT bool retro_serialize(void *data, size_t size)
+     return true;
+ }
+ 
++// A state saved in the cart browser or its settings, where a reset or an error
++// used to lead: refused, so that the game starts and not the browser.
++static bool is_browser_state(const char* in, size_t size) {
++    if (!_vm->HasFrontendGame()) {
++        return false;
++    }
++    for (const char* text : {"(no carts in directory)", "enable resize hotkeys"}) {
++        if (std::search(in, in + size, text, text + strlen(text)) != in + size) {
++            return true;
++        }
++    }
++    return false;
++}
++
+ static bool read_size(const char* in, size_t size, size_t& offset, size_t& value) {
+     if (offset + sizeof(size_t) > size) return false;
+     memcpy(&value, in + offset, sizeof(size_t));
+@@ -689,6 +713,12 @@ EXPORT bool retro_unserialize(const void *data, size_t size)
+     if (size < SAVE_STATE_HEADER_SIZE + sizeof(size_t)) {
+         return false;
+     }
++    if (is_browser_state(in, size)) {
++        return false;
++    }
++    if (_vm->HasFrontendGame() && _vm->InCartBrowser()) {
++        _vm->RestartGame();
++    }
+     if (in[0] == 'f' && in[1] == '8') {
+         if (in[3] == 2) return deserialize_v2(in, size);
+         return deserialize_v1(in, size);
+--- a/source/DefaultCart.h
++++ b/source/DefaultCart.h
+@@ -64,6 +64,7 @@ function classic_init()
+ 	carttoload = ""
+ 	t=0
+ 	linebuffer=""
++	bioserror=""
+ 	
+ 	bgcolor=1
+ 	runcmd=false
+@@ -91,7 +92,7 @@ function classic_init()
+ 	end
+ 
+ 	if __getbioserror then
+-		linebuffer = __getbioserror()
++		bioserror = __getbioserror()
+ 	end
+ end
+ 
+@@ -246,6 +247,11 @@ function classic_draw()
+ 	if t%30<15 then
+ 		rectfill((#linebuffer+2)*4, linenum, (#linebuffer+2)*4+3, linenum+4, 8)
+ 	end
++
++	-- why the cart before this one stopped
++	for i=0,4 do
++		print(sub(bioserror, i*32+1, i*32+32), 0, linenum+10+i*6, 14)
++	end
+ end
+ 
+ -->8
+--- a/source/p8GlobalLuaFunctions.h
++++ b/source/p8GlobalLuaFunctions.h
+@@ -206,6 +206,16 @@ function __addbreadcrumb(label, carttoload)
+     __f08_menu_items[8] = {nil, nil}
+     __f08_menu_items[8][1] = label
+     __f08_menu_items[8][2] = function() load(carttoload) end
++    __f08_crumb = __f08_menu_items[8]
++end
++
++-- A game the frontend started: no "exit to menu" and "exit to settings", as the
++-- cart browser has no way back.
++local function __f08_menu_fit()
++    if __f08_frontend_game then
++        __f08_menu_items[7] = __f08_crumb
++        __f08_menu_items[8] = nil
++    end
+ end
+ 
+ 
+@@ -224,6 +234,7 @@ __f08_menu_items = {
+ __f08_menu_selected = 0
+ 
+ function __f08_menu_update()
++    __f08_menu_fit()
+     if btnp(3) and __f08_menu_selected < #__f08_menu_items then
+         repeat
+             __f08_menu_selected = __f08_menu_selected + 1
+@@ -630,7 +641,8 @@ function __z8_tick()
+     elseif not ret then
+         printh(tostr(err))
+         -- Return to menu on error
+-        __loaddefaultcart()
++        local message = string.gsub(tostr(err), '^.*%[string ".-"%]:', 'line ')
++        __loaddefaultcart(true, message)
+         return -1
+     end
+     return 0
+--- a/source/picoluaapi.cpp
++++ b/source/picoluaapi.cpp
+@@ -1436,12 +1436,18 @@ int getbioserror(lua_State *L) {
+ }
+ 
+ int loaddefaultcart(lua_State *L) {
+-    _vmForLuaApi->QueueCartChange("__FAKE08-DEFAULT.p8");
++    // true and a message: the cart stopped with an error
++    const bool error = lua_isboolean(L, 1) && lua_toboolean(L, 1);
++    _vmForLuaApi->QueueLeaveCart(error, error && lua_isstring(L, 2) ? lua_tostring(L, 2) : "");
+ 
+     return 0;
+ }
+ 
+ int loadsettingscart(lua_State *L) {
++    if (_vmForLuaApi->HasFrontendGame()) {
++        _vmForLuaApi->QueueLeaveCart(false, "");
++        return 0;
++    }
+     _vmForLuaApi->QueueCartChange("__FAKE08-SETTINGS.p8");
+ 
+     return 0;
+@@ -1460,7 +1466,7 @@ int ispaused(lua_State *L) {
+ }
+ 
+ int resetcart(lua_State *L) {
+-    _vmForLuaApi->QueueCartChange(_vmForLuaApi->CurrentCartFilename());
++    _vmForLuaApi->QueueReset();
+ 
+     return 0;
+ }
+--- a/source/vm.cpp
++++ b/source/vm.cpp
+@@ -401,6 +401,12 @@ bool Vm::loadCart(Cart* cart) {
+         }
+     }
+ 
++    // the pause menu leaves out the ways to the cart browser
++    if (HasFrontendGame()) {
++        lua_pushboolean(_luaState, 1);
++        lua_setglobal(_luaState, "__f08_frontend_game");
++    }
++
+     //move this to cart glue code?
+     if (_cartBreadcrumb.length() > 0) {
+         ExecuteLua("__addbreadcrumb(\"" + _cartBreadcrumb +"\", \"" + _prevCartKey +"\")", "");
+@@ -416,6 +422,7 @@ bool Vm::loadCart(Cart* cart) {
+ }
+ 
+ bool Vm::LoadBiosCart(){
++    _gameLoaded = false;
+     CloseCart();
+     Cart *cart = new Cart(DefaultCartName, "");
+ 
+@@ -428,6 +435,7 @@ bool Vm::LoadBiosCart(){
+ }
+ 
+ void Vm::LoadSettingsCart(){
++    _gameLoaded = false;
+     CloseCart();
+ 
+     Cart *cart = new Cart(SettingsCartName, "");
+@@ -440,6 +448,7 @@ void Vm::LoadSettingsCart(){
+ }
+ 
+ bool Vm::LoadCart(std::string filename, bool loadBiosOnFail){
++    _gameLoaded = false;
+     // if (filename == "__FAKE08-DEFAULT.p8") {
+     //     LoadBiosCart();
+     //     return;
+@@ -467,7 +476,10 @@ bool Vm::LoadCart(std::string filename, bool loadBiosOnFail){
+     Cart *cart = new Cart(filename, cartDir);
+     Logger_Write("Cart Constructor called\n");
+ 
+-    _cartLoadError = cart->LoadError;
++    // the browser shows why the cart before it stopped
++    if (filename != DefaultCartName) {
++        _cartLoadError = cart->LoadError;
++    }
+ 
+     // If cart has a load error (file not found, etc.), load default cart with error
+     if (cart->LoadError.length() > 0) {
+@@ -498,6 +510,12 @@ bool Vm::LoadCart(const unsigned char* cartData, size_t size, bool loadBiosOnFai
+     Logger_Write("Loading cart from memory\n");
+     CloseCart();
+ 
++    if (cartData != _gameData.data()) {
++        _gameData.assign(cartData, cartData + size);
++        cartData = _gameData.data();
++    }
++    _gameLoaded = true;
++
+     Logger_Write("Calling Cart Constructor\n");
+     Cart *cart = new Cart(cartData, size);
+ 
+@@ -643,6 +661,9 @@ void Vm::ProcessQueuedCartChange() {
+ 
+ bool Vm::Step(){
+     _picoFrameCount++;
++    if (_picoFrameCount >= 1800 && !InCartBrowser()) {
++        _earlyErrors = 0;
++    }
+     bool ret = false;
+     lua_getglobal(_luaState, "__z8_tick");
+     int status = lua_pcall(_luaState, 0, 1, 0);
+@@ -650,10 +671,10 @@ bool Vm::Step(){
+     {
+         char const *message = lua_tostring(_luaState, -1);
+         Logger_Write("error calling tick function: %s\n", message);
+-        _cartLoadError = "Error in main loop: " + std::string(message);
++        const std::string error = "Error in main loop: " + std::string(message);
+         lua_pop(_luaState, 1);
+         // Return to menu on error
+-        QueueCartChange(DefaultCartName);
++        QueueLeaveCart(true, error);
+         return false;
+     }
+     else
+@@ -798,6 +819,56 @@ void Vm::QueueCartChange(const unsigned char* cartData, size_t size){
+     _audio->setPaused(false);
+ }
+ 
++// The frontend's game was loaded from memory: it has no file name to load it
++// by again.
++void Vm::QueueReset(){
++    if (HasFrontendGame() && (_gameLoaded || InCartBrowser())) {
++        QueueCartChange(_gameData.data(), _gameData.size());
++    }
++    else {
++        QueueCartChange(CurrentCartFilename());
++    }
++}
++
++// The cart browser has no way back to a game the frontend started, so that
++// game starts again. Only one that stops within two seconds three times in a
++// row is left for the browser, which shows its error.
++void Vm::QueueLeaveCart(bool error, const std::string& message){
++    _cartLoadError = message;
++    const bool early = error && _picoFrameCount < 120;
++    _earlyErrors = early ? _earlyErrors + 1 : 0;
++    if (HasFrontendGame() && _earlyErrors <= 2) {
++        _errorRestart = error;
++        // a button held through the restart may have caused the error
++        _clearAllInput = error;
++        QueueCartChange(_gameData.data(), _gameData.size());
++    }
++    else {
++        QueueCartChange(DefaultCartName);
++    }
++}
++
++void Vm::RestartGame(){
++    if (HasFrontendGame()) {
++        QueueCartChange(_gameData.data(), _gameData.size());
++        ProcessQueuedCartChange();
++    }
++}
++
++bool Vm::HasFrontendGame(){
++    return !_gameData.empty();
++}
++
++bool Vm::InCartBrowser(){
++    return _loadedCart && (_loadedCart->FullCartPath == DefaultCartName || _loadedCart->FullCartPath == SettingsCartName);
++}
++
++bool Vm::TakeErrorRestart(){
++    const bool restarted = _errorRestart;
++    _errorRestart = false;
++    return restarted;
++}
++
+ int Vm::GetTargetFps() {
+     return _targetFps;
+ }
+@@ -1236,8 +1307,9 @@ void Vm::update_buttons(int scale) {
+     // Keep clearing until the user releases all buttons.
+     if (_clearInputOnResume) {
+         // Check if action buttons (4=O, 5=X) are still held
+-        if ((inputState.KHeld & 0x30) == 0) {
++        if ((inputState.KHeld & (_clearAllInput ? 0x3f : 0x30)) == 0) {
+             _clearInputOnResume = false;
++            _clearAllInput = false;
+         }
+         _input->SetState(0, 0);
+         _input->SetMouse(0, 0, 0);
+@@ -1351,10 +1423,10 @@ void Vm::vm_run() {
+     {
+         char const *message = lua_tostring(_luaState, -1);
+         Logger_Write("error in vm_run: %s\n", message);
+-        _cartLoadError = "Error loading cart: " + std::string(message);
++        const std::string error = "Error loading cart: " + std::string(message);
+         lua_pop(_luaState, 1);
+         // Return to menu on error
+-        QueueCartChange(DefaultCartName);
++        QueueLeaveCart(true, error);
+     }
+ 
+ }
+@@ -1362,13 +1434,13 @@ void Vm::vm_run() {
+ void Vm::vm_extcmd(std::string cmd){
+     //screenshots, recording, and breadcrumb not supported
+     if (cmd == "reset"){
+-        QueueCartChange(CurrentCartFilename());
++        QueueReset();
+     }
+     else if (cmd == "pause") {
+         togglePauseMenu();
+     }
+     else if (cmd == "shutdown") {
+-        QueueCartChange(DefaultCartName);
++        QueueLeaveCart(false, "");
+     }
+ }
+ 
+--- a/source/vm.h
++++ b/source/vm.h
+@@ -59,6 +59,13 @@ class Vm {
+     string _nextCartKey;
+     const unsigned char* _nextCartData;
+     size_t _nextCartSize;
++    // The game the frontend started, in memory: what a reset goes back to.
++    // A copy, as the frontend may free its own after loading.
++    vector<unsigned char> _gameData;
++    bool _gameLoaded = false;    // the running cart is that game, not one it loaded by name
++    bool _errorRestart = false;
++    int _earlyErrors = 0;        // one after the other, each within two seconds of the start
++    bool _clearAllInput = false; // the cart sees no button until all are up
+ 
+     string _cartLoadError;
+ 
+@@ -103,6 +110,17 @@ class Vm {
+ 
+     void QueueCartChange(string newcart);
+     void QueueCartChange(const unsigned char* cartData, size_t size);
++    // Starts the running cart again
++    void QueueReset();
++    // The cart stopped with an error, or its pause menu asks to leave it
++    void QueueLeaveCart(bool error, const std::string& message);
++    // Starts the frontend's game at once
++    void RestartGame();
++    bool HasFrontendGame();
++    // fake-08's own cart browser or settings are on the screen
++    bool InCartBrowser();
++    // True once after a game that stopped with an error was started again
++    bool TakeErrorRestart();
+ 
+     int GetTargetFps();
+ 

@@ -96,12 +96,12 @@
    },
    "libretro-fake08": {
     "rk3326": {
-     "sha256": "93973ec3b1ee52728971cfb688f6bc1df121679c226173dd4116bf09e1341a4b",
-     "bytes": 871408
+     "sha256": "cdb7103ef33e9348fbf95b96d824d4cd8c9bf8f80f2325b521480274a0935784",
+     "bytes": 871432
     },
     "h700": {
-     "sha256": "792d2d3704532dbdb8d5a60bcee870afebf4f0d26621ee19255dceba32f178cb",
-     "bytes": 871408
+     "sha256": "7d901002745d1c553e76090095753fc35f12a4a322dc11a1501e691a265e0d4a",
+     "bytes": 871432
     }
    },
    "libretro-pokemini": {

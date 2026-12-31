@@ -37,6 +37,120 @@
         "path": "platform/libretro and source"
       },
       "what": "save states hold the cart's Lua state, the clock, the held buttons and the open cart data file, and one loaded before the first frame stays; btn() and btnp() for every player, with PICO-8's repeat"
+    },
+    {
+      "file": "0002-z8lua-short-if-chr-and-atan2.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "Jon Bell",
+        "project": "jtothebell/z8lua",
+        "commit": "c2fc14cfb535a5765ce67856f81c9050bee83dc8",
+        "path": "lparser.c and lpico8lib.c"
+      },
+      "what": "z8lua lparser.c, lpico8lib.c: a short if or while nested in another on one line ends with that line; chr() takes 32767 arguments; atan2(1, 0x8000) as in PICO-8 now"
+    },
+    {
+      "file": "0003-z8lua-sine-of-a-quarter-turn.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "Eugene Yunak",
+        "project": "yunake/z8lua",
+        "commit": "43a4af31eb245ba2c12d6e5f1bcff8a11619a344",
+        "path": "lpico8lib.c"
+      },
+      "what": "z8lua lpico8lib.c: sin() of a quarter turn and cos(0) are exactly 1, without a read past the table"
+    },
+    {
+      "file": "0004-z8lua-locals-shared-with-a-coroutine.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "Jukka Ala-Fossi",
+        "project": "cstaavetti/z8lua",
+        "commit": "5eee613ab49a18b06e68f120f94cbd66eca6b872",
+        "path": "eris.c"
+      },
+      "what": "z8lua eris.c: after a load a coroutine and the functions made in it still share its locals"
+    },
+    {
+      "file": "0005-memcpy-on-overlapping-ranges.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "Eugene Yunak",
+        "project": "yunake/fake-08",
+        "commit": "67261d1bdd6bb1dabbe72ddee7173bef8367d503",
+        "path": "source/vm.cpp"
+      },
+      "what": "vm.cpp: memcpy() copies overlapping ranges right, as for scrolling the screen"
+    },
+    {
+      "file": "0006-a-cart-from-memory-starts-empty.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "Eugene Yunak",
+        "project": "yunake/fake-08",
+        "commit": "7784bb5c72df108891e2e36beddeb398b39f266f",
+        "path": "source/cart.cpp"
+      },
+      "what": "cart.cpp: a text cart without __gfx__, __map__ or __sfx__ starts with empty ones"
+    },
+    {
+      "file": "0007-z8lua-a-missing-field-is-nil.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "z8lua lvm.c: a missing field of a table is nil, not the PICO-8 function of that name; the result's place is looked up again after __index"
+    },
+    {
+      "file": "0008-restart-starts-the-game-again.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "vm.cpp, libretro.cpp, picoluaapi.cpp, p8GlobalLuaFunctions.h, DefaultCart.h: Restart, reset cart and a cart's error start the frontend's game again, fake-08's cart browser shows the error of a game that cannot start, and states of it are neither written nor loaded"
+    },
+    {
+      "file": "0009-pause-menu-and-its-entries.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "vm.cpp, libretro.cpp, p8GlobalLuaFunctions.h: the pause menu has its own draw state and states have the cart's; the cart's menu entries are in the states, may wait for frames and may rename themselves"
+    },
+    {
+      "file": "0010-a-busy-cart-is-interrupted.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "z8lua lvm.c, ldo.c, lapi.c, lstate.c, eris.c, vm.cpp, libretro.cpp, picoluaapi.cpp, p8GlobalLuaFunctions.h: a cart that does not end its frame is interrupted after 0.1 s and goes on in the next step, in a coroutine too, so the menu, exit and save states work"
+    },
+    {
+      "file": "0011-states-up-to-2-mb-of-lua.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "libretro.cpp: a state has room for 2 MB of Lua, as much as PICO-8 gives a cart"
+    },
+    {
+      "file": "0012-a-missing-companion-cart.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "vm.cpp, p8GlobalLuaFunctions.h: load() of a missing cart changes nothing, and the pause menu of a companion cart leads back to the game, after a reset too"
+    },
+    {
+      "file": "0013-flip-at-30-fps.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "h2ug",
+        "project": "h2ug/fake-08-ps3",
+        "commit": "713d769c7fd53a10e8011f5dd15ecfeecda13b94",
+        "path": "source/p8GlobalLuaFunctions.h"
+      },
+      "what": "p8GlobalLuaFunctions.h: flip() waits for the next frame at 30 fps, or at 60 fps in a cart with _update60"
     }
   ],
   "build": {
