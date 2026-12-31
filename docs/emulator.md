@@ -25,18 +25,56 @@ tools/dev emulate reset                               # deletes the emulated car
 The first run builds the emulator's kernel and graphics driver, once: about 10 minutes on 8 cores. `tools/dev emulate
 --help` lists every option.
 
-| Key | Button | Key | Button |
-| --- | --- | --- | --- |
-| Arrows | D-pad | Enter | Start |
-| X | A | Backspace | Select |
-| Z | B | Esc | Menu |
-| S | X | - and = | Volume |
-| A | Y | P | Power |
-| Q, W | L1, R1 | 1, 2 | L2, R2 |
-| 3, 4 | L3, R3 | F12 | Power off |
+| Button | Key | Controller |
+| --- | --- | --- |
+| D-pad | Arrows | D-pad, left stick |
+| A | X | Right button (B on an Xbox controller) |
+| B | Z | Lower button (A) |
+| X | S | Upper button (Y) |
+| Y | A | Left button (X) |
+| L1, R1 | Q, W | Shoulder buttons |
+| L2, R2 | 1, 2 | Triggers |
+| L3, R3 | 3, 4 | Stick clicks |
+| Select, Start | Backspace, Enter | Back, Start |
+| Menu | Esc | Guide; also the right stick's click if the device has no R3 |
+| Volume | - and = | |
+| Power | P | |
+| Map keys and buttons | F10 | |
+| Power off | F12 | |
 
 These are the device's buttons to the menu and the games, so PaperPlane's own button settings and hotkeys apply: Esc and
-Enter together leave a game (Menu+Start). The keys are in one table, `BUTTONS` in `tools/devenv/emulate/emulate.py`.
+Enter together leave a game (Menu+Start). The defaults are in one table, `BUTTONS` in
+`tools/devenv/emulate/controls.py`.
+
+### Mapping keys and controllers
+
+A button is down while any of its keys or controller inputs is held. F10 asks for one button after the other: press what
+should be it, or hold anything to skip. A new key replaces the button's old keys and leaves the controller's inputs, and
+the other way round; after F9 it is added instead. F10 again saves.
+
+The choice is in `work/emulate/input.conf`, for every emulated device, and can be edited while no emulator runs. Delete it
+for the defaults:
+
+```
+a = key:x key:space pad:east
+menu = key:esc pad:guide pad:l3
+```
+
+The names after `pad:` are `south east north west` (the four buttons by their place, as makers print other letters on
+them), `l1 r1 l2 r2 l3 r3 back start guide`, `dpup` to `dpright`, and `lsup` to `rsright` for the sticks. A key has X's
+name in small letters.
+
+| Computer | Controllers |
+| --- | --- |
+| Linux | Those Linux has as a gamepad: Xbox, PlayStation, Nintendo, 8BitDo and others. Tested with a virtual one only |
+| Windows | Those that work as an Xbox controller (XInput). WSL has no driver for controllers, so `xinput.ps1` reads them in Windows. A PlayStation or Switch controller needs a program that makes it one |
+| macOS | None yet: the keyboard only |
+
+A controller can be connected at any time, and works also while another window has the keyboard. Windows may open its Game
+Bar for the guide button (Settings, Gaming, Game Bar).
+
+`tools/dev emulate pad "dpdown*3 east back+start:500"` presses the buttons of a virtual controller, through the mapping.
+With `keys`, the buttons are the device's own and the mapping plays no part.
 
 F12, `stop` and closing the window power it off through the image's own shutdown. Each checkout runs one emulator at a
 time.

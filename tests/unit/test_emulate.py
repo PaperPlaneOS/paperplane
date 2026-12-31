@@ -28,6 +28,7 @@ HERE = os.path.join(ROOT, "tools", "devenv", "emulate")
 spec = importlib.util.spec_from_file_location("emulate", os.path.join(HERE, "emulate.py"))
 emulate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(emulate)
+controls = emulate.controls
 
 APPEND = ("root=/dev/mmcblk0p${pp_slot} ${pp_bc} rootfstype=ext4 rootwait ro init=/init console=tty0 quiet "
           "video=HDMI-A-1:d frontend=paperplane pp_rotate=90 pp_screen=480x640 pp_panel=${panel_boot}")
@@ -142,25 +143,107 @@ class Steps(unittest.TestCase):
                 emulate.picture_path(bad)
 
     def test_the_documents_have_the_keys(self):
-        """docs/development.md and docs/emulator.md show the same table, and it is BUTTONS."""
+        """docs/development.md and docs/emulator.md show the same table, and its keys are BUTTONS'."""
         tables = []
         for name in ("development.md", "emulator.md"):
             with open(os.path.join(ROOT, "docs", name), encoding="utf-8") as f:
-                tables.append(re.search(r"\| Key \| Button \|(?:.*\n)+?\n", f.read())[0])
+                tables.append(re.search(r"\| Button \| Key \| Controller \|\n(?:\|.*\n)+", f.read())[0])
         self.assertEqual(*tables)
         shown = {}
         for row in tables[0].splitlines()[2:]:
-            cells = [cell.strip() for cell in row.strip("|").split("|")]
-            for keys, buttons in zip(cells[::2], cells[1::2]):
-                shown.update(zip(keys.lower().split(", "), buttons.lower().split(", ")))
-        names = {"ret": "enter"}
-        for button, _, key, _ in emulate.BUTTONS:
+            buttons, keys = (cell.strip().lower().split(", ") for cell in row.strip("|").split("|")[:2])
+            shown.update(zip(buttons, keys))
+        for button, *_, inputs in emulate.BUTTONS:
             if button not in ("up", "down", "left", "right"):
-                self.assertEqual(shown[names.get(key, key)], button)
+                self.assertEqual("key:" + shown[button], inputs.split()[0])
 
     def test_every_key_is_in_the_help(self):
         for name in emulate.QCODES:
             self.assertRegex(emulate.__doc__, rf"\b{name}\b")
+
+
+class Controls(unittest.TestCase):
+    """The keys and controllers (controls.py)."""
+
+    def test_a_button_is_down_while_any_input_is_held(self):
+        mapping = controls.read_mapping("")
+        for held in ({"key:x"}, {"pad:east"}, {"key:x", "pad:east"}):
+            self.assertEqual(controls.pressed(mapping, held), {"a"})
+        self.assertEqual(controls.pressed(mapping, {"pad:lsup", "pad:start"}), {"up", "start"})
+        self.assertEqual(controls.pressed(mapping, {"key:j"}), set())
+
+    def test_the_default_key_is_the_one_that_carries_the_button(self):
+        for button, inputs in controls.DEFAULTS.items():
+            self.assertEqual(inputs[0], "key:" + {"ret": "enter"}.get(controls.QCODES[button], controls.QCODES[button]))
+        every = [i for inputs in controls.DEFAULTS.values() for i in inputs]
+        self.assertEqual(len(every), len(set(every)), "one input, two buttons")
+        self.assertLessEqual({i[4:] for i in every if i.startswith("pad:")}, controls.PAD_INPUTS)
+
+    def test_the_mapping_file(self):
+        mapping = controls.read_mapping("# mine\nA = key:Space  pad:south # both\n")
+        self.assertEqual(mapping["a"], ["key:space", "pad:south"])
+        self.assertEqual(mapping["b"], ["key:z"], "the file's line takes it from the default")
+        self.assertEqual(controls.read_mapping(controls.write_mapping(mapping)), mapping)
+        self.assertEqual(controls.read_mapping("power =")["power"], [])
+        for bad in ("fire = key:x", "a = x", "a = pad:nose"):
+            with self.subTest(bad), self.assertRaisesRegex(ValueError, "line 1"):
+                controls.read_mapping(bad)
+
+    def test_menu_without_a_guide_button(self):
+        for labels, wanted in (([b[1] for b in controls.BUTTONS], ["key:esc", "pad:guide"]),
+                               (["a", "guide"], ["key:esc", "pad:guide", "pad:r3"])):
+            self.assertEqual(controls.for_device(controls.read_mapping(""), labels)["menu"], wanted)
+
+    def test_the_mapping_screen(self):
+        mapper = controls.Mapper(controls.read_mapping(""), ["up", "a", "b", "x", "y"])
+
+        def press(one, seconds=0.1):
+            mapper.held({one}, 1.0)
+            mapper.held(set(), 1.0 + seconds)
+
+        press("pad:dpdown")
+        self.assertEqual(mapper.mapping["up"], ["key:up", "pad:lsup", "pad:dpdown"], "the key and the stick stay")
+        self.assertEqual(mapper.mapping["down"], ["key:down", "pad:lsdown"], "it presses one button only")
+        press("key:space")
+        self.assertEqual(mapper.mapping["a"], ["pad:east", "key:space"])
+        press("key:q", mapper.HOLD)
+        self.assertEqual((mapper.button, mapper.mapping["b"]), ("x", ["key:z", "pad:south"]), "skipped")
+        mapper.add = True
+        press("key:q")
+        self.assertEqual(mapper.mapping["x"], ["key:s", "pad:north", "key:q"])
+        mapper.held({"pad:l1"}, 2.0)
+        mapper.held({"pad:l1", "pad:r1"}, 2.1)
+        mapper.held({"pad:r1"}, 2.2)
+        self.assertEqual((mapper.button, mapper.mapping["y"][-1]), (None, "pad:l1"), "the first of two counts")
+
+    def test_controllers_by_place(self):
+        def after(pad, *events):
+            for event in events:
+                pad.event(*event)
+            return pad.held()
+
+        xbox = {n: (-32768, 32767) for n in (0, 1, 3, 4)} | {2: (0, 255), 5: (0, 255), 16: (-1, 1), 17: (-1, 1)}
+        for driver, upper in (("xpad", 0x134), ("hid-generic", 0x134), ("playstation", 0x133), ("nintendo", 0x133)):
+            self.assertEqual(after(controls.LinuxPad(driver, xbox), (1, upper, 1)), {"pad:north"}, driver)
+        pad = controls.LinuxPad("xpad", xbox)
+        self.assertEqual(after(pad, (3, 0, -9000), (3, 1, 9000), (3, 2, 20)), set(), "a worn stick's rest")
+        self.assertEqual(after(pad, (3, 0, -32768), (3, 17, -1), (3, 5, 255)), {"pad:lsleft", "pad:dpup", "pad:r2"})
+        self.assertEqual(after(pad, (3, 0, 0), (3, 17, 0), (3, 5, 0)), set())
+        old = controls.LinuxPad("hid-generic", {n: (0, 255) for n in (0, 1, 2, 5)})
+        self.assertEqual(after(old, (3, 2, 255), (3, 5, 128)), {"pad:rsright"}, "a second stick, not triggers")
+
+    def test_the_virtual_controller(self):
+        self.assertEqual(controls.pad_steps("east*2 back+start:500 wait:30"),
+                         [("east", 100), ("", 100)] * 2 + [("back start", 500), ("", 100), ("", 30)])
+        self.assertEqual(controls.pad_line("back start\n"), {"pad:back", "pad:start"})
+        for bad in ("a", "east+", "wait", "east:0"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                controls.pad_steps(bad)
+
+    def test_windows_and_linux_say_the_same_names(self):
+        with open(os.path.join(HERE, "xinput.ps1"), encoding="utf-8") as f:
+            names = set(re.findall(r'"((?:dp|l|r)?[a-z0-9]+)(?: )?"', f.read()))
+        self.assertLessEqual(controls.PAD_INPUTS - controls.STICK, names)
 
 
 class Card(unittest.TestCase):

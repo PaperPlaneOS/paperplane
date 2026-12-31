@@ -4,6 +4,7 @@
 
   tools/dev emulate [OPTIONS]               start; the window's keyboard is the gamepad
   tools/dev emulate keys STEPS              press buttons in the running emulator
+  tools/dev emulate pad STEPS               the same as a controller, through the mapping: "east dpdown*3 back+start:500"
   tools/dev emulate screenshot FILE.png     its screen
   tools/dev emulate ssh [COMMAND...]        a shell in it, or one command (as root)
   tools/dev emulate stop                    power it off as the device does
@@ -28,7 +29,8 @@ STEPS are buttons in order, separated by spaces: up down left right a b x y l1 r
 voldown power. "down*3" presses three times, "a:1500" holds for 1500 ms, "wait:500" waits, "shot:FILE.png" saves the
 screen.
 
-Keyboard: arrows D-pad, X A, Z B, S X, A Y, Q L1, W R1, 1 L2, 2 R2, 3 L3, 4 R3, Backspace Select, Enter Start, Esc Menu,
+Keyboard and controllers, both at once; F10 in the window maps them, work/emulate/input.conf keeps it. A controller's
+buttons go by their place: the right one is A, the lower B. Keys: arrows D-pad, X A, Z B, S X, A Y, Q L1, W R1, 1 L2, 2 R2, 3 L3, 4 R3, Backspace Select, Enter Start, Esc Menu,
 - and = volume, P power, F12 power off.
 
 The image's file is never changed: it is copied to an emulated card, work/emulate/DEVICE/card.img, which keeps its GAMES
@@ -50,7 +52,10 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
+import controls  # noqa: E402
+from controls import BUTTONS, QCODES, SIDE_KEYS  # noqa: E402
 from image import common, devicedata  # noqa: E402
 
 DEFAULT_DEVICE = "rg35xx-sp"
@@ -69,19 +74,6 @@ DISPLAY_DRIVERS = {"allwinner": "sun4i-drm", "rockchip": "rockchip"}
 # QEMU's model of each chip's CPU core: the "cpu" of the image's own device tree.
 CPUS = {"arm,cortex-a35": "cortex-a35", "arm,cortex-a53": "cortex-a53", "arm,cortex-a55": "cortex-a55"}
 
-# Each button: its name here, the name in the device data's input.gamepad.buttons, the keyboard's key as QEMU names it
-# and as Linux numbers it (linux/input-event-codes.h).
-BUTTONS = [
-    ("up", "dpup", "up", 103), ("down", "dpdown", "down", 108), ("left", "dpleft", "left", 105),
-    ("right", "dpright", "right", 106), ("a", "a", "x", 45), ("b", "b", "z", 44), ("x", "x", "s", 31),
-    ("y", "y", "a", 30), ("l1", "leftshoulder", "q", 16), ("r1", "rightshoulder", "w", 17),
-    ("l2", "lefttrigger", "1", 2), ("r2", "righttrigger", "2", 3), ("l3", "leftstick", "3", 4),
-    ("r3", "rightstick", "4", 5), ("select", "back", "backspace", 14), ("start", "start", "ret", 28),
-    ("menu", "guide", "esc", 1),
-]
-# The keys beside the gamepad: KEY_VOLUMEDOWN, KEY_VOLUMEUP and KEY_POWER.
-SIDE_KEYS = [("voldown", 114, "minus", 12), ("volup", 115, "equal", 13), ("power", 116, "p", 25)]
-QCODES = {b[0]: b[2] for b in BUTTONS} | {k[0]: k[2] for k in SIDE_KEYS}
 POWER_OFF_QCODE = "f12"  # init.c POWER_OFF_KEY
 
 
@@ -149,8 +141,8 @@ def init_conf(data: dict, ssh_key: str = "", mesa: str = "") -> str:
     pad = data["input"]["gamepad"]
     ids = " ".join(pad[k] for k in ("bus", "vendor", "product", "version"))
     lines = [f"pad 0 {ids} {data['input']['joypad']}", f"pad 1 0x19 0x1 0x2 0x100 {data['input']['power_key']}"]
-    lines += [f"key 0 {key} {pad['buttons'][label]}" for _, label, _, key in BUTTONS if label in pad["buttons"]]
-    lines += [f"key 1 {key} {code}" for _, code, _, key in SIDE_KEYS]
+    lines += [f"key 0 {key} {pad['buttons'][label]}" for _, label, _, key, _ in BUTTONS if label in pad["buttons"]]
+    lines += [f"key 1 {key} {code}" for _, code, _, key, _ in SIDE_KEYS]
     if mesa:
         lines.append(f"mesa {mesa}")
     if ssh_key:
@@ -211,7 +203,8 @@ def qemu_command(folder: str, kernel: str, dtb: str, append: str, cpu: str, size
             "hda-output,audiodev=snd,mixer=off",
             "-device", "virtio-keyboard-pci", "-device", "virtio-rng-pci",
             "-netdev", f"user,id=net,hostfwd=tcp::{port}-:22", "-device", "virtio-net-pci,netdev=net",
-            "-serial", f"file:{folder}/console.log", "-qmp", f"unix:{RUN}/qmp.sock,server=on,wait=off"]
+            "-serial", f"file:{folder}/console.log", "-qmp", f"unix:{RUN}/qmp.sock,server=on,wait=off",
+            "-qmp", f"unix:{RUN}/input.sock,server=on,wait=off"]
 
 
 def colours(ppm: bytes) -> int:
@@ -397,6 +390,7 @@ def cpu_of(real: str) -> str:
 # the time goes into its emulated CPU, and an N64 game was no faster with a fast card than without.
 XDISPLAY = ":9"
 VNC_SOCKET = f"{RUN}/vnc.sock"
+PAD_SOCKET = f"{RUN}/pad.sock"
 
 
 def x_command(size: tuple, title: str, headless: bool, env: dict) -> list:
@@ -404,6 +398,7 @@ def x_command(size: tuple, title: str, headless: bool, env: dict) -> list:
     if headless:
         return ["Xvfb", XDISPLAY, "-screen", "0", f"{wh}x24", "-nolisten", "tcp"]
     vnc = ["Xtigervnc", XDISPLAY, "-geometry", wh, "-depth", "24", "-desktop", title, "-AcceptSetDesktopSize=0",
+           "-AcceptPointerEvents=0",  # a click would give the keyboard to QEMU's window
            "-nolisten", "tcp"]
     if env.get("PP_VNC_PASSWORD"):  # the Mac's Screen Sharing (host-emulate.sh)
         return [*vnc, "-rfbport", "5900", "-SecurityTypes", "VncAuth", "-PasswordFile", f"{RUN}/vnc"]
@@ -451,11 +446,39 @@ def start_screen(size: tuple, title: str, headless: bool) -> list:
 
 
 def settle_window(env: dict) -> None:
-    """QEMU's window in the corner, with the keyboard: this X server has no window manager to do it. SDL puts the window
-    in the middle before it knows the screen's size, and ignores keys without the focus."""
-    subprocess.run(["xdotool", "search", "--sync", "--onlyvisible", "--class", "qemu", "windowmove", "0", "0",
-                    "windowfocus"], env=env,
-                   capture_output=True, timeout=20, check=False)
+    """QEMU's window in the corner: this X server has no window manager to do it, and SDL puts the window in the middle
+    before it knows the screen's size."""
+    subprocess.run(["xdotool", "search", "--sync", "--onlyvisible", "--class", "qemu", "windowmove", "0", "0"],
+                   env=env, capture_output=True, timeout=20, check=False)
+
+
+def start_inputs(labels, env: dict, headless: bool) -> subprocess.Popen:
+    """The keyboard and the controllers (inputs.py). Without a window only the virtual controller, so a script's run does
+    not depend on what lies on the desk."""
+    return subprocess.Popen(["/usr/bin/python3", "-I", os.path.join(ROOT, "tools/devenv/emulate/inputs.py"), RUN,
+                             os.path.join(STATE, "input.conf"), ",".join(labels)],
+                            stdin=subprocess.DEVNULL, env=env | ({} if headless else {"PP_CONTROLLERS": "1"}))
+
+
+def pad(words: list) -> None:
+    """The virtual controller's steps, or with "-" a controller's lines from standard input (xinput.ps1)."""
+    try:
+        steps = None if words == ["-"] else controls.pad_steps(" ".join(words))
+    except ValueError as exc:
+        raise EmulateError(str(exc)) from None
+    with socket.socket(socket.AF_UNIX) as sock:
+        try:
+            sock.connect(PAD_SOCKET)
+        except OSError:
+            raise EmulateError("the emulator has not started yet, or has ended") from None
+        try:
+            for line in sys.stdin if steps is None else ():
+                sock.sendall(line.encode())
+            for line, ms in steps or ():
+                sock.sendall(line.encode() + b"\n")
+                time.sleep(ms / 1000)
+        except BrokenPipeError:
+            pass  # the emulator ended
 
 
 def grab_screen(path: str) -> None:
@@ -632,7 +655,7 @@ def start(args) -> int:
     if not args.headless and env.get("PULSE_SERVER"):
         sound = f"pa,id=snd,server={env['PULSE_SERVER']}"
     env |= {"DISPLAY": XDISPLAY, "SDL_VIDEODRIVER": "x11", "XDG_RUNTIME_DIR": RUN}
-    qemu = subprocess.Popen(qemu_command(*where, dtb, *rest, display, sound), stdin=subprocess.DEVNULL, env=env)
+    qemu, inputs = subprocess.Popen(qemu_command(*where, dtb, *rest, display, sound), stdin=subprocess.DEVNULL, env=env), None
     try:
         qmp = None
         while not qmp:
@@ -648,6 +671,7 @@ def start(args) -> int:
             except EmulateError:
                 pass  # not listening yet
         settle_window(env)
+        inputs = start_inputs(data["input"]["gamepad"]["buttons"], env, args.headless)
         wait_for_menu(qmp, folder, starting, args.timeout)
         settle_window(env)
         print(f"== the menu is drawn after {time.monotonic() - began:.1f} s", file=sys.stderr)
@@ -660,6 +684,10 @@ def start(args) -> int:
             qmp.close()
         while qemu.poll() is None and shown():
             time.sleep(0.2)
+            if inputs.poll():
+                print("== the keyboard and the controllers start again", file=sys.stderr)
+                time.sleep(1)
+                inputs = start_inputs(data["input"]["gamepad"]["buttons"], env, args.headless)
         if qemu.poll() is None:  # its window was closed
             power_off(Qmp(), lambda: qemu.poll() is not None)
         return qemu.wait()
@@ -667,7 +695,7 @@ def start(args) -> int:
         if qemu.poll() is None:
             qemu.terminate()
             qemu.wait()
-        for program in reversed(screen):
+        for program in [*([inputs] if inputs else []), *reversed(screen)]:
             program.terminate()
 
 
@@ -698,6 +726,8 @@ def main(argv: list) -> int:
     if command == "keys" and rest:
         steps = parse_steps(" ".join(rest))
         play(Qmp(), steps)
+    elif command == "pad" and rest:
+        pad(rest)
     elif command == "screenshot" and len(rest) == 1:
         Qmp().screenshot(picture_path(rest[0]))
     elif command == "ssh":

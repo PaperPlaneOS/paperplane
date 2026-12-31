@@ -22,7 +22,7 @@ emulator_runs() { [ -n "$(docker ps -q --filter "name=^$_name\$" 2>/dev/null)" ]
 
 case ${1:-} in
 -h | --help | help) ;;
-keys | screenshot | ssh | stop)
+keys | pad | screenshot | ssh | stop)
 	command -v docker >/dev/null || dev_die "Docker is not installed: docs/development.md"
 	emulator_runs || dev_die "no emulator is running: tools/dev emulate"
 	_tty=
@@ -50,6 +50,21 @@ reset) ! emulator_runs || dev_die "the emulator is running: tools/dev emulate st
 	_pa=${PULSE_SERVER:-}
 	_pa=${_pa#unix:}
 	[ -n "$_pa" ] || _pa=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pulse/native
+	if [ -n "$_window" ] && [ -z "$DEV_MAC" ]; then
+		# Linux's controllers. WSL has none: Windows reads them (xinput.ps1).
+		[ ! -d /dev/input ] || DEV_INPUT=1
+		_ps=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+		if [ -x "$_ps" ] && command -v wslpath >/dev/null; then
+			while kill -0 $$ 2>/dev/null; do
+				if docker exec "$_name" test -S /run/pp-emulate/pad.sock 2>/dev/null; then
+					"$_ps" -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$ENVDIR/emulate/xinput.ps1")" </dev/null |
+						docker exec -i "$_name" python3 -I "$ENVDIR/emulate/emulate.py" pad -
+					break
+				fi
+				sleep 1
+			done </dev/null >/dev/null 2>&1 &
+		fi
+	fi
 	if [ -z "$_window" ]; then
 		:
 	elif [ -n "$DEV_MAC" ]; then

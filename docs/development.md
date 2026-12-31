@@ -115,7 +115,7 @@ An example with the RG35XX SP. On Windows, put `powershell -ExecutionPolicy Bypa
 tools/dev build rg35xx-sp                # or skip this and use --release below
 ```
 
-**2. Start it in the emulator** and leave it running. The window's keyboard is the gamepad. The first start
+**2. Start it in the emulator** and leave it running. The keyboard and any game controller are the gamepad, both at once. The first start
 builds the emulator's own kernel and graphics driver, once.
 
 ```sh
@@ -123,20 +123,27 @@ tools/dev emulate --device rg35xx-sp     # the image just built
 tools/dev emulate --release 0.3.0        # or a published one
 ```
 
-The default keys, on every computer and for every device:
+The defaults, on every computer and for every device:
 
-| Key | Button | Key | Button |
-| --- | --- | --- | --- |
-| Arrows | D-pad | Enter | Start |
-| X | A | Backspace | Select |
-| Z | B | Esc | Menu |
-| S | X | - and = | Volume |
-| A | Y | P | Power |
-| Q, W | L1, R1 | 1, 2 | L2, R2 |
-| 3, 4 | L3, R3 | F12 | Power off |
+| Button | Key | Controller |
+| --- | --- | --- |
+| D-pad | Arrows | D-pad, left stick |
+| A | X | Right button (B on an Xbox controller) |
+| B | Z | Lower button (A) |
+| X | S | Upper button (Y) |
+| Y | A | Left button (X) |
+| L1, R1 | Q, W | Shoulder buttons |
+| L2, R2 | 1, 2 | Triggers |
+| L3, R3 | 3, 4 | Stick clicks |
+| Select, Start | Backspace, Enter | Back, Start |
+| Menu | Esc | Guide; also the right stick's click if the device has no R3 |
+| Volume | - and = | |
+| Power | P | |
+| Map keys and buttons | F10 | |
+| Power off | F12 | |
 
-They live in one table, `BUTTONS` in `tools/devenv/emulate/emulate.py`: change a key there. The device's own button
-codes come from `input.gamepad` in its data (`chips/CHIP/chip.json`, `devices/DEVICE/device.json`). What a button does
+F10 in the window changes them for you. The defaults live in one table, `BUTTONS` in
+`tools/devenv/emulate/controls.py`. The device's own button codes come from `input.gamepad` in its data (`chips/CHIP/chip.json`, `devices/DEVICE/device.json`). What a button does
 in a game is PaperPlane's, as on a device. In the menu's repository, `frontend/chips/CHIP.json` has RetroArch's buttons
 and `scripts/render_frontend.py` the hotkeys. A player changes the hotkeys in the menu's Hotkeys settings. Esc
 and Enter together (Menu+Start) leave a game. More in [emulator.md](emulator.md).

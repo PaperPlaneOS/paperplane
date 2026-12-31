@@ -94,6 +94,8 @@ dev_run() {
 		case $_g in "$_r"/*) ;; *) set -- -v "$_g:$_g" "$@" ;; esac
 	done
 	[ ! -d "$HOME/.config/paperplane" ] || set -- -v "$HOME/.config/paperplane:$HOME/.config/paperplane:ro" "$@"
+	# The input devices (13), also those that are plugged in later, for reading only.
+	[ -z "${DEV_INPUT:-}" ] || set -- -v /dev/input:/dev/input:ro --device-cgroup-rule 'c 13:* r' "$@"
 	[ "$DL" = "$CACHE" ] || set -- -v "$DL:$DL" "$@"
 	! { [ -t 0 ] && [ -t 1 ]; } || set -- -t "$@"
 	for _v in JOBS PP_CROSS PP_OFFLINE PP_NONCOMMERCIAL PP_ART_BOOK_NEXT PP_PIXEL REPRO OUT_ROOT LIBS_MANIFEST DEVICES; do
