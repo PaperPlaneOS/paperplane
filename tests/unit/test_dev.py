@@ -77,6 +77,21 @@ class Shell(unittest.TestCase):
                                text=True, stdin=subprocess.DEVNULL)
             self.assertEqual((r.returncode, r.stdout.count("--network host")), (5, host), args + r.stderr)
 
+    def test_the_container_gets_the_terminal_or_the_pipe(self):
+        """Debian's sh gives a background command /dev/null for standard input, and docker refuses -t with that."""
+        self.fake_docker('case " $* " in *" -t "*) t=-t ;; *) t= ;; esac\n'
+                         '[ -t 0 ] && echo "terminal $t" || echo "pipe $t $(cat)"\n')
+        command = ["sh", os.path.join(ROOT, "tools", "dev"), "run", "true"]
+        env = {"PATH": self.bin, "HOME": self.tmp, "PAPERPLANE_MENU": os.path.join(self.tmp, "no-menu")}
+        piped = subprocess.run(command, input="hello", capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(piped.stdout.split(), ["pipe", "hello"], piped.stderr)
+        ours, theirs = os.openpty()
+        with subprocess.Popen(command, stdin=theirs, stdout=theirs, stderr=subprocess.PIPE, env=env) as proc:
+            os.close(theirs)
+            self.assertEqual(proc.wait(60), 0, proc.stderr.read())
+        self.assertEqual(os.read(ours, 1000).split(), [b"terminal", b"-t"])
+        os.close(ours)
+
     def test_a_signal_to_tools_dev_reaches_the_container_and_is_waited_for(self):
         self.fake_docker("trap 'sleep 0.3; echo ended; exit 9' TERM\nsleep 0.3; echo up\nwhile :; do sleep 0.1; done\n")
         env = {"PATH": self.bin, "HOME": self.tmp, "PAPERPLANE_MENU": self.tmp + "/none"}

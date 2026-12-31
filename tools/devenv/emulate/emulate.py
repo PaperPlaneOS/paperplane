@@ -417,7 +417,7 @@ def start_viewer(log) -> subprocess.Popen:
     return subprocess.Popen(["xtigervncviewer", "-RemoteResize=0", "-AutoSelect=0", "-PreferredEncoding=Raw",
                              "-FullColor=1", "-ReconnectOnError=0", "-AlertOnFatalError=0", VNC_SOCKET],
                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, env={**os.environ, "HOME": home},
-                            user=uid, group=gid, extra_groups=[])
+                            user=uid, group=gid, extra_groups=[], start_new_session=True)
 
 
 def screen_log() -> str:
@@ -434,7 +434,7 @@ def start_screen(size: tuple, title: str, headless: bool) -> list:
         f.write(f"{size[0]}x{size[1]}")
     command = x_command(size, title, headless, dict(os.environ))
     with open(f"{RUN}/x.log", "w") as log:
-        server = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        server = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
         window = "-rfbunixpath" in command
         for _ in range(200):
             if os.path.exists(VNC_SOCKET if window else f"/tmp/.X11-unix/X{XDISPLAY[1:]}"):
@@ -457,7 +457,8 @@ def start_inputs(labels, env: dict, headless: bool) -> subprocess.Popen:
     not depend on what lies on the desk."""
     return subprocess.Popen(["/usr/bin/python3", "-I", os.path.join(ROOT, "tools/devenv/emulate/inputs.py"), RUN,
                              os.path.join(STATE, "input.conf"), ",".join(labels)],
-                            stdin=subprocess.DEVNULL, env=env | ({} if headless else {"PP_CONTROLLERS": "1"}))
+                            stdin=subprocess.DEVNULL, env=env | ({} if headless else {"PP_CONTROLLERS": "1"}),
+                            start_new_session=True)
 
 
 def pad(words: list) -> None:
@@ -666,7 +667,12 @@ def start(args) -> int:
     if not args.headless and env.get("PULSE_SERVER"):
         sound = f"pa,id=snd,server={env['PULSE_SERVER']}"
     env |= {"DISPLAY": XDISPLAY, "SDL_VIDEODRIVER": "x11", "XDG_RUNTIME_DIR": RUN}
-    qemu, inputs = subprocess.Popen(qemu_command(*where, dtb, *rest, display, sound), stdin=subprocess.DEVNULL, env=env), None
+    def boot(sound: str) -> subprocess.Popen:
+        # In sessions of their own, so Ctrl-C reaches only this program, which powers the emulator off.
+        return subprocess.Popen(qemu_command(*where, dtb, *rest, display, sound), stdin=subprocess.DEVNULL, env=env,
+                                start_new_session=True)
+
+    qemu, inputs = boot(sound), None
     try:
         qmp = None
         while not qmp:
@@ -675,7 +681,7 @@ def start(args) -> int:
                     raise EmulateError("QEMU did not start")
                 print("== without sound: the computer's sound server does not let the emulator in", file=sys.stderr)
                 sound = "none,id=snd"
-                qemu = subprocess.Popen(qemu_command(*where, dtb, *rest, display, sound), stdin=subprocess.DEVNULL, env=env)
+                qemu = boot(sound)
             time.sleep(0.05)
             try:
                 qmp = Qmp()
@@ -702,6 +708,10 @@ def start(args) -> int:
         if qemu.poll() is None:  # its window was closed
             power_off(Qmp(), lambda: qemu.poll() is not None)
         return qemu.wait()
+    except KeyboardInterrupt:
+        print("== powering off", file=sys.stderr)
+        power_off(Qmp(), lambda: qemu.poll() is not None)
+        raise
     finally:
         if qemu.poll() is None:
             qemu.terminate()

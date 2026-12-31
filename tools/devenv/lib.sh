@@ -109,12 +109,15 @@ dev_run() {
 	[ -z "$DEV_MAC" ] || _owned=
 	dev_guard
 	# In the background, with this shell waiting: so a signal sent to tools/dev alone also reaches the container, and
-	# tools/dev ends after it. Ctrl-C in a terminal reaches both by itself.
+	# tools/dev ends after it. Ctrl-C in a terminal reaches both by itself. A shell gives a background command /dev/null
+	# for standard input before it looks at "<&0", so this goes through another number.
+	exec 3<&0
 	docker run --rm -i --init --ulimit core=0 $DEV_ARGS -v /var/run/docker.sock:/var/run/docker.sock \
 		-v "$ROOT:$ROOT" -v "$CACHE:$CACHE" -v "$DEV_RUN:$DEV_RUN" -w "$ROOT" -e TINI_KILL_PROCESS_GROUP=1 \
 		-e HOME="$HOME" -e TMPDIR="$DEV_RUN" -e PP_CACHE="$CACHE" -e PP_DL="$DL" \
-		-e PP_DEV_UID="$(id -u)" -e PP_DEV_GID="$(id -g)" -e PP_DEV_OWNED="$_owned" "$@" <&0 &
+		-e PP_DEV_UID="$(id -u)" -e PP_DEV_GID="$(id -g)" -e PP_DEV_OWNED="$_owned" "$@" <&3 3<&- &
 	_pid=$!
+	exec 3<&-
 	trap 'kill -TERM "$_pid" 2>/dev/null' TERM HUP
 	if [ -t 0 ] || [ -t 1 ] || [ -t 2 ]; then trap : INT; else trap 'kill -INT "$_pid" 2>/dev/null' INT; fi
 	while :; do
