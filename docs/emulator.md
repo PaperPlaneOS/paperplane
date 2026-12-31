@@ -6,7 +6,7 @@ emulators and cores, the start-up scripts, settings and packages without a devic
 [tools/dev](../tools/dev) needs.
 
 ```sh
-tools/dev emulate --release 0.3.0                     # the published RG35XX SP image
+tools/dev emulate --release 0.3.0                     # a published one, of the device built here, else the RG35XX SP
 tools/dev emulate --release 0.3.0 --device r36s       # another device
 tools/dev emulate --device rg35xx-sp                  # the newest image tools/dev build made
 tools/dev emulate --headless --release 0.3.0 --keys "a wait:1000" --screenshot work/shot.png
@@ -41,10 +41,13 @@ Enter together leave a game (Menu+Start). The keys are in one table, `BUTTONS` i
 F12, `stop` and closing the window power it off through the image's own shutdown. Each checkout runs one emulator at a
 time.
 
-On Linux and Windows the window is an ordinary one, and the sound comes from the computer's speakers. A program in a
-container cannot open one on a Mac, so there the command opens macOS's own Screen Sharing on the emulator's screen (VNC
-on 127.0.0.1, port 5905 or `PP_VNC_PORT`, with a new password each time). It prints the address, so another VNC viewer
-can be used as well.
+On Linux and Windows the window is an ordinary one, and the sound comes from the computer's speakers. The volume buttons
+show PaperPlane's volume bar but change nothing: they set the devices' sound chips, so use the computer's volume. A
+window taller than the desktop shows a part of the screen; F8 opens its menu, with Full screen.
+
+A program in a container cannot open a window on a Mac, so there the command opens macOS's own Screen Sharing on the
+emulator's screen (VNC on 127.0.0.1, port 5905 or `PP_VNC_PORT`, with a new password each time), without sound. It prints
+the address, so another VNC viewer can be used as well.
 
 ## Games
 

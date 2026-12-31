@@ -20,6 +20,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -90,6 +91,7 @@ class CommandLine(unittest.TestCase):
         command = emulate.qemu_command("/s", "/k", "/d", "x", "cortex-a53", (720, 480), 2300, ["-display", "none"])
         self.assertIn("user,id=net,hostfwd=tcp::2300-:22", command)
         self.assertIn("virtio-gpu-gl-pci,xres=720,yres=480,edid=off,romfile=", command)
+        self.assertIn("hda-output,audiodev=snd,mixer=off", command, "its volume controls start muted")
         with open(os.path.join(ROOT, "tools/devenv/host-emulate.sh"), encoding="utf-8") as f:
             self.assertEqual(re.findall(r" -p (\S+)", f.read()), ['127.0.0.1:$_port:$_port"', "127.0.0.1:$_vnc:5900"])
 
@@ -110,6 +112,16 @@ class Screen(unittest.TestCase):
             self.assertEqual(one[one.index("-nolisten") + 1], "tcp")
         with self.assertRaisesRegex(emulate.EmulateError, "--headless"):
             command(False)
+
+
+    def test_the_window_is_the_users_program(self):
+        with tempfile.TemporaryDirectory() as run, mock.patch.object(emulate, "RUN", run), \
+                mock.patch.object(emulate.os, "chown") as chown, mock.patch.object(emulate.subprocess, "Popen") as popen, \
+                mock.patch.dict(os.environ, PP_DEV_UID="1234", PP_DEV_GID="56"):
+            emulate.start_viewer(None)
+            chown.assert_any_call(emulate.VNC_SOCKET, 1234, 56)
+            chown.assert_any_call(popen.call_args.kwargs["env"]["HOME"], 1234, 56)
+        self.assertEqual([popen.call_args.kwargs[k] for k in ("user", "group", "extra_groups")], [1234, 56, []])
 
 
 class Steps(unittest.TestCase):

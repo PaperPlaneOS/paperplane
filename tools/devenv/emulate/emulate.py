@@ -206,7 +206,9 @@ def qemu_command(folder: str, kernel: str, dtb: str, append: str, cpu: str, size
             "-device", "sd-card,drive=card",
             # The GPU draws with OpenGL on this side, for the guest's Mesa (build_mesa.sh), and shows the picture.
             "-device", f"virtio-gpu-gl-pci,xres={size[0]},yres={size[1]},edid=off,romfile=", *display,
-            "-audiodev", sound, "-device", "intel-hda", "-device", "hda-output,audiodev=snd",
+            "-audiodev", sound, "-device", "intel-hda", "-device",
+            # Without volume controls: they start muted, and the menu knows only the devices' own.
+            "hda-output,audiodev=snd,mixer=off",
             "-device", "virtio-keyboard-pci", "-device", "virtio-rng-pci",
             "-netdev", f"user,id=net,hostfwd=tcp::{port}-:22", "-device", "virtio-net-pci,netdev=net",
             "-serial", f"file:{folder}/console.log", "-qmp", f"unix:{RUN}/qmp.sock,server=on,wait=off"]
@@ -410,6 +412,24 @@ def x_command(size: tuple, title: str, headless: bool, env: dict) -> list:
     raise EmulateError("no X display (DISPLAY): use --headless")
 
 
+def start_viewer(log) -> subprocess.Popen:
+    """The window, as the computer's user: a desktop's X server may refuse root."""
+    uid, gid = int(os.environ.get("PP_DEV_UID", 0)), int(os.environ.get("PP_DEV_GID", 0))
+    home = f"{RUN}/home"
+    os.makedirs(home, exist_ok=True)
+    for path in (home, VNC_SOCKET):
+        os.chown(path, uid, gid)
+    return subprocess.Popen(["xtigervncviewer", "-RemoteResize=0", "-AutoSelect=0", "-PreferredEncoding=Raw",
+                             "-FullColor=1", "-ReconnectOnError=0", "-AlertOnFatalError=0", VNC_SOCKET],
+                            stdin=subprocess.DEVNULL, stdout=log, stderr=log, env={**os.environ, "HOME": home},
+                            user=uid, group=gid, extra_groups=[])
+
+
+def screen_log() -> str:
+    with open(f"{RUN}/x.log") as log:
+        return log.read().strip()[-400:]
+
+
 def start_screen(size: tuple, title: str, headless: bool) -> list:
     """The screen's programs: the X server, and the window on a computer that shows this container's."""
     if os.environ.get("PP_VNC_PASSWORD"):
@@ -423,15 +443,11 @@ def start_screen(size: tuple, title: str, headless: bool) -> list:
         window = "-rfbunixpath" in command
         for _ in range(200):
             if os.path.exists(VNC_SOCKET if window else f"/tmp/.X11-unix/X{XDISPLAY[1:]}"):
-                viewer = ["xtigervncviewer", "-RemoteResize=0", "-AutoSelect=0", "-PreferredEncoding=Raw", "-FullColor=1",
-                          "-ReconnectOnError=0", "-AlertOnFatalError=0", VNC_SOCKET]
-                return [server] + ([subprocess.Popen(viewer, stdin=subprocess.DEVNULL, stdout=log, stderr=log)]
-                                   if window else [])
+                return [server, start_viewer(log)] if window else [server]
             if server.poll() is not None:
                 break
             time.sleep(0.05)
-    with open(f"{RUN}/x.log") as log:
-        raise EmulateError(f"{command[0]} did not start: {log.read().strip()[-400:]}")
+    raise EmulateError(f"{command[0]} did not start: {screen_log()}")
 
 
 def settle_window(env: dict) -> None:
@@ -605,6 +621,12 @@ def start(args) -> int:
     def shown() -> bool:
         return all(program.poll() is None for program in screen)
 
+    def starting() -> bool:
+        for program in screen:
+            if program.poll():
+                raise EmulateError(f"{program.args[0]} ended: {screen_log()}")
+        return qemu.poll() is None and shown()
+
     env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "XAUTHORITY")}
     sound = "none,id=snd"
     if not args.headless and env.get("PULSE_SERVER"):
@@ -615,14 +637,18 @@ def start(args) -> int:
         qmp = None
         while not qmp:
             if qemu.poll() is not None:
-                raise EmulateError("QEMU did not start")
+                if sound.startswith("none"):
+                    raise EmulateError("QEMU did not start")
+                print("== without sound: the computer's sound server does not let the emulator in", file=sys.stderr)
+                sound = "none,id=snd"
+                qemu = subprocess.Popen(qemu_command(*where, dtb, *rest, display, sound), stdin=subprocess.DEVNULL, env=env)
             time.sleep(0.05)
             try:
                 qmp = Qmp()
             except EmulateError:
                 pass  # not listening yet
         settle_window(env)
-        wait_for_menu(qmp, folder, lambda: qemu.poll() is None and shown(), args.timeout)
+        wait_for_menu(qmp, folder, starting, args.timeout)
         settle_window(env)
         print(f"== the menu is drawn after {time.monotonic() - began:.1f} s", file=sys.stderr)
         steps += [("shot", picture)] if picture else []
