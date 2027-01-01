@@ -157,7 +157,7 @@ done
 # Compressed kernels for U-Boot: gzip, and LZ4 frame format (magic 04 22 4d 18; ulz4fn() needs independent blocks,
 # lib/lz4_wrapper.c).
 gzip -9 -n -c /out/Image > /out/Image.gz
-lz4 -9 -q -c /out/Image > /out/Image.lz4
+lz4 -9 -B7 -BI -q -c /out/Image > /out/Image.lz4
 hdr="$(od -An -tx1 -N6 /out/Image.lz4 | tr -d ' \n')"
 case "$hdr" in
   04224d18*) ;;

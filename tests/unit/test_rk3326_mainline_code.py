@@ -150,7 +150,7 @@ def source_pin():
 
 def lz4_frame(data: bytes) -> bytes:
     """An LZ4 frame as the kernel's (lz4 -9; 4 MiB independent blocks; content checksum)."""
-    return subprocess.run(["lz4", "-9", "-B7", "-q", "-c"], input=data, capture_output=True, check=True).stdout
+    return subprocess.run(["lz4", "-9", "-B7", "-BI", "-q", "-c"], input=data, capture_output=True, check=True).stdout
 
 
 def test_data() -> bytes:

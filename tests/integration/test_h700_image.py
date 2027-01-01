@@ -143,7 +143,7 @@ def fake_kernel(label: str, with_stamp: bool = True, size: int = 96 * 1024) -> b
 
 def lz4_frame(data: bytes) -> bytes:
     """LZ4 frame as the kernel build makes it (lz4 -9; 4 MiB independent blocks)."""
-    result = subprocess.run(["lz4", "-9", "-B7", "-q", "-c"], input=data, capture_output=True, check=True)
+    result = subprocess.run(["lz4", "-9", "-B7", "-BI", "-q", "-c"], input=data, capture_output=True, check=True)
     return result.stdout
 
 
