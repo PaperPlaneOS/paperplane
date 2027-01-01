@@ -1033,6 +1033,21 @@
    "limit": 210
   },
   {
+   "name": "test_https_wget",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_https_wget.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120,
+   "uses": [
+    "games-libs",
+    "ports-libs"
+   ]
+  },
+  {
    "name": "test_startup_trace",
    "argv": [
     "python3",

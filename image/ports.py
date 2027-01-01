@@ -22,8 +22,8 @@ _inside = common.inside
 # ----------------------------------------------------------------- Ports ---
 # PortMaster's needs: when the frontend asks for Ports (frontend.json "ports": true) and games are on, the root gets
 # the Ports userland. PortMaster itself and every port live on GAMES (Roms/ports), never in the image.
-#   - Debian's bash, Python 3.13, pgrep, pkill, taskset, curl and dbus-run-session with their libraries, and the
-#     session bus configuration (--ports-libs DIR);
+#   - Debian's bash, Python 3.13, pgrep, pkill, taskset, curl, openssl and dbus-run-session with their libraries, and
+#     the session bus configuration (--ports-libs DIR);
 #   - SDL2, SDL2_image, SDL2_ttf and SDL2_mixer built against PaperPlane's Mesa, and Python's .pyc files
 #     (--ports-build DIR);
 #   - libraries ports need that no Debian package has in that form (--ports-extra DIR, the manifest's ports.extra);
@@ -38,11 +38,13 @@ PORTS_PYTHON = "usr/bin/python3.13"
 # pgrep and pkill (Debian's procps; pkill is its link to pgrep): PortMaster's GUI runs pgrep -f and pkill -f at
 # start, and its funcs.txt pkill -f; the root's BusyBox has neither. taskset (Debian's util-linux): PortMaster's
 # tasksetter, which some ports source, looks for it first. curl (Debian's, with the set's libcurl and OpenSSL):
-# ppupdate's downloader for the online update check, run only when the user asks for it. dbus-run-session (Debian's
-# dbus-daemon package): PortMaster's Weston runtime runs some ports under it; it starts a session bus of the port's own
-# with the root's dbus-daemon (Bluetooth's), which reads PORTS_DATA_FILES' session.conf.
+# ppupdate's downloader for the online update check, run only when the user asks for it. openssl (Debian's):
+# BusyBox wget runs its s_client for https, and PICO-8's Splore downloads with wget; wget's own TLS reads no P-384
+# certificate. dbus-run-session (Debian's dbus-daemon package): PortMaster's Weston runtime runs some ports under it; it
+# starts a session bus of the port's own with the root's dbus-daemon (Bluetooth's), which reads PORTS_DATA_FILES'
+# session.conf.
 PORTS_PROGRAMS = ("usr/bin/bash", PORTS_PYTHON, "usr/bin/pgrep", "usr/bin/pkill", "usr/bin/taskset", "usr/bin/curl",
-                  "usr/bin/dbus-run-session")
+                  "usr/bin/openssl", "usr/bin/dbus-run-session")
 # The session bus configuration, at dbus-daemon's built-in path for --session. The root has no D-Bus service files, so
 # the session bus activates nothing; Bluetooth's system bus has its own configuration (/etc/ppbt/dbus.conf).
 PORTS_DATA_FILES = ("usr/share/dbus-1/session.conf",)
