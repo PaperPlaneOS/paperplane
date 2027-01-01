@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -261,6 +262,20 @@ class Prebuilt(unittest.TestCase):
             self.assertFalse(entry["malloc_clear"], name)
         self.assertFalse(os.path.exists(os.path.join(ROOT, "chips", "rk3326", "loader")))
 
+
+def local_account(text, user, host):
+    """Where text gives away the account user of the machine host: its home folder (/Users, /home) or user@host. None
+    when nowhere. The name alone is no sign: it can be any word."""
+    name = re.escape(user)
+    # Not the end of a longer path, such as /frontend/x/home/menu.
+    places = [rf"(?<![\w.}})~-])/(?:Users|home)/{name}(?![\w-]|\.\w)"]
+    machine = host.split(".")[0]
+    if machine not in ("", "localhost"):
+        places.append(rf"(?<![\w.+-]){name}@{re.escape(machine)}(?![\w-])")
+    found = re.search("|".join(places), text, re.IGNORECASE)
+    return found and found.group()
+
+
 class Committed(unittest.TestCase):
     """What the next commit will hold: the index (git add first). Paths and contents come from the
     index, so a staged deletion is never opened and an unstaged edit is not checked."""
@@ -297,9 +312,9 @@ class Committed(unittest.TestCase):
     def test_no_local_paths_addresses_or_other_emails(self):
         home = "/" + "Users" + "/"
         lan = "192" + r"\.168\."
-        # The local user's name and the checkout's parent folder, read from this machine (the name not on CI, whose
-        # account name is generic).
-        user = os.path.basename(os.path.expanduser("~")).lower()
+        # The local account and the checkout's parent folder, read from this machine (the account not on CI, where it
+        # is generic).
+        user = os.path.basename(os.path.expanduser("~"))
         owner = None if os.environ.get("CI") else user
         tilde = "~/" + os.path.relpath(os.path.dirname(ROOT), os.path.expanduser("~"))
         email = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}")
@@ -314,7 +329,7 @@ class Committed(unittest.TestCase):
             self.assertNotIn(home, text, path)
             self.assertNotRegex(text, lan, path)
             if owner:
-                self.assertNotIn(owner, text.lower(), path)
+                self.assertIsNone(local_account(text, owner, socket.gethostname()), path)
             self.assertNotIn(tilde, text, path)
             if path.startswith(AUTHORS_KEPT):
                 continue
@@ -360,6 +375,31 @@ class Committed(unittest.TestCase):
         for name in ("work/x", "dist/x.img", "tools/__pycache__/x.pyc", ".DS_Store"):
             self.assertEqual(git("check-ignore", "-q", "--no-index", name, check=False).returncode, 0, name)
         self.assertEqual(git("check-ignore", "-q", "--no-index", "tools/dist/x", check=False).returncode, 1)
+
+
+class LocalAccount(unittest.TestCase):
+    """What gives away a local account, and what only looks like one."""
+
+    def test_a_home_folder_or_a_login_here_is_found(self):
+        for user in ("macs", "test", "menu", "root", "a.b+c"):
+            for top in ("Users", "home"):
+                home = f"/{top}/{user}"
+                for text in (home, f"see {home}.", f'"{home}/src"', f"file://{home}/x"):
+                    self.assertTrue(local_account(text, user, "mac.local"), text)
+            for text in (f"{user}@mac", f"({user}@mac.local)", f"scp {user}@MAC:x"):
+                self.assertTrue(local_account(text, user, "mac.local"), text)
+
+    def test_the_name_as_a_word_or_in_a_repository_path_is_not(self):
+        home = "/home"  # apart from the names, so that this file holds nobody's home folder
+        for user, text in (("macs", "CONFIG_MACSEC; hashes, digests, and MACs"), ("macs", f"{home}/macs2"),
+                           ("macs", f"{home}/macs.old/x"), ("a.c", f"{home}/abc"),
+                           ("menu", f"/frontend/h700test{home}/menu"), ("menu", "/frontend/{NAME}" + f"{home}/menu"),
+                           ("root", "root@127.0.0.1"), ("root", "root@macro"), ("test", "test@host"),
+                           ("test", "a-test@mac")):
+            self.assertIsNone(local_account(text, user, "mac.local"), text)
+
+    def test_a_machine_named_localhost_gives_nobody_away(self):
+        self.assertIsNone(local_account("root@localhost", "root", "localhost"))
 
 
 class SourcePins(unittest.TestCase):
