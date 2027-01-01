@@ -191,6 +191,17 @@ if [ "$1" = __save ]; then while [ -e /t/save_gate ]; do /t/busybox sleep 0.05; 
 exec /t/busybox sh /t/lib/paperplane/ppbt "$@"
 EOF
 chmod +x $T/ppbt
+# log_refusals DIR: from here on, each try of ppbt's for the lock DIR that finds it held is a line in kernel.log.
+log_refusals() { cat >$T/ppbt <<EOF
+#!/t/busybox sh
+mkdir() {
+  command mkdir "\$@" && return 0
+  [ "\$1" != $1 ] || echo "refused $1 holder=\$(cat $1/pid)" >>/out/kernel.log
+  return 1
+}
+. /t/lib/paperplane/ppbt
+EOF
+}
 export PAPERPLANE_ROOT=$R PAPERPLANE_LIB=$T/lib/paperplane PAPERPLANE_BUSYBOX=$T/busybox PAPERPLANE_PATH=$T/bbbin
 export PPBT_SELF=$T/ppbt PPBT_SH=$T/bbbin/sh PPBT_INSMOD=$T/fake-insmod PPBT_RMMOD=$T/fake-rmmod
 export PPBT_BLUETOOTHD=$R/usr/libexec/bluetooth/bluetoothd PPBT_DBUS_DAEMON=$R/usr/bin/dbus-daemon
@@ -207,12 +218,18 @@ S() { cat $R/run/ppbt/summary 2>/dev/null; }
 # sets dead: every later wait then returns at once, so a failing scenario ends within one limit.
 # wait_for KEY=VALUE: until the summary holds that line.
 wait_for() { [ -n "$dead" ] && return 1; local n=0; while [ $n -lt 600 ]; do S | grep -qx "$1" && return 0; sleep 0.1; n=$((n + 1)); done; echo "TIMEOUT waiting for $1" >>$OUT/steps; dead=1; return 1; }
+# wait_on: until Bluetooth is on and the on's job has ended (its lock gone): a suspend or a shutdown that comes before
+# leaves the off to that job.
+wait_on() { wait_for bt=on || return 1; local n=0; while [ $n -lt 600 ]; do [ -e $R/run/ppbt/lock ] || return 0; sleep 0.1; n=$((n + 1)); done; echo "TIMEOUT waiting for the on's job" >>$OUT/steps; dead=1; return 1; }
 # wait_log TEXT [COUNT]: until bt.log has COUNT (default 1) lines holding TEXT.
 wait_log() { [ -n "$dead" ] && return 1; local n=0 c; while [ $n -lt 600 ]; do c=$(grep -c "$1" $R/run/paperplane/bt.log 2>/dev/null); [ "${c:-0}" -ge "${2:-1}" ] && return 0; sleep 0.1; n=$((n + 1)); done; echo "TIMEOUT waiting for $1 x${2:-1}" >>$OUT/steps; dead=1; return 1; }
 # wait_choice 1|0: until the person's choice on GAMES says that.
 wait_choice() { [ -n "$dead" ] && return 1; local n=0; while [ $n -lt 600 ]; do [ "$(cat $R/mnt/games/PaperPlane/bluetooth/enabled 2>/dev/null)" = "$1" ] && return 0; sleep 0.1; n=$((n + 1)); done; echo "TIMEOUT waiting for the choice $1" >>$OUT/steps; dead=1; return 1; }
 # wait_there PATH: until PATH is there and not empty.
 wait_there() { [ -n "$dead" ] && return 1; local n=0; while [ $n -lt 1200 ]; do [ -s "$1" ] && return 0; sleep 0.05; n=$((n + 1)); done; echo "TIMEOUT waiting for $1" >>$OUT/steps; dead=1; return 1; }
+# wait_kernel TEXT COUNT: until kernel.log has COUNT lines starting with TEXT.
+wait_kernel() { [ -n "$dead" ] && return 1; local n=0 c; while [ $n -lt 600 ]; do c=$(grep -c "^$1" $OUT/kernel.log 2>/dev/null)
+  [ "${c:-0}" -ge "$2" ] && return 0; sleep 0.1; n=$((n + 1)); done; echo "TIMEOUT waiting for $1 x$2" >>$OUT/steps; dead=1; return 1; }
 step() { echo "== $1" >>$OUT/steps; }
 # restart: the stand-in's restart after a power-off: run/ppbt's markers go (tmpfs), and the kernel starts without the
 # modules a power-off leaves loaded, hci0 with them, and with the enable pin not set.
@@ -268,9 +285,9 @@ EOF
 gcc -O1 -shared -fPIC -o $T/late.so $T/late.c || echo "TIMEOUT no late.so" >>$OUT/steps
 printf '#!/bin/sh\nLD_PRELOAD=%s exec %s "$@"\n' $T/late.so $PPBT_DBUS_DAEMON >$T/late-bus; chmod +x $T/late-bus
 export PPBT_DBUS_DAEMON=$T/late-bus
-step on; P on; wait_for bt=on
+step on; P on; wait_on
 P off; wait_for bt=off; wait_log "off done"
-step again; P on; wait_for bt=on; finish
+step again; P on; wait_on; finish
 '''
 
 SILENT = r'''
@@ -328,13 +345,14 @@ G=$R/mnt/games/PaperPlane/bluetooth
 step pair; P pair $PRO; wait_for op_state=ok; wait_log "save paired=1"
 cat >/t/slowtar <<'EOF'
 #!/bin/bash
+echo started >/t/tar_started
 while [ -e /t/tar_gate ]; do sleep 0.05; done
 exec /t/busybox tar "$@"
 EOF
 chmod +x /t/slowtar; : >/t/tar_gate
 ID=$(cut -d' ' -f1 $R/run/ppbt/run)
 step "unlogged save"; PPBT_RUN_ID=$ID PPBT_TAR=/t/slowtar $T/ppbt __save </dev/null >/dev/null 2>&1 &
-wait_there $R/run/ppbt/save.lock/pid
+wait_there /t/tar_started
 step off; P off; wait_log "off save_wait saves=1"; rm -f /t/tar_gate
 wait_for bt=off; wait_log "off done"
 finish
@@ -346,15 +364,15 @@ finish
 # power-off's off neither unloads nor releases the host).
 WORST_PRE = r"""
 T_BUDGET=${T_BUDGET:-20}
-twin() { mkdir -p /t/hang; printf '#!/bin/bash\ntrap "" TERM\nwhile :; do sleep 0.05; done\n' >/t/hang/bluetoothd
-  chmod +x /t/hang/bluetoothd; /t/hang/bluetoothd </dev/null >/dev/null 2>&1 & echo $! >$OUT/twin.pid; }
+twin() { mkdir -p /t/hang; printf '#!/bin/bash\ntrap "" TERM; echo set >/t/hang/trap\nwhile :; do sleep 0.05; done\n' >/t/hang/bluetoothd
+  chmod +x /t/hang/bluetoothd; /t/hang/bluetoothd </dev/null >/dev/null 2>&1 & echo $! >$OUT/twin.pid; wait_there /t/hang/trap; }
 hold_wifi() { mkdir $R/run/ppwifi/lock; sleep 600 </dev/null >/dev/null 2>&1 & echo $! >$R/run/ppwifi/lock/pid; }
 timed_shutdown() { a=$(cut -d' ' -f1 /proc/uptime); PPBT_SHUTDOWN_BUDGET=$T_BUDGET PPBT_T_RMMOD= PPBT_T_INSMOD= P shutdown
   echo "rc=$?" >$OUT/sd.rc; b=$(cut -d' ' -f1 /proc/uptime); echo "$a $b" >$OUT/sd.times; }
 """
 
 WORST_RMMOD = WORST_PRE + r"""
-step on; P on; wait_for bt=on
+step on; P on; wait_on
 step "shutdown, rmmod would hang"; export FAKE_RMMOD_HANG=hci_uart; timed_shutdown; snap d1; cp $R/proc/modules $OUT/d1/modules
 $T/busybox ps -o comm >$OUT/d1/ps.txt
 [ -e $R/sys/bus/platform/devices/4021000.mmc/driver ] && echo bound >$OUT/d1/host || echo unbound >$OUT/d1/host
@@ -362,7 +380,7 @@ finish
 """
 
 WORST_HOST = WORST_PRE + r"""
-step on; P on; wait_for bt=on
+step on; P on; wait_on
 step "shutdown, Wi-Fi's lock held"; hold_wifi; timed_shutdown
 kill $(cat $R/run/ppwifi/lock/pid) 2>/dev/null; rm -rf $R/run/ppwifi/lock
 finish
@@ -520,7 +538,7 @@ finish
 # unloads all ran. Each rmmod takes 0.3 s: more than run_bounded's first looks (0.1 s), so a step left no time once
 # the budget is spent (no try) would be KILLed and end stuck.
 SLEEP_SPENT = WORST_PRE + r"""
-step on; P on; wait_for bt=on
+step on; P on; wait_on
 twin
 step "sleep, the budget spent"; FAKE_RMMOD_DELAY=0.3 PPBT_SUSPEND_BUDGET=1 PPBT_T_TRY=20 P suspend; echo "rc=$?" >$OUT/suspend.rc
 snap z1; cp $R/proc/modules $OUT/z1/modules
@@ -532,7 +550,7 @@ finish
 # removes it): one more pass, and the off ends off.
 # Deterministic: the rmmod after bluetooth's (crc_ccitt's) loads bluetooth again.
 SLEEP_RELOAD = r"""
-step on; P on; wait_for bt=on
+step on; P on; wait_on
 step "sleep, bluetooth loaded again"; FAKE_RMMOD_RELOAD="crc_ccitt bluetooth" P suspend; echo "rc=$?" >$OUT/suspend.rc
 snap z1; cp $R/proc/modules $OUT/z1/modules
 finish
@@ -542,7 +560,7 @@ finish
 # through its unloads (hci_uart gone, bluetooth still there), then loads bluetooth again 0.05 s after ppbt removed it.
 # Whenever it lands, the sleep's off ends off.
 SLEEP_REPRO = r"""
-step on; P on; wait_for bt=on
+step on; P on; wait_on
 ( while grep -q "^hci_uart " $R/proc/modules; do sleep 0.01; done
   names=$(head -n 10 $R/proc/modules | cut -d' ' -f1 | tr '\n' ' '); echo "names=$names" >$OUT/names
   while grep -q "^bluetooth " $R/proc/modules; do sleep 0.01; done; sleep 0.05
@@ -555,7 +573,7 @@ finish
 
 # A sleep whose rmmod hangs: stuck within the budget and the tries. A timing job (WorstCase).
 WORST_SLEEP = WORST_PRE + r"""
-step on; P on; wait_for bt=on
+step on; P on; wait_on
 step "sleep, rmmod hangs"; export FAKE_RMMOD_HANG=hci_uart
 a=$(cut -d' ' -f1 /proc/uptime); PPBT_SUSPEND_BUDGET=$T_BUDGET PPBT_T_RMMOD= PPBT_T_INSMOD= P suspend
 echo "rc=$?" >$OUT/sd.rc; b=$(cut -d' ' -f1 /proc/uptime); echo "$a $b" >$OUT/sd.times
@@ -566,7 +584,7 @@ finish
 # A power-off while a Wi-Fi job holds ppwifi's lock (a connect waits up to a minute): shutdown.sh runs "ppbt shutdown"
 # beside ppwifi's, and ppbt's off at a power-off never takes that lock (it releases no host).
 BUSY = r"""
-step on; P on; wait_for bt=on
+step on; P on; wait_on
 mkdir $R/run/ppwifi/lock; sleep 90 </dev/null >/dev/null 2>&1 & HOLD=$!; echo $HOLD >$R/run/ppwifi/lock/pid
 step "shutdown, Wi-Fi busy"
 a=$(cut -d' ' -f1 /proc/uptime); P shutdown; echo "rc=$?" >$OUT/sd.rc; b=$(cut -d' ' -f1 /proc/uptime)
@@ -577,19 +595,20 @@ finish
 
 
 # The chip lock and the pins. hold: the lock held by a live process, as ppwifi's on holds it while it powers the chip
-# up and probes it; let_go marks the moment in kernel.log. Bluetooth's on and its wake's on load the radio module (and
-# so drive the enable line) only once the lock is theirs; every off lets BT_EN and device-wake go, as inputs.
+# up and probes it, until ppbt waits for it (wait_waiting); let_go marks the moment in kernel.log. Bluetooth's on and
+# its wake's on load the radio module (and so drive the enable line) only once the lock is theirs; every off lets BT_EN
+# and device-wake go, as inputs.
 CHIP = r"""
 EN=$R/sys/class/gpio/gpio211/direction; WK=$R/sys/class/gpio/gpio209/direction
+log_refusals $R/run/ppwifi/chip
 hold() { sleep 600 </dev/null >/dev/null 2>&1 & H=$!; mkdir $R/run/ppwifi/chip; echo $H >$R/run/ppwifi/chip/pid
   echo $H >>$OUT/holders; }
 let_go() { echo "chip let go" >>$OUT/kernel.log; rm -rf $R/run/ppwifi/chip; kill $H; }
-# wait_kernel TEXT COUNT: until kernel.log has COUNT lines starting with TEXT.
-wait_kernel() { [ -n "$dead" ] && return 1; local n=0 c; while [ $n -lt 600 ]; do c=$(grep -c "^$1" $OUT/kernel.log 2>/dev/null)
-  [ "${c:-0}" -ge "$2" ] && return 0; sleep 0.1; n=$((n + 1)); done; echo "TIMEOUT waiting for $1 x$2" >>$OUT/steps; dead=1; return 1; }
+# The second refusal comes after ppbt's first wait; at the first it may not have begun one.
+wait_waiting() { wait_kernel "refused $R/run/ppwifi/chip holder=$H\$" 2; }
 step "off lets the pins go"; P on; wait_for bt=on; P off; wait_for bt=off; wait_log "off done"; cat $EN $WK >$OUT/pins.off
-step "on waits for the chip lock"; hold; P on; wait_kernel "insmod btrtl" 2; let_go; wait_for bt=on
-step "the wake waits too"; P suspend; cat $EN $WK >$OUT/pins.sleep; hold; P resume; wait_kernel "insmod btrtl" 3; let_go
+step "on waits for the chip lock"; hold; P on; wait_waiting; let_go; wait_on
+step "the wake waits too"; P suspend; cat $EN $WK >$OUT/pins.sleep; hold; P resume; wait_waiting; let_go
 wait_for bt=on; wait_log "on done" 3
 finish
 """
@@ -599,9 +618,10 @@ finish
 WIFI_BINDS = r"""
 HOSTDEV=$R/sys/bus/platform/devices/4021000.mmc; DRV=$R/sys/bus/platform/drivers/sunxi-mmc
 rm -f $HOSTDEV/driver
+log_refusals $R/run/ppwifi/lock
 mkdir $R/run/ppwifi/lock; sleep 600 </dev/null >/dev/null 2>&1 & HOLD=$!; echo $HOLD >$R/run/ppwifi/lock/pid
 step "on while a Wi-Fi on holds its lock"; P on
-n=0; while [ $n -lt 600 ] && [ ! -e $R/run/ppbt/needs_host ]; do sleep 0.1; n=$((n + 1)); done
+wait_kernel "refused $R/run/ppwifi/lock" 1
 ln -s $DRV $HOSTDEV/driver
 wait_for bt=on; wait_log "on done"
 [ -d $R/run/ppwifi/lock ] && echo held >$OUT/wifi.lock
@@ -613,7 +633,7 @@ finish
 # after it. The stand-in never takes ppwifi's lock, as in the moment before ppwifi's suspend takes it.
 WIFI_PID = r"""
 ST=$R/run/ppwifi/state
-step on; P on; wait_for bt=on
+step on; P on; wait_on
 step "sleep beside ppwifi's suspend"
 ( echo on >$ST; while [ ! -e /t/wifi_go ]; do sleep 0.05; done; echo off >$ST ) </dev/null >/dev/null 2>&1 & W=$!
 PPBT_WIFI_PID=$W P suspend & S=$!
@@ -974,7 +994,7 @@ class Scenario(unittest.TestCase):
         steps = self.read(out, "steps")
         self.assertNotIn("TIMEOUT", steps, steps + self.read(out, "bt.log"))
         log = self.read(out, "bt.log")
-        self.assertRegex(log, r"on done ms=\d+ src=user host=(bound_by_wifi|bound) ")
+        self.assertRegex(log, r"on done ms=\d+ src=user host=bound_by_wifi ")
         self.assertNotIn("bind", self.read(out, "kernel.log").split(), "Bluetooth bound nothing itself")
         self.assertEqual(self.read(out, "wifi.lock"), "held\n")
 
