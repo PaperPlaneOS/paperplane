@@ -159,11 +159,11 @@ PY
   done
   CURRENT="pp-h700-bb-test-$$"
   echo "== tests: container $CURRENT, output $t"
-  # SYS_ADMIN and unmasked /proc paths only so that unshare can make user namespaces and mount
+  # SYS_ADMIN, unmasked /proc paths and no AppArmor only so that unshare can make user namespaces and mount
   # proc in them; the scripts under test run as root of a nested user namespace, where the
   # kernel refuses every write that is not namespaced (kernel.printk, for one).
   docker run --rm -i --name "$CURRENT" --pull=never --platform linux/arm64 --network none \
-    --cap-add SYS_ADMIN --security-opt systempaths=unconfined \
+    --cap-add SYS_ADMIN --security-opt systempaths=unconfined --security-opt apparmor=unconfined \
     -v "$t/in:/in:ro" -v "$t/harness:/h:ro" -v "$t:/out" -e VARIANTS="$variants" -e TZ=UTC \
     "$IMAGE" bash -s <<'INNER' 2>&1 | tee "$t/test.log"
 set -uo pipefail

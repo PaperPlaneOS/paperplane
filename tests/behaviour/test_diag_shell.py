@@ -6475,7 +6475,8 @@ exit 0
         result = self.run_in_container(self.SYSCTL_SCENARIO, {
             "common.sh": os.path.join(SYSTEM, "lib", "paperplane", "common.sh"),
             "reboottest": os.path.join(SYSTEM, "lib", "paperplane", "reboottest")},
-            docker_args=("--cap-add", "SYS_ADMIN", "--cap-add", "NET_ADMIN"))
+            docker_args=("--cap-add", "SYS_ADMIN", "--cap-add", "NET_ADMIN",
+                         "--security-opt", "apparmor=unconfined"))  # AppArmor's Docker profile refuses mount
         self.assertEqual(result.returncode, 0, result.stderr)
         out = result.stdout
         self.assertRegex(out, r"(?m)^READ rc=1 \[\d\] \[\]$", "the read builtin sees one character of a sysctl file")

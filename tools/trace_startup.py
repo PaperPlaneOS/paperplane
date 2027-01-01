@@ -569,8 +569,9 @@ def main(argv=None) -> int:
         name = f"pp-s3-trace-{os.getpid()}"
         r = subprocess.run(["docker", "run", "--rm", "-i", "--name", name, "--pull=never", "--platform", "linux/arm64",
                             "--network", "none", "--cap-add", "SYS_ADMIN", "--security-opt", "systempaths=unconfined",
-                            "-v", f"{inp}:/in:ro", "-v", f"{harness}:/h:ro", "-v", f"{out}:/out", "-e",
-                            "RUNS=" + " ".join(runs), "-e", "TZ=UTC", image, "bash", "-c", INNER],
+                            "--security-opt", "apparmor=unconfined", "-v", f"{inp}:/in:ro", "-v", f"{harness}:/h:ro",
+                            "-v", f"{out}:/out", "-e", "RUNS=" + " ".join(runs), "-e", "TZ=UTC",
+                            image, "bash", "-c", INNER],
                            capture_output=True, text=True, timeout=3600)
         report = [r.stdout.rstrip("\n")]
         if r.returncode != 0:
