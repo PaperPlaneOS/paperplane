@@ -316,7 +316,8 @@ class Committed(unittest.TestCase):
         # is generic).
         user = os.path.basename(os.path.expanduser("~"))
         owner = None if os.environ.get("CI") else user
-        tilde = "~/" + os.path.relpath(os.path.dirname(ROOT), os.path.expanduser("~"))
+        parent = os.path.relpath(os.path.dirname(ROOT), os.path.expanduser("~"))
+        tilde = None if parent == "." else "~/" + parent  # a checkout in the home folder itself has none to find
         email = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}")
         blobs = index_blobs(self.ours())
         for path in self.ours():
@@ -330,7 +331,8 @@ class Committed(unittest.TestCase):
             self.assertNotRegex(text, lan, path)
             if owner:
                 self.assertIsNone(local_account(text, owner, socket.gethostname()), path)
-            self.assertNotIn(tilde, text, path)
+            if tilde:
+                self.assertNotIn(tilde, text, path)
             if path.startswith(AUTHORS_KEPT):
                 continue
             for found in email.findall(text):
