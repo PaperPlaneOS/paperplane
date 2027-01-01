@@ -600,6 +600,17 @@
    "limit": 120
   },
   {
+   "name": "test_retroarch_archive_rom",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_retroarch_archive_rom.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_retroarch_frame_log",
    "argv": [
     "python3",
