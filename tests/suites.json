@@ -633,6 +633,17 @@
    "limit": 120
   },
   {
+   "name": "test_sdl_cursor",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_sdl_cursor.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_kernels",
    "argv": [
     "python3",

@@ -60,6 +60,13 @@
       "origin": {
         "by": "ours"
       }
+    },
+    {
+      "file": "0010-kmsdrm-hiding-a-cursor-that-is-not-shown-is-no-error.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
     }
   ]
 }

@@ -1,0 +1,98 @@
+Origin: ours (PaperPlane).
+KMSDRM: hiding a cursor that is not on the display is no error
+
+PaperPlane, for SDL2 2.32.10 (tools/build_ports.sh). SDL_ShowCursor(SDL_DISABLE)
+calls drmModeSetCursor with no buffer and leaves "Could not hide current cursor
+with drmModeSetCursor()." when that fails. It fails on every device whose CRTC
+has no cursor plane (the H700: chips/h700/kernel/patches/2001 makes its layers
+primary and overlay planes only; drm_mode_cursor_common gives ENXIO), and on any
+device while another program holds DRM master. With no cursor of SDL's on the
+display, the program has what it asked for, but one that stops on any SDL error
+(the port Sneggpit) quit after a second.
+
+The display now remembers whether a cursor of SDL's is on it. The call is made as
+before, so that a cursor left by another program still goes; a failure is an
+error only when a cursor of SDL's stays on the screen. Showing one is unchanged.
+
+Upstream: SDL 2.32.10, its SDL2 branch and SDL 3 report the failure the same way.
+
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.h
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.h
+@@ -119,6 +119,9 @@
+     int cursor_bo_drm_fd;
+     uint64_t cursor_w, cursor_h;
+ 
++    /* PaperPlane: a cursor of ours is on the display (SDL_kmsdrmmouse.c) */
++    SDL_bool cursor_on;
++
+     SDL_bool default_cursor_init;
+ 
+     /* PaperPlane: SDL_KMSDRM_SCALE_FROM=WxH (KMSDRM_AddDisplay). Programs see the display at
+--- a/src/video/kmsdrm/SDL_kmsdrmmouse.c
++++ b/src/video/kmsdrm/SDL_kmsdrmmouse.c
+@@ -148,28 +148,34 @@
+     dispdata->cursor_bo_drm_fd = viddata->drm_fd;
+ }
+ 
+ /* Remove a cursor buffer from a display's DRM cursor BO. */
+ static int KMSDRM_RemoveCursorFromBO(SDL_VideoDisplay *display)
+ {
+     int ret = 0;
+     SDL_DisplayData *dispdata = (SDL_DisplayData *)display->driverdata;
+     SDL_VideoDevice *video_device = SDL_GetVideoDevice();
+     SDL_VideoData *viddata = ((SDL_VideoData *)video_device->driverdata);
+ 
+     ret = KMSDRM_drmModeSetCursor(viddata->drm_fd,
+                                   dispdata->crtc->crtc_id, 0, 0, 0);
+ 
++    /* PaperPlane: with no cursor of ours on the display, it is hidden already */
++    if (!ret || !dispdata->cursor_on) {
++        dispdata->cursor_on = SDL_FALSE;
++        return 0;
++    }
++
+     if (ret) {
+         ret = SDL_SetError("Could not hide current cursor with drmModeSetCursor().");
+     }
+ 
+     return ret;
+ }
+ 
+ /* Dump a cursor buffer to a display's DRM cursor BO.  */
+ static int KMSDRM_DumpCursorToBO(SDL_VideoDisplay *display, SDL_Cursor *cursor)
+ {
+     SDL_DisplayData *dispdata = (SDL_DisplayData *)display->driverdata;
+     KMSDRM_CursorData *curdata = (KMSDRM_CursorData *)cursor->driverdata;
+     SDL_VideoDevice *video_device = SDL_GetVideoDevice();
+     SDL_VideoData *viddata = ((SDL_VideoData *)video_device->driverdata);
+@@ -255,28 +261,30 @@
+         ret = KMSDRM_drmModeSetCursor2(viddata->drm_fd, dispdata->crtc->crtc_id,
+                                        bo_handle, dispdata->cursor_w, dispdata->cursor_h, curdata->hot_x, curdata->hot_y);
+     }
+ 
+     if (ret) {
+         ret = SDL_SetError("Failed to set DRM cursor.");
+         goto cleanup;
+     }
+ 
+     if (ret) {
+         ret = SDL_SetError("Failed to reset cursor position.");
+         goto cleanup;
+     }
+ 
++    dispdata->cursor_on = SDL_TRUE; /* PaperPlane */
++
+ cleanup:
+ 
+     if (ready_buffer) {
+         SDL_free(ready_buffer);
+     }
+     return ret;
+ }
+ 
+ /* This is only for freeing the SDL_cursor.*/
+ static void KMSDRM_FreeCursor(SDL_Cursor *cursor)
+ {
+     KMSDRM_CursorData *curdata;
+ 
+     /* Even if the cursor is not ours, free it. */
