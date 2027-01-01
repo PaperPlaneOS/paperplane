@@ -64,7 +64,7 @@
   },
   {
    "path": "packages/sdl2/patches/0010-kmsdrm-hiding-a-cursor-that-is-not-shown-is-no-error.patch",
-   "sha256": "692c78fe3615245863ce79e99e139b53bf45c41781bff6b4ffbb43303d9fbc1c"
+   "sha256": "3b061460983e4bc278f8d1da2eb326f70cb245850602f191b4bfe1c8f41750c8"
   }
  ],
  "container": "pp-sdk-glibc-ports:ae129b4c6e43",

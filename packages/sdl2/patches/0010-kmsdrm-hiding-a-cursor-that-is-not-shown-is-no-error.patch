@@ -6,9 +6,9 @@ calls drmModeSetCursor with no buffer and leaves "Could not hide current cursor
 with drmModeSetCursor()." when that fails. It fails on every device whose CRTC
 has no cursor plane (the H700: chips/h700/kernel/patches/2001 makes its layers
 primary and overlay planes only; drm_mode_cursor_common gives ENXIO), and on any
-device before the first frame, as DRM master is taken there (0001). No cursor is
-on the display then, so the program has what it asked for, but one that stops on
-any SDL error (the port Sneggpit) quit after a second.
+device while another program holds DRM master. With no cursor of SDL's on the
+display, the program has what it asked for, but one that stops on any SDL error
+(the port Sneggpit) quit after a second.
 
 The display now remembers whether a cursor of SDL's is on it. The call is made as
 before, so that a cursor left by another program still goes; a failure is an
