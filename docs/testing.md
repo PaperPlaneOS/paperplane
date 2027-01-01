@@ -65,16 +65,15 @@ One command prepares a pair of fresh clones for both repositories' full tiers:
 python3 -I tools/prepare_tests.py
 ```
 
-It builds each of PaperPlane's inputs that is missing, and each kernel, boot loader, Mesa build and Bluetooth agent
-that is not the pinned build, with its own tool; then the menu's inputs in its `out/` folder; then it runs both
-repositories' preflights. It never builds into a folder reached through a symbolic link, and reports such a folder
-with its build command instead. The first run on a machine downloads the pinned sources and takes a long time;
-later runs build only what changed.
+It builds each of PaperPlane's inputs that is missing or is not the pinned build, with its own tool; then the menu's
+inputs in its `out/` folder; then it runs both repositories' preflights. It never builds into a folder reached through
+a symbolic link, and reports such a folder with its build command instead. The first run on a machine downloads the
+pinned sources and takes a long time; later runs build only what changed.
 
 | Option | Effect |
 | --- | --- |
 | `--menu DIR` | The menu's checkout (default `PAPERPLANE_MENU`, else `../paperplane-menu`) |
-| `--check-inputs` | Build none of PaperPlane's inputs; name each missing one with its build command |
+| `--check-inputs` | Build none of PaperPlane's inputs; name each one to build with its build command |
 | `--dry-run` | List every step and whether it would run |
 | `--lock FILE` | Run each step that uses Docker under `lockf -k FILE`, to keep it apart from other Docker work |
 | `--logs DIR` | Where each step's log goes (default `work/prepare-tests/`) |

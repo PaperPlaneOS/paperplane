@@ -101,7 +101,8 @@ The output is the image, its `.sha256` and its manifest. The script never writes
 (`chips/<chip>/`) and the pins, and refuses any kernel, module, loader or package whose hash differs from its lock.
 
 An image needs the built inputs below in `work/`. Build them once, in this order, or let
-`python3 -I tools/prepare_tests.py` build every one that is missing ([testing.md](testing.md)):
+`python3 -I tools/prepare_tests.py` build every one that is missing or is not the pinned build
+([testing.md](testing.md)):
 
 ```sh
 LIBS_MANIFEST=$PWD/packages/debian-sets/games-libs.json OUT_ROOT=$PWD/work/h700-libs tools/fetch_debian_set.sh

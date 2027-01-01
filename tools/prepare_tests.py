@@ -5,9 +5,10 @@
   python3 -I tools/prepare_tests.py [--menu DIR] [--logs DIR] [--lock FILE] [--check-inputs] [--dry-run]
 
 1. PaperPlane's built inputs under work/: the Debian sets, the kernels, the boot loaders, Mesa, the Ports builds and
-   ppbt-agent (tests/suites.json "inputs", and the build files the menu's tests read). Each one that is missing is
-   built with its own tool; the kernels, the loaders, Mesa and ppbt-agent are also built again when they are not the
-   pinned build. A folder reached through a link is never built into: it is reported with its build command.
+   ppbt-agent (tests/suites.json "inputs", and the build files the menu's tests read). Each one that is missing or is
+   not the pinned build is built with its own tool. A Debian set or a Ports build is the pinned one when its folder
+   holds exactly the files its set file or manifest lists. A folder reached through a link is never built into: it is
+   reported with its build command.
 2. The menu's out/ inputs (its tests/suites.json "inputs"): sources, assets, the built-in themes, test media, both
    chips' media helpers and frontends, and the frontend of each H700 device in the menu's frontend/chips/h700.json.
 3. Both repositories' preflights for the full tier (tools/run_suites.py --preflight).
@@ -15,7 +16,7 @@
   --menu DIR       the menu's checkout (default PAPERPLANE_MENU, else ../paperplane-menu)
   --logs DIR       one log per step (default work/prepare-tests)
   --lock FILE      run each step that uses Docker under lockf -k FILE
-  --check-inputs   check PaperPlane's built inputs and name each missing one with its build command; build none
+  --check-inputs   check PaperPlane's built inputs and name each one to build with its build command; build none
   --dry-run        list every step and whether it would run; run nothing
 
 Environment: MESA_TARBALL, MESA_INSTALL, GL_BUILD_DIR, GLVND_DIR, GAMES_LIBS (the menu's settings; default this
@@ -32,9 +33,11 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import kernel_recipe  # noqa: E402
 import locks  # noqa: E402
+from image import games  # noqa: E402
 
 # (step, set file, output folder), in build order.
 DEBIAN_SETS = (
@@ -54,12 +57,14 @@ MENU_ENV = {"MESA_TARBALL": "work/mesa-build/h700/mesa-install.tar.gz", "MESA_IN
 
 class Input:
     """One built input: the folder its build writes, the paths that must exist, the files whose hashes are pinned
-    ({path relative to folder: sha256}) and the shell command that builds it, run from the checkout."""
+    ({path relative to folder: sha256}), everything the first of the paths holds (tree: pinned_tree's) and the shell
+    command that builds it, run from the checkout."""
 
-    def __init__(self, name, folder, command, paths=(), pins=None):
+    def __init__(self, name, folder, command, paths=(), pins=None, tree=None):
         self.name, self.folder, self.command = name, folder, command
         self.paths = list(paths) or [folder]
         self.pins = pins or {}
+        self.tree = tree
 
     def state(self, pp):
         """"current", "missing" or "not pinned"."""
@@ -68,6 +73,12 @@ class Input:
         for name, sha in self.pins.items():
             path = os.path.join(pp, self.folder, name)
             if not os.path.isfile(path) or sha256(path) != sha:
+                return "not pinned"
+        if self.tree:
+            try:
+                found = games.read_tree(os.path.join(pp, self.paths[0]), self.name)
+                games.check_tree_against(found, *self.tree, self.name, self.name)
+            except games.BuildError:
                 return "not pinned"
         return "current"
 
@@ -114,6 +125,17 @@ def pinned_builds(pp):
     return out
 
 
+def pinned_tree(pp, rel):
+    """(files {path: (size, sha256)}, links {path: target}) that a set file (packages, added_links) or a build's
+    manifest (install) lists, for check_tree_against."""
+    record = locks.read(pp, rel)
+    install = record.get("install") or {}
+    items = [item for package in record.get("packages") or [] for item in package.get("files") or []]
+    items += (record.get("added_links") or []) + (install.get("files") or []) + (install.get("links") or [])
+    files = {i["path"]: (i["size"], i["sha256"]) for i in items if "sha256" in i}
+    return files, {i["path"]: i.get("link") or i["target"] for i in items if "sha256" not in i}
+
+
 def file_pins(outputs):
     return {f: o["sha256"] for f, o in outputs.items() if isinstance(o, dict) and "sha256" in o}
 
@@ -121,16 +143,19 @@ def file_pins(outputs):
 def inputs(pp):
     """Every built input, in build order: a build reads only the ones before it."""
     out = [Input(name, folder, f"LIBS_MANIFEST=$PWD/{spec} OUT_ROOT=$PWD/{folder} tools/fetch_debian_set.sh",
-                 paths=[f"{folder}/root"]) for name, spec, folder in DEBIAN_SETS]
+                 paths=[f"{folder}/root"], tree=pinned_tree(pp, spec))
+           for name, spec, folder in DEBIAN_SETS]
     out += pinned_builds(pp)
     mesa = locks.read(pp, "packages/mesa/pins.json")["install"]
     out.append(Input("mesa", "work/mesa-build/h700", "tools/build_mesa.sh",
                      paths=[mesa["tree"], mesa["tarball"]["path"]],
                      pins={os.path.relpath(mesa["tarball"]["path"], "work/mesa-build/h700"): mesa["tarball"]["sha256"]}))
     out.append(Input("portlibs", "work/portlibs-build/h700", "tools/build_portlibs.sh",
-                     paths=["work/portlibs-build/h700/install"]))
+                     paths=["work/portlibs-build/h700/install"],
+                     tree=pinned_tree(pp, "manifest/portlibs-build.json")))
     out.append(Input("ports", "work/ports-build/aarch64", "tools/build_ports.sh",
-                     paths=["work/ports-build/aarch64/install"]))
+                     paths=["work/ports-build/aarch64/install"],
+                     tree=pinned_tree(pp, "manifest/ports-build.json")))
     agent = locks.read(pp, "chips/h700/chip.json")["bluetooth"]["agent"]
     out.append(Input("ppbt-agent", "work/ppbt-agent/out", "tools/build_ppbt_agent.sh", paths=[agent["path"]],
                      pins={os.path.relpath(agent["path"], "work/ppbt-agent/out"): agent["sha256"]}))
@@ -227,7 +252,7 @@ def main(argv):
     ap.add_argument("--menu", default=os.environ.get("PAPERPLANE_MENU") or os.path.join(ROOT, "..", "paperplane-menu"))
     ap.add_argument("--logs", default=os.path.join(ROOT, "work", "prepare-tests"))
     ap.add_argument("--lock", help="run each step that uses Docker under lockf -k LOCK")
-    ap.add_argument("--check-inputs", action="store_true", help="build none of PaperPlane's inputs; name the missing")
+    ap.add_argument("--check-inputs", action="store_true", help="build none of PaperPlane's inputs; name those to build")
     ap.add_argument("--dry-run", action="store_true", help="list the steps; run nothing")
     args = ap.parse_args(argv)
     pp, menu = ROOT, os.path.abspath(args.menu)
