@@ -60,7 +60,10 @@
      "test": "the menu's tests/run_smoke_retroarch_saves.sh"},
     {"file": "0016-read-rzip-v2.patch", "fuzz": 0, "origin": {"by": "ours"},
      "what": "read RZIP v2 (Zstandard) states from newer RetroArch builds and keep writing v1 (deflate) for older devices",
-     "test": "bash packages/retroarch/tests/rzip.sh /path/to/patched-RetroArch"}
+     "test": "bash packages/retroarch/tests/rzip.sh /path/to/patched-RetroArch"},
+    {"file": "0017-quit-before-the-state-is-in.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "resume into game and game switcher: a quit asked for before the start's state is loaded writes no state over the one it was to load, and answers \"none\"",
+     "test": "tests/unit/test_retroarch_early_quit.py (patch 0008's two functions with this patch, on the host)"}
   ],
   "build": {
     "sdk": "glibc",
