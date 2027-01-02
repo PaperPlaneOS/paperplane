@@ -481,7 +481,7 @@ class Cache(unittest.TestCase):
             record = json.load(fh)
         self.assertEqual(record["key"], pkg.key("ppsntp"))
         self.assertEqual(sorted(record["files"]), ["ppsntp", "toolchain.txt"])
-        self.assertFalse(os.access(path, os.W_OK))
+        self.assertFalse(os.stat(path).st_mode & 0o222)  # not os.access: root may write any file
         self.assertFalse([n for n in os.listdir(os.path.join(self.cache, "build")) if not n.startswith(".")
                           and n != os.path.basename(entry)], "no scratch folder left")
 

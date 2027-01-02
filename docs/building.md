@@ -7,9 +7,13 @@ network access. The host copies files, makes the file systems and checks hashes.
 
 ## Requirements
 
-- A Mac with Apple silicon. Linux hosts are not supported yet.
+`tools/dev` brings everything below in a container, on Linux, Windows and macOS: see [development.md](development.md).
+Run this page's commands with it as `tools/dev run COMMAND`. Without it, they need:
+
+- A Mac with Apple silicon.
 - Docker with arm64 containers (Docker Desktop).
-- Python 3.12 or later. The tools use only the standard library; run each with `python3 -I`.
+- Python 3.12 or later; `tools/make_update.py` and the tests of updates need 3.14, for its zstd module. The tools use
+  only the standard library; run each with `python3 -I`.
 - git and the Xcode command line tools (`xcode-select --install`).
 - `brew install e2fsprogs mtools lz4`, and for the menu's build `brew install ffmpeg freetype librsvg`. The image
   builder uses only the `mke2fs` of e2fsprogs 1.47.4, because the root file system's bytes depend on its version.

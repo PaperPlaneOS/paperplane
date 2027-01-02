@@ -5,6 +5,53 @@ trees and the tests that list devices by name. It adds no image build code and n
 another chip needs a new boot module in `image/boot/` and a kernel and boot loader recipe of its own, and is not
 covered here.
 
+## Step by step
+
+The commands for a new H700 device, `rg-new`, that is closest to the RG40XXV. They work on Linux, Windows and macOS
+([development.md](development.md)). The sections after this one say where the values come from.
+
+1. **Copy the closest device**, its pins and its lock, and put the new name everywhere:
+
+   ```sh
+   cp -r devices/rg40xxv devices/rg-new
+   for d in manifest locks/manifest; do
+     sed 's/rg40xxv/rg-new/g' $d/rg40xxv-image-inputs.json > $d/rg-new-image-inputs.json
+   done
+   cd devices/rg-new/dts && for f in *; do mv "$f" "$(echo "$f" | sed 's/rg40xxv/rg-new/')"; done && cd -
+   sed -i.bak 's/rg40xxv/rg-new/g' devices/rg-new/*.json devices/rg-new/dts/*
+   rm devices/rg-new/*.bak devices/rg-new/dts/*.bak
+   ```
+
+2. **Fill in what differs**: the names, the screen, the buttons, the memory voltage and the capabilities in
+   `device.json`, the wiring in `dts/`, the panel in `panels/` ([The device folder](#the-device-folder),
+   [H700 devices](#h700-devices)). In `default.json` the pair is a `candidate` and `default` is `null`, as nothing
+   has started on the device yet.
+3. **Name its lock** in `SPEC` in `tools/locks.py`: a line as the other devices have.
+4. **Check the data**: `tools/dev run python3 -I tools/device_facts.py rg-new`.
+5. **Build its device trees**: `tools/dev run tools/build_kernel.sh h700 h1`. The kernel takes every folder of
+   `devices/`. The end of the output lists each tree with its hash: `= pin` for the others, `NOT the pin` for the new
+   ones once they differ from the copy. Put the new hashes (`sha256sum work/kernel-build/h700/h1/rg-new*.dtb`) into
+   `locks/manifest/rg-new-image-inputs.json`. The other devices' must not have changed.
+6. **Start the text menu in the emulator.** It needs nothing from the menu's repository, so it shows first whether the
+   data is right:
+
+   ```sh
+   tools/dev build rg-new diag
+   tools/dev emulate --device rg-new
+   ```
+
+7. **Add it to the menu's repository** (H700 only; the RK3326 devices share one frontend), in three places:
+   `frontend/chips/h700.json` (`devices`; the entry needs `values`, which may be `{}`, and `like` takes another device's
+   buttons, but only of one without a `like` of its own), `scripts/make_frontend.py` (its folder and model name) and `SCREENS` in `scripts/build_previews.py`.
+8. **Start the menu**: `tools/dev build rg-new`, then `tools/dev emulate --device rg-new`. Press every button.
+9. **Add it to the tests that list devices** ([below](#tests-that-list-devices)), then `tools/dev test fast`.
+10. **Start it on the device** ([Testing on the device](#testing-on-the-device)). The emulator shows the screen's size,
+    the menu, the buttons' codes and the start-up scripts. It says nothing about the device's kernel, tree, panel,
+    sound, Wi-Fi or sleep. From the first start with Wi-Fi on, `tools/dev push` replaces single packages.
+
+An RK3326 device has its tree with the chip's instead ([RK3326 devices](#rk3326-devices)), and needs no step 7 unless
+its screen has a size no other RK3326 device has.
+
 ## Device facts
 
 Every value comes from a source that can be named: the device's own device tree, its stock firmware, published
@@ -109,7 +156,9 @@ A new device needs its line in:
 - `tests/unit/test_kernels.py`, for the device's trees and its default against the kernel's pins;
 - the tests that loop over the devices of a chip, such as `tests/integration/test_boot_speed.py` (RK3326) and
   `tests/integration/test_rg34xx.py` (H700);
-- `tests/kits/testlog/kit.json` (RK3326) or a `tests/kits/tester-<name>/kit.json` of its own (H700).
+- `tests/kits/testlog/kit.json` (RK3326) or a `tests/kits/tester-<name>/kit.json` of its own (H700);
+- in the menu's repository, for an H700 device, `tests/test_h700_package.py`, `tests/test_menu.py` and
+  `tests/suites.json`.
 
 ## Testing on the device
 

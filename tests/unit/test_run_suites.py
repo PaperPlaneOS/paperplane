@@ -354,6 +354,13 @@ class Preflight(unittest.TestCase):
         r, _ = run(self.repo, "--no-preflight", env=self.env)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_the_prepare_steps_can_be_left_out(self):
+        r, _ = run(self.repo, "--no-prepare", "--list", env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("prepare ", r.stdout)
+        r, _ = run(self.repo, "--list", env=self.env)
+        self.assertIn("prepare ", r.stdout)
+
     def test_an_unknown_input_is_refused(self):
         with open(os.path.join(self.repo, "tests", "suites.json"), "w") as fh:
             json.dump({"jobs": [job("a", "echo OK", needs=["nothing"])]}, fh)

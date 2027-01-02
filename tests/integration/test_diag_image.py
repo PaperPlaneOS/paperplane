@@ -132,6 +132,13 @@ class ImageCase(unittest.TestCase):
     def setUpClass(cls):
         cls.load_image(find_manifest())
 
+    @classmethod
+    def tearDownClass(cls):
+        """Drops the class's copy of the image, about 2 GB: kept for every class, they come to 24 GB."""
+        for name in ("image", "p1", "p2", "fs", "fat_files", "sys_files"):
+            if name in vars(cls):
+                delattr(cls, name)
+
     def is_test_image(self):
         """A test image (pp_testlog=1 in the extlinux files)."""
         return bool((self.manifest.get("testlog") or {}).get("test_image"))

@@ -31,6 +31,7 @@ once (exit status 3), listing each missing path and its build command; a missing
 skip), or stops the run too with PP_TEST_NEED_BUILDS=1.
 
   --preflight      the preflight only;  --no-preflight   none
+  --no-prepare     the tier's prepare steps left out: with --only, for jobs that do not read what they build
   --fail-fast      the first failed or timed-out step or job stops the run: the running ones are ended (STOPPED),
                    the rest not started, and the failed one's log tail is printed
   --limit-scale F  every "limit" times F (0: no limits), for a slow or busy host
@@ -550,6 +551,8 @@ def main(argv):
     ap.add_argument("--layer", choices=LAYERS, help="only the jobs of this test layer")
     ap.add_argument("--no-alone", action="store_true", help="leave out the timing jobs (\"alone\"): for a run beside "
                                                              "other work; run them by --only on a quiet host")
+    ap.add_argument("--no-prepare", action="store_true", help="leave out the tier's prepare steps: with --only, for "
+                                                               "jobs that do not read what they build")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--fail-fast", action="store_true", help="the first failed or timed-out step or job stops the run")
     ap.add_argument("--limit-scale", type=float, default=1.0, help="every job's time limit times this (0: no limits)")
@@ -567,7 +570,7 @@ def main(argv):
     out = os.path.abspath(args.out or os.path.join(repo, spec.get("out", "out/suites"), args.tier))
     args.j = args.j or spec.get("j", 8)
     only = set(filter(None, args.only.split(",")))
-    steps = [s for s in spec.get("prepare", []) if in_tier(s, args.tier)]
+    steps = [s for s in spec.get("prepare", []) if in_tier(s, args.tier) and not args.no_prepare]
     items = [j for j in spec["jobs"] if in_tier(j, args.tier, only) and (not only or j["name"] in only)
              and (not args.layer or layer_of(j) == args.layer) and not (args.no_alone and j.get("alone"))]
     if only - {j["name"] for j in spec["jobs"]}:

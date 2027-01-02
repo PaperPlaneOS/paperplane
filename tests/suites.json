@@ -368,6 +368,17 @@
    "limit": 120
   },
   {
+   "name": "test_dev",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_dev.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 60
+  },
+  {
    "name": "test_wallclock_check",
    "argv": [
     "python3",
@@ -692,6 +703,17 @@
    "limit": 120
   },
   {
+   "name": "test_emulate",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_emulate.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_fbneo_names",
    "argv": [
     "python3",
@@ -1009,6 +1031,17 @@
    "tier": "fast",
    "unittest": true,
    "limit": 120
+  },
+  {
+   "name": "test_push",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/behaviour/test_push.py"
+   ],
+   "tier": "full",
+   "unittest": true,
+   "limit": 600
   },
   {
    "name": "test_ssh",

@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# PaperPlane's development environment on Linux, Windows (WSL2) and macOS: every tool runs in a container, so the
+# computer needs only Docker. docs/development.md describes it.
+#
+#   tools/dev check                     what this computer lacks; changes nothing
+#   tools/dev build DEVICE [OPTIONS]    one device's image (tools/make_image.sh's options)
+#   tools/dev test [fast|full] [OPTIONS]  a test tier (tools/run_suites.py's options)
+#   tools/dev emulate ...               a built or released image in QEMU
+#   tools/dev push ...                  a package onto a running device, and back (--undo)
+#   tools/dev shell                     a shell in the container
+#   tools/dev run COMMAND...            one command in the container
+#   tools/dev clean                     removes what this tool made: the containers' images and work folders
+#
+# Each command is a file in tools/devenv/ (cmd-NAME.sh, run in the container; host-NAME.sh, run on the computer).
+# Environment: PAPERPLANE_MENU (default ../paperplane-menu), PP_DL and PP_CACHE (default ~/.cache/paperplane).
+set -eu
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+ENVDIR=$ROOT/tools/devenv
+. "$ENVDIR/lib.sh"
+
+usage() {
+	sed -n '3,/^set -eu$/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'
+	exit 2
+}
+
+[ $# -ge 1 ] || usage
+cmd=$1
+shift
+case $cmd in
+-h | --help | help) usage ;;
+*[!a-z-]*) usage ;;
+esac
+if [ -f "$ENVDIR/host-$cmd.sh" ]; then
+	. "$ENVDIR/host-$cmd.sh"
+elif [ -f "$ENVDIR/cmd-$cmd.sh" ]; then
+	dev_ready
+	dev_run sh "$ENVDIR/cmd-$cmd.sh" "$@"
+else
+	usage
+fi

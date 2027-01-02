@@ -1,0 +1,43 @@
+SPDX-License-Identifier: GPL-2.0-only
+The gamepad init.c makes, with PaperPlane's own "D-pad as the left stick" (packages/linux/patches/0007), as the devices'
+gamepad drivers have it: two axes on every gamepad, and the D-pad as the stick in the games that need one.
+
+--- a/drivers/input/misc/uinput.c
++++ b/drivers/input/misc/uinput.c
+@@ -30,6 +30,7 @@
+ #include <linux/overflow.h>
+ #include <linux/spinlock.h>
+ #include <linux/input/mt.h>
++#include <linux/input/pp-dpad.h>
+ #include "../input-compat.h"
+ 
+ #define UINPUT_NAME		"uinput"
+@@ -324,6 +325,8 @@
+ 	}
+ }
+ 
++static struct miscdevice uinput_misc;
++
+ static int uinput_create_device(struct uinput_device *udev)
+ {
+ 	struct input_dev *dev = udev->dev;
+@@ -380,6 +383,10 @@
+ 
+ 	input_set_drvdata(udev->dev, udev);
+ 
++	/* pp_dpad needs a parent for as long as the gamepad. */
++	udev->dev->dev.parent = uinput_misc.this_device;
++	pp_dpad_attach(udev->dev);
++
+ 	error = input_register_device(udev->dev);
+ 	if (error)
+ 		goto fail2;
+@@ -657,7 +664,7 @@
+ 		if (is_valid_timestamp(timestamp))
+ 			input_set_timestamp(udev->dev, timestamp);
+ 
+-		input_event(udev->dev, ev.type, ev.code, ev.value);
++		pp_dpad_event(udev->dev, ev.type, ev.code, ev.value);
+ 		bytes += input_event_size();
+ 		cond_resched();
+ 	}

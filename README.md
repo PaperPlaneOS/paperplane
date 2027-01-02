@@ -117,21 +117,25 @@ Both are off until switched on in Settings > Network. They run while Wi-Fi is co
 The developer documentation is in [`docs/`](docs/README.md), and how to contribute in
 [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-Requirements: a Mac with Apple silicon, Docker, Python 3.12 or later, git, the Xcode command line tools and
-`brew install e2fsprogs mtools lz4 ffmpeg freetype librsvg`. Linux hosts are not supported yet.
+The steps are the same on Linux, Windows and macOS: every tool runs in a container, so Linux needs only Docker and git,
+Windows only WSL2, and a Mac only Docker Desktop and git. [`docs/development.md`](docs/development.md) goes from
+nothing to a built image; on Windows its script `dev.ps1` replaces the first three lines.
 
 ```sh
 git clone https://github.com/PaperPlaneOS/paperplane.git
 git clone https://github.com/PaperPlaneOS/paperplane-menu.git
 cd paperplane
-tools/clean_build.sh --network ../build
+tools/dev check               # what is missing on this computer
+tools/dev build rg35xx-sp     # one device's image, in work/images-rg35xx-sp/
+tools/dev emulate             # that image in an emulator
 ```
 
-This downloads the pinned sources, builds everything and writes the default images to `../build/images/<device>/`.
-Without `--network` the build uses only files already downloaded. Builds run in containers without network access.
+The first build compiles everything: about 2 hours on a desktop with 8 cores, about 5 on a laptop with 4. A later one
+takes about ten minutes on the desktop, and `tools/dev push` puts a single change onto a running device or emulator in less.
 
-To build one image from a checkout: `tools/make_image.sh --device <name> paperplane` (or `diag` for the text menu
-only). The image goes to `work/images-<name>/`. Keep both repositories side by side, or set `PAPERPLANE_MENU`.
+Each build runs in a container without network access. Keep both repositories side by side, or set `PAPERPLANE_MENU`.
+[`docs/building.md`](docs/building.md) describes the steps behind these commands, the build of a release, and how to
+run them without `tools/dev`.
 
 ## Layout
 
@@ -151,8 +155,8 @@ only). The image goes to `work/images-<name>/`. Keep both repositories side by s
 ## Test
 
 ```sh
-python3 -I tools/run_suites.py --tier fast
-python3 -I tools/run_suites.py --tier full
+tools/dev test fast
+tools/dev test full
 ```
 
 ## Flashing
