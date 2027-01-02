@@ -3,7 +3,7 @@ L2, R2 and L3 fast-forward by default. Fast-forward has its hotkey in the menu, 
 
 --- a/libretro/options.c
 +++ b/libretro/options.c
-@@ -300,12 +300,12 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
+@@ -301,12 +301,12 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
  	{ "arq_gba_l2_r2", "L2/R2 Action", NULL,
  	  "Choose the triggers' action. Off disables trigger fast-forward and turbo. L3 and link screen-layout "
  	  "controls remain available. Turbo L/R applies to GBA games. Fast-forward is unavailable in netplay.",
