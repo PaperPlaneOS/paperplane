@@ -352,8 +352,9 @@ say "lost-pid-file procs=$(procs syncthing) $(grep ' swept=' /r/run/paperplane/n
 "$L/ppsync" off
 : >/r/run/ppnet/clock
 # ---- a service that ignores TERM is killed after its limit
-mkdir -p /t2; printf '#!/t/bb/sh\ntrap "" TERM\nwhile :; do sleep 1; done\n' >/t2/syncthing; chmod 755 /t2/syncthing
+mkdir -p /t2; printf '#!/t/bb/sh\ntrap "" TERM\n: >/t2/up\nwhile :; do sleep 1; done\n' >/t2/syncthing; chmod 755 /t2/syncthing
 PPSYNC_BIN=/t2/syncthing PPSYNC_T_START=3 "$L/ppsync" on
+i=0; while [ ! -e /t2/up ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
 t0=$(ms); "$L/ppsync" stop test; t1=$(ms)
 say "stubborn ms=$((t1 - t0)) procs=$(procs syncthing) $(grep ' stop ' /r/run/paperplane/sync.log | tail -n 1 | cut -d' ' -f2-)"
 "$L/ppsync" off
