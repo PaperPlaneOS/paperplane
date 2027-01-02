@@ -17,10 +17,12 @@ P3_START=4751360
 P12="x1 : start=32768,size=524288,type=b\nx2 : start=557056,size=2097152,type=83\n"
 P4="x4 : start=2654208,size=2097152,type=83\n"
 MNT=/x/look
-mkdir -p "$BB" /x/lib /x/cards "$MNT"
+mkdir -p "$BB" /x/lib /x/cards /x/dev "$MNT"
 cp /in/busybox "$BB/busybox"; chmod 755 "$BB/busybox"
 ln -sf busybox "$BB/sh"
 for s in /in/lib/*; do sed "1s|.*|#!$BB/sh|" "$s" >"/x/lib/${s##*/}"; chmod +x "/x/lib/${s##*/}"; done
+# The setup's sync writes p3 only: sync(2) would wait for every other container's writes too.
+echo 'sync() { "$PAPERPLANE_BUSYBOX" sync -f "$SETUP_MNT"; }' >>/x/lib/common.sh
 # The test kit's scripts: system/'s with the hooked gamessetup.sh.
 mkdir -p /x/liblib
 cp /x/lib/* /x/liblib/
@@ -34,6 +36,13 @@ set_stage() { printf '%s\n' "\$1" >"\$RUN_DIR/stage"; }
 games_setup_check
 EOF
 
+# The image's MBR, copied to each card: every sfdisk waits 0.25 s before it ends.
+truncate -s 4G /x/cards/mbr
+printf "label: dos\nlabel-id: 0x5050abcd\n$P12$P4" | sfdisk -q --no-reread /x/cards/mbr
+
+# p3's node is the kernel's own, as on the device; in full_32 the setup has to make it.
+mount -t devtmpfs devtmpfs /x/dev
+
 detach() { local l; for l in $(losetup -j "$1" -O NAME -n); do umount "$MNT" 2>/dev/null; losetup -d "$l"; done; }
 
 attach() {
@@ -46,7 +55,7 @@ attach() {
 new_card() {
     rm -f "$1"
     truncate -s "$2" "$1"
-    printf "label: dos\nlabel-id: 0x5050abcd\n$P12$P4" | sfdisk -q --no-reread "$1"
+    dd if=/x/cards/mbr of="$1" bs=512 count=1 conv=notrunc 2>/dev/null
 }
 
 # boot CARD [ENV=VALUE...]: one boot's check (and setup, if it runs). BOOT_RC.
@@ -63,10 +72,7 @@ boot() {
     ln -s "/sys/class/block/${LN}p3" /x/root/sys/class/block/mmcblk0p3
     maj=$(cat "/sys/class/block/$LN/dev")
     mknod /x/root/dev/mmcblk0 b "${maj%%:*}" "${maj#*:}"
-    if [ -e "/sys/class/block/${LN}p3" ]; then
-        maj=$(cat "/sys/class/block/${LN}p3/dev")
-        mknod /x/root/dev/mmcblk0p3 b "${maj%%:*}" "${maj#*:}"
-    fi
+    case $card in */full_32.img) ;; *) ln -s "/x/dev/${LN}p3" /x/root/dev/mmcblk0p3 ;; esac
     : >/x/root/dev/tty1
     : >/x/root/dev/kmsg
     env -i PATH="$BB" PAPERPLANE_ROOT=/x/root PAPERPLANE_LIB=/x/lib PAPERPLANE_PATH="$BB" \

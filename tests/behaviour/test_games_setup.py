@@ -126,7 +126,8 @@ class GamesSetup(unittest.TestCase):
         shutil.copy(os.path.join(lib_stage, *testlibrary.ARCHIVE.split("/")), os.path.join(inp, "library.tar.gz"))
         cls.library = testlibrary.make(LIBRARY_SPEC)
         cases = list(SIZES) + list(CUTS) + list(REFUSALS) + list(OTHERS) + list(LIBRARY)
-        mounts = ["-v", f"{inp}:/in:ro", "-v", f"{cls.out}:/out",
+        # /x, with the cards, in memory: on the VM's disk each fsync waits for the other containers' writes.
+        mounts = ["--tmpfs", "/x:exec,dev", "-v", f"{inp}:/in:ro", "-v", f"{cls.out}:/out",
                   "-v", f"{os.path.join(ROOT, 'tests', 'behaviour', 'games-setup', 'run_cases.sh')}:/run_cases.sh:ro"]
         if os.environ.get("PP_NEW_IMAGE"):
             mounts += ["-v", f"{os.path.abspath(os.environ['PP_NEW_IMAGE'])}:/img/new.img:ro",
