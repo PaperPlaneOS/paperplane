@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Linux host, with a C compiler and zlib headers. Pass a patched RetroArch tree.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

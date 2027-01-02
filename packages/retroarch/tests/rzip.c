@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Synthetic state files, tested through the interface used by task_load_handler. */
 #include <libretro.h>
 #include <assert.h>
