@@ -611,6 +611,17 @@
    "limit": 120
   },
   {
+   "name": "test_retroarch_save_whole",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/unit/test_retroarch_save_whole.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "limit": 120
+  },
+  {
    "name": "test_retroarch_turn",
    "argv": [
     "python3",

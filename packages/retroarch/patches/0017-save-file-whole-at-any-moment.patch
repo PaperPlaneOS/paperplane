@@ -1,0 +1,249 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, every chip: an in-game save is whole on the card at any moment.
+
+What: save.c, both writers of the save files, the exit's and the autosave thread's (pp_save_write). The new file is
+written beside the old one (<save>.tmp), synced, renamed over it and synced again under its name, then the folder.
+Compressed saves (off unless the player turns them on) too: the new file is read back first, as its last write can fail
+without a word. A save that is on the card already is not written again: a quit saves twice (0008, RetroArch's own exit).
+tasks/task_save.c, pp_resume_sync_dir: the states and frames of 0003 and 0008 are synced under their names too.
+
+Why: GAMES is vfat. Upstream empties the save file, writes into it and does not sync it. The kernel writes all of that
+back up to half a minute later, but the table of free clusters goes to the card with the next file anything syncs. Power
+that goes in between (an empty battery) leaves an entry that points to freed clusters: the file can't be read, and
+fsck.fat at the next start makes it empty. Renamed over the old one with only its folder synced, a file is no better off:
+where it begins is written with the file, not with the folder.
+
+On a full card, or with a name too long for ".tmp", the old file is written over in its place (pp_save_over). Upstream
+empties it first: for that time there is no save, and none at all when the new one does not fit. Here what the new one
+has more goes first, and without room for that the old one stays; a first save that does not fit leaves no half file. A
+compressed one is then written as upstream does.
+
+Applied by every chip's build, under the same patch.log rule. Against RetroArch v1.22.2 (69a4f0ea) with 0001-0016
+applied (0015 changes the same places).
+Test: tests/unit/test_retroarch_save_whole.py (pp_save_write on the host, the power cut at each of its steps).
+
+--- a/save.c
++++ b/save.c
+@@ -16,8 +16,12 @@
+ #include <stdint.h>
+ #include <stdlib.h>
+ #include <sys/types.h>
++#include <sys/stat.h>
+ #include <string.h>
+ #include <time.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <unistd.h>
+ 
+ #include <lists/string_list.h>
+ #include <streams/interface_stream.h>
+@@ -86,6 +90,146 @@
+ static struct autosave_st autosave_state;
+ #endif
+ 
++/* PaperPlane: all of data into fd, from the place at on. */
++static bool pp_save_put(int fd, const void *data, size_t len, off_t at)
++{
++   const uint8_t *next = (const uint8_t*)data;
++   while (len)
++   {
++      const ssize_t n = pwrite(fd, next, len, at);
++      if (n < 0 && errno == EINTR)
++         continue;
++      if (n <= 0)
++         return false;
++      next += n;
++      at   += n;
++      len  -= (size_t)n;
++   }
++   return true;
++}
++
++/* PaperPlane: a file or a folder on the card. */
++static void pp_save_sync(const char *path)
++{
++   const int fd = open(path, O_RDONLY | O_CLOEXEC);
++   if (fd < 0)
++      return;
++   fsync(fd);
++   close(fd);
++}
++
++/* PaperPlane: the file at path holds just these bytes. */
++static bool pp_save_same(const char *path, const void *data, size_t len)
++{
++   void *there     = NULL;
++   int64_t n       = 0;
++   const bool same = filestream_read_file(path, &there, &n)
++                  && n == (int64_t)len && !memcmp(there, data, len);
++   free(there);
++   return same;
++}
++
++#if defined(HAVE_ZLIB)
++/* PaperPlane: a compressed save, read back: its last write, as the file is closed, can fail without a word. */
++static bool pp_save_zip(const char *path, const void *data, size_t len)
++{
++   void *back    = NULL;
++   int64_t n     = 0;
++   const bool ok = rzipstream_write_file(path, data, (int64_t)len)
++                && rzipstream_read_file(path, &back, &n)
++                && n == (int64_t)len && !memcmp(back, data, len);
++   free(back);
++   return ok;
++}
++#endif
++
++/* PaperPlane: the new file beside the old one (<path>.tmp), synced and renamed over it: the one there is always a
++ * whole one. False when that can't be done (no room for both on a full card, a name too long for ".tmp"). */
++static bool pp_save_whole(const char *path, const void *data, size_t len, bool compress)
++{
++   char tmp[PATH_MAX_LENGTH];
++   char *slash;
++   int fd;
++   bool ok = true;
++
++   if (strlcpy(tmp, path, sizeof(tmp)) + STRLEN_CONST(".tmp") >= sizeof(tmp))
++      return false;
++   strlcat(tmp, ".tmp", sizeof(tmp));
++#if defined(HAVE_ZLIB)
++   if (compress)
++      ok = pp_save_zip(tmp, data, len);
++#endif
++   fd = ok ? open(tmp, O_WRONLY | O_CLOEXEC | (compress ? 0 : O_CREAT | O_TRUNC), 0666) : -1;
++   ok = fd >= 0 && (compress || pp_save_put(fd, data, len, 0)) && fsync(fd) == 0;
++   if (fd >= 0)
++      ok = close(fd) == 0 && ok;
++   if (!ok || rename(tmp, path) != 0)
++   {
++      unlink(tmp);
++      return false;
++   }
++   /* The file once more, under its name: vfat keeps where a file begins in its entry, which reaches the card with the
++    * file, not with the folder. Without it the entry still has the old file's place, free by then, and neither of the
++    * two can be read. */
++   pp_save_sync(path);
++   if ((slash = strrchr(tmp, '/')))
++   {
++      *slash = '\0';
++      pp_save_sync(tmp);
++   }
++   return true;
++}
++
++/* PaperPlane: over the old one, in its place, when pp_save_whole can't. Not emptied first, as upstream does: that
++ * leaves no save until the new one is written, and none at all when it does not fit. What the new one has more goes
++ * first, and without room for that the old one stays. */
++static bool pp_save_over(const char *path, const void *data, size_t len)
++{
++   struct stat st;
++   size_t both; /* what the two have in common */
++   bool ok;
++   bool first = false;
++   int fd     = open(path, O_WRONLY | O_CLOEXEC);
++
++   if (fd < 0 && errno == ENOENT)
++   {
++      first   = true;
++      fd      = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0666);
++   }
++   if (fd < 0)
++      return false;
++   if (fstat(fd, &st) != 0)
++   {
++      close(fd);
++      return false;
++   }
++   both       = (uint64_t)st.st_size < len ? (size_t)st.st_size : len;
++   if (!(ok = pp_save_put(fd, (const uint8_t*)data + both, len - both, (off_t)both)))
++   {
++      if (ftruncate(fd, st.st_size) != 0)
++         RARCH_ERR("[SRAM] \"%s\" has a longer end.\n", path);
++      if (first)
++         unlink(path); /* no half save, which the game would begin with */
++   }
++   ok         = ok && pp_save_put(fd, data, both, 0) && ftruncate(fd, (off_t)len) == 0 && fsync(fd) == 0;
++   close(fd);
++   return ok;
++}
++
++/* PaperPlane: both writers of the save files, the exit's and the autosave thread's. A save that is on the card already
++ * is not written again: a quit saves it twice. */
++static bool pp_save_write(const char *path, const void *data, size_t len, bool compress)
++{
++   if (     (!compress && pp_save_same(path, data, len))
++         || pp_save_whole(path, data, len, compress))
++      return true;
++#if defined(HAVE_ZLIB)
++   if (compress)
++      return pp_save_zip(path, data, len);
++#endif
++   return pp_save_over(path, data, len);
++}
++
+ /* PaperPlane: a core that finds a save chip's size by use reports a small one while the game has touched only the
+  * start of its save. When the file at path holds more than the core's len bytes: a buffer (to be freed) with the core's
+  * bytes and then the file's rest, its size in *len. Otherwise, or when the file can't be read, NULL. */
+@@ -144,28 +288,13 @@
+ 
+       if (differ)
+       {
+-         intfstream_t *file = NULL;
+-         size_t len         = save->bufsize;
+-         void *whole        = NULL;
++         size_t len  = save->bufsize;
++         void *whole = NULL;
+ 
+          slock_lock(autosave_state.file_lock);
+          whole = pp_sram_with_rest(save->path, save->type, save->buffer, &len);
+-
+-         /* Should probably deal with this more elegantly. */
+-         if (save->flags & AUTOSAVE_FLAG_COMPRESS_FILES)
+-            file = intfstream_open_rzip_file(save->path,
+-                  RETRO_VFS_FILE_ACCESS_WRITE);
+-         else
+-            file = intfstream_open_file(save->path,
+-                  RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+-
+-         if (file)
+-         {
+-            intfstream_write(file, whole ? whole : save->buffer, len);
+-            intfstream_flush(file);
+-            intfstream_close(file);
+-            free(file);
+-         }
++         pp_save_write(save->path, whole ? whole : save->buffer, len,
++               (save->flags & AUTOSAVE_FLAG_COMPRESS_FILES) != 0);
+          slock_unlock(autosave_state.file_lock);
+          free(whole);
+       }
+@@ -520,12 +649,7 @@
+    len   = mem_info.size;
+    whole = pp_sram_with_rest(ram.path, ram.type, mem_info.data, &len);
+    data  = whole ? whole : mem_info.data;
+-#if defined(HAVE_ZLIB)
+-   if (compress)
+-      ok = rzipstream_write_file(ram.path, data, len);
+-   else
+-#endif
+-      ok = filestream_write_file(ram.path, data, len);
++   ok    = pp_save_write(ram.path, data, len, compress);
+ #ifdef HAVE_THREADS
+    slock_unlock(autosave_state.file_lock);
+ #endif
+--- a/tasks/task_save.c
++++ b/tasks/task_save.c
+@@ -1896,6 +1896,12 @@
+    char dir[PATH_MAX_LENGTH];
+    char *slash;
+    int fd;
++   /* PaperPlane: the file under its name too: where it begins on a vfat card goes there with it (save.c). */
++   if ((fd = open(path, O_RDONLY | O_CLOEXEC)) >= 0)
++   {
++      fsync(fd);
++      close(fd);
++   }
+    strlcpy(dir, path, sizeof(dir));
+    if (!(slash = strrchr(dir, '/')))
+       return;
