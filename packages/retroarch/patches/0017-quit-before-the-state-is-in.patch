@@ -1,0 +1,55 @@
+Origin: ours (PaperPlane).
+Licence: GPL-3.0-or-later, as RetroArch.
+PaperPlane, every chip: a quit before the resume state is in leaves that state as it is.
+
+What: tasks/task_save.c. With PP_RESUME_LOAD set (0003) and its state not yet given to the core, a quit saves no state:
+the resume request and the game switcher's exit save (0008) both answer "none", which the menu takes as "nothing has
+changed". In hardcore, where no state is loaded, a quit is as before.
+
+Why: between RetroArch's start and the core's first frames (the content's load, and up to 10 frames for a core that
+refuses a state before) a SIGTERM or the quit hotkey is taken before the state is in. Both writers then saved what the
+core held, a console just switched on, over the file the game was to go on from.
+
+Applied by every chip's build, under the same patch.log rule. Against RetroArch v1.22.2 (69a4f0ea) with 0001-0016
+applied.
+Test: tests/unit/test_retroarch_early_quit.py (0008's two functions with this patch, on the host).
+
+--- a/tasks/task_save.c
++++ b/tasks/task_save.c
+@@ -2737,6 +2737,15 @@
+    return o->outcome ? 1 : 0;
+ }
+ 
++/* A state given with PP_RESUME_LOAD that is not in yet (quit-before-the-state-is-in.patch): what the core holds is
++ * the game's start, which must not be written over the place the game was to go on from. Not with no load at all
++ * (hardcore): pp_resume_show is set then too. */
++static bool pp_resume_not_in(void)
++{
++   const char *path = getenv("PP_RESUME_LOAD");
++   return path && *path && !pp_resume_show;
++}
++
+ /* The game switcher's exit save (above): a game launched with PP_SWITCHER_FRAME=<path> (the menu's "Game switcher"
+  * on), at a quit with no resume request: the auto state, <savestate name>.auto (the file savestate_auto_save writes),
+  * and the frame to that path, the Saving screen with PP_SWITCHER_LABEL's label; in hardcore or with a core that cannot
+@@ -2760,6 +2769,11 @@
+       pp_switcher_result(run, "none");
+       return false;
+    }
++   if (pp_resume_not_in())
++   {
++      pp_switcher_result(run, "none");
++      return true; /* nor RetroArch's own auto state */
++   }
+    snprintf(state, sizeof(state), "%s.auto", runloop_st->name.savestate);
+    r = pp_quit_save(state, frame, true, true, getenv("PP_SWITCHER_LABEL"), &o);
+    if (r < 0)
+@@ -2833,7 +2847,7 @@
+       pp_resume_result(run, "failed why=request");
+       return true;
+    }
+-   if (runloop_st->current_core_type == CORE_TYPE_DUMMY)
++   if (runloop_st->current_core_type == CORE_TYPE_DUMMY || pp_resume_not_in())
+    {
+       pp_resume_result(run, "none");
+       return true;
