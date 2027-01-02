@@ -83,7 +83,7 @@ class Fileops(unittest.TestCase):
 
 # ------------------------------------------------------------------ the server in a container
 
-USER, PASSWORD = "paperplane", "k7m2p-x9q4t"
+USER, PASSWORD = "paperplane", "482915"
 # The QR code's login token (ppxfer's run/ppxfer/token): 16 symbols of Crockford's 32.
 TOKEN = "7m2pq9x4tk3hv8wd"
 # The plain Debian 10 image the tests run the static BusyBox in (a test environment, local, never pulled here).
@@ -1370,7 +1370,7 @@ printf 'state=on\npid=%s\nurl=http://x/\nclients=0\nuploading=0\n' "$$" >"$st"
 i=0
 while [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
 """
-CROCKFORD = r"^[0-9abcdefghjkmnpqrstvwxyz]{5}-[0-9abcdefghjkmnpqrstvwxyz]{5}$"
+PASSWORD_FORM = r"^[0-9]{6}$"
 CROCKFORD_TOKEN = r"^[0-9abcdefghjkmnpqrstvwxyz]{16}$"
 
 
@@ -1510,7 +1510,7 @@ class Service(unittest.TestCase):
                                 f"{self.case}/root/run/ppxfer/token", "--status",
                                 f"{self.case}/root/run/ppxfer/summary", "--log", f"{self.case}/root/run/paperplane/xfer.log"])
         pw = self.read("run/ppxfer/pass").strip()
-        self.assertRegex(pw, CROCKFORD)
+        self.assertRegex(pw, PASSWORD_FORM)
         tok = self.read("run/ppxfer/token").strip()
         self.assertRegex(tok, CROCKFORD_TOKEN)
         for name in ("pass", "token"):
@@ -1518,11 +1518,11 @@ class Service(unittest.TestCase):
             self.assertEqual(mode, "600", name)
         st = self.status()
         self.assertEqual(st["state"], "on")
-        for secret in (pw, tok, pw.replace("-", "")):
+        for secret in (pw, tok):
             self.assertNotIn(secret, self.ppxfer("status").stdout)
             self.assertNotIn(secret, self.read("run/paperplane/xfer.log"))
             self.assertNotIn(secret, self.read("run/ppxfer/summary"))
-        self.assertNotIn(tok, pw.replace("-", ""))
+        self.assertNotIn(pw, tok)
         pid = st["pid"]
         # again: the same server
         self.assertEqual(self.ppxfer("start").returncode, 0)

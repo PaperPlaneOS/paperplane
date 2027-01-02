@@ -113,20 +113,30 @@ error=$1"
 }
 
 # SYM: $1 symbols from Crockford's 32 (no i, l, o or u), from /dev/urandom (each byte's low 5
-# bits: 256 is a multiple of 32, so every symbol is as likely), with a hyphen after the $2th when
-# $2 is given.
+# bits: 256 is a multiple of 32, so every symbol is as likely).
 crockford() {
-    local b n
-    set -- "$1" "${2:-0}" 0 1 2 3 4 5 6 7 8 9 a b c d e f g h j k m n p q r s t v w x y z
+    local b
+    set -- "$1" 0 1 2 3 4 5 6 7 8 9 a b c d e f g h j k m n p q r s t v w x y z
     SYM=
-    n=0
     for b in $(od -An -N"$1" -tu1 /dev/urandom); do
         is_uint "$b" || return 1
-        eval "SYM=\$SYM\${$(( (b % 32) + 3 ))}"
-        n=$(( n + 1 ))
-        [ "$n" = "$2" ] && SYM=$SYM-
+        eval "SYM=\$SYM\${$(( (b % 32) + 2 ))}"
     done
     return 0
+}
+
+# SYM: $1 random digits, from /dev/urandom (bytes of 250 and up are skipped, so every digit is as
+# likely; 64 bytes are far more than 6 digits need).
+digits() {
+    local b
+    SYM=
+    for b in $(od -An -N64 -tu1 /dev/urandom); do
+        is_uint "$b" || return 1
+        [ "$b" -lt 250 ] || continue
+        SYM=$SYM$(( b % 10 ))
+        [ "${#SYM}" -lt "$1" ] || return 0
+    done
+    return 1
 }
 
 # $2 into run/ppxfer/$1, mode 0600, replaced whole.
@@ -134,11 +144,10 @@ put_secret() {
     ( umask 077; printf '%s\n' "$2" >"$R/$1.tmp" ) && mv -f "$R/$1.tmp" "$R/$1"
 }
 
-# A new password in run/ppxfer/pass, shown and typed as xxxxx-xxxxx (50 bits), and a new login
-# token in run/ppxfer/token, 16 symbols (80 bits), only ever in the screen's QR code.
+# A new password in run/ppxfer/pass, 6 digits (ppxferd's failed-login wait slows guessing), and a
+# new login token in run/ppxfer/token, 16 symbols (80 bits), only ever in the screen's QR code.
 new_password() {
-    crockford 10 5 || return 1
-    [ "${#SYM}" = 11 ] || return 1
+    digits 6 || return 1
     put_secret pass "$SYM" || return 1
     crockford 16 || return 1
     [ "${#SYM}" = 16 ] || return 1
