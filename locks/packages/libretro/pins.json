@@ -46,12 +46,12 @@
    },
    "libretro-pcsx-rearmed": {
     "rk3326": {
-     "sha256": "d6d14cf8d8cd51db34a5c9c3eef64841ce9b6d7df95fea96583ec97684c7cc8f",
-     "bytes": 1794376
+     "sha256": "bf12c38b2e97537cb0013807432029953aacbc755bbcf146839b9d8035fc3e87",
+     "bytes": 1726696
     },
     "h700": {
-     "sha256": "14e0927b6a032623b097a6edc446f3dc5b1109f7a5be772511fa1b80ab9b60d3",
-     "bytes": 1794376
+     "sha256": "678597c41c60407b69d6833b59fb6d13886595837d07385aaf2f2f9ae0bf2b70",
+     "bytes": 1726696
     }
    },
    "libretro-picodrive": {
