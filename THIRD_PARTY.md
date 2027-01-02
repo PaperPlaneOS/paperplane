@@ -58,6 +58,7 @@ The U-Boot in every image is built from the U-Boot 2026.01 source archive pinned
 | --- | --- | --- |
 | BusyBox | GPL-2.0 | https://busybox.net |
 | dosfstools, its `fsck.fat`, with the patches in `packages/dosfstools/patches/` | GPL-3.0-or-later | https://github.com/dosfstools/dosfstools |
+| fake-08's save states and buttons, by Eugene Yunak, in `packages/libretro-fake08/patches/` | MIT | https://github.com/yunake/fake-08 |
 | exfatprogs, its `fsck.exfat` | GPL-2.0-or-later | https://github.com/exfatprogs/exfatprogs |
 | e2fsprogs, its `e2fsck` | GPL-2.0-only | https://e2fsprogs.sourceforge.net |
 | Monocypher 4.0.3, its Ed25519 check (`src/monocypher.c`, `src/optional/monocypher-ed25519.c`), linked into `ppupdate` (`packages/ppupdate`), unchanged | BSD-2-Clause (dual-licensed BSD-2-Clause or CC0-1.0; BSD-2-Clause chosen), `LICENCE.md` in its source | https://monocypher.org |

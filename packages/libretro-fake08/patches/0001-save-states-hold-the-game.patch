@@ -1,0 +1,1039 @@
+Origin: yunake/fake-08 commit 978ad397fb26bc804609c76cc056560be2901931 with e7bd08d4 and fe1746dd before it: platform/libretro and source, without the tests, MIT.
+Offered upstream in jtothebell/fake-08 288 and 292, not merged. A state held RAM and sound but not the cart's Lua state:
+after a load the saved picture showed for a moment and the game went on from where it was. A state now holds the game and
+the held buttons, is refused when it cannot, and stays when it is loaded before the first frame.
+Changed here: a state has the BIOS's functions by name, not by their place in a sorted list, so that a later fake-08 can
+read it, and the id of the file that cartdata() has open.
+
+--- a/platform/libretro/libretro.cpp
++++ b/platform/libretro/libretro.cpp
+@@ -302,6 +302,8 @@ static std::array<int, 7> buttons
+ 
+ uint8_t kHeld = 0;
+ uint8_t kDown = 0;
++// players 1-7: held buttons last frame
++uint8_t playerHeld[8];
+ 
+ int16_t picoMouseX = 0;
+ int16_t picoMouseY = 0;
+@@ -341,6 +343,18 @@ EXPORT void retro_run()
+         }
+     }
+ 
++    // players 1-7 on the frontend's ports 2-8 (no pause button)
++    for (int p = 1; p < 8; p++) {
++        uint8_t held = 0;
++        for (int i = 0; i < 6; i++) {
++            if (input_state_cb(p, RETRO_DEVICE_JOYPAD, 0, buttons[i])) {
++                held |= BITMASK(i);
++            }
++        }
++        setPlayerInputState(p, held & ~playerHeld[p], held);
++        playerHeld[p] = held;
++    }
++
+     mouseBtnState = 0;
+ 
+     if (_memory->drawState.devkitMode) {
+@@ -523,216 +537,163 @@ EXPORT size_t retro_serialize_size()
+     sizeof(size_t) + sizeof(PicoRam) + 
+     //size plus audio state
+     sizeof(size_t) + sizeof(audioState_t) + 
++    //size plus the vm's own state (clock, held buttons)
++    sizeof(size_t) + sizeof(vmSaveState_t) +
+     //size plus lua state
+     sizeof(size_t) + LUASTATEBUFFSIZE;
+ }
+ 
++#include <cstddef>
+ #define SAVE_STATE_HEADER_SIZE 4
+ 
++// Version 2: header, RAM, audio, the VM's clock and held buttons,
++// then the Lua state, so everything but the Lua state sits at the same offset
++// in every state and rewind deltas stay small. The sfx channels' reverb
++// buffers stay out: they only colour the sound and change every sample.
++// Versions 1 (Lua state first, music only) and the legacy headerless layout
++// still load.
++static void clear_reverb(audioState_t* audio) {
++    for (int i = 0; i < 4; i++) {
++        audio->_sfxChannels[i].reverb_index = 0;
++        memset(audio->_sfxChannels[i].reverb_2, 0, sizeof(audio->_sfxChannels[i].reverb_2));
++        memset(audio->_sfxChannels[i].reverb_4, 0, sizeof(audio->_sfxChannels[i].reverb_4));
++    }
++}
+ EXPORT bool retro_serialize(void *data, size_t size)
+ {
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "retro_serialize. Checking size\n");
+-    }
+     const size_t expectedSize = retro_serialize_size();
+-    if (size > expectedSize) {
+-        size = expectedSize;
+-    }
+-    else if (size < expectedSize) {
++    if (size < expectedSize) {
+         return false;
+     }
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "got size %d\n", size);
+-    }
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "setting up lua state buffer\n");
+-    }
+-    char headerBuffer[SAVE_STATE_HEADER_SIZE] = {'f', '8', 0, 1};
+-    memcpy((char*)data, &headerBuffer, SAVE_STATE_HEADER_SIZE);
+-    
+-    memset(luaStateBuffer, 0, LUASTATEBUFFSIZE);
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "serializing lua state\n");
+-    }
++    char* out = (char*)data;
++    memset(out, 0, expectedSize);
++    const char header[SAVE_STATE_HEADER_SIZE] = {'f', '8', 0, 2};
++    memcpy(out, header, SAVE_STATE_HEADER_SIZE);
+     size_t offset = SAVE_STATE_HEADER_SIZE;
+-    size_t luaStateSize = _vm->serializeLuaState(luaStateBuffer);
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "copying lua state size to buffer\n");
+-    }
+-    memcpy(((char*)data + offset), &luaStateSize, sizeof(size_t));
+-    offset += sizeof(size_t);
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "copying lua state to buffer\n");
+-    }
+-
+-    memcpy(((char*)data + offset), luaStateBuffer, luaStateSize);
+-    offset += luaStateSize;
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "copying pico 8 memory to buffer\n");
+-    }
+ 
+     size_t picoRamSize = sizeof(PicoRam);
+-    memcpy(((char*)data + offset), &picoRamSize, sizeof(size_t));
++    memcpy(out + offset, &picoRamSize, sizeof(size_t));
+     offset += sizeof(size_t);
+-
+-    memcpy(((char*)data + offset), _memory->data, sizeof(PicoRam));
++    memcpy(out + offset, _memory->data, sizeof(PicoRam));
+     offset += sizeof(PicoRam);
+ 
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "copying audio state size to buffer\n");
+-    }
+-
+-    size_t musicChannelSize = sizeof(musicChannel);
+-    memcpy(((char*)data + offset), &musicChannelSize, sizeof(size_t));
++    size_t audioSize = sizeof(audioState_t);
++    memcpy(out + offset, &audioSize, sizeof(size_t));
+     offset += sizeof(size_t);
++    audioState_t* audio = (audioState_t*)(out + offset);
++    memcpy(audio, _audio->getAudioState(), sizeof(audioState_t));
++    clear_reverb(audio);
++    offset += sizeof(audioState_t);
+ 
+-    memcpy(((char*)data + offset), &_audio->getAudioState()->_musicChannel, sizeof(musicChannel));
+-    offset += sizeof(musicChannel);
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "returning true\n");
++    size_t vmSize = sizeof(vmSaveState_t);
++    memcpy(out + offset, &vmSize, sizeof(size_t));
++    offset += sizeof(size_t);
++    vmSaveState_t vmState;
++    _vm->SaveVmState(&vmState);
++    vmState.hostFrame = (uint32_t)frame;
++    memcpy(out + offset, &vmState, sizeof(vmSaveState_t));
++    offset += sizeof(vmSaveState_t);
++
++    size_t luaStateSize = _vm->serializeLuaState(out + offset + sizeof(size_t), LUASTATEBUFFSIZE);
++    if (luaStateSize == 0) {
++        // a state without the cart's Lua state would load as a broken game
++        return false;
+     }
+-
++    memcpy(out + offset, &luaStateSize, sizeof(size_t));
+     return true;
+ }
+ 
++static bool read_size(const char* in, size_t size, size_t& offset, size_t& value) {
++    if (offset + sizeof(size_t) > size) return false;
++    memcpy(&value, in + offset, sizeof(size_t));
++    offset += sizeof(size_t);
++    return true;
++}
+ 
+ bool deserialize_legacy(const void *data, size_t size) {
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "LEGACY lua deserialize LEGACY\n");
+-    }
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "LEGACY setting up lua state buffer\n");
+-    }
+-    memset(luaStateBuffer, 0, LUASTATEBUFFSIZE);
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "LEGACY copying lua state from buffer to var\n");
+-    }
++    const char* in = (const char*)data;
+     size_t offset = 0;
+     size_t luaStateSize;
+-    memcpy(&luaStateSize, ((char*)data + offset),  sizeof(size_t));
+-    offset += sizeof(size_t);
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "LEGACY got lua state size %d\n", luaStateSize);
+-    }
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "LEGACY copying lua state\n");
+-    }
+-
+-    memcpy(luaStateBuffer, ((char*)data + offset), luaStateSize);
++    if (!read_size(in, size, offset, luaStateSize)) return false;
++    if (luaStateSize > LUASTATEBUFFSIZE || offset + luaStateSize + sizeof(PicoRam) + sizeof(musicChannel) > size) return false;
++    memcpy(luaStateBuffer, in + offset, luaStateSize);
+     offset += luaStateSize;
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "LEGACY deserializing lua state\n");
+-    }
+-    _vm->deserializeLuaState(luaStateBuffer, luaStateSize);
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "LEGACY copying pico 8 memory\n");
+-    }
+-
+-    memcpy(_memory->data, ((char*)data + offset), sizeof(PicoRam));
++    if (!_vm->deserializeLuaState(luaStateBuffer, luaStateSize)) return false;
++    memcpy(_memory->data, in + offset, sizeof(PicoRam));
+     offset += sizeof(PicoRam);
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "LEGACY copying audio state\n");
+-    }
+-
+-    memcpy(&_audio->getAudioState()->_musicChannel, ((char*)data + offset), sizeof(musicChannel));
+-    offset += sizeof(audioState_t);
+-    
++    memcpy(&_audio->getAudioState()->_musicChannel, in + offset, sizeof(musicChannel));
+     return true;
+ }
+ 
+-
+-EXPORT bool retro_unserialize(const void *data, size_t size)
+-{
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "lua deserialize\n");
+-    }
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "setting up lua state buffer\n");
+-    }
+-    memset(luaStateBuffer, 0, LUASTATEBUFFSIZE);
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "copying lua state from buffer to var\n");
+-    }
+-    //read header
+-    char headerBuffer[SAVE_STATE_HEADER_SIZE];
+-    memcpy(&headerBuffer, data, SAVE_STATE_HEADER_SIZE);
+-    bool legacy = true;
+-    if (headerBuffer[0] == 'f' && headerBuffer[1] == '8') {
+-        legacy = false;
+-    }
+-
+-    if (legacy) {
+-        return deserialize_legacy(data, size);
+-    }
+-
++static bool deserialize_v1(const char* in, size_t size) {
+     size_t offset = SAVE_STATE_HEADER_SIZE;
+-    size_t luaStateSize;
+-    memcpy(&luaStateSize, ((char*)data + offset),  sizeof(size_t));
+-    offset += sizeof(size_t);
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "got lua state size %d\n", luaStateSize);
+-    }
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "copying lua state\n");
+-    }
+-
+-    memcpy(luaStateBuffer, ((char*)data + offset), luaStateSize);
++    size_t luaStateSize, picoRamSize, musicChannelSize;
++    if (!read_size(in, size, offset, luaStateSize)) return false;
++    if (luaStateSize == 0 || luaStateSize > LUASTATEBUFFSIZE || offset + luaStateSize > size) return false;
++    memcpy(luaStateBuffer, in + offset, luaStateSize);
+     offset += luaStateSize;
++    if (!read_size(in, size, offset, picoRamSize) || picoRamSize != sizeof(PicoRam) || offset + picoRamSize > size) return false;
++    const char* ram = in + offset;
++    offset += picoRamSize;
++    if (!read_size(in, size, offset, musicChannelSize) || musicChannelSize != sizeof(musicChannel) || offset + musicChannelSize > size) return false;
++    if (!_vm->deserializeLuaState(luaStateBuffer, luaStateSize)) return false;
++    memcpy(_memory->data, ram, picoRamSize);
++    memcpy(&_audio->getAudioState()->_musicChannel, in + offset, musicChannelSize);
++    return true;
++}
+ 
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "deserializing lua state\n");
+-    }
+-    _vm->deserializeLuaState(luaStateBuffer, luaStateSize);
+-
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "copying pico 8 memory\n");
+-    }
+-
+-    size_t picoRamSize;
+-    memcpy(&picoRamSize, ((char*)data + offset),  sizeof(size_t));
+-    offset += sizeof(size_t);
+-
+-    if (picoRamSize != sizeof(PicoRam)) {
+-        log_cb(RETRO_LOG_WARN, "mismatch in expected PicoRam size\n");
+-    }
+-
+-    memcpy(_memory->data, ((char*)data + offset), picoRamSize);
++static bool deserialize_v2(const char* in, size_t size) {
++    size_t offset = SAVE_STATE_HEADER_SIZE;
++    size_t picoRamSize, audioSize, vmSize, luaStateSize;
++    if (!read_size(in, size, offset, picoRamSize) || picoRamSize != sizeof(PicoRam) || offset + picoRamSize > size) return false;
++    const char* ram = in + offset;
+     offset += picoRamSize;
++    if (!read_size(in, size, offset, audioSize) || audioSize != sizeof(audioState_t) || offset + audioSize > size) return false;
++    const char* audio = in + offset;
++    offset += audioSize;
++    if (!read_size(in, size, offset, vmSize) || vmSize != sizeof(vmSaveState_t) || offset + vmSize > size) return false;
++    vmSaveState_t vmState;
++    memcpy(&vmState, in + offset, vmSize);
++    offset += vmSize;
++    if (!read_size(in, size, offset, luaStateSize)) return false;
++    if (luaStateSize == 0 || luaStateSize > LUASTATEBUFFSIZE || offset + luaStateSize > size) return false;
++    // Lua first: if the cart's state does not load, nothing else changes
++    if (!_vm->deserializeLuaState(in + offset, luaStateSize)) return false;
++    _vm->LoadVmState(&vmState);
++    memcpy(_memory->data, ram, picoRamSize);
++    // the reverb buffers playing now stay: the saved ones are empty
++    audioState_t* now = _audio->getAudioState();
++    for (int i = 0; i < 4; i++) {
++        sfxChannel* to = &now->_sfxChannels[i];
++        const sfxChannel* from = &((const audioState_t*)audio)->_sfxChannels[i];
++        const size_t keep = offsetof(sfxChannel, reverb_index);
++        memcpy((char*)to, (const char*)from, keep);
++        to->damp1 = from->damp1;
++        to->damp2 = from->damp2;
++    }
++    memcpy(&now->_musicChannel, audio + offsetof(audioState_t, _musicChannel), sizeof(musicChannel));
++    frame = vmState.hostFrame;
++    // a press is a button held now and not in the frame before: the frame
++    // before is the state's, so both sides of a netplay session (and
++    // a rewind) see the same presses
++    loadInputState(vmState.kHeld);
++    kHeld = vmState.kHeld[0];
++    kDown = 0;
++    for (int p = 1; p < 8; p++) playerHeld[p] = vmState.kHeld[p];
++    return true;
++}
+ 
+-    if (log_cb) {
+-        log_cb(RETRO_LOG_INFO, "copying audio state\n");
++EXPORT bool retro_unserialize(const void *data, size_t size)
++{
++    const char* in = (const char*)data;
++    if (size < SAVE_STATE_HEADER_SIZE + sizeof(size_t)) {
++        return false;
+     }
+-
+-    size_t musicChannelSize;
+-    memcpy(&musicChannelSize, ((char*)data + offset),  sizeof(size_t));
+-    offset += sizeof(size_t);
+-
+-    if (musicChannelSize != sizeof(musicChannel)) {
+-        log_cb(RETRO_LOG_WARN, "mismatch in expected music channel size\n");
++    if (in[0] == 'f' && in[1] == '8') {
++        if (in[3] == 2) return deserialize_v2(in, size);
++        return deserialize_v1(in, size);
+     }
+-
+-    memcpy(&_audio->getAudioState()->_musicChannel, ((char*)data + offset), musicChannelSize);
+-    offset += musicChannelSize;
+-    
+-    return true;
++    return deserialize_legacy(data, size);
+ }
+ 
+ EXPORT void retro_cheat_reset()
+@@ -766,6 +727,10 @@ EXPORT bool retro_load_game(struct retro_game_info const *info)
+         _vm->QueueCartChange(info->path);
+     }
+ 
++    // Start the cart now, not on the first frame: the frontend may load a
++    // save state (resume after Save and Eject) before it runs a frame.
++    _vm->ProcessQueuedCartChange();
++
+     return true;
+ }
+ 
+--- a/platform/libretro/libretrohost.cpp
++++ b/platform/libretro/libretrohost.cpp
+@@ -26,8 +26,11 @@ static uint8_t stubMouseBtns;
+ 
+ std::string _currentCartDirectory;
+ 
++static uint8_t stubPDown[7];
++static uint8_t stubPHeld[7];
++
+ void setInputState(uint8_t kDown, uint8_t kHeld, int16_t mouseX, int16_t mouseY, uint8_t mouseBtns) {
+-    stubCurrKDown = kDown;
++    stubCurrKDown |= kDown;
+     stubCurrKHeld = kHeld;
+     stubMouseX = mouseX;
+     stubMouseY = mouseY;
+@@ -65,8 +68,33 @@ void Host::forceStretch(StretchOption newStretch) {
+ 
+ 
+ 
++// After a save state loads: presses not yet seen by the cart belong to the
++// moment that was left, and the held buttons are the state's.
++void loadInputState(const uint8_t kHeld[8]) {
++    stubCurrKDown = 0;
++    stubCurrKHeld = kHeld[0];
++    for (int p = 0; p < 7; p++) {
++        stubPDown[p] = 0;
++        stubPHeld[p] = kHeld[p + 1];
++    }
++}
++
++void setPlayerInputState(int player, uint8_t kDown, uint8_t kHeld) {
++    if (player < 1 || player > 7) return;
++    stubPDown[player - 1] |= kDown;
++    stubPHeld[player - 1] = kHeld;
++}
++
+ InputState_t Host::scanInput(){
+-    return InputState_t {stubCurrKDown, stubCurrKHeld, stubMouseX, stubMouseY, stubMouseBtns, stubCurrKBdown, stubCurrKBkey};
++    InputState_t state {stubCurrKDown, stubCurrKHeld, stubMouseX, stubMouseY, stubMouseBtns, stubCurrKBdown, stubCurrKBkey};
++    for (int p = 0; p < 7; p++) {
++        state.PDown[p] = stubPDown[p];
++        state.PHeld[p] = stubPHeld[p];
++        stubPDown[p] = 0;
++    }
++    // the cart has seen these presses
++    stubCurrKDown = 0;
++    return state;
+ }
+ 
+ bool Host::shouldQuit() {
+--- a/platform/libretro/libretrohosthelpers.h
++++ b/platform/libretro/libretrohosthelpers.h
+@@ -2,6 +2,8 @@
+ #include <cstdint>
+ 
+ 
++void loadInputState(const uint8_t kHeld[8]);
++void setPlayerInputState(int player, uint8_t kDown, uint8_t kHeld);
+ void setInputState(
+     uint8_t kDown,
+     uint8_t kHeld,
+--- a/source/Input.cpp
++++ b/source/Input.cpp
+@@ -1,3 +1,4 @@
++#include <cstring>
+ #include <algorithm>
+ 
+ #include "Input.h"
+@@ -5,55 +6,72 @@
+ #include "PicoRam.h"
+ 
+ Input::Input(PicoRam* memory):
+-    _currentKDown(0),
+-    _currentKHeld(0)
++    _frameScale(1)
+ {
+     _memory = memory;
+ 
+-    std::fill(_framesHeld, _framesHeld + 8, 0);
++    std::fill(&_currentKDown[0], &_currentKDown[0] + 8, 0);
++    std::fill(&_currentKHeld[0], &_currentKHeld[0] + 8, 0);
++    std::fill(&_framesHeld[0][0], &_framesHeld[0][0] + 64, 0);
+ }
+ 
+-void Input::SetState(uint8_t kdown, uint8_t kheld){
+-    _currentKDown = kdown;
+-    _currentKHeld = kheld;
+-    //key 6 (PAUSE MENU) only fires for one frame, even if held
+-    if ((_currentKHeld & BITMASK(6)) && !(_currentKDown & BITMASK(6))) {
+-        _currentKHeld = _currentKHeld & ~(BITMASK(6));
+-    }
+-    //memory only stores buttons 0-5, not 6 or 7
+-    _memory->hwState.buttonStates[0] = kheld & 0x3F;
+-
+-    uint8_t repeatDelay = _memory->hwState.btnpRepeatDelay == 0 
+-        ? 15 
+-        : _memory->hwState.btnpRepeatDelay;
+-
+-    if (repeatDelay == 255){
+-        return;
+-    }
+-
+-    uint8_t repeatInterval = _memory->hwState.btnpRepeatInterval == 0 
+-        ? 4 
+-        : _memory->hwState.btnpRepeatDelay;
+-
+-    for (int i = 0; i < 7; i ++) {
+-        bool down = BITMASK(i) & kheld;
++void Input::SaveHeld(uint8_t kheld[8], uint16_t framesHeld[8][8]){
++    memcpy(kheld, _currentKHeld, sizeof(_currentKHeld));
++    memcpy(framesHeld, _framesHeld, sizeof(_framesHeld));
++}
+ 
+-        _framesHeld[i] = down ? _framesHeld[i] + 1 : 0;
++void Input::LoadHeld(const uint8_t kheld[8], const uint16_t framesHeld[8][8]){
++    memcpy(_currentKHeld, kheld, sizeof(_currentKHeld));
++    memcpy(_framesHeld, framesHeld, sizeof(_framesHeld));
++}
+ 
+-        //update kdown to be true if held for 15 frames, then every 4th after that.
+-        //from wiki:
+-        //btnp() implements a keyboard-like repeat mechanism: if the player holds 
+-        //the button for 15 frames, it registers as on again for one frame, then 
+-        //again every four frames after that. The frame counter resets when the 
+-        //player releases the button. 
++void Input::SetFrameScale(uint8_t scale){
++    _frameScale = scale == 0 ? 1 : scale;
++}
+ 
+-        bool repeatPressed = 
+-            (_framesHeld[i] == repeatDelay) ||
+-            (_framesHeld[i] / repeatDelay >= 1 && _framesHeld[i] % repeatInterval == 0);
++void Input::SetState(uint8_t kdown, uint8_t kheld){
++    uint8_t down[8] = {kdown};
++    uint8_t held[8] = {kheld};
++    SetState(down, held, 8);
++}
+ 
+-        if (repeatPressed) {
+-            _currentKDown = _currentKDown | BITMASK(i);
++void Input::SetState(const uint8_t* kdown, const uint8_t* kheld, int players){
++    // btnp() repeat, from the PICO-8 manual: held for 15 frames it counts as
++    // pressed again, then every 4 frames. Custom delays (0x5f5c, 0x5f5d) are
++    // in frames at 30 fps, 255 turns repeat off. SetState runs once per
++    // 30 fps frame or twice (_frameScale) at 60 Hz, so the counts scale.
++    uint8_t delayFrames = _memory->hwState.btnpRepeatDelay == 0
++        ? 15
++        : _memory->hwState.btnpRepeatDelay;
++    uint8_t intervalFrames = _memory->hwState.btnpRepeatInterval == 0
++        ? 4
++        : _memory->hwState.btnpRepeatInterval;
++    bool repeat = delayFrames != 255;
++    uint16_t delay = delayFrames * _frameScale;
++    uint16_t interval = intervalFrames * _frameScale;
++
++    for (int p = 0; p < 8; p++) {
++        uint8_t down = p < players ? kdown[p] : 0;
++        uint8_t held = p < players ? kheld[p] : 0;
++        if (p == 0) {
++            //key 6 (PAUSE MENU) only fires for one frame, even if held
++            if ((held & BITMASK(6)) && !(down & BITMASK(6))) {
++                held = held & ~(BITMASK(6));
++            }
++        }
++        _currentKHeld[p] = held;
++        //memory only stores buttons 0-5, not 6 or 7
++        _memory->hwState.buttonStates[p] = held & 0x3F;
++
++        for (int i = 0; i < 7; i++) {
++            bool isHeld = BITMASK(i) & held;
++            _framesHeld[p][i] = isHeld ? _framesHeld[p][i] + 1 : 0;
++            uint16_t f = _framesHeld[p][i];
++            if (repeat && (f == delay || (f > delay && (f - delay) % interval == 0))) {
++                down = down | BITMASK(i);
++            }
+         }
++        _currentKDown[p] = down;
+     }
+ }
+ 
+@@ -68,33 +86,29 @@ void Input::SetKeyboard(bool kbDown, std::string kbKey){
+ 	_kbKey = kbKey;
+ }
+ 
+-uint8_t Input::btn(){
+-    return _currentKHeld;
++// PICO-8: player 0 in bits 0-5 (and pause in 6), player 1 in bits 8-13
++uint16_t Input::btn(){
++    return _currentKHeld[0] | ((_currentKHeld[1] & 0x3F) << 8);
+ }
+ 
+-//todo: repetition behavior to match pico 8
+-uint8_t Input::btnp(){
+-    return _currentKDown;
++uint16_t Input::btnp(){
++    return _currentKDown[0] | ((_currentKDown[1] & 0x3F) << 8);
+ }
+ 
+ bool Input::btn(uint8_t i){
+-    return BITMASK(i) & btn();
++    return btn(i, 0);
+ }
+ 
+-//todo: repetition behavior to match pico 8
+ bool Input::btnp(uint8_t i){
+-    return BITMASK(i) & btnp();
++    return btnp(i, 0);
+ }
+ 
+ bool Input::btn(uint8_t i, uint8_t p){
+-    //no multiplayer support for now
+-    return p == 0 ? btn(i) : 0;
++    return i < 8 && p < 8 && (BITMASK(i) & _currentKHeld[p]);
+ }
+ 
+-//todo: repetition behavior to match pico 8
+ bool Input::btnp(uint8_t i, uint8_t p){
+-    //no multiplayer support for now
+-    return p == 0 ? btnp(i) : 0;
++    return i < 8 && p < 8 && (BITMASK(i) & _currentKDown[p]);
+ }
+ 
+ int16_t Input::getMouseX() {
+--- a/source/Input.h
++++ b/source/Input.h
+@@ -5,10 +5,13 @@
+ 
+ class Input{
+     PicoRam* _memory;
+-	uint8_t _currentKDown;
+-    uint8_t _currentKHeld;
++	uint8_t _currentKDown[8];
++    uint8_t _currentKHeld[8];
+ 
+-	uint16_t _framesHeld[8];
++	// frames each button of each player has been held, in calls to SetState
++	uint16_t _framesHeld[8][8];
++	// calls to SetState per 30 fps frame: 2 when it runs at 60 Hz
++	uint8_t _frameScale;
+ 
+     int16_t _mouseX;
+     int16_t _mouseY;
+@@ -19,12 +22,19 @@ class Input{
+     public:
+     Input(PicoRam* memory);
+     void SetState(uint8_t kdown, uint8_t kheld);
++    // every player at once: player 0 first
++    void SetState(const uint8_t* kdown, const uint8_t* kheld, int players);
++    // 2 when SetState runs at 60 Hz (an _update60 cart, the pause menu)
++    void SetFrameScale(uint8_t scale);
++    // held buttons and how long, for save states (btnp repeats depend on them)
++    void SaveHeld(uint8_t kheld[8], uint16_t framesHeld[8][8]);
++    void LoadHeld(const uint8_t kheld[8], const uint16_t framesHeld[8][8]);
+     void SetMouse(int16_t mouseX, int16_t mouseY, uint8_t mouseBtnState);
+ 	
+     void SetKeyboard(bool kbdown, std::string kbkey);
+ 
+-	uint8_t btn();
+-    uint8_t btnp();
++	uint16_t btn();
++    uint16_t btnp();
+ 
+     bool btn(uint8_t i);
+     bool btnp(uint8_t i);
+--- a/source/hostVmShared.h
++++ b/source/hostVmShared.h
+@@ -77,6 +77,11 @@ struct InputState_t {
+ 	uint8_t mouseBtnState;
+ 	bool KBdown;
+ 	std::string KBkey;
++
++	// players 1-7 (PICO-8 numbers players from 0); hosts that leave these
++	// out have one player
++	uint8_t PDown[7];
++	uint8_t PHeld[7];
+ };
+ 
+ enum PrintMode_t
+--- a/source/p8GlobalLuaFunctions.h
++++ b/source/p8GlobalLuaFunctions.h
+@@ -341,8 +341,12 @@ eris.original_G = {}
+ eris.init_persist_all = function()
+   -- lua pairs is not sorted. The order is actually random, changes on every execution (wtf?)
+   
+-  eris.settings("path", true)
++  -- "path" only names objects in error messages and costs time on every
++  -- save state and rewind step
++  eris.settings("path", false)
+   
++  -- A state has the BIOS's functions and tables by name, so one more in a later
++  -- version changes nothing for it. Of two names for one the last is used.
+   local keyset={}
+   local n=0
+   for k,v in pairs(_G) do
+@@ -350,12 +354,13 @@ eris.init_persist_all = function()
+     keyset[n]=k
+   end
+   table.sort(keyset)
+-  local i=0
+   for i=1,n do
+     local k=keyset[i]
+     local v=_G[k]
+-    eris.perm[v] = i
+-    eris.unperm[i] = v
++    if type(v) == "function" or type(v) == "table" then
++      eris.perm[v] = k
++      eris.unperm[k] = v
++    end
+     eris.original_G[k] = v
+   end
+ end
+@@ -376,6 +381,10 @@ eris.restore_all = function(persisted)
+   for k,v in pairs(new_symbols) do
+     _G[k] = v
+   end
++  -- C code reaches the cart's globals through this (when _ENV changes)
++  if __cart_sandbox then
++    rawset(debug.getregistry(), "__PICO8_SANDBOX", __cart_sandbox)
++  end
+ end
+ 
+ function __z8_strlen(s)
+@@ -539,19 +548,15 @@ function __z8_run_cart(cart_code)
+         if _update or _update60 or _draw then
+             while true do
+                 if _update60 then
+-                    _update_buttons()
++                    _update_buttons(2)
+                     _update60()
+                 else
+                     yield() -- yield each other frame for 30fps
+                     _update_buttons()
+                     if (_update) _update()
+                 end
+-                if _draw then
+-                    _draw()
+-                    flip()
+-                else
+-                    yield()
+-                end
++                if (_draw) _draw()
++                yield()
+             end
+         end
+     ]]
+@@ -601,7 +606,7 @@ function __z8_tick()
+ 
+     -- Check if pause menu is active
+     if __ispaused() then
+-        _update_buttons()
++        _update_buttons(2)
+         __f08_menu_update()
+         __f08_menu_draw()
+         return 0
+--- a/source/picoluaapi.cpp
++++ b/source/picoluaapi.cpp
+@@ -765,7 +765,7 @@ int fillp(lua_State *L) {
+ int btn(lua_State *L){
+     int numArgs = lua_gettop(L);
+     if (numArgs == 0) {
+-        uint8_t btnstate = _inputForLuaApi->btn();
++        uint16_t btnstate = _inputForLuaApi->btn();
+ 
+         lua_pushnumber(L, btnstate);
+     }
+@@ -786,7 +786,7 @@ int btn(lua_State *L){
+ int btnp(lua_State *L){
+     int numArgs = lua_gettop(L);
+     if (numArgs == 0) {
+-        uint8_t btnpstate = _inputForLuaApi->btnp();
++        uint16_t btnpstate = _inputForLuaApi->btnp();
+ 
+         lua_pushnumber(L, btnpstate);
+     }
+@@ -1309,7 +1309,8 @@ int srand(lua_State *L) {
+ }
+ 
+ int _update_buttons(lua_State *L) {
+-    _vmForLuaApi->update_buttons();
++    int scale = lua_gettop(L) > 0 ? (int)lua_tonumber(L, 1) : 1;
++    _vmForLuaApi->update_buttons(scale == 2 ? 2 : 1);
+     
+     return 0;
+ }
+--- a/source/vm.cpp
++++ b/source/vm.cpp
+@@ -170,18 +170,20 @@ bool _initializeLuaState(lua_State* luaState) {
+     // Push the eris.init_persist_all function on the top of the lua stack (or nil if it doesn't exist)
+     // we call this function to establish the default global state of things not to save in the save state
+     // needs to be called after globals are loaded but before the cart is run, or _init is called
+-    //TODO: move these calls to the glue code?
+-    // lua_getglobal(luaState, "eris");
+-	// lua_getfield(luaState, -1, "init_persist_all");
+-
+-    // if (lua_pcall(luaState, 0, 0, 0)){
+-    //     Logger_Write("Error setting up lua persistence: %s\n", lua_tostring(luaState, -1));
+-    //     lua_pop(luaState, 1);
+-    //     return false;
+-    // }
++    // Without it nothing the BIOS defines (the API's C functions) can be
++    // persisted, so every save state held RAM but no Lua state.
++    lua_getglobal(luaState, "eris");
++	lua_getfield(luaState, -1, "init_persist_all");
+ 
+-    // //pop the eris.init_persist_all fuction off the stack now that we're done with it
+-    // lua_pop(luaState, 1);
++    if (lua_pcall(luaState, 0, 0, 0)){
++        Logger_Write("Error setting up lua persistence: %s\n", lua_tostring(luaState, -1));
++        // the cart still plays, only its save states are not possible
++        lua_pop(luaState, 2);
++    }
++    else {
++        //pop the eris table now that we're done with it
++        lua_pop(luaState, 1);
++    }
+ 
+ 
+     return true;
+@@ -611,6 +613,34 @@ void Vm::deserializeCartDataToMemory(std::string cartDataStr) {
+     }
+ }
+ 
++// Load a queued cart now. libretro calls it from retro_load_game too, so a
++// save state loaded before the first frame finds the cart running.
++void Vm::ProcessQueuedCartChange() {
++    // Process any queued cart change (from reset, load, etc.)
++    if (_cartChangeQueued) {
++        Logger_Write("Processing cart change, _pauseMenu = %s\n", _pauseMenu ? "true" : "false");
++        _prevCartKey = CurrentCartFilename();
++        if (_nextCartSize > 0){
++            LoadCart(_nextCartData, _nextCartSize);
++        }
++        else {
++            LoadCart(_nextCartKey);
++        }
++        // Only run if cart loaded successfully (has Lua code)
++        if (_loadedCart && !_loadedCart->LuaString.empty()) {
++            Logger_Write("Before vm_run, _pauseMenu = %s\n", _pauseMenu ? "true" : "false");
++            vm_run();
++            Logger_Write("After vm_run, _pauseMenu = %s\n", _pauseMenu ? "true" : "false");
++        }
++        else {
++            Logger_Write("Cart load failed, not running vm_run()\n");
++            // Clear cart change queue to prevent infinite retry loop
++            _cartChangeQueued = false;
++        }
++    }
++
++}
++
+ bool Vm::Step(){
+     _picoFrameCount++;
+     bool ret = false;
+@@ -638,28 +668,7 @@ bool Vm::Step(){
+     }
+     lua_pop(_luaState, 1);
+ 
+-    // Process any queued cart change (from reset, load, etc.)
+-    if (_cartChangeQueued) {
+-        Logger_Write("Processing cart change, _pauseMenu = %s\n", _pauseMenu ? "true" : "false");
+-        _prevCartKey = CurrentCartFilename();
+-        if (_nextCartSize > 0){
+-            LoadCart(_nextCartData, _nextCartSize);
+-        }
+-        else {
+-            LoadCart(_nextCartKey);
+-        }
+-        // Only run if cart loaded successfully (has Lua code)
+-        if (_loadedCart && !_loadedCart->LuaString.empty()) {
+-            Logger_Write("Before vm_run, _pauseMenu = %s\n", _pauseMenu ? "true" : "false");
+-            vm_run();
+-            Logger_Write("After vm_run, _pauseMenu = %s\n", _pauseMenu ? "true" : "false");
+-        }
+-        else {
+-            Logger_Write("Cart load failed, not running vm_run()\n");
+-            // Clear cart change queue to prevent infinite retry loop
+-            _cartChangeQueued = false;
+-        }
+-    }
++    ProcessQueuedCartChange();
+ 
+     return ret;
+ }
+@@ -801,6 +810,33 @@ std::string Vm::CurrentCartFilename(){
+     return "";
+ }
+ 
++void Vm::SaveVmState(vmSaveState_t* state) {
++    memset(state, 0, sizeof(vmSaveState_t));
++    state->frameCount = _picoFrameCount;
++    _input->SaveHeld(state->kHeld, state->framesHeld);
++    _currentCartdataKey.copy(state->cartdataKey, sizeof(state->cartdataKey) - 1);
++}
++
++// Before the state's RAM is in place: the cart data in RAM may have to be written
++// to the file that is open now.
++void Vm::LoadVmState(const vmSaveState_t* state) {
++    _picoFrameCount = state->frameCount;
++    _input->LoadHeld(state->kHeld, state->framesHeld);
++
++    // dset() goes on into the file the cart had open. cartdata() allows these
++    // characters, and the id becomes a file name.
++    std::string key(state->cartdataKey, strnlen(state->cartdataKey, sizeof(state->cartdataKey) - 1));
++    if (key.find_first_not_of("-abcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos) {
++        key = "";
++    }
++    if (_currentCartdataKey.length() > 0 && _currentCartdataKey != key) {
++        _host->saveCartData(_currentCartdataKey, getSerializedCartData());
++    }
++    _currentCartdataKey = key;
++    _cartdataKeys[0] = key;
++    _cartdataKeyCount = key.length() > 0 ? 1 : 0;
++}
++
+ int Vm::GetFrameCount() {
+     return _picoFrameCount;
+ }
+@@ -1190,7 +1226,7 @@ void Vm::api_srand(fix32 seed)
+     }
+ }
+ 
+-void Vm::update_buttons() {
++void Vm::update_buttons(int scale) {
+     //get button states from hardware
+     auto inputState = _host->scanInput();
+     
+@@ -1208,7 +1244,17 @@ void Vm::update_buttons() {
+         return;
+     }
+     
+-    _input->SetState(inputState.KDown, inputState.KHeld);
++    // update_buttons runs once per cart frame: the Lua loop says whether
++    // that is 30 or 60 times a second (the libretro build's _targetFps is
++    // always 60)
++    _input->SetFrameScale(scale);
++    uint8_t down[8] = {inputState.KDown};
++    uint8_t held[8] = {inputState.KHeld};
++    for (int p = 1; p < 8; p++) {
++        down[p] = inputState.PDown[p - 1];
++        held[p] = inputState.PHeld[p - 1];
++    }
++    _input->SetState(down, held, 8);
+     if (_memory->drawState.devkitMode) {
+         _input->SetMouse(inputState.mouseX, inputState.mouseY, inputState.mouseBtnState);
+         _input->SetKeyboard(inputState.KBdown,inputState.KBkey);
+@@ -1490,34 +1536,49 @@ std::string Vm::getLuaLine(string filename, int linenumber) {
+ }
+ 
+ 
+-size_t Vm::serializeLuaState(char* dest) {
++// eris builds objects that nothing references yet; a collection in the
++// middle of (un)persisting frees them (use-after-free, seen with ASan), so
++// the collector waits until it is done.
++size_t Vm::serializeLuaState(char* dest, size_t capacity) {
++    lua_gc(_luaState, LUA_GCSTOP, 0);
+     lua_getglobal(_luaState, "eris");
+ 	lua_getfield(_luaState, -1, "persist_all");
+ 
+ 	if (lua_pcall(_luaState, 0, 1, 0) != 0) {
+-		std::string e = lua_tostring(_luaState, -1);
+-		lua_pop(_luaState, 1);
++		Logger_Write("persist failed: %s\n", lua_tostring(_luaState, -1));
++		lua_pop(_luaState, 2);
++		lua_gc(_luaState, LUA_GCRESTART, 0);
+ 		return 0;
+ 	}
+ 
+ 	size_t len;
+ 	const char* result = lua_tolstring(_luaState, -1, &len);
+-    memcpy(dest, result, len);
++	if (len > capacity) {
++		// bigger than a save state holds: no Lua state, never a overflow
++		len = 0;
++	}
++	else {
++		memcpy(dest, result, len);
++	}
+ 	lua_pop(_luaState, 2);
++	lua_gc(_luaState, LUA_GCRESTART, 0);
+ 
+     return len;
+ }
+ 
+-void Vm::deserializeLuaState(const char* src, size_t len) {
++bool Vm::deserializeLuaState(const char* src, size_t len) {
++    lua_gc(_luaState, LUA_GCSTOP, 0);
+     lua_getglobal(_luaState, "eris");
+ 	lua_getfield(_luaState, -1, "restore_all");
+ 	lua_pushlstring(_luaState, src, len);
+ 
+-	if (lua_pcall(_luaState, 1, 0, 0) != 0) {
+-		std::string e = lua_tostring(_luaState, -1);
++	bool ok = lua_pcall(_luaState, 1, 0, 0) == 0;
++	if (!ok) {
++		Logger_Write("unpersist failed: %s\n", lua_tostring(_luaState, -1));
+ 		lua_pop(_luaState, 1);
+-		return;
+ 	}
+ 	lua_pop(_luaState, 1);
++	lua_gc(_luaState, LUA_GCRESTART, 0);
++	return ok;
+ }
+ 
+--- a/source/vm.h
++++ b/source/vm.h
+@@ -18,6 +18,20 @@ using namespace std;
+ 
+ using namespace z8;
+ 
++// What the VM keeps outside PICO-8 RAM and the Lua state; part of a save
++// state. Without the frame count, time() jumps on load and timed carts
++// (title banners, animations) show a different moment than was saved.
++struct vmSaveState_t {
++    int32_t frameCount;
++    uint8_t kHeld[8];
++    uint16_t framesHeld[8][8];
++    // the host's own frame counter: libretro mixes sound every other frame,
++    // so music only advances in step on two consoles with the same one
++    uint32_t hostFrame;
++    // the file cartdata() has open (an id has up to 64 characters), or ""
++    char cartdataKey[65];
++};
++
+ class Vm {
+     Host* _host;
+     PicoRam* _memory;
+@@ -93,6 +107,9 @@ class Vm {
+     int GetTargetFps();
+ 
+     int GetFrameCount();
++    void ProcessQueuedCartChange();
++    void SaveVmState(vmSaveState_t* state);
++    void LoadVmState(const vmSaveState_t* state);
+ 
+     void GameLoop();
+ 
+@@ -138,7 +155,8 @@ class Vm {
+     fix32 api_rnd(fix32 inRange);
+     void api_srand(fix32 seed);
+ 
+-    void update_buttons();
++    // scale: calls per 30 fps frame (2 at 60 Hz)
++    void update_buttons(int scale = 1);
+ 
+     // void vm_flip();
+     void vm_run();
+@@ -173,7 +191,7 @@ class Vm {
+     string getCartBreadcrumb();
+     string getCartParam();
+ 
+-    size_t serializeLuaState(char* dest);
+-    void deserializeLuaState(const char* src, size_t len);
++    size_t serializeLuaState(char* dest, size_t capacity);
++    bool deserializeLuaState(const char* src, size_t len);
+ };
+ 
