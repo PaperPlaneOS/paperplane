@@ -999,38 +999,38 @@
    "where": "/frontend/paperplane/cores",
    "texts": [
     {
-     "archive": "arqgba-06ce1ec11cfb9dccd05b7ca287f622b181f3310a.tar.gz",
-     "archive_sha256": "d797cc04ebf56dd084d2c677c024e5088ccf115d99b768a391a1e6699c5e4241",
-     "path": "arqGBA-06ce1ec11cfb9dccd05b7ca287f622b181f3310a/LICENSE"
+     "archive": "arqgba-2760f0ed2abc09a153964d91e062e52ca5234ef1.tar.gz",
+     "archive_sha256": "760c2e20b854faf88c7fd84835f61f6030bd5afcd2d4b2f49800dfea08601e4e",
+     "path": "arqGBA-2760f0ed2abc09a153964d91e062e52ca5234ef1/LICENSE"
     },
     {
-     "archive": "arqgba-06ce1ec11cfb9dccd05b7ca287f622b181f3310a.tar.gz",
-     "archive_sha256": "d797cc04ebf56dd084d2c677c024e5088ccf115d99b768a391a1e6699c5e4241",
-     "path": "arqGBA-06ce1ec11cfb9dccd05b7ca287f622b181f3310a/LICENSES/MPL-2.0.txt"
+     "archive": "arqgba-2760f0ed2abc09a153964d91e062e52ca5234ef1.tar.gz",
+     "archive_sha256": "760c2e20b854faf88c7fd84835f61f6030bd5afcd2d4b2f49800dfea08601e4e",
+     "path": "arqGBA-2760f0ed2abc09a153964d91e062e52ca5234ef1/LICENSES/MPL-2.0.txt"
     },
     {
-     "archive": "arqgba-06ce1ec11cfb9dccd05b7ca287f622b181f3310a.tar.gz",
-     "archive_sha256": "d797cc04ebf56dd084d2c677c024e5088ccf115d99b768a391a1e6699c5e4241",
-     "path": "arqGBA-06ce1ec11cfb9dccd05b7ca287f622b181f3310a/libretro/megaduck/LICENSE"
+     "archive": "arqgba-2760f0ed2abc09a153964d91e062e52ca5234ef1.tar.gz",
+     "archive_sha256": "760c2e20b854faf88c7fd84835f61f6030bd5afcd2d4b2f49800dfea08601e4e",
+     "path": "arqGBA-2760f0ed2abc09a153964d91e062e52ca5234ef1/libretro/megaduck/LICENSE"
     },
     {
-     "archive": "arqgba_arqulators-ff0bf482daabb1fe4439c324e0b5d67ee6b1a89b.tar.gz",
-     "archive_sha256": "79b69d4417fbae7820d0676e3077c7e04762457db52f2001f83ef16363930127",
-     "path": "Arqulators-ff0bf482daabb1fe4439c324e0b5d67ee6b1a89b/LICENSES/SameBoy.txt"
+     "archive": "arqgba_arqulators-2b501fb8a0e66eb144593a47ffe0175b691b8693.tar.gz",
+     "archive_sha256": "5f23ec54cd3cdd6d87b8123a5e90dd55b5896389496ce68afeecf6f98ab727ef",
+     "path": "Arqulators-2b501fb8a0e66eb144593a47ffe0175b691b8693/LICENSES/SameBoy.txt"
     },
     {
-     "archive": "arqgba_arqulators-ff0bf482daabb1fe4439c324e0b5d67ee6b1a89b.tar.gz",
-     "archive_sha256": "79b69d4417fbae7820d0676e3077c7e04762457db52f2001f83ef16363930127",
-     "path": "Arqulators-ff0bf482daabb1fe4439c324e0b5d67ee6b1a89b/deps/libretro-common/file/archive_file.c",
+     "archive": "arqgba_arqulators-2b501fb8a0e66eb144593a47ffe0175b691b8693.tar.gz",
+     "archive_sha256": "5f23ec54cd3cdd6d87b8123a5e90dd55b5896389496ce68afeecf6f98ab727ef",
+     "path": "Arqulators-2b501fb8a0e66eb144593a47ffe0175b691b8693/deps/libretro-common/file/archive_file.c",
      "lines": [
       1,
       21
      ]
     },
     {
-     "archive": "arqgba_arqulators-ff0bf482daabb1fe4439c324e0b5d67ee6b1a89b.tar.gz",
-     "archive_sha256": "79b69d4417fbae7820d0676e3077c7e04762457db52f2001f83ef16363930127",
-     "path": "Arqulators-ff0bf482daabb1fe4439c324e0b5d67ee6b1a89b/deps/zlib/LICENSE"
+     "archive": "arqgba_arqulators-2b501fb8a0e66eb144593a47ffe0175b691b8693.tar.gz",
+     "archive_sha256": "5f23ec54cd3cdd6d87b8123a5e90dd55b5896389496ce68afeecf6f98ab727ef",
+     "path": "Arqulators-2b501fb8a0e66eb144593a47ffe0175b691b8693/deps/zlib/LICENSE"
     }
    ]
   },
