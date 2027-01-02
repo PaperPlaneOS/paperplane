@@ -703,9 +703,9 @@
    "where": "/frontend/paperplane/cores",
    "texts": [
     {
-     "archive": "mgba-7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6.tar.gz",
-     "archive_sha256": "5cbf639e527fb586bf33e14d59037eab35f78f45154e0b79c784fff474c3bc37",
-     "path": "mgba-7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6/LICENSE"
+     "archive": "mgba-0756cfb071bf1031b60777cfa02efa360a015c32.tar.gz",
+     "archive_sha256": "c4364e8f998c265d6af75362185ffb55cd2903aa2b951d86e2bee8b0d21034f8",
+     "path": "mgba-0756cfb071bf1031b60777cfa02efa360a015c32/LICENSE"
     }
    ]
   },
