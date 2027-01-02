@@ -1,0 +1,69 @@
+# U-Boot's options for the A133P loader b1 (chips/a133p/loader/loader.json), merged into trimui_brick_defconfig
+# by tools/build_loader_a133p.sh: every line must reach the final .config.
+
+# Boot-stage records in SPL and U-Boot proper, stashed for Linux (patches 2001, 2002): the marks the records keep.
+CONFIG_BOOTSTAGE=y
+CONFIG_SPL_BOOTSTAGE=y
+CONFIG_SPL_BOOTSTAGE_RECORD_COUNT=16
+CONFIG_BOOTSTAGE_RECORD_COUNT=50
+CONFIG_BOOTSTAGE_FDT=y
+CONFIG_BOOTSTAGE_STASH=y
+CONFIG_BOOTSTAGE_STASH_ADDR=0x4fb00000
+CONFIG_BOOTSTAGE_STASH_SIZE=0x1000
+# CONFIG_BOOTSTAGE_REPORT is not set
+
+# Silent console in SPL and U-Boot proper, no SPL banner (patch 2003).
+CONFIG_SILENT_CONSOLE=y
+CONFIG_SILENT_U_BOOT_ONLY=y
+CONFIG_SPL_SILENT_CONSOLE=y
+# CONFIG_SPL_BANNER_PRINT is not set
+
+# The boot command (patch 2015): ppslot chooses the system partition (2 or 4) from the card's boot control record and
+# its extlinux.conf boots (root=/dev/mmcblk0p${pp_slot} ${pp_bc} in APPEND); after a trial slot's boot returned, the
+# good slot; then extlinux.conf on BOOT (partition 1), then the distro boot.
+CONFIG_BOOTCOMMAND="ppslot select mmc 0; sysboot mmc 0:${pp_slot} any ${scriptaddr} /boot/extlinux/extlinux.conf; ppslot other && sysboot mmc 0:${pp_slot} any ${scriptaddr} /boot/extlinux/extlinux.conf; sysboot mmc 0:1 any ${scriptaddr} /extlinux/extlinux.conf; run distro_bootcmd"
+CONFIG_CMD_PPSLOT=y
+
+# No stored environment: the built-in one.
+CONFIG_ENV_IS_NOWHERE=y
+# CONFIG_ENV_IS_IN_FAT is not set
+
+# A 4 MiB malloc area.
+CONFIG_SYS_MALLOC_LEN=0x400000
+
+# Commands and subsystems the boot does not use, left out.
+CONFIG_NO_NET=y
+# CONFIG_BOOTSTD is not set
+# CONFIG_USB is not set
+# CONFIG_CMD_ELF is not set
+# CONFIG_CMD_LOADB is not set
+# CONFIG_CMD_LOADS is not set
+# CONFIG_CMD_GPT is not set
+# CONFIG_CMD_RANDOM is not set
+# CONFIG_CMD_LZMADEC is not set
+# CONFIG_LZMA is not set
+# CONFIG_CMD_CYCLIC is not set
+# CONFIG_CMD_BIND is not set
+# CONFIG_CMD_DM is not set
+# CONFIG_CMD_PINMUX is not set
+# CONFIG_CMD_IMI is not set
+# CONFIG_CMD_XIMG is not set
+# CONFIG_CMD_UNZIP is not set
+# CONFIG_CMD_UNLZ4 is not set
+
+# U-Boot proper leaves the power chip alone (no AXP regulator driver): SPL's rail values hold until Linux.
+# CONFIG_REGULATOR_AXP is not set
+
+# DCDC2 (vdd-gpu-sys) stays at 900 mV, its value under the vendor's system; 0 would turn it off, and U-Boot's AXP717
+# default is 1000 mV (TetsuOS, board/a133/uboot.fragment).
+CONFIG_AXP_DCDC2_VOLT=900
+
+# No key check at boot: nothing may drive the Brick's UART RX pin (PB10), and a stray byte would stop the boot, even
+# with a delay of 0. No panic without a serial console either (both: TetsuOS, seen on a device).
+CONFIG_BOOTDELAY=-2
+# CONFIG_REQUIRE_SERIAL_CONSOLE is not set
+
+# The data delays of the Brick this is tested on, as its boot0 found them (docs/a133p.md); the board patch has another
+# Brick's, a step lower.
+CONFIG_DRAM_SUNXI_TPR11=0x1a181012
+CONFIG_DRAM_SUNXI_TPR12=0x10121211

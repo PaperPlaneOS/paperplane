@@ -1,0 +1,647 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * TrimUI Brick (TG3040): Allwinner A133P, AXP717 PMIC, a TCS4838 for the CPU, LPDDR3, a microSD slot, eMMC, a
+ * 1024x768 MIPI DSI panel and an XRadio XR829 for Wi-Fi and Bluetooth.
+ *
+ * Source: iDentitY4/TetsuOS commit 5efe85b58759, board/a133/patches/linux/0001, 0026, 0033, 0035 and 0036, whose
+ * values come from the vendor's device tree of a running unit, except the controls' pins and the panel's init
+ * sequence (github.com/jkingston/trimui-brick-kernel). Values unchanged. "brick-test" in the comments below are that
+ * project's boot tests on a device.
+ *
+ * Not described yet: the GPU and the Wi-Fi host (their rails and pins are not confirmed on this board), and the eMMC,
+ * which holds the vendor's system and stays off.
+ */
+
+/dts-v1/;
+
+#include "sun50i-a100.dtsi"
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/linux-event-codes.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	model = "TrimUI Brick";
+	compatible = "trimui,brick", "allwinner,sun50i-a100";
+
+	aliases {
+		ethernet0 = &wifi;
+		mmc0 = &mmc0;
+		serial0 = &uart0;
+		serial1 = &uart1;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/*
+		 * TF-A's A133 port runs BL31 from the start of DRAM, in up to
+		 * 256 KiB. It adds this itself, but not every bootloader
+		 * passes it on.
+		 */
+		secmon@40000000 {
+			reg = <0x0 0x40000000 0x0 0x40000>;
+			no-map;
+		};
+	};
+
+	/* 3000 mAh, charged at 1 A to 4.2V, as in the vendor's device tree */
+	battery: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <3000000>;
+		constant-charge-current-max-microamp = <1000000>;
+		voltage-max-design-microvolt = <4200000>;
+	};
+
+	/*
+	 * PWM0 on PD23 at 50 kHz, switched by PH18, as in the vendor's device
+	 * tree. The launcher's ten steps are the ten tenths of the range, which
+	 * follow the eye here. The lowest is the PWM's shortest pulse, which is
+	 * still bright: the launcher darkens the picture as well (gamma_gain).
+	 */
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm 0 20000 0>;
+		enable-gpios = <&pio 7 18 GPIO_ACTIVE_HIGH>;
+		brightness-levels = <0 1 3 10 24 46 78 122 165 210 255>;
+		num-interpolated-steps = <25>;
+		default-brightness-level = <175>;
+	};
+
+	/*
+	 * The controls are GPIOs, active low, which the vendor's system reads
+	 * through its own daemon. The pins are those found by
+	 * github.com/jkingston/trimui-brick-kernel. The codes are those of the
+	 * H700 devices' device trees, which the launcher reads.
+	 */
+	gpio-keys {
+		compatible = "gpio-keys";
+		label = "TrimUI Brick Gamepad";
+
+		button-a {
+			label = "A";
+			linux,code = <BTN_EAST>;
+			gpios = <&pio 3 12 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-b {
+			label = "B";
+			linux,code = <BTN_SOUTH>;
+			gpios = <&pio 3 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-x {
+			label = "X";
+			linux,code = <BTN_NORTH>;
+			gpios = <&pio 3 18 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-y {
+			label = "Y";
+			linux,code = <BTN_WEST>;
+			gpios = <&pio 3 19 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-up {
+			label = "UP";
+			linux,code = <BTN_DPAD_UP>;
+			gpios = <&pio 3 17 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-down {
+			label = "DOWN";
+			linux,code = <BTN_DPAD_DOWN>;
+			gpios = <&pio 3 14 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-left {
+			label = "LEFT";
+			linux,code = <BTN_DPAD_LEFT>;
+			gpios = <&pio 3 15 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-right {
+			label = "RIGHT";
+			linux,code = <BTN_DPAD_RIGHT>;
+			gpios = <&pio 3 16 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-l {
+			label = "L";
+			linux,code = <BTN_TL>;
+			gpios = <&pio 1 4 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-r {
+			label = "R";
+			linux,code = <BTN_TR>;
+			gpios = <&pio 7 17 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-l2 {
+			label = "L2";
+			linux,code = <BTN_TL2>;
+			gpios = <&pio 1 2 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-r2 {
+			label = "R2";
+			linux,code = <BTN_TR2>;
+			gpios = <&pio 1 5 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-select {
+			label = "SELECT";
+			linux,code = <BTN_SELECT>;
+			gpios = <&pio 7 15 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-start {
+			label = "START";
+			linux,code = <BTN_START>;
+			gpios = <&pio 7 16 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-menu {
+			label = "MENU";
+			linux,code = <BTN_MODE>;
+			gpios = <&pio 7 14 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-f1 {
+			label = "F1";
+			linux,code = <BTN_TRIGGER_HAPPY1>;
+			gpios = <&pio 7 12 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-f2 {
+			label = "F2";
+			linux,code = <BTN_TRIGGER_HAPPY2>;
+			gpios = <&pio 7 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+	};
+
+	/* The 32.768 kHz crystal, from which the Wi-Fi chip gets its sleep clock */
+	ext_osc32k: ext-osc32k-clk {
+		compatible = "fixed-clock";
+		clock-frequency = <32768>;
+		clock-output-names = "ext-osc32k";
+		#clock-cells = <0>;
+	};
+
+	wifi_pwrseq: pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		clocks = <&rtc CLK_OSC32K_FANOUT>;
+		clock-names = "ext_clock";
+		reset-gpios = <&r_pio 0 5 GPIO_ACTIVE_LOW>; /* PL5 */
+		post-power-on-delay-ms = <200>;
+	};
+
+	/*
+	 * The volume keys, an input device of their own: a game takes the gamepad
+	 * for itself, and the launcher goes on reading these.
+	 */
+	gpio-keys-volume {
+		compatible = "gpio-keys";
+		label = "TrimUI Brick Volume";
+
+		button-volume-down {
+			label = "VOL-";
+			linux,code = <KEY_VOLUMEDOWN>;
+			gpios = <&pio 3 20 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+
+		button-volume-up {
+			label = "VOL+";
+			linux,code = <KEY_VOLUMEUP>;
+			gpios = <&pio 3 21 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		};
+	};
+
+	/*
+	 * The slide switch above the power key, on PH19: high when slid down.
+	 * The vendor's system lets the user choose what it does, first to mute.
+	 * An input device of its own, so the gamepad has only its keys. The board
+	 * drives both levels: no pull.
+	 */
+	gpio-keys-switch {
+		compatible = "gpio-keys";
+		label = "TrimUI Brick Switch";
+
+		switch-fn {
+			label = "FN";
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_MUTE_DEVICE>;
+			gpios = <&pio 7 19 GPIO_ACTIVE_HIGH>;
+		};
+	};
+
+	reg_vcc5v: regulator-vcc5v {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-5v";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		regulator-always-on;
+	};
+
+	/* The vibration motor on PH3, switched on and off */
+	vibrator {
+		compatible = "gpio-vibrator";
+		enable-gpios = <&pio 7 3 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/*
+ * The CPU's speeds. The vendor's table gives each speed bin its own
+ * voltages, and the speed fuse (the SID's first two bytes) says which bin a
+ * chip is. Bin c0, fuse 0x8000 (the tester's Brick, speed1 here), has its
+ * own voltages, up to 1800 MHz; the vendor's 1992 MHz at 1250 mV is left
+ * out. Any other fuse (speed0) gets the speeds every bin has, 408 to
+ * 1200 MHz, each at the highest voltage the table gives any bin, rounded up
+ * to the TCS4838's 12.5 mV steps.
+ */
+/ {
+	cpu_opp_table: opp-table-cpu {
+		compatible = "allwinner,sun50i-a133-operating-points";
+		nvmem-cells = <&cpu_speed_fuse>;
+		opp-shared;
+
+		opp-408000000 {
+			clock-latency-ns = <244144>; /* 8 32k periods */
+			opp-hz = /bits/ 64 <408000000>;
+			opp-microvolt-speed0 = <950000>;
+			opp-microvolt-speed1 = <900000>;
+		};
+
+		opp-600000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <600000000>;
+			opp-microvolt-speed0 = <950000>;
+			opp-microvolt-speed1 = <900000>;
+		};
+
+		opp-816000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <816000000>;
+			opp-microvolt-speed0 = <950000>;
+			opp-microvolt-speed1 = <900000>;
+		};
+
+		opp-1008000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <1008000000>;
+			opp-microvolt-speed0 = <1025000>;
+			opp-microvolt-speed1 = <900000>;
+		};
+
+		opp-1200000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <1200000000>;
+			opp-microvolt-speed0 = <1100000>;
+			opp-microvolt-speed1 = <937500 937500 940000>;
+		};
+
+		opp-1416000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <1416000000>;
+			opp-microvolt-speed1 = <1020000 1020000 1025000>;
+			opp-supported-hw = <0x2>;
+		};
+
+		opp-1608000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <1608000000>;
+			opp-microvolt-speed1 = <1100000>;
+			opp-supported-hw = <0x2>;
+		};
+
+		opp-1800000000 {
+			clock-latency-ns = <244144>;
+			opp-hz = /bits/ 64 <1800000000>;
+			opp-microvolt-speed1 = <1180000 1180000 1187500>;
+			opp-supported-hw = <0x2>;
+		};
+	};
+};
+
+&{/soc/efuse@3006000} {
+	cpu_speed_fuse: cpu-speed-fuse@0 {
+		reg = <0x0 0x2>;
+	};
+};
+
+&cpu0 {
+	cpu-supply = <&reg_vdd_cpu>;
+	operating-points-v2 = <&cpu_opp_table>;
+};
+
+&cpu1 {
+	operating-points-v2 = <&cpu_opp_table>;
+};
+
+&cpu2 {
+	operating-points-v2 = <&cpu_opp_table>;
+};
+
+&cpu3 {
+	operating-points-v2 = <&cpu_opp_table>;
+};
+
+/*
+ * The debug UART, on PB9 and PB10 as in the vendor's device tree. U-Boot
+ * proper stops without a serial console.
+ */
+&uart0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_pb_pins>;
+	status = "okay";
+};
+
+/*
+ * The Bluetooth half of the XR829, over H4. Its reset is PL2 and its wake line
+ * PL4, both driven from user space by the program that loads its firmware
+ * (PaperPlane's ppxrbt), as there is no driver for it: the UART stays a tty.
+ * All four pins, though the UART runs without flow control: without
+ * PG8 (RTS, which an open port asserts) the chip's firmware never answered.
+ */
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart1_pg_pins>;
+	status = "okay";
+};
+
+/* microSD, card detect on PF6 */
+&mmc0 {
+	vmmc-supply = <&reg_cldo3>;
+	cd-gpios = <&pio 5 6 GPIO_ACTIVE_LOW>; /* PF6 */
+	bus-width = <4>;
+	status = "okay";
+};
+
+/* The XR829's Wi-Fi, on the same pins and supplies as the TrimUI Smart Pro's */
+&mmc1 {
+	bus-width = <4>;
+	non-removable;
+	keep-power-in-suspend;
+	mmc-pwrseq = <&wifi_pwrseq>;
+	vmmc-supply = <&reg_bldo1>;
+	vqmmc-supply = <&reg_aldo3>;
+	status = "okay";
+
+	wifi: wifi@1 {
+		compatible = "xradio,xr829";
+		reg = <1>;
+		interrupt-parent = <&r_pio>;
+		interrupts = <0 6 IRQ_TYPE_EDGE_RISING>; /* PL6 */
+		interrupt-names = "host-wake";
+	};
+};
+
+/*
+ * The vendor's system runs it at 702 MHz with vdd-gpu-sys at 0.94 V, what its
+ * boot0 sets for an A133P. Slower until it is tried on a device.
+ */
+&gpu {
+	assigned-clocks = <&ccu CLK_GPU>;
+	assigned-clock-rates = <600000000>;
+	status = "okay";
+};
+
+&rtc {
+	clocks = <&r_ccu CLK_R_AHB_BUS_RTC>, <&dcxo24M>, <&ext_osc32k>;
+	clock-names = "bus", "hosc", "ext-osc32k";
+	assigned-clocks = <&rtc CLK_OSC32K>;
+	assigned-clock-rates = <32768>;
+};
+
+&r_i2c0 {
+	status = "okay";
+
+	/*
+	 * The CPU's supply. Its ID (0x88) is a Silergy SYR82x's, with the
+	 * same registers: VSEL0 is in use (the vendor's system left it at
+	 * 1250 mV with the enable bit set), so VSEL1 is the suspend one.
+	 */
+	reg_vdd_cpu: regulator@41 {
+		compatible = "silergy,syr827";
+		reg = <0x41>;
+		regulator-name = "vdd-cpu";
+		regulator-min-microvolt = <900000>;
+		regulator-max-microvolt = <1187500>;
+		regulator-ramp-delay = <4000>;
+		regulator-always-on;
+		regulator-boot-on;
+		fcs,suspend-voltage-selector = <1>;
+	};
+
+	axp717: pmic@34 {
+		compatible = "x-powers,axp717";
+		reg = <0x34>;
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		interrupt-parent = <&r_intc>;
+		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
+
+		vin1-supply = <&reg_vcc5v>;
+		vin2-supply = <&reg_vcc5v>;
+		vin3-supply = <&reg_vcc5v>;
+		vin4-supply = <&reg_vcc5v>;
+
+		axp_adc: adc {
+			compatible = "x-powers,axp717-adc";
+			#io-channel-cells = <1>;
+		};
+
+		battery_power: battery-power {
+			compatible = "x-powers,axp717-battery-power-supply";
+			monitored-battery = <&battery>;
+		};
+
+		/* As on the H700 handhelds; the vendor's allows 2.5 A from a charger */
+		usb_power: usb-power {
+			compatible = "x-powers,axp717-usb-power-supply";
+			input-current-limit-microamp = <1500000>;
+		};
+
+		/*
+		 * The RAM and I/O rails, then the others as the vendor's
+		 * boot0 sets them (its device tree's power_sply node). The
+		 * PMIC starts some of them off or at another voltage, and
+		 * what most of them feed is unknown: ALDO3, for one, is at
+		 * 3.3V under the vendor's system and 1.8V from the PMIC
+		 * (brick-test.8, where the USB controller never saw the PC).
+		 * DCDC1 and DCDC4 stay as the PMIC and SPL leave them, which
+		 * Linux does while they aren't described.
+		 */
+		regulators {
+			/* vdd-gpu-sys; the SPL leaves it at 0.90 V */
+			reg_dcdc2: dcdc2 {
+				regulator-always-on;
+				regulator-min-microvolt = <940000>;
+				regulator-max-microvolt = <940000>;
+				regulator-name = "vdd-gpu-sys";
+			};
+
+			/*
+			 * vdd-dram. The SPL sets the voltage for the RAM it
+			 * finds (1.2V for LPDDR3); a range keeps it there.
+			 */
+			reg_dcdc3: dcdc3 {
+				regulator-always-on;
+				regulator-min-microvolt = <1100000>;
+				regulator-max-microvolt = <1200000>;
+				regulator-name = "vdd-dram";
+			};
+
+			/* vcc-io and the microSD slot, 3.3V in the vendor's */
+			reg_cldo3: cldo3 {
+				regulator-always-on;
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-name = "vcc-io";
+			};
+
+			reg_aldo1: aldo1 {
+				regulator-always-on;
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			reg_aldo2: aldo2 {
+				regulator-always-on;
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			reg_aldo3: aldo3 {
+				regulator-always-on;
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			reg_aldo4: aldo4 {
+				regulator-always-on;
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			/* Off at the start, switched by the Wi-Fi's MMC host */
+			reg_bldo1: bldo1 {
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-name = "vcc-wifi";
+			};
+
+			reg_bldo2: bldo2 {
+				regulator-always-on;
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			reg_bldo3: bldo3 {
+				regulator-always-on;
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			reg_bldo4: bldo4 {
+				regulator-always-on;
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			reg_cldo1: cldo1 {
+				regulator-always-on;
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			reg_cldo4: cldo4 {
+				regulator-always-on;
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			reg_cpusldo: cpusldo {
+				regulator-always-on;
+				regulator-min-microvolt = <900000>;
+				regulator-max-microvolt = <900000>;
+			};
+		};
+	};
+};
+
+/*
+ * The USB-C port as a USB device only. EHCI0 and OHCI0 share PHY 0 and
+ * stay disabled (as in the dtsi), so they never switch it to host mode.
+ */
+&usb_otg {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+&usbphy {
+	status = "okay";
+};
+
+/*
+ * The speaker and the headphones share the codec's headphone output: the
+ * speaker's amplifier is switched by PH6, and the codec's jack detection
+ * mutes it while headphones are in. The Brick's jack raises the codec's
+ * removal event when headphones go in (brick-test.13).
+ */
+&codec {
+	allwinner,audio-routing = "Speaker", "HP",
+				  "Headphone", "HP";
+	allwinner,jack-detect-inverted;
+	allwinner,pa-gpios = <&pio 7 6 GPIO_ACTIVE_HIGH>;
+	status = "okay";
+};
+
+&de {
+	status = "okay";
+};
+
+&dphy0 {
+	status = "okay";
+};
+
+/*
+ * The panel, with a Jadard JD9168 controller. Its four lanes are PD0..PD9,
+ * which have to be switched to DSI, at the vendor's drive strength.
+ */
+&dsi0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&dsi0_pd_pins>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "trimui,brick-jd9168";
+		reg = <0>;
+		reset-gpios = <&pio 3 22 GPIO_ACTIVE_LOW>;
+		vccio-supply = <&reg_cldo1>;
+		vdd-supply = <&reg_cldo4>;
+		backlight = <&backlight>;
+	};
+};
+
+&pio {
+	dsi0_pd_pins: dsi0-pd-pins {
+		pins = "PD0", "PD1", "PD2", "PD3", "PD4",
+		       "PD5", "PD6", "PD7", "PD8", "PD9";
+		function = "dsi0";
+		drive-strength = <40>;
+	};
+};
+
+&pwm {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm0_pd_pin>;
+	status = "okay";
+};

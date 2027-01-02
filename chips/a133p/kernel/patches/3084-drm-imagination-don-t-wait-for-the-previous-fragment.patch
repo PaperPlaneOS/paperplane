@@ -1,0 +1,128 @@
+Origin: GetTuh/trimui-a133-mainline-port commit e8ff99cc8cc200892c0fd0ac0e53c2493fc71612, patches/linux/0101-drm-imagination-Don-t-wait-for-the-previous-fragment.patch, GPL-2.0.
+From dfbfa5407d4af3e0443bde2ea1c9097d88f5c988 Mon Sep 17 00:00:00 2001
+From: GetTuh <27581581+GetTuh@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 05:29:02 +0100
+Subject: [PATCH] drm/imagination: Don't wait for the previous fragment job in
+ geometry jobs
+
+When a geometry and a fragment job are combined, the geometry job gets a
+dependency on the scheduled fence of the last queued fragment job, so that
+fragment jobs are submitted in order. When the geometry job is submitted,
+its remaining native dependencies are turned into firmware waits, including
+this one, so geometry never overlapped with the previous fragment job.
+
+Remember the fence that is only there for the ordering and don't wait for
+it. The scheduler only keeps the latest dependency per fence context, so it
+may have replaced a real dependency on an earlier fragment job. Wait for
+that one instead.
+
+Assisted-by: Claude Opus 5.6
+---
+diff --git a/drivers/gpu/drm/imagination/pvr_job.c b/drivers/gpu/drm/imagination/pvr_job.c
+index 58989dc29..de0146586 100644
+--- a/drivers/gpu/drm/imagination/pvr_job.c
++++ b/drivers/gpu/drm/imagination/pvr_job.c
+@@ -647,6 +647,38 @@ get_last_queued_job_scheduled_fence(struct pvr_queue *queue,
+ 	return dma_fence_get(queue->last_queued_job_scheduled_fence);
+ }
+ 
++/**
++ * add_order_dependency() - Have a geometry job submitted after another job.
++ * @job: Geometry job.
++ * @fence: Scheduled fence of the job that has to be submitted first. Consumed.
++ *
++ * Unlike for other dependencies on native fences, the firmware doesn't wait for
++ * the completion of that job.
++ */
++static int
++add_order_dependency(struct pvr_job *job, struct dma_fence *fence)
++{
++	struct dma_fence *dep, *replaced = NULL;
++	unsigned long index;
++
++	/* There is only one dependency per fence context, the latest one. An
++	 * earlier one still has to be waited for.
++	 */
++	xa_for_each(&job->base.dependencies, index, dep) {
++		if (dep->context == fence->context) {
++			replaced = dep;
++			break;
++		}
++	}
++
++	if (!replaced || dma_fence_is_later(fence, replaced)) {
++		job->order_fence = fence;
++		job->order_replaced_dep = dma_fence_get(replaced);
++	}
++
++	return drm_sched_job_add_dependency(&job->base, fence);
++}
++
+ static int
+ pvr_jobs_link_geom_frag(struct pvr_job_data *job_data, u32 *job_count)
+ {
+@@ -668,8 +700,8 @@ pvr_jobs_link_geom_frag(struct pvr_job_data *job_data, u32 *job_count)
+ 		f = get_last_queued_job_scheduled_fence(frag_queue, job_data,
+ 							i);
+ 		if (f) {
+-			int err = drm_sched_job_add_dependency(&geom_job->base,
+-							       f);
++			int err = add_order_dependency(geom_job, f);
++
+ 			if (err) {
+ 				*job_count = i;
+ 				return err;
+diff --git a/drivers/gpu/drm/imagination/pvr_job.h b/drivers/gpu/drm/imagination/pvr_job.h
+index 0ca003c5c..671ca6a7c 100644
+--- a/drivers/gpu/drm/imagination/pvr_job.h
++++ b/drivers/gpu/drm/imagination/pvr_job.h
+@@ -54,6 +54,23 @@ struct pvr_job {
+ 	 */
+ 	struct pvr_job *paired_job;
+ 
++	/**
++	 * @order_fence: Scheduled fence of the fragment job queued before the
++	 * paired fragment job.
++	 *
++	 * Only set on geometry jobs. This dependency makes the scheduler submit
++	 * the fragment jobs in order, but the geometry job doesn't have to wait
++	 * for the completion of that job. The reference is held by the
++	 * dependencies of the job, only use this to compare pointers.
++	 */
++	struct dma_fence *order_fence;
++
++	/**
++	 * @order_replaced_dep: Dependency that was replaced by @order_fence, or
++	 * %NULL. This one has to be waited for.
++	 */
++	struct dma_fence *order_replaced_dep;
++
+ 	/** @cccb_fence: Fence used to wait for CCCB space. */
+ 	struct dma_fence *cccb_fence;
+ 
+diff --git a/drivers/gpu/drm/imagination/pvr_queue.c b/drivers/gpu/drm/imagination/pvr_queue.c
+index 2d52ee321..3f34e1588 100644
+--- a/drivers/gpu/drm/imagination/pvr_queue.c
++++ b/drivers/gpu/drm/imagination/pvr_queue.c
+@@ -676,6 +676,13 @@ static void pvr_queue_submit_job_to_cccb(struct pvr_job *job)
+ 	pvr_queue_update_active_state(queue);
+ 
+ 	xa_for_each(&job->base.dependencies, index, fence) {
++		/* Only there to have the jobs submitted in order. */
++		if (fence == job->order_fence) {
++			fence = job->order_replaced_dep;
++			if (!fence)
++				continue;
++		}
++
+ 		jfence = to_pvr_queue_job_fence(fence);
+ 		if (!jfence)
+ 			continue;
+@@ -1201,6 +1208,7 @@ void pvr_queue_job_cleanup(struct pvr_job *job)
+ 	pvr_queue_fence_put(job->done_fence);
+ 	pvr_queue_fence_put(job->cccb_fence);
+ 	pvr_kccb_fence_put(job->kccb_fence);
++	dma_fence_put(job->order_replaced_dep);
+ 
+ 	if (job->base.s_fence)
+ 		drm_sched_job_cleanup(&job->base);

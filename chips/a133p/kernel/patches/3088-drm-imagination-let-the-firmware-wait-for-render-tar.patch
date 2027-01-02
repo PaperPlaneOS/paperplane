@@ -1,0 +1,105 @@
+Origin: GetTuh/trimui-a133-mainline-port commit e8ff99cc8cc200892c0fd0ac0e53c2493fc71612, patches/linux/0112-drm-imagination-Let-the-firmware-wait-for-render-tar.patch, GPL-2.0.
+From ec85fbd96915e18cfaa4ff1dcd9c5c45390ce63b Mon Sep 17 00:00:00 2001
+From: GetTuh <27581581+GetTuh@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 17:37:52 +0000
+Subject: [PATCH] drm/imagination: Let the firmware wait for render target data
+
+A geometry job that uses the same HWRT data as an earlier render waited for
+its finished fence, so the CPU was involved between the two jobs. That took
+about 0.3 ms on a GE8300. Jobs of the same device can be waited for by the
+firmware, as for the dependencies from sync objects.
+
+Assisted-by: Claude Opus 5.6
+---
+diff --git a/drivers/gpu/drm/imagination/pvr_job.c b/drivers/gpu/drm/imagination/pvr_job.c
+index de0146586..694389c97 100644
+--- a/drivers/gpu/drm/imagination/pvr_job.c
++++ b/drivers/gpu/drm/imagination/pvr_job.c
+@@ -320,7 +320,7 @@ struct pvr_job_data {
+  * Returns:
+  *  * 0 on success, or
+  *  * Any error code returned by pvr_sync_signal_array_collect_ops(),
+- *    pvr_sync_add_deps_to_job(), drm_sched_job_add_resv_dependencies() or
++ *    pvr_sync_add_deps_to_job(), pvr_sync_add_resv_deps_to_job() or
+  *    pvr_sync_signal_array_update_fences().
+  */
+ static int
+@@ -354,8 +354,8 @@ prepare_job_syncs(struct pvr_file *pvr_file,
+ 					  DRM_PVR_JOB_TYPE_GEOMETRY);
+ 
+ 		dma_resv_lock(obj->resv, NULL);
+-		err = drm_sched_job_add_resv_dependencies(&job_data->job->base,
+-							  obj->resv, usage);
++		err = pvr_sync_add_resv_deps_to_job(&job_data->job->base,
++						    obj->resv, usage);
+ 		dma_resv_unlock(obj->resv);
+ 		if (err)
+ 			return err;
+diff --git a/drivers/gpu/drm/imagination/pvr_sync.c b/drivers/gpu/drm/imagination/pvr_sync.c
+index 936f840a5..eddb38fb7 100644
+--- a/drivers/gpu/drm/imagination/pvr_sync.c
++++ b/drivers/gpu/drm/imagination/pvr_sync.c
+@@ -244,6 +244,39 @@ pvr_sync_add_dep_to_job(struct drm_sched_job *job, struct dma_fence *f)
+ 	return err;
+ }
+ 
++/**
++ * pvr_sync_add_resv_deps_to_job() - Make a job wait for the fences of a reservation object.
++ * @job: Job to add the dependencies to.
++ * @resv: Reservation object, must be locked by the caller.
++ * @usage: Which fences to wait for, see &enum dma_resv_usage.
++ *
++ * Unlike drm_sched_job_add_resv_dependencies(), jobs of the same device are waited for
++ * by the firmware, so there's no round trip to the CPU between the two jobs.
++ *
++ * Returns:
++ *  * 0 on success, or
++ *  * Any error encountered while adding a dependency.
++ */
++int
++pvr_sync_add_resv_deps_to_job(struct drm_sched_job *job, struct dma_resv *resv,
++			      enum dma_resv_usage usage)
++{
++	struct dma_resv_iter cursor;
++	struct dma_fence *fence;
++
++	dma_resv_assert_held(resv);
++
++	dma_resv_for_each_fence(&cursor, resv, usage, fence) {
++		/* The reference is dropped by the callee, also on errors. */
++		int err = pvr_sync_add_dep_to_job(job, dma_fence_get(fence));
++
++		if (err)
++			return err;
++	}
++
++	return 0;
++}
++
+ int
+ pvr_sync_add_deps_to_job(struct pvr_file *pvr_file, struct drm_sched_job *job,
+ 			 u32 sync_op_count,
+diff --git a/drivers/gpu/drm/imagination/pvr_sync.h b/drivers/gpu/drm/imagination/pvr_sync.h
+index 48501ad27..5b28cb87f 100644
+--- a/drivers/gpu/drm/imagination/pvr_sync.h
++++ b/drivers/gpu/drm/imagination/pvr_sync.h
+@@ -6,6 +6,8 @@
+ 
+ #include <uapi/drm/pvr_drm.h>
+ 
++#include <linux/dma-resv.h>
++
+ /* Forward declaration from <linux/xarray.h>. */
+ struct xarray;
+ 
+@@ -75,6 +77,10 @@ pvr_sync_signal_array_update_fences(struct xarray *array,
+ void
+ pvr_sync_signal_array_push_fences(struct xarray *array);
+ 
++int
++pvr_sync_add_resv_deps_to_job(struct drm_sched_job *job, struct dma_resv *resv,
++			      enum dma_resv_usage usage);
++
+ int
+ pvr_sync_add_deps_to_job(struct pvr_file *pvr_file, struct drm_sched_job *job,
+ 			 u32 sync_op_count,

@@ -21,7 +21,7 @@ import locks  # noqa: E402  (tools/locks.py: a pins file with its lock)
 import pkg  # noqa: E402
 
 # Every package the images take from the build cache, and its outputs.
-BUILT = {"ppsntp": ["ppsntp"], "ppgrow": ["ppgrow"], "ppbootctl": ["ppbootctl"], "ppupdate": ["ppupdate"],
+BUILT = {"ppsntp": ["ppsntp"], "ppxrbt": ["ppxrbt"], "ppgrow": ["ppgrow"], "ppbootctl": ["ppbootctl"], "ppupdate": ["ppupdate"],
          "pphold": ["pphold"], "pploader": ["pploader"],
          "ppxferd": ["ppxferd"], "dropbear": ["dropbear", "dbclient-test"],
          "openssh-sftp": ["sftp-server"], "dosfstools": ["fsck.fat"], "exfatprogs": ["fsck.exfat"],

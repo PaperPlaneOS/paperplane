@@ -1,0 +1,15 @@
+{
+  "comment": "RetroArch's patches for the A133P, after packages/retroarch/patches. Not built by tools/pkg.py yet (docs/a133p.md): the retroarch recipe has no a133p chip, and its variant has no Vulkan.",
+  "format": 1,
+  "patches": [
+    {
+      "file": "3001-vulkan-fast-forward.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "While fast-forwarding: no work for a picture that no swapchain image is free for (gfx/drivers/vulkan.c), and every second picture only on Vulkan (gfx/video_driver.c)",
+      "test": "on Mesa's lavapipe once, not in the suites: fast-forward and RetroArch's menu switched on and off, the picture after it the same"
+    }
+  ]
+}

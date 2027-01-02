@@ -83,6 +83,8 @@ NOPLUGIN=bap,bass,vcp,mcp,micp,ccp,csip,tmap,gmap,asha,network,sap,midi
 # Time limits, in tenths of a second.
 T_LOCK=${PPBT_T_LOCK:-300}
 T_WIFI_LOCK=${PPBT_T_WIFI_LOCK:-300}
+# From the start of the program that loads the chip's firmware (device.conf's PPBT_ATTACH) to hci0.
+T_ATTACH=${PPBT_T_ATTACH:-250}
 T_CHIP=${PPBT_T_CHIP:-100}
 T_INSMOD=${PPBT_T_INSMOD:-80}
 T_RMMOD=${PPBT_T_RMMOD:-50}
@@ -232,6 +234,7 @@ load_device() {
     PPBT_ENABLE_LOW_MS=1000
     PPBT_WAKE_CHIP=
     PPBT_WAKE_OFFSET=
+    PPBT_ATTACH=
     . "$DEVICE_CONF"
     if [ -z "$PPBT_MODULES" ] || [ -z "$PPBT_RADIO_MODULE" ] || [ ! -x "$BLUETOOTHD" ] || [ ! -x "$DBUS_DAEMON" ] ||
             [ ! -x "$AGENT" ]; then
@@ -435,6 +438,8 @@ write_summary() {
 take_lock() {
     local n
     n=0
+    # Wi-Fi's folder, where the chip lock is, is not there before Wi-Fi's first use in a boot.
+    [ -d "${1%/*}" ] || mkdir -p "${1%/*}" 2>/dev/null
     while ! mkdir "$1" 2>/dev/null; do
         read_first_line "$1/pid"
         if is_uint "$LINE"; then
@@ -445,7 +450,7 @@ take_lock() {
             fi
         elif [ "$n" -ge 20 ] && [ $(( n % 20 )) -eq 0 ]; then
             rm -rf "$1"
-            continue
+            mkdir "$1" 2>/dev/null && break
         fi
         [ "$n" -ge "$2" ] && return 1
         [ -n "${3:-}" ] && superseded && return 1
@@ -737,6 +742,34 @@ rmmod_one() {
     return 0
 }
 
+# attach_start: a chip whose driver does not load its firmware (the A133P's XR829): PPBT_ATTACH, a program under
+# /usr/sbin, loads it over the UART, makes hci0 and stays for as long as Bluetooth is on (attach_stop ends it). Its lines
+# are in run/ppbt/attach.log. True once hci0 is there.
+attach_start() {
+    local n pid
+    "$PAPERPLANE_ROOT/usr/sbin/$PPBT_ATTACH" </dev/null >"$R/attach.log" 2>&1 &
+    pid=$!
+    renice 0 -p "$pid" >/dev/null 2>&1
+    n=0
+    while [ "$n" -lt "$T_ATTACH" ]; do
+        hci_up && return 0
+        superseded && return 1
+        alive "$pid" || break
+        sleep 0.1
+        n=$(( n + 1 ))
+    done
+    hci_up && return 0
+    LINE=
+    while IFS= read -r n; do [ -n "$n" ] && LINE=$n; done <"$R/attach.log"
+    blog "attach failed last='$LINE'"
+    return 1
+}
+
+attach_stop() {
+    [ -n "${PPBT_ATTACH:-}" ] || return 0
+    stop_named 10 "$PPBT_ATTACH"
+}
+
 # radio_start: BT_EN low, then the radio module; no hci0 in T_HCI: unloaded and loaded once more (a reload
 # brings hci0). Sets RADIO (first, reload, failed) and HCI_MS.
 radio_start() {
@@ -752,6 +785,14 @@ radio_start() {
     enable_low
     now_ms; t=$NOW_MS
     insmod_one "$f" "$PPBT_RADIO_MODULE" || { chip_drop; RADIO=failed; return 1; }
+    if [ -n "$PPBT_ATTACH" ]; then
+        # The chip lock until hci0 is there: a Wi-Fi start in the middle, on the same chip, would spoil the upload.
+        RADIO=attached
+        attach_start || { attach_stop; sleep 0.3; RADIO=attached_again; attach_start; } || { attach_stop; chip_drop; RADIO=failed; return 1; }
+        chip_drop
+        now_ms; HCI_MS=$(( NOW_MS - t ))
+        return 0
+    fi
     chip_drop
     if wait_hci "$T_HCI"; then
         RADIO=first
@@ -1171,6 +1212,7 @@ do_off() {
         LOADED=
     else
         chip_take
+        attach_stop
         unload_pass
         why=$UNLOAD_WHY
         if [ -z "$why" ] && [ -n "$LOADED" ]; then

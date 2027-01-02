@@ -1,0 +1,65 @@
+Origin: GetTuh/trimui-a133-mainline-port commit e8ff99cc8cc200892c0fd0ac0e53c2493fc71612, patches/linux/0029-dt-bindings-rtc-sun6i-Add-the-Allwinner-A100-RTC.patch, GPL-2.0; context refreshed for Linux 7.2.
+From a334b6fcf99abce40cd4e5ab49f0f31fe0720607 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 15 Nov 2026 16:31:29 +0100
+Subject: [PATCH 029/100] dt-bindings: rtc: sun6i: Add the Allwinner A100 RTC
+
+The A100 RTC is compatible with the R329 one, except that it has no
+internal SPI clock, so there is no AHB clock input.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+diff --git a/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml b/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
+index 9df5cdb6f..f5d9dba73 100644
+--- a/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
++++ b/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
+@@ -32,6 +32,7 @@ properties:
+       - items:
+           - enum:
+               - allwinner,sun20i-d1-rtc
++              - allwinner,sun50i-a100-rtc
+               - allwinner,sun55i-a523-rtc
+           - const: allwinner,sun50i-r329-rtc
+ 
+@@ -128,11 +129,40 @@ allOf:
+         - clocks
+         - clock-names
+ 
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: allwinner,sun50i-a100-rtc
++
++    then:
++      properties:
++        clocks:
++          minItems: 2
++          items:
++            - description: Bus clock for register access
++            - description: 24 MHz oscillator
++            - description: External 32768 Hz oscillator
++
++        clock-names:
++          minItems: 2
++          items:
++            - const: bus
++            - const: hosc
++            - const: ext-osc32k
++
++      required:
++        - clocks
++        - clock-names
++
+   - if:
+       properties:
+         compatible:
+           contains:
+             const: allwinner,sun50i-r329-rtc
++          not:
++            contains:
++              const: allwinner,sun50i-a100-rtc
+ 
+     then:
+       properties:

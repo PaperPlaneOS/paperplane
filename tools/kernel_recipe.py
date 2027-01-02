@@ -172,9 +172,9 @@ def plan(chip, kernel, root=ROOT):
     if config_values(os.path.join(root, cfg)).get("CONFIG_LOCALVERSION") != f'"-pp1-{kernel}"':
         raise RecipeError(f"{cfg}: CONFIG_LOCALVERSION is not \"-pp1-{kernel}\"")
     lines.append(f"config {cfg}")
-    first = {"rk3326": 1001, "h700": 2001}.get(chip)
+    first = {"rk3326": 1001, "h700": 2001, "a133p": 3001}.get(chip)
     if first is None:
-        raise RecipeError(f"{chip}: no patch number range (rk3326 1001-1999, h700 2001-2999)")
+        raise RecipeError(f"{chip}: no patch number range (rk3326 1001-1999, h700 2001-2999, a133p 3001-3999)")
     for label, rel_dir, entries, lo, hi in (("shared", SHARED, pkg.get("patches"), 1, 999),
                                             ("chip", f"chips/{chip}/kernel/patches", data.get("patches"), first,
                                              first + 998)):

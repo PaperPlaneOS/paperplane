@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Every package's patches as one flat, numbered series: no topic folders; NNNN-<what>.patch applied in number
 order; a package's own series 0001-0999, the RK3326's 1001-1999 (U-Boot D's 1001-1099, the mainline U-Boot's
-1101-1199), the H700's 2001-2999; each patch's first line
+1101-1199), the H700's 2001-2999, the A133P's 3001-3999; each patch's first line
 (Origin:) and its recipe entry say where it comes from, so THIRD_PARTY.md can be made from them. The kernels'
 series are read by tools/kernel_recipe.py (tests/
 test_kernels.py); this checks every series of every package the same way, and that each recipe's source pin is the
@@ -30,6 +30,9 @@ SERIES = (
     ("packages/tf-a/patches", "packages/tf-a/package.json", 1, 999),
     ("chips/h700/loader/patches", "chips/h700/loader/loader.json", 2001, 2999),
     ("chips/rk3326/loader-mainline/patches", "chips/rk3326/loader-mainline/loader.json", 1001, 1999),
+    ("chips/a133p/kernel/patches", "chips/a133p/kernel/kernels.json", 3001, 3999),
+    ("chips/a133p/loader/patches", "chips/a133p/loader/loader.json", 3001, 3999),
+    ("chips/a133p/retroarch/patches", "chips/a133p/retroarch/retroarch.json", 3001, 3999),
     ("packages/sdl2/patches", "packages/sdl2/package.json", 1, 999),
     ("packages/mesa/patches", "packages/mesa/package.json", 1, 999),
     ("packages/retroarch/patches", "packages/retroarch/package.json", 1, 999),
@@ -112,7 +115,7 @@ class Series(unittest.TestCase):
                     self.assertTrue(o["path"].split("/")[-1] in first or o["path"] in first, first)
                     if "sha256_as_published" in o:
                         self.assertEqual(sha(rest), o["sha256_as_published"])
-        self.assertEqual(imported, 25)
+        self.assertEqual(imported, 131)
 
     def test_imported_patches_name_their_licence_and_project(self):
         """Every imported patch's Origin: line names its licence, and THIRD_PARTY.md names every project patches are

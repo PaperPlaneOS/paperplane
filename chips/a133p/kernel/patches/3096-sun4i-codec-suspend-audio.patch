@@ -1,0 +1,19 @@
+Origin: iDentitY4/TetsuOS commit 5efe85b5875920387abf93f2d2c0a7c34d4fe22a, board/a133/patches/linux/0038-sun4i-codec-suspend-audio.patch, GPL-2.0.
+Subject: [PATCH] ASoC: sun4i-codec: suspend and resume with the system
+
+The driver handles the suspend and resume triggers, but never registers the
+power management callbacks that lead to them. During system sleep, the DMA
+engine keeps looping the last audio buffer through the output.
+---
+diff --git a/sound/soc/sunxi/sun4i-codec.c b/sound/soc/sunxi/sun4i-codec.c
+index 3d4becb43..57664050a 100644
+--- a/sound/soc/sunxi/sun4i-codec.c
++++ b/sound/soc/sunxi/sun4i-codec.c
+@@ -2726,6 +2726,7 @@ static struct platform_driver sun4i_codec_driver = {
+ 	.driver = {
+ 		.name = "sun4i-codec",
+ 		.of_match_table = sun4i_codec_of_match,
++		.pm = &snd_soc_pm_ops,
+ 	},
+ 	.probe = sun4i_codec_probe,
+ 	.remove = sun4i_codec_remove,

@@ -1,0 +1,44 @@
+Origin: GetTuh/trimui-a133-mainline-port commit e8ff99cc8cc200892c0fd0ac0e53c2493fc71612, patches/linux/0116-wifi-xradio-Return-errors-from-probe.patch, GPL-2.0.
+From 8d6501d1d48c1b8146db2b636097ff08d4cc23c9 Mon Sep 17 00:00:00 2001
+From: GetTuh <27581581+GetTuh@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 21:25:59 +0000
+Subject: [PATCH] wifi: xradio: Return errors from probe
+
+probe always returned 0, so after a failed start (e.g. no firmware on the
+file system yet) the driver stayed bound to a dead device and could not be
+bound again.
+
+Assisted-by: Claude Opus 5.6
+---
+diff --git a/drivers/net/wireless/xradio/sdio.c b/drivers/net/wireless/xradio/sdio.c
+index 91c0d8cda..9337d56f3 100644
+--- a/drivers/net/wireless/xradio/sdio.c
++++ b/drivers/net/wireless/xradio/sdio.c
+@@ -170,6 +170,8 @@ static int xradio_probe_of(struct sdio_func *func)
+ static int sdio_probe(struct sdio_func *func,
+                       const struct sdio_device_id *id)
+ {
++	int ret;
++
+ 	dev_dbg(&func->dev, "XRadio Device:sdio clk=%d\n",
+ 	            func->card->host->ios.clock);
+ 	dev_dbg(&func->dev, "sdio func->class=%x\n", func->class);
+@@ -199,9 +201,16 @@ static int sdio_probe(struct sdio_func *func,
+ 
+ 	sdio_enableint(func);
+ 
+-	xradio_core_init(func);
++	ret = xradio_core_init(func);
++	if (ret) {
++		/* E.g. no firmware yet: leave the function free for another try */
++		dev_err(&func->dev, "start failed: %d\n", ret);
++		sdio_claim_host(func);
++		sdio_disable_func(func);
++		sdio_release_host(func);
++	}
+ 
+-	return 0;
++	return ret;
+ }
+ /* Disconnect Function to be called by SDIO stack when
+  * device is disconnected */

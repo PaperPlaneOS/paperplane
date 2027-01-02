@@ -1,0 +1,15 @@
+{
+  "comment": "ppxrbt, the program that loads the XR829's Bluetooth firmware over its UART and attaches it as hci0 (the TrimUI Brick).",
+  "format": 1,
+  "name": "ppxrbt",
+  "version": "1",
+  "licence": "GPL-2.0-only",
+  "build": {
+    "sdk": "musl",
+    "set": "wifi",
+    "script": "packages/ppxrbt/build.sh",
+    "inputs": ["packages/ppxrbt/ppxrbt.c"],
+    "outputs": ["ppxrbt"],
+    "toolchain": "Alpine 3.20 gcc 13.2.1_git20240309-r1, musl-dev 1.2.5-r4, binutils 2.42-r1 (sdk/musl)"
+  }
+}

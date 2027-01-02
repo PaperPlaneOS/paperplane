@@ -9,6 +9,7 @@
 | [updates.md](updates.md) | System slots, update files, the Stable and Beta channels, signing |
 | [devices.md](devices.md) | Supported devices and their state |
 | [porting.md](porting.md) | Adding a device |
+| [a133p.md](a133p.md) | The Allwinner A133P (TrimUI Brick): state of the bring-up |
 
 How to contribute is described in [CONTRIBUTING.md](../CONTRIBUTING.md). The menu has its own documentation in
 [paperplane-menu](https://github.com/PaperPlaneOS/paperplane-menu/blob/main/docs/README.md).

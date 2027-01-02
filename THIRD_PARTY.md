@@ -28,6 +28,9 @@ are not under its licence: `packages/libretro-puae2021/package.json` lists them.
 | Trusted Firmware-A 2.12 (H700) | BSD-3-Clause | https://github.com/TrustedFirmware-A/trusted-firmware-a |
 | h700-suspend-stub | GPL-2.0-or-later | https://github.com/MagnominusGit/h700-suspend-stub |
 | ROCKNIX U-Boot and TF-A patches and configurations | GPL-2.0-or-later; BSD-3-Clause | https://github.com/ROCKNIX/distribution |
+| Trusted Firmware-A 5f1b5d6d (A133P bring-up) | BSD-3-Clause | https://github.com/ARM-software/arm-trusted-firmware |
+| `xr829_bt_up` of the Trimui-Squeezers' mainline port, changed, `packages/ppxrbt/` (A133P bring-up) | GPL-2.0-only | https://github.com/GetTuh/trimui-a133-mainline-port |
+| TetsuOS (iDentitY4) U-Boot and TF-A patches for the TrimUI Brick, `chips/a133p/loader/patches/` | GPL-2.0-or-later; BSD-3-Clause | https://github.com/iDentitY4/TetsuOS |
 
 The U-Boot in every image is built from the U-Boot 2026.01 source archive pinned by SHA-256 in
 `packages/u-boot-sunxi/package.json`, with the patches, configurations and files in `packages/u-boot-sunxi/`,
@@ -39,6 +42,8 @@ The U-Boot in every image is built from the U-Boot 2026.01 source archive pinned
 | Component | Licence | Source |
 | --- | --- | --- |
 | Linux 7.2 | GPL-2.0 WITH Linux-syscall-note | https://www.kernel.org |
+| TrimUI Smart Pro mainline port (GetTuh, leow149): the A133 kernel patches, `chips/a133p/kernel/patches/`, and one for U-Boot, `chips/a133p/loader/patches/` | GPL-2.0 | https://github.com/GetTuh/trimui-a133-mainline-port |
+| TetsuOS (iDentitY4): the TrimUI Brick's kernel patches and device tree, `chips/a133p/kernel/`; its controls' pins and panel init sequence from jkingston's trimui-brick-kernel | GPL-2.0; the device tree GPL-2.0-or-later OR MIT | https://github.com/iDentitY4/TetsuOS, https://github.com/jkingston/trimui-brick-kernel |
 | ROCKNIX patches, drivers, device trees and kernel configurations | GPL-2.0; device trees as marked | https://github.com/ROCKNIX/distribution |
 | Batocera patches: Allwinner audio hub driver and device-tree nodes | GPL-2.0-or-later | https://github.com/batocera-linux/batocera.linux |
 | ROCKNIX single-ADC joypad driver (H700 stick models) | GPL-2.0-or-later | https://github.com/ROCKNIX/rocknix-joypad |

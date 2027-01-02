@@ -1,0 +1,81 @@
+Origin: GetTuh/trimui-a133-mainline-port commit e8ff99cc8cc200892c0fd0ac0e53c2493fc71612, patches/linux/0119-serial-8250_dw-Check-that-A100-UARTs-took-a-new-LCR.patch, GPL-2.0.
+From 6877cbaf6eeb78c3cf7f1f423bcd033690ff12a0 Mon Sep 17 00:00:00 2001
+From: GetTuh <27581581+GetTuh@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 12:20:51 +0000
+Subject: [PATCH 119/120] serial: 8250_dw: Check that A100 UARTs took a new LCR
+
+While a peer is streaming, the CHANGE_UPDATE bit of Allwinner's UART_HALT
+register can clear without LCR having changed. If this happens to the
+write that clears DLAB, reads of RBR return the divisor, the FIFO never
+empties, and the RX interrupt keeps its CPU busy forever.
+
+On the TrimUI Smart Pro, whose gamepad controllers stream from power-up,
+this froze a boot (once in about 90 seen): CPU0 never left the interrupt,
+and I2C, cpufreq and RCU timed out. Seen in the stuck state: LCR 0x93
+instead of 0x13, every received byte 0x4e (the divisor for 19200 baud).
+Rebinding both UARTs in a loop froze a CPU within 1 to 65 rounds.
+
+Read LCR back, and drop the received data and repeat the write until it
+has been taken, for at most 20 ms. In 200 rebinds of both UARTs, the first
+write was ignored 46 times and always taken within 108 repeats of about
+15 us.
+
+Fixes: 7eb137a31e58 ("serial: 8250_dw: Configure Allwinner A100 UARTs while busy")
+Assisted-by: Claude Opus 5.6
+---
+diff --git a/drivers/tty/serial/8250/8250_dw.c b/drivers/tty/serial/8250/8250_dw.c
+index e245db745..7fc37b8dd 100644
+--- a/drivers/tty/serial/8250/8250_dw.c
++++ b/drivers/tty/serial/8250/8250_dw.c
+@@ -171,6 +171,37 @@ static void dw8250_chcfg_end(struct uart_port *p, bool updated)
+ 			serial_port_in(p, SUNXI_UART_HALT) & ~clear);
+ }
+ 
++/*
++ * Write LCR between dw8250_chcfg_begin() and dw8250_chcfg_end(). While a peer
++ * is streaming, CHANGE_UPDATE can clear without LCR having changed. If that
++ * happens to the write that clears DLAB, RBR reads return the divisor and never
++ * empty the FIFO, and the RX interrupt keeps the CPU busy forever. So read LCR
++ * back, and drop the received data and try again until it has been taken.
++ */
++static bool dw8250_chcfg_write_lcr(struct uart_port *p, u32 lcr)
++{
++	struct uart_8250_port *up = up_to_u8250p(p);
++	ktime_t end = ktime_add_us(ktime_get(), SUNXI_UART_CHCFG_MAX_WAIT_US);
++
++	for (;;) {
++		serial_port_out(p, UART_LCR, lcr);
++		if (!dw8250_chcfg_update(p))
++			return false;
++		if ((serial_port_in(p, UART_LCR) & ~UART_LCR_SPAR) ==
++		    (lcr & ~UART_LCR_SPAR))
++			return true;
++		if (ktime_after(ktime_get(), end))
++			break;
++
++		serial8250_clear_fifos(up);
++		serial_port_out(p, UART_FCR, up->fcr);
++		udelay(10);
++	}
++
++	dev_warn_ratelimited(p->dev, "cannot set LCR to %#x\n", lcr);
++	return true;
++}
++
+ /*
+  * The sequence of the Allwinner BSP driver: hold TX, set DLAB and the
+  * divisor, apply, clear DLAB, apply again, release TX.
+@@ -182,11 +213,10 @@ static void dw8250_chcfg_set_divisor(struct uart_port *p, unsigned int quot)
+ 
+ 	d->in_idle = 1;		/* no LCR read-back check in serial_out() */
+ 	dw8250_chcfg_begin(p);
+-	serial_port_out(p, UART_LCR, up->lcr | UART_LCR_DLAB);
++	dw8250_chcfg_write_lcr(p, up->lcr | UART_LCR_DLAB);
+ 	serial_dl_write(up, quot);
+ 	dw8250_chcfg_update(p);
+-	serial_port_out(p, UART_LCR, up->lcr);
+-	dw8250_chcfg_end(p, dw8250_chcfg_update(p));
++	dw8250_chcfg_end(p, dw8250_chcfg_write_lcr(p, up->lcr));
+ 	d->in_idle = 0;
+ }
+ 

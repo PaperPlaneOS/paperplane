@@ -1,0 +1,35 @@
+Origin: iDentitY4/TetsuOS commit 5efe85b5875920387abf93f2d2c0a7c34d4fe22a, board/a133/patches/linux/0027-mfd-axp20x-power-off-the-AXP717-with-its-own-register.patch, GPL-2.0; rebased by PaperPlane on the restart handler of patch 3087, whose register name it uses.
+Subject: [PATCH] mfd: axp20x: power off the AXP717 with its own register
+
+axp20x_power_off() writes AXP20X_OFF to AXP20X_OFF_CTRL (0x32), which
+the AXP717 doesn't have: it powers off with bit 0 of register 0x27, as
+TF-A does it. Linux then falls through to PSCI SYSTEM_OFF, which works
+where TF-A knows the PMIC. On the TrimUI Brick (A133) it doesn't: the
+system halts with the screen off, but stays powered until the power
+button is held for 10 seconds.
+---
+diff --git a/drivers/mfd/axp20x.c b/drivers/mfd/axp20x.c
+index cd0edfd4b..b7964f9b6 100644
+--- a/drivers/mfd/axp20x.c
++++ b/drivers/mfd/axp20x.c
+@@ -30,6 +30,7 @@
+ 
+ #define AXP20X_OFF	BIT(7)
+ #define AXP717_RESTART	BIT(1)
++#define AXP717_POWER_OFF	BIT(0)
+ 
+ #define AXP806_REG_ADDR_EXT_ADDR_MASTER_MODE	0
+ #define AXP806_REG_ADDR_EXT_ADDR_SLAVE_MODE	BIT(4)
+@@ -1267,6 +1268,12 @@ static int axp20x_power_off(struct sys_off_data *data)
+ 	case AXP313A_ID:
+ 		shutdown_reg = AXP313A_SHUTDOWN_CTRL;
+ 		break;
++	case AXP717_ID:
++		/* The AXP717 has no AXP20X_OFF_CTRL: bit 0 of its own register. */
++		regmap_update_bits(axp20x->regmap, AXP717_SOFT_POWEROFF,
++				   AXP717_POWER_OFF, AXP717_POWER_OFF);
++		mdelay(500);
++		return NOTIFY_DONE;
+ 	default:
+ 		shutdown_reg = AXP20X_OFF_CTRL;
+ 		break;

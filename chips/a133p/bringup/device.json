@@ -1,0 +1,131 @@
+{
+ "comment": "The TrimUI Brick's device data for tools/build_bringup_a133p.py, as devices/<name>/device.json has it, over chips/h700/chip.json's device_defaults (null removes a value). It moves to devices/trimui-brick/device.json and a chips/a133p/chip.json when image/boot/ has an A133P module.",
+ "device": "trimui-brick",
+ "data": {
+  "name": "TrimUI Brick",
+  "title": "TRIMUI BRICK",
+  "memory": null,
+  "input": {
+   "joypad": "TrimUI Brick Gamepad",
+   "power_key": "axp20x-pek",
+   "x_code": 307,
+   "y_code": 308
+  },
+  "display": {
+   "backlight_fallback": 160,
+   "width_px": 1024,
+   "height_px": 768,
+   "text_size": 2
+  },
+  "capabilities": {
+   "sticks": 0,
+   "hdmi": false,
+   "jack_speaker": true,
+   "sleep_on_charger": false,
+   "readahead": false,
+   "speaker_warmup": false,
+   "power_on_hold_ms": null
+  },
+  "sequence": null,
+  "wifi": {
+   "keep_lease": false,
+   "ask_address": false,
+   "channel_first": false,
+   "sdio_host_node": null
+  },
+  "wireless": null,
+  "gpu_modules": [
+   "powervr",
+   "gpu_sched",
+   "drm_shmem_helper"
+  ],
+  "sleep_stub_regs": null,
+  "record": {
+   "devfreq": [
+    "1800000.gpu"
+   ],
+   "regulators": [
+    "vdd-dram",
+    "vdd-gpu-sys",
+    "vdd-cpu",
+    "vcc-io",
+    "vcc-wifi"
+   ]
+  }
+ },
+ "kernel_args": [
+  "root=/dev/mmcblk0p2",
+  "rootfstype=ext4",
+  "rootwait",
+  "ro",
+  "init=/init",
+  "fbcon=nodefer,logo-pos:center,logo-count:1",
+  "console=tty0",
+  "quiet",
+  "loglevel=3",
+  "print-fatal-signals=1",
+  "consoleblank=0",
+  "vt.global_cursor_default=0",
+  "mem_sleep_default=s2idle",
+  "pp_dev=1",
+  "frontend=diag",
+  "pp_screen=1024x768"
+ ],
+ "wifi_chip": {
+  "comment": "The device's wireless section (image/wireless.py), kept apart until its chip has a chip.json: the XR829's own firmware can't be shared, so an image has Wi-Fi only with --firmware.",
+  "chip": "XR829",
+  "bus": "sdio",
+  "sdio_id": "0a9e:2282",
+  "host": "4021000.mmc",
+  "host_alias": "mmc1",
+  "bluetooth": false,
+  "interface": "wlan0",
+  "wpa_driver": "nl80211",
+  "modules": [
+   {
+    "name": "libarc4",
+    "path": "kernel/lib/crypto/libarc4.ko"
+   },
+   {
+    "name": "cfg80211",
+    "path": "kernel/net/wireless/cfg80211.ko"
+   },
+   {
+    "name": "mac80211",
+    "path": "kernel/net/mac80211/mac80211.ko"
+   },
+   {
+    "name": "xradio_wlan",
+    "path": "kernel/drivers/net/wireless/xradio/xradio_wlan.ko"
+   }
+  ]
+ },
+ "bt_chip": {
+   "comment": "As wifi_chip, for the wireless section's bluetooth block. No enable or wake line for ppbt: ppxrbt (packages/ppxrbt) has them, loads the firmware over the UART and makes hci0. hid_sony needs usbhid.",
+   "chip": "XR829",
+   "uart": "5000400.serial",
+   "attach": "ppxrbt",
+   "radio_module": "hci_uart",
+   "firmware": "xr829/fw_xr829_bt.bin",
+   "modules": [
+    {"name": "serial_base", "path": "kernel/drivers/tty/serial/serial_base.ko"},
+    {"name": "serial_mctrl_gpio", "path": "kernel/drivers/tty/serial/serial_mctrl_gpio.ko"},
+    {"name": "8250_base", "path": "kernel/drivers/tty/serial/8250/8250_base.ko"},
+    {"name": "8250", "path": "kernel/drivers/tty/serial/8250/8250.ko"},
+    {"name": "8250_dw", "path": "kernel/drivers/tty/serial/8250/8250_dw.ko"},
+    {"name": "bluetooth", "path": "kernel/net/bluetooth/bluetooth.ko"},
+    {"name": "btrtl", "path": "kernel/drivers/bluetooth/btrtl.ko"},
+    {"name": "hci_uart", "path": "kernel/drivers/bluetooth/hci_uart.ko"},
+    {"name": "hid", "path": "kernel/drivers/hid/hid.ko"},
+    {"name": "hidp", "path": "kernel/net/bluetooth/hidp/hidp.ko"},
+    {"name": "uhid", "path": "kernel/drivers/hid/uhid.ko"},
+    {"name": "hid_generic", "path": "kernel/drivers/hid/hid-generic.ko"},
+    {"name": "led_class_multicolor", "path": "kernel/drivers/leds/led-class-multicolor.ko"},
+    {"name": "hid_playstation", "path": "kernel/drivers/hid/hid-playstation.ko"},
+    {"name": "usbhid", "path": "kernel/drivers/hid/usbhid/usbhid.ko"},
+    {"name": "hid_sony", "path": "kernel/drivers/hid/hid-sony.ko"},
+    {"name": "hid_nintendo", "path": "kernel/drivers/hid/hid-nintendo.ko"},
+    {"name": "hid_microsoft", "path": "kernel/drivers/hid/hid-microsoft.ko"}
+   ]
+ }
+}

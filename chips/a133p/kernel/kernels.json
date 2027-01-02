@@ -1,0 +1,1111 @@
+{
+  "comment": "The A133P kernel recipe for tools/build_kernel.sh a133p <kernel>: the chip's settings, its patch series (applied after packages/linux/patches), the kernel and its device trees (dts/, the chip's own until the Brick is a device of devices/). The series is the TrimUI Smart Pro port's A133 support without that board's own files, then the TrimUI Brick's patches of TetsuOS.",
+  "format": 2,
+  "chip": {
+    "family": "a133p-extlinux",
+    "dts_arch": "allwinner",
+    "dts_prefix": "sun50i-a133-pp-",
+    "out_dir": "work/kernel-build/a133p",
+    "build_timestamp": "Thu Nov 12 00:00:00 UTC 2026",
+    "source_date_epoch": 1794441600,
+    "image_strings": {
+      "pp_boot: cntfrq=": 1,
+      "pp_boot: early_us": 0
+    },
+    "dtb_report": [
+      {
+        "label": "model",
+        "node": "/",
+        "prop": "model",
+        "as": "string"
+      },
+      {
+        "label": "compatible",
+        "node": "/",
+        "prop": "compatible",
+        "as": "string"
+      },
+      {
+        "label": "dcdc3 (vdd-dram) min uV",
+        "node": "/soc/i2c@7081400/pmic@34/regulators/dcdc3",
+        "prop": "regulator-min-microvolt",
+        "as": "u32"
+      },
+      {
+        "label": "dcdc3 (vdd-dram) max uV",
+        "node": "/soc/i2c@7081400/pmic@34/regulators/dcdc3",
+        "prop": "regulator-max-microvolt",
+        "as": "u32"
+      },
+      {
+        "label": "secmon reg",
+        "node": "/reserved-memory/secmon@40000000",
+        "prop": "reg",
+        "as": "hex"
+      },
+      {
+        "label": "panel compatible",
+        "node": "/soc/dsi@6504000/panel@0",
+        "prop": "compatible",
+        "as": "string"
+      },
+      {
+        "label": "dsi status",
+        "node": "/soc/dsi@6504000",
+        "prop": "status",
+        "as": "string"
+      },
+      {
+        "label": "gpu status",
+        "node": "/soc/gpu@1800000",
+        "prop": "status",
+        "as": "string"
+      },
+      {
+        "label": "mmc0 (4020000) status",
+        "node": "/soc/mmc@4020000",
+        "prop": "status",
+        "as": "string"
+      },
+      {
+        "label": "mmc1 (4021000) status",
+        "node": "/soc/mmc@4021000",
+        "prop": "status",
+        "as": "string"
+      },
+      {
+        "label": "mmc2 (4022000) status",
+        "node": "/soc/mmc@4022000",
+        "prop": "status",
+        "as": "string"
+      }
+    ]
+  },
+  "patches": [
+    {
+      "file": "3001-mmc-pwrseq-simple-fall-back-to-gpios-when-no-reset-c.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0001-mmc-pwrseq_simple-Fall-back-to-GPIOs-when-no-reset-c.patch"
+      }
+    },
+    {
+      "file": "3002-phy-sun4i-usb-disable-the-helper-phy-s-pmu-clock-not.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0002-phy-sun4i-usb-Disable-the-helper-PHY-s-PMU-clock-not.patch"
+      }
+    },
+    {
+      "file": "3003-phy-sun4i-usb-don-t-let-host-controllers-force-phy0.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0003-phy-sun4i-usb-Don-t-let-host-controllers-force-phy0-.patch"
+      }
+    },
+    {
+      "file": "3004-usb-musb-sunxi-fix-use-after-free-of-the-generic-phy.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0004-usb-musb-sunxi-Fix-use-after-free-of-the-generic-PHY.patch"
+      }
+    },
+    {
+      "file": "3005-power-supply-axp20x-battery-read-the-axp717-charge-c.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0005-power-supply-axp20x_battery-Read-the-AXP717-charge-c.patch"
+      }
+    },
+    {
+      "file": "3006-iio-adc-axp20x-adc-axp717-battery-current-is-0-5-ma.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0006-iio-adc-axp20x_adc-AXP717-battery-current-is-0.5-mA-.patch"
+      }
+    },
+    {
+      "file": "3007-drm-sun4i-dsi-decode-dcs-long-read-responses.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0007-drm-sun4i-dsi-Decode-DCS-long-read-responses.patch"
+      }
+    },
+    {
+      "file": "3008-drm-imagination-add-system-sleep-pm-ops.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0009-drm-imagination-Add-system-sleep-PM-ops.patch"
+      }
+    },
+    {
+      "file": "3009-drm-imagination-let-in-flight-jobs-finish-before-a-c.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0010-drm-imagination-Let-in-flight-jobs-finish-before-a-c.patch"
+      }
+    },
+    {
+      "file": "3010-fbcon-re-queue-the-cursor-blink-work-when-the-consol.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0011-fbcon-Re-queue-the-cursor-blink-work-when-the-consol.patch"
+      }
+    },
+    {
+      "file": "3011-watchdog-sunxi-stop-the-watchdog-across-system-suspe.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0013-watchdog-sunxi-Stop-the-watchdog-across-system-suspe.patch",
+        "changed": "context refreshed for Linux 7.2"
+      }
+    },
+    {
+      "file": "3012-clk-sunxi-ng-a100-name-the-display-engine-clock-de.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0014-clk-sunxi-ng-a100-Name-the-display-engine-clock-de.patch"
+      }
+    },
+    {
+      "file": "3013-clk-sunxi-ng-a100-let-the-tcon-lcd-clock-set-its-par.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0015-clk-sunxi-ng-a100-Let-the-TCON-LCD-clock-set-its-par.patch"
+      }
+    },
+    {
+      "file": "3014-clk-sunxi-ng-a100-let-the-audio-codec-clocks-set-the.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0016-clk-sunxi-ng-a100-Let-the-audio-codec-clocks-set-the.patch"
+      }
+    },
+    {
+      "file": "3015-clk-sunxi-ng-a100-let-the-gpu-clock-change-the-gpu-p.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0017-clk-sunxi-ng-a100-Let-the-GPU-clock-change-the-GPU-P.patch"
+      }
+    },
+    {
+      "file": "3016-dt-bindings-pwm-add-the-allwinner-a100-pwm-controlle.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0018-dt-bindings-pwm-Add-the-Allwinner-A100-PWM-controlle.patch"
+      }
+    },
+    {
+      "file": "3017-pwm-add-an-allwinner-a100-pwm-driver.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0019-pwm-Add-an-Allwinner-A100-PWM-driver.patch"
+      }
+    },
+    {
+      "file": "3018-dt-bindings-display-sun4i-add-the-a100-tcon-lcd-tcon.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0020-dt-bindings-display-sun4i-Add-the-A100-TCON-LCD-TCON.patch"
+      }
+    },
+    {
+      "file": "3019-dt-bindings-display-sun4i-add-the-a100-display-engin.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0021-dt-bindings-display-sun4i-Add-the-A100-display-engin.patch"
+      }
+    },
+    {
+      "file": "3020-dt-bindings-clock-sun8i-de2-add-the-a100-display-eng.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0022-dt-bindings-clock-sun8i-de2-Add-the-A100-display-eng.patch"
+      }
+    },
+    {
+      "file": "3021-drm-sun4i-tcon-top-register-clocks-at-probe-time.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0023-drm-sun4i-tcon-top-Register-clocks-at-probe-time.patch"
+      }
+    },
+    {
+      "file": "3022-drm-sun4i-tcon-top-add-a100-support.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0024-drm-sun4i-tcon-top-Add-A100-support.patch"
+      }
+    },
+    {
+      "file": "3023-drm-sun4i-mixer-add-the-a100-mixer.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0025-drm-sun4i-mixer-Add-the-A100-mixer.patch"
+      }
+    },
+    {
+      "file": "3024-dt-bindings-serial-snps-dw-apb-uart-add-allwinner-a1.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0027-dt-bindings-serial-snps-dw-apb-uart-Add-Allwinner-A1.patch"
+      }
+    },
+    {
+      "file": "3025-serial-8250-dw-configure-allwinner-a100-uarts-while.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0028-serial-8250_dw-Configure-Allwinner-A100-UARTs-while-.patch"
+      }
+    },
+    {
+      "file": "3026-dt-bindings-rtc-sun6i-add-the-allwinner-a100-rtc.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0029-dt-bindings-rtc-sun6i-Add-the-Allwinner-A100-RTC.patch",
+        "changed": "context refreshed for Linux 7.2"
+      }
+    },
+    {
+      "file": "3027-clk-sunxi-ng-sun6i-rtc-add-a100-support.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0030-clk-sunxi-ng-sun6i-rtc-Add-A100-support.patch"
+      }
+    },
+    {
+      "file": "3028-dt-bindings-sram-sunxi-sram-add-the-a100-sram-c-and.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0031-dt-bindings-sram-sunxi-sram-Add-the-A100-SRAM-C-and-.patch"
+      }
+    },
+    {
+      "file": "3029-dt-bindings-sound-sun4i-codec-add-the-allwinner-a100.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0032-dt-bindings-sound-sun4i-codec-Add-the-Allwinner-A100.patch"
+      }
+    },
+    {
+      "file": "3030-asoc-sun4i-codec-add-a100-a133-support.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0033-ASoC-sun4i-codec-Add-A100-A133-support.patch"
+      }
+    },
+    {
+      "file": "3031-asoc-sun4i-codec-add-a100-headphone-jack-detection.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0034-ASoC-sun4i-codec-Add-A100-headphone-jack-detection.patch",
+        "changed": "context refreshed for Linux 7.2"
+      }
+    },
+    {
+      "file": "3032-dt-bindings-leds-sun50i-a100-ledc-allow-a-per-led-ch.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0035-dt-bindings-leds-sun50i-a100-ledc-Allow-a-per-LED-ch.patch"
+      }
+    },
+    {
+      "file": "3033-leds-sun50i-a100-allow-a-per-led-channel-order.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0036-leds-sun50i-a100-Allow-a-per-LED-channel-order.patch"
+      }
+    },
+    {
+      "file": "3034-dt-bindings-leds-sun50i-a100-ledc-add-the-led-supply.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0037-dt-bindings-leds-sun50i-a100-ledc-Add-the-LED-supply.patch"
+      }
+    },
+    {
+      "file": "3035-leds-sun50i-a100-switch-the-led-supply-off-in-system.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0038-leds-sun50i-a100-Switch-the-LED-supply-off-in-system.patch"
+      }
+    },
+    {
+      "file": "3036-phy-sun4i-usb-allow-any-phy-to-be-the-siddq-helper.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0039-phy-sun4i-usb-Allow-any-PHY-to-be-the-SIDDQ-helper.patch"
+      }
+    },
+    {
+      "file": "3037-dt-bindings-phy-sun50i-a64-usb-phy-add-the-a100-pmu.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0040-dt-bindings-phy-sun50i-a64-usb-phy-Add-the-A100-PMU-.patch"
+      }
+    },
+    {
+      "file": "3038-phy-sun4i-usb-add-a100-a133-support.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0041-phy-sun4i-usb-Add-A100-A133-support.patch"
+      }
+    },
+    {
+      "file": "3039-phy-sun4i-usb-only-drive-phy0-vbus-while-the-id-pin.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0042-phy-sun4i-usb-Only-drive-phy0-VBUS-while-the-ID-pin-.patch"
+      }
+    },
+    {
+      "file": "3040-dt-bindings-phy-sun50i-a64-usb-phy-add-a-host-vbus-d.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0043-dt-bindings-phy-sun50i-a64-usb-phy-Add-a-host-VBUS-d.patch"
+      }
+    },
+    {
+      "file": "3041-phy-sun4i-usb-give-a-usb-c-source-time-to-switch-vbu.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0044-phy-sun4i-usb-Give-a-USB-C-source-time-to-switch-VBU.patch"
+      }
+    },
+    {
+      "file": "3042-dt-bindings-usb-sun4i-a10-musb-allow-dma-channels-on.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0045-dt-bindings-usb-sun4i-a10-musb-Allow-DMA-channels-on.patch"
+      }
+    },
+    {
+      "file": "3043-usb-musb-let-other-dmaengine-based-glue-share-the-ux.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0046-usb-musb-Let-other-dmaengine-based-glue-share-the-ux.patch"
+      }
+    },
+    {
+      "file": "3044-usb-musb-sunxi-add-dma-support.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0047-usb-musb-sunxi-Add-DMA-support.patch"
+      }
+    },
+    {
+      "file": "3045-usb-musb-sunxi-double-buffer-endpoints-1-and-2-on-a1.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0048-usb-musb-sunxi-Double-buffer-endpoints-1-and-2-on-A1.patch"
+      }
+    },
+    {
+      "file": "3046-usb-musb-sunxi-preserve-the-session-across-system-su.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0049-usb-musb-sunxi-Preserve-the-session-across-system-su.patch"
+      }
+    },
+    {
+      "file": "3047-mfd-axp20x-add-the-axp717-vbus-otg-control-register.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0050-mfd-axp20x-Add-the-AXP717-VBUS-OTG-control-register.patch"
+      }
+    },
+    {
+      "file": "3048-regulator-axp20x-route-the-axp717-boost-output-to-vb.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0051-regulator-axp20x-Route-the-AXP717-boost-output-to-VB.patch"
+      }
+    },
+    {
+      "file": "3049-power-supply-axp20x-usb-power-set-the-axp717-input-l.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0052-power-supply-axp20x_usb_power-Set-the-AXP717-input-l.patch",
+        "changed": "context refreshed for Linux 7.2"
+      }
+    },
+    {
+      "file": "3050-dt-bindings-power-add-the-allwinner-a100-gpu-power-d.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0053-dt-bindings-power-Add-the-Allwinner-A100-GPU-power-d.patch"
+      }
+    },
+    {
+      "file": "3051-pmdomain-sunxi-add-allwinner-a100-gpu-power-domain-d.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0054-pmdomain-sunxi-Add-Allwinner-A100-GPU-power-domain-d.patch"
+      }
+    },
+    {
+      "file": "3052-dt-bindings-gpu-img-powervr-rogue-add-the-allwinner.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0055-dt-bindings-gpu-img-powervr-rogue-Add-the-Allwinner-.patch"
+      }
+    },
+    {
+      "file": "3053-drm-imagination-support-the-v1-simple-internal-param.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0056-drm-imagination-Support-the-v1-simple-internal-param.patch"
+      }
+    },
+    {
+      "file": "3054-dt-bindings-iommu-sun50i-add-the-a100-iommu.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0058-dt-bindings-iommu-sun50i-Add-the-A100-IOMMU.patch"
+      }
+    },
+    {
+      "file": "3055-iommu-sun50i-add-a100-support.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0059-iommu-sun50i-Add-A100-support.patch"
+      }
+    },
+    {
+      "file": "3056-arm64-dts-allwinner-a100-add-the-sram-c-section-for.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0060-arm64-dts-allwinner-a100-Add-the-SRAM-C-section-for-.patch"
+      }
+    },
+    {
+      "file": "3057-arm64-dts-allwinner-a100-add-uart1-uart3-and-uart4-p.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0061-arm64-dts-allwinner-a100-Add-UART1-UART3-and-UART4-p.patch"
+      }
+    },
+    {
+      "file": "3058-arm64-dts-allwinner-a100-add-the-a100-uart-compatibl.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0062-arm64-dts-allwinner-a100-Add-the-A100-UART-compatibl.patch"
+      }
+    },
+    {
+      "file": "3059-arm64-dts-allwinner-a100-add-cpu-thermal-trips-and-c.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0063-arm64-dts-allwinner-a100-Add-CPU-thermal-trips-and-c.patch"
+      }
+    },
+    {
+      "file": "3060-arm64-dts-allwinner-a100-add-the-rtc.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0064-arm64-dts-allwinner-a100-Add-the-RTC.patch"
+      }
+    },
+    {
+      "file": "3061-arm64-dts-allwinner-a100-add-the-audio-codec.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0065-arm64-dts-allwinner-a100-Add-the-audio-codec.patch",
+        "changed": "context refreshed for Linux 7.2"
+      }
+    },
+    {
+      "file": "3062-arm64-dts-allwinner-a100-add-the-ledc-pin-on-pe5.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0066-arm64-dts-allwinner-a100-Add-the-LEDC-pin-on-PE5.patch"
+      }
+    },
+    {
+      "file": "3063-arm64-dts-allwinner-a100-add-the-usb-phy-pmu-clocks.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0067-arm64-dts-allwinner-a100-Add-the-USB-PHY-PMU-clocks.patch"
+      }
+    },
+    {
+      "file": "3064-arm64-dts-allwinner-a100-add-the-usb-otg-dma-channel.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0068-arm64-dts-allwinner-a100-Add-the-USB-OTG-DMA-channel.patch"
+      }
+    },
+    {
+      "file": "3065-arm64-dts-allwinner-a100-add-the-gpu-and-its-power-d.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0069-arm64-dts-allwinner-a100-Add-the-GPU-and-its-power-d.patch"
+      }
+    },
+    {
+      "file": "3066-arm64-dts-allwinner-a100-add-the-iommu.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0070-arm64-dts-allwinner-a100-Add-the-IOMMU.patch"
+      }
+    },
+    {
+      "file": "3067-arm64-dts-allwinner-a100-add-the-pwm-controller.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0072-arm64-dts-allwinner-a100-Add-the-PWM-controller.patch"
+      }
+    },
+    {
+      "file": "3068-arm64-dts-allwinner-a100-add-the-display-pipeline.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0073-arm64-dts-allwinner-a100-Add-the-display-pipeline.patch"
+      }
+    },
+    {
+      "file": "3069-dt-bindings-vendor-prefixes-add-trimui.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0074-dt-bindings-vendor-prefixes-Add-TrimUI.patch"
+      }
+    },
+    {
+      "file": "3070-dt-bindings-net-wireless-add-xradio-xr819-and-xr829.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0085-dt-bindings-net-wireless-Add-XRadio-XR819-and-XR829.patch"
+      }
+    },
+    {
+      "file": "3071-net-wireless-import-the-xradio-xr819-driver.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0086-net-wireless-Import-the-xradio-XR819-driver.patch"
+      }
+    },
+    {
+      "file": "3072-wifi-xradio-add-xr829-support.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0087-wifi-xradio-Add-XR829-support.patch"
+      }
+    },
+    {
+      "file": "3073-wifi-xradio-park-the-bh-thread-and-keep-power-across.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0088-wifi-xradio-Park-the-bh-thread-and-keep-power-across.patch"
+      }
+    },
+    {
+      "file": "3074-wifi-xradio-detect-ht-peers-so-the-firmware-aggregat.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0089-wifi-xradio-detect-HT-peers-so-the-firmware-aggregat.patch"
+      }
+    },
+    {
+      "file": "3075-wifi-xradio-add-debugfs-with-firmware-counters-and-b.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0090-wifi-xradio-add-debugfs-with-firmware-counters-and-b.patch"
+      }
+    },
+    {
+      "file": "3076-wifi-xradio-drop-the-vif-lock-when-a-tx-confirm-find.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0091-wifi-xradio-Drop-the-vif-lock-when-a-TX-confirm-find.patch"
+      }
+    },
+    {
+      "file": "3077-wifi-xradio-enable-ht40-and-short-guard-interval.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0092-wifi-xradio-enable-HT40-and-short-guard-interval.patch"
+      }
+    },
+    {
+      "file": "3078-wifi-xradio-report-the-real-tx-rate-entries-to-mac80.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0093-wifi-xradio-report-the-real-TX-rate-entries-to-mac80.patch"
+      }
+    },
+    {
+      "file": "3079-wifi-xradio-start-ap-with-the-current-channel-width.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0094-wifi-xradio-start-AP-with-the-current-channel-width.patch"
+      }
+    },
+    {
+      "file": "3080-wifi-xradio-reload-header-pointers-after-padding-a-r.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0095-wifi-xradio-Reload-header-pointers-after-padding-a-r.patch"
+      }
+    },
+    {
+      "file": "3081-wifi-xradio-handle-block-ack-on-mfp-wpa3-links.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0096-wifi-xradio-Handle-block-ack-on-MFP-WPA3-links.patch"
+      }
+    },
+    {
+      "file": "3082-wifi-xradio-report-tx-status-in-process-context-free.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0097-wifi-xradio-Report-TX-status-in-process-context-free.patch"
+      }
+    },
+    {
+      "file": "3083-wifi-xradio-declare-the-firmware-files.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0098-wifi-xradio-Declare-the-firmware-files.patch"
+      }
+    },
+    {
+      "file": "3084-drm-imagination-don-t-wait-for-the-previous-fragment.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0101-drm-imagination-Don-t-wait-for-the-previous-fragment.patch"
+      }
+    },
+    {
+      "file": "3085-drm-imagination-map-the-firmware-sections-as-cached.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0103-drm-imagination-Map-the-firmware-sections-as-cached-.patch"
+      }
+    },
+    {
+      "file": "3086-drm-imagination-don-t-have-the-firmware-wait-for-job.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0104-drm-imagination-Don-t-have-the-firmware-wait-for-job.patch"
+      }
+    },
+    {
+      "file": "3087-mfd-axp20x-restart-the-board-through-the-axp717.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0111-mfd-axp20x-Restart-the-board-through-the-AXP717.patch"
+      }
+    },
+    {
+      "file": "3088-drm-imagination-let-the-firmware-wait-for-render-tar.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0112-drm-imagination-Let-the-firmware-wait-for-render-tar.patch"
+      }
+    },
+    {
+      "file": "3089-wifi-xradio-add-missing-prototypes-for-clang.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0113-wifi-xradio-Add-missing-prototypes-for-clang.patch"
+      }
+    },
+    {
+      "file": "3090-regulator-fan53555-cache-the-registers.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0114-regulator-fan53555-Cache-the-registers.patch"
+      }
+    },
+    {
+      "file": "3091-wifi-xradio-return-errors-from-probe.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0116-wifi-xradio-Return-errors-from-probe.patch"
+      }
+    },
+    {
+      "file": "3092-serial-8250-dw-check-that-a100-uarts-took-a-new-lcr.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "GetTuh",
+        "project": "GetTuh/trimui-a133-mainline-port",
+        "commit": "e8ff99cc8cc200892c0fd0ac0e53c2493fc71612",
+        "path": "patches/linux/0119-serial-8250_dw-Check-that-A100-UARTs-took-a-new-LCR.patch"
+      }
+    },
+    {
+      "file": "3093-drm-panel-add-the-trimui-brick-s-jd9168-panel.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/linux/0025-drm-panel-add-the-TrimUI-Brick-s-JD9168-panel.patch"
+      }
+    },
+    {
+      "file": "3094-asoc-sun4i-codec-allow-the-a100-jack-detection-to-be-inverted.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/linux/0034-ASoC-sun4i-codec-allow-the-A100-jack-detection-to-be-inverted.patch"
+      }
+    },
+    {
+      "file": "3095-axp20x-pek-ignore-wake-press.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/linux/0037-axp20x-pek-ignore-wake-press.patch"
+      }
+    },
+    {
+      "file": "3096-sun4i-codec-suspend-audio.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/linux/0038-sun4i-codec-suspend-audio.patch"
+      }
+    },
+    {
+      "file": "3097-input-ff-memless-stop-an-effect-updated-while-playing.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/linux/0040-input-ff-memless-stop-an-effect-updated-while-playing.patch"
+      }
+    },
+    {
+      "file": "3098-cpufreq-sun50i-add-the-a133-s-speed-fuse.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/linux/0042-cpufreq-sun50i-add-the-A133-s-speed-fuse.patch"
+      }
+    },
+    {
+      "file": "3099-mfd-axp20x-power-off-the-axp717-with-its-own-register.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "iDentitY4",
+        "project": "iDentitY4/TetsuOS",
+        "commit": "5efe85b5875920387abf93f2d2c0a7c34d4fe22a",
+        "path": "board/a133/patches/linux/0027-mfd-axp20x-power-off-the-AXP717-with-its-own-register.patch",
+        "changed": "rebased by PaperPlane on the restart handler of patch 3087, whose register name it uses"
+      }
+    },
+    {
+      "file": "3100-drm-sun4i-tcon-add-a-gain-per-colour-on-the-a100.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "3101-input-gpio-keys-the-d-pad-as-the-left-stick.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    },
+    {
+      "file": "3102-drm-imagination-don-t-clear-new-objects-twice.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      }
+    }
+  ],
+  "kernels": {
+    "b1": {
+      "config": "chips/a133p/kernel/linux.config",
+      "trees": [
+        "trimui-brick"
+      ]
+    }
+  }
+}
