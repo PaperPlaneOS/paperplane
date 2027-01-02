@@ -60,7 +60,10 @@
      "test": "the menu's tests/run_smoke_retroarch_saves.sh"},
     {"file": "0016-read-rzip-v2.patch", "fuzz": 0, "origin": {"by": "ours"},
      "what": "read RZIP v2 (Zstandard) states from newer RetroArch builds and keep writing v1 (deflate) for older devices",
-     "test": "bash packages/retroarch/tests/rzip.sh /path/to/patched-RetroArch"}
+     "test": "bash packages/retroarch/tests/rzip.sh /path/to/patched-RetroArch"},
+    {"file": "0017-save-file-whole-at-any-moment.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "save.c, tasks/task_save.c: an in-game save, compressed or not, is written beside the old one, synced and renamed over it, and without room for both over the old one without emptying it first: power that goes at any moment leaves a whole file. One that is on the card already is not written again. States are synced under their names too",
+     "test": "tests/unit/test_retroarch_save_whole.py (pp_save_write on the host, the power cut at each of its steps)"}
   ],
   "build": {
     "sdk": "glibc",
