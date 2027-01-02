@@ -57,7 +57,10 @@
      "test": "tests/unit/test_retroarch_frame_log.py (pp_frame_log.h's sums on the host)"},
     {"file": "0015-save-file-never-cut-short.patch", "fuzz": 0, "origin": {"by": "ours"},
      "what": "save.c: a save file longer than the core's save RAM keeps its rest, at every write (the exit, the autosave, the commands, the resume request's and the game switcher's saves), compressed or not: mGBA and arqGBA report a small save until the game has used the whole chip. The two writers take turns",
-     "test": "the menu's tests/run_smoke_retroarch_saves.sh"}
+     "test": "the menu's tests/run_smoke_retroarch_saves.sh"},
+    {"file": "0016-read-rzip-v2.patch", "fuzz": 0, "origin": {"by": "ours"},
+     "what": "read RZIP v2 (Zstandard) states from newer RetroArch builds and keep writing v1 (deflate) for older devices",
+     "test": "bash packages/retroarch/tests/rzip.sh /path/to/patched-RetroArch"}
   ],
   "build": {
     "sdk": "glibc",

@@ -5,7 +5,7 @@
    "package": "retroarch",
    "chip": "rk3326",
    "output": "retroarch",
-   "build_id": "0e7dceb78d456d3a0b7aca2f7be6403f8a8dc1f4",
+   "build_id": "290978010ed2d5e120f9daba2edbe1b3a5789295",
    "needed": [
     "libasound.so.2",
     "libgbm.so.1",
@@ -24,7 +24,7 @@
    "package": "retroarch",
    "chip": "h700",
    "output": "retroarch",
-   "build_id": "011bebb84b889c1657a796e4ac0aa3bab9e2c745",
+   "build_id": "42f0001ea874e83ec27edb5b5039a52a17edfffb",
    "needed": [
     "libasound.so.2",
     "libgbm.so.1",
