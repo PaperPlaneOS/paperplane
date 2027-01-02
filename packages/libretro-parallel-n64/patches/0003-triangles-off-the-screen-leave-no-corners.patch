@@ -1,0 +1,33 @@
+Origin: ours (PaperPlane).
+Diddy Kong Racing, Jet Force Gemini and Mickey's Speedway USA give each triangle its own texture coordinates. Their
+corners are counted as they are added, and the count is set back when they are drawn. When every triangle of a list was
+off the screen nothing was drawn and the count stayed, so it grew over the lists until the corners were written past
+vertices[], over what follows it. Mickey's second demo race was not drawn then.
+
+--- a/mupen64plus-video-gln64/src/OpenGL.c
++++ b/mupen64plus-video-gln64/src/OpenGL.c
+@@ -688,9 +688,9 @@ void OGL_AddTriangleST(const int v[3], const float st[3][2])
+    int i, at;
+ 
+    /* room for the three and for them cut, so that adding it draws nothing */
+-   if (OGL.triangles.num && (!(gSP.geometryMode & G_SHADING_SMOOTH) ||
+-            OGL.triangles.num + 3 * (RSP_CLIP_CORNERS - 2) > ELEMBUFF_SIZE ||
+-            OGL.triangles.corners + 3 + RSP_CLIP_CORNERS > CORNERBUFF_SIZE))
++   if (!(gSP.geometryMode & G_SHADING_SMOOTH) ||
++         OGL.triangles.num + 3 * (RSP_CLIP_CORNERS - 2) > ELEMBUFF_SIZE ||
++         OGL.triangles.corners + 3 + RSP_CLIP_CORNERS > CORNERBUFF_SIZE)
+       OGL_DrawTriangles();
+ 
+    at = VERTBUFF_SIZE + OGL.triangles.corners;
+@@ -732,7 +732,11 @@ static void draw_elements(GLenum mode, int n, const GLushort *elements)
+ void OGL_DrawTriangles(void)
+ {
+    if (OGL.triangles.num == 0)
++   {
++      /* (those off the screen had corners too) */
++      OGL.triangles.corners = 0;
+       return;
++   }
+ 
+    if (!FrameBuffer_Colorless())
+    {

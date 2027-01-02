@@ -959,19 +959,19 @@
    "where": "/frontend/paperplane/cores",
    "texts": [
     {
-     "archive": "parallel_n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d.tar.gz",
-     "archive_sha256": "fbc32797e66f54007784a93fa7f2972227f086f862edaa1203efd29a80eb55a6",
-     "path": "parallel-n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d/mupen64plus-core/LICENSES"
+     "archive": "parallel_n64-684187abfa30913b146a2f1451f35e3702fc7c5c.tar.gz",
+     "archive_sha256": "41477ca0f0176df0bef34538e265a6817a5dbdca168a1fad59bc84e0768e2b2c",
+     "path": "parallel-n64-684187abfa30913b146a2f1451f35e3702fc7c5c/mupen64plus-core/LICENSES"
     },
     {
-     "archive": "parallel_n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d.tar.gz",
-     "archive_sha256": "fbc32797e66f54007784a93fa7f2972227f086f862edaa1203efd29a80eb55a6",
-     "path": "parallel-n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d/mupen64plus-rsp-hle/LICENSES"
+     "archive": "parallel_n64-684187abfa30913b146a2f1451f35e3702fc7c5c.tar.gz",
+     "archive_sha256": "41477ca0f0176df0bef34538e265a6817a5dbdca168a1fad59bc84e0768e2b2c",
+     "path": "parallel-n64-684187abfa30913b146a2f1451f35e3702fc7c5c/mupen64plus-rsp-hle/LICENSES"
     },
     {
-     "archive": "parallel_n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d.tar.gz",
-     "archive_sha256": "fbc32797e66f54007784a93fa7f2972227f086f862edaa1203efd29a80eb55a6",
-     "path": "parallel-n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d/mupen64plus-video-paraLLEl/parallel-rdp/LICENSE"
+     "archive": "parallel_n64-684187abfa30913b146a2f1451f35e3702fc7c5c.tar.gz",
+     "archive_sha256": "41477ca0f0176df0bef34538e265a6817a5dbdca168a1fad59bc84e0768e2b2c",
+     "path": "parallel-n64-684187abfa30913b146a2f1451f35e3702fc7c5c/mupen64plus-video-paraLLEl/parallel-rdp/LICENSE"
     }
    ]
   },

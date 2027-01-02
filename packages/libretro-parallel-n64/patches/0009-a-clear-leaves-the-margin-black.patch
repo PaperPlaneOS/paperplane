@@ -1,0 +1,58 @@
+Origin: ours (PaperPlane).
+A rectangle that fills the whole colour image was made a clear of the whole window. Where the picture is smaller than the
+window, as Body Harvest's of 304x230, its colour was seen as a stripe beside the picture. It is a clear only when the
+image covers the window; else the margin is cleared black and the rectangle drawn as one.
+
+--- a/mupen64plus-video-gln64/src/FrameBuffer.h
++++ b/mupen64plus-video-gln64/src/FrameBuffer.h
+@@ -17,6 +17,8 @@ void FrameBuffer_Begin(void);
+ void FrameBuffer_BeginDepth(void);
+ /* the one drawn to, NULL for the picture */
+ const rdp_image *FrameBuffer_GetCurrent(void);
++/* whether what goes from its first pixel to @lrx and @lry is all of it */
++bool FrameBuffer_Covers(int32_t lrx, int32_t lry);
+ /* what is drawn to the color image is not drawn: it has no colors */
+ bool FrameBuffer_Colorless(void);
+ 
+--- a/mupen64plus-video-gln64/src/FrameBuffer_gles2n64.c
++++ b/mupen64plus-video-gln64/src/FrameBuffer_gles2n64.c
+@@ -230,6 +230,12 @@ const rdp_image *FrameBuffer_GetCurrent(void)
+    return images.current;
+ }
+ 
++bool FrameBuffer_Covers(int32_t lrx, int32_t lry)
++{
++   /* (an image beside the picture is no larger than what is drawn to it) */
++   return images.wanted || (lrx >= (int32_t)gln64VI.width && lry >= (int32_t)gln64VI.height);
++}
++
+ bool FrameBuffer_Colorless(void)
+ {
+    return images.colorless;
+--- a/mupen64plus-video-gln64/src/gDP_gles2n64.c
++++ b/mupen64plus-video-gln64/src/gDP_gles2n64.c
+@@ -568,6 +568,7 @@ void gln64gDPFillRDRAM(uint32_t address, int32_t ulx, int32_t uly, int32_t lrx,
+ 
+ void gln64gDPFillRectangle( int32_t ulx, int32_t uly, int32_t lrx, int32_t lry )
+ {
++   static float margin[4];
+    float fillColor[4];
+    DepthBuffer *buffer = NULL;
+    /* read once: nothing called below sets the other modes */
+@@ -634,8 +635,14 @@ void gln64gDPFillRectangle( int32_t ulx, int32_t uly, int32_t lrx, int32_t lry )
+ 				fillColor[1] = sqrtf(fillColor[1]);
+ 				fillColor[2] = sqrtf(fillColor[2]);
+ 			}
+-         OGL_ClearColorBuffer(&fillColor[0]);
+-         return;
++         if (FrameBuffer_Covers(lrx, lry))
++         {
++            OGL_ClearColorBuffer(&fillColor[0]);
++            return;
++         }
++         /* A picture with a margin (Body Harvest's is 304 by 230): it is as
++          * wide as the window here, and has nothing to do with the color */
++         OGL_ClearColorBuffer(margin);
+       }
+    }
+ 

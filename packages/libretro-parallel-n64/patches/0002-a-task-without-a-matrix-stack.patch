@@ -1,0 +1,16 @@
+Origin: ours (PaperPlane).
+A task may leave its matrix stack's size at 0: Resident Evil 2, Hexen, South Park, Turok 2 and others do. The check in
+gln64gSPMatrix(), modelViewi < stackSize - 1, is unsigned and let every push through then, past the 32 matrices there
+are. Glide64 and GLideN64 take 32 for 0, and so does glN64 now.
+
+--- a/mupen64plus-video-gln64/src/gles2n64_rsp.c
++++ b/mupen64plus-video-gln64/src/gles2n64_rsp.c
+@@ -53,6 +53,8 @@ void RSP_ProcessDList(void)
+    __RSP.busy  = true;
+ 
+    gSP.matrix.stackSize = MIN( 32, *(uint32_t*)&gfx_info.DMEM[0x0FE4] >> 6 );
++   if (gSP.matrix.stackSize == 0) /* as in Glide64: with 0 the check in gln64gSPMatrix() lets every push through */
++      gSP.matrix.stackSize = 32;
+    gSP.matrix.modelViewi = 0;
+    /* in the microcode's data, which a task comes with, there are none */
+    memset(gSP.segment, 0, sizeof(gSP.segment));
