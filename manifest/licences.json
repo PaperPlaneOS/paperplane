@@ -658,9 +658,9 @@
    "where": "/frontend/paperplane/cores",
    "texts": [
     {
-     "archive": "pcsx_rearmed-7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e.tar.gz",
-     "archive_sha256": "4f47bd98bac6cdf62dd4f7a56069b0b0d9999aa6800e636334d1788c5cf38ccf",
-     "path": "pcsx_rearmed-7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e/COPYING"
+     "archive": "pcsx_rearmed-e18c57469424764a191275868fa292da5899cb42.tar.gz",
+     "archive_sha256": "cab06e724c17d0b5122dcfa735d548f92fc5debc17a3a726ab792b8572024aff",
+     "path": "pcsx_rearmed-e18c57469424764a191275868fa292da5899cb42/COPYING"
     }
    ]
   },
