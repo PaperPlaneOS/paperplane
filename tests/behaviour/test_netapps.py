@@ -574,6 +574,8 @@ class InContainer(unittest.TestCase):
         for n in os.listdir(os.path.join(SYSTEM, "lib", "paperplane")):
             with open(os.path.join(SYSTEM, "lib", "paperplane", n)) as fh:
                 text = fh.read()
+            if n == "common.sh":  # sync(2) would wait for every other container's writes too
+                text += 'sync() { [ $# -gt 0 ] || set -- -f "$GAMES_MNT"; "$BUSYBOX" sync "$@"; }\n'
             with open(os.path.join(lib, n), "w") as fh:
                 fh.write(text.replace("#!/bin/sh\n", SH, 1))
             os.chmod(os.path.join(lib, n), 0o755)
@@ -596,10 +598,13 @@ class InContainer(unittest.TestCase):
             os.chmod(os.path.join(programs, name), 0o755)
         with open(os.path.join(cls.tmp, "run.sh"), "w") as fh:
             fh.write(SH + cls.script)
+        # /r, its /run as on the device, and GAMES' image in memory: on the VM's disk each fsync waits for the other
+        # containers' writes.
         r = subprocess.run(
             ["docker", "run", "--rm", "--pull=never", "--platform", "linux/arm64", "--network", "none", "--privileged",
-             "-v", f"{t}:/t", "-v", f"{programs}:/p:ro", "-v", f"{cls.tmp}/run.sh:/run.sh:ro", IMAGE_TAG,
-             "/t/bb/sh", "/run.sh"], capture_output=True, text=True, timeout=600)
+             "--tmpfs", "/r", "--tmpfs", "/tmp", "-v", f"{t}:/t", "-v", f"{programs}:/p:ro",
+             "-v", f"{cls.tmp}/run.sh:/run.sh:ro", IMAGE_TAG, "/t/bb/sh", "/run.sh"],
+            capture_output=True, text=True, timeout=600)
         cls.out = r.stdout + r.stderr
         cls.lines = {}
         for line in r.stdout.splitlines():
