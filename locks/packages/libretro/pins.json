@@ -66,11 +66,11 @@
    },
    "libretro-mgba": {
     "rk3326": {
-     "sha256": "376d03e285dada30b0874bc136cc49423c3e947ebe21b44eae90c34b5d524681",
+     "sha256": "9db65adfab963cec90d04b2b0cc8a988df7a4c3538df1b58ffb807a16fd32b1b",
      "bytes": 3304952
     },
     "h700": {
-     "sha256": "b39eb93c95c465ac07b9c85100aad63dbf5b4a7d70cc24e88c762ff07fe20011",
+     "sha256": "7712fcd8a0eb1eb566a490d558afbdff7d1c59eb7bbded2ced936c5709927448",
      "bytes": 3304952
     }
    },
