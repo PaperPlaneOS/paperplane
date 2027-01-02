@@ -1,0 +1,130 @@
+Origin: ours (PaperPlane).
+F-Zero X draws its machines with F3DFLX.Rej. With the mode for generated texture coordinates on it makes none of those:
+how far a vertex's normal goes along a light of its own, sent in the place of a LookAt vector, gives the vertex's
+alpha, by a ramp of up to 256 bytes that the list loads (DMA_IO). The blender lays so much of its colour over the
+metal. glN64 made texture coordinates of it: the machines were of one flat colour. It is done for this microcode only.
+
+--- a/mupen64plus-video-gln64/src/F3DEX2.c
++++ b/mupen64plus-video-gln64/src/F3DEX2.c
+@@ -49,7 +49,9 @@ void F3DEX2_MoveMem( uint32_t w0, uint32_t w1 )
+             const uint32_t offset = (_SHIFTR( w0, 5, 11)) & 0x7F8;
+             const uint32_t n = offset / 24;
+ 
+-            if (n < 2)
++            if (n == 1 && GBI.current->reflects)
++               gln64gSPAlphaLight(w1);
++            else if (n < 2)
+                gSPLookAt(w1, n);
+             else
+                gSPLight(w1, n - 1);
+@@ -163,6 +165,9 @@ void F3DEX2_GeometryMode( uint32_t w0, uint32_t w1 )
+ 
+ void F3DEX2_DMAIO( uint32_t w0, uint32_t w1 )
+ {
++   /* from RDRAM */
++   if (GBI.current->reflects && !_SHIFTR( w0, 23, 1 ))
++      gln64gSPReflection( w1, _SHIFTR( w0, 0, 12 ) + 1 );
+ }
+ 
+ void F3DEX2_Special_1( uint32_t w0, uint32_t w1 )
+--- a/mupen64plus-video-gln64/src/GBI.c
++++ b/mupen64plus-video-gln64/src/GBI.c
+@@ -227,6 +227,7 @@ MicrocodeInfo *GBI_DetectMicrocode( uint32_t uc_start, uint32_t uc_dstart, uint1
+    current->NoN = rsp_clip_no_near(gfx_info.RDRAM, RDRAMSize, uc_dstart) != 0;
+    current->branchByW = rsp_branch_by_w(gfx_info.RDRAM, RDRAMSize, uc_dstart);
+    current->cullsAsF3D = rsp_ucode_culls_as_f3d(gfx_info.RDRAM, RDRAMSize, uc_dstart);
++   current->reflects = false;
+    current->type = NONE;
+ 
+    if (rsp_ucode_is_t3dux(gfx_info.RDRAM, RDRAMSize, uc_dstart))
+@@ -280,6 +281,7 @@ MicrocodeInfo *GBI_DetectMicrocode( uint32_t uc_start, uint32_t uc_dstart, uint1
+          {
+             if (strncmp( &uc_str[14], "F3D", 3 ) == 0)
+             {
++					current->reflects = strncmp(&uc_str[14], "F3DFLX", 6) == 0;
+ 					if (uc_str[28] == '1' || strncmp(&uc_str[28], "0.95", 4) == 0 || strncmp(&uc_str[28], "0.96", 4) == 0)
+ 						type = F3DEX;
+ 					else if (uc_str[31] == '2')
+--- a/mupen64plus-video-gln64/src/GBI.h
++++ b/mupen64plus-video-gln64/src/GBI.h
+@@ -723,6 +723,7 @@ typedef struct MicrocodeInfo
+     uint32_t NoN;
+     int branchByW;
+     int cullsAsF3D; /* (rsp_clip.h) */
++    int reflects;   /* F3DFLX.Rej (gln64gSPAlphaLight) */
+     uint32_t crc;
+     uint32_t *text;
+ 
+--- a/mupen64plus-video-gln64/src/gSP.h
++++ b/mupen64plus-video-gln64/src/gSP.h
+@@ -36,6 +36,9 @@ void gln64gSPNoOp();
+ void gln64gSPMatrix( uint32_t matrix, uint8_t param );
+ void gln64gSPDMAMatrix( uint32_t matrix, uint8_t index, uint8_t multiply );
+ void gln64gSPLight( uint32_t l, int32_t n );
++/* F3DFLX.Rej's: the light whose reflection the alpha is, and the ramp for it */
++void gln64gSPAlphaLight( uint32_t l );
++void gln64gSPReflection( uint32_t ramp, uint32_t size );
+ void gln64gSPLightCBFD( uint32_t l, int32_t n );
+ void gln64gSPVertex( uint32_t v, uint32_t n, uint32_t v0 );
+ void gln64gSPCIVertex( uint32_t v, uint32_t n, uint32_t v0 );
+--- a/mupen64plus-video-gln64/src/gSP_gles2n64.c
++++ b/mupen64plus-video-gln64/src/gSP_gles2n64.c
+@@ -373,6 +373,44 @@ static void vertex_fog(struct SPVertex *vtx)
+    vtx->a = fog > 0.0f ? MIN(fog, 1.0f) : 0.0f;
+ }
+ 
++/* F3DFLX.Rej, for F-Zero X's machines: with the mode for texture coordinates
++ * on, how far a normal goes along the alpha light, in the LookAt's place, makes
++ * none of those, but the alpha, by a ramp that the list loads: as much of the
++ * blender's color shines on the metal. */
++static uint8_t reflection[256];
++
++void gln64gSPReflection(uint32_t _ramp, uint32_t _size)
++{
++   const uint32_t address = RSP_SegmentToPhysical(_ramp);
++   uint32_t i;
++
++   if (_size > sizeof(reflection) || address + _size > RDRAMSize)
++      return;
++   memset(reflection, 0, sizeof(reflection));
++   for (i = 0; i < _size; i++)
++      reflection[i] = gfx_info.RDRAM[(address + i) ^ 3];
++}
++
++void gln64gSPAlphaLight(uint32_t _l)
++{
++   const uint32_t address = RSP_SegmentToPhysical(_l);
++   const int16_t *data    = (const int16_t*)&gfx_info.RDRAM[address & ~3u];
++
++   if (address + 16 > RDRAMSize)
++      return;
++   gSP.lookat[0].x  = data[4 ^ 1];
++   gSP.lookat[0].y  = data[5 ^ 1];
++   gSP.lookat[0].z  = data[6 ^ 1];
++   gSP.lookatEnable = true;
++   NormalizeVector(&gSP.lookat[0].x);
++}
++
++static void vertex_reflection(struct SPVertex *vtx)
++{
++   const int at = (int)(128.0f + 128.0f * DotProduct(lookat_vector[0], &vtx->nx));
++   vtx->a = reflection[at < 0 ? 0 : at > 255 ? 255 : at] * (1.0f / 255.0f);
++}
++
+ void gln64gSPProcessVertex(uint32_t v)
+ {
+    
+@@ -414,7 +452,12 @@ void gln64gSPProcessVertex(uint32_t v)
+ 			gln64gSPLightVertex(vtx);
+ 
+       if (/* GBI.isTextureGen() && */ gSP.geometryMode & G_TEXTURE_GEN)
+-         gln64gSPTextureGen(vtx, (gSP.geometryMode & G_TEXTURE_GEN_LINEAR) != 0);
++      {
++         if (GBI.current->reflects)
++            vertex_reflection(vtx);
++         else
++            gln64gSPTextureGen(vtx, (gSP.geometryMode & G_TEXTURE_GEN_LINEAR) != 0);
++      }
+    }
+    else
+ 		vtx->HWLight = 0;

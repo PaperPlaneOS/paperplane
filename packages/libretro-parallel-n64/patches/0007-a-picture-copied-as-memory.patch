@@ -1,0 +1,75 @@
+Origin: ours (PaperPlane).
+Resident Evil 2 copies its pictures with S2DEX as plain memory: 512 pixels a line, into a colour image as wide, while
+the screen shows that memory with 320, 328 or 436 pixels a line. glN64 draws to the screen at once, so it drew the 512
+wide lines. A copy whose lines fill the background and the colour image is now drawn in the screen's lines, when it
+has the screen's size. The game copies ready depth values into the depth image the same way: these are no picture and
+are not drawn. They can not be loaded either, so its figures stay in front of all things in the picture.
+
+--- a/mupen64plus-video-gln64/src/gSP_gles2n64.c
++++ b/mupen64plus-video-gln64/src/gSP_gles2n64.c
+@@ -1580,18 +1580,62 @@ static void gln64gSPDrawObjRect(const struct ObjCoordinates *_coords)
+ 	gDP.colorImage.height = (uint32_t)(MAX(gDP.colorImage.height, (uint32_t)gDP.scissor.lry));
+ }
+ 
++/* Lines as wide as the background and as the color image are one run of
++ * memory. Resident Evil 2 copies its pictures as lines of 512 pixels, the last
++ * one not all used; the VI shows them with a width of its own. False where it
++ * is not a whole picture of the screen's size. */
++static bool bg_in_screen_lines(struct uObjScaleBg *_bg)
++{
++	const uint32_t width = _bg->imageW >> 2;
++	uint32_t lines;
++
++	if (gln64VI.width == 0 || width == gln64VI.width || width != gDP.colorImage.width
++			|| _bg->imageSiz != gDP.colorImage.size || gDP.otherMode.cycleType != G_CYC_COPY
++			|| _bg->imageX != 0 || _bg->imageY != 0 || _bg->frameX != 0 || _bg->frameY != 0
++			|| _bg->frameW != _bg->imageW || _bg->frameH != _bg->imageH)
++		return true;
++
++	lines = width * (_bg->imageH >> 2) / gln64VI.width;
++	if (lines + 2 < gln64VI.height || lines > gln64VI.height + 2)
++		return false;
++
++	_bg->imageW = _bg->frameW = gln64VI.width << 2;
++	_bg->imageH = _bg->frameH = lines << 2;
++	/* the scissor has the copy's lines too; the game sets it anew for the screen */
++	gDP.scissor.lrx = gln64VI.width;
++	gDP.scissor.lry = lines;
++	gDP.changed    |= CHANGED_SCISSOR;
++	return true;
++}
++
+ /* A background, a piece at a time (rsp_s2dex.h) */
+ static void bg_rect( uint32_t _bg, bool _scaled )
+ {
+ 	struct ObjCoordinates objCoords;
+-	union { uint32_t words[10]; struct uObjScaleBg bg; } piece;
++	union { uint32_t words[10]; struct uObjScaleBg bg; } whole, piece;
+ 	const uint32_t address = RSP_SegmentToPhysical( _bg );
+ 	uint32_t k;
+ 
+-	if (address + sizeof(piece) > RDRAMSize)
++	if (address + sizeof(whole) > RDRAMSize)
+ 		return;
++	memcpy(&whole, &gfx_info.RDRAM[address], sizeof(whole));
++	if (!_scaled)
++	{
++		if (!bg_in_screen_lines(&whole.bg))
++			return;
++		if (gDP.colorImage.address == gDP.depthImageAddress)
++		{
++			/* Depth values and no picture: Resident Evil 2 has them ready for the
++			 * things in its pictures. They cannot be loaded here, so that the whole
++			 * picture is far away. */
++			if (whole.bg.frameX <= 0 && whole.bg.frameY <= 0 && (uint32_t)whole.bg.frameW >> 2 >= gln64VI.width
++					&& ((uint32_t)whole.bg.frameH >> 2) + 2 >= gln64VI.height)
++				OGL_ClearDepthBuffer(true);
++			return;
++		}
++	}
+ 	gSP.bgImage.hashed = 0;
+-	for (k = 0; rsp_s2dex_bg_piece(piece.words, (const uint32_t*)&gfx_info.RDRAM[address], k, _scaled); k++)
++	for (k = 0; rsp_s2dex_bg_piece(piece.words, whole.words, k, _scaled); k++)
+ 	{
+ 		_loadBGImage(&piece.bg, _scaled);
+ 

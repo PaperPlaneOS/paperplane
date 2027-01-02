@@ -1,25 +1,116 @@
 {
-  "comment": "ParaLLEl N64, a libretro core of the custom menu (parallel_n64_libretro.so): the pinned upstream source, built per chip by tools/pkg.py (libretro-parallel-n64:rk3326, libretro-parallel-n64:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
+  "comment": "ParaLLEl N64, a libretro core of the custom menu (parallel_n64_libretro.so): the pinned upstream source with patches/, built per chip by tools/pkg.py (libretro-parallel-n64:rk3326, libretro-parallel-n64:h700) into the build cache: build.sh with packages/libretro/core.sh in the glibc SDK, set retroarch, with PaperPlane's Mesa and glvnd's trees (deps), the chip's -mcpu the only difference. SOURCE_DATE_EPOCH: PCSX ReARMed's commit time, the same for every core (it writes __DATE__). Expected outputs: packages/libretro/pins.json and its lock.",
   "format": 1,
   "name": "libretro-parallel-n64",
-  "version": "7c5fcd0b3152",
-  "licence": "GPL-2.0 (mupen64plus-core and mupen64plus-rsp-hle LICENSES; Glide64, Rice and GLideN64 file headers); gles2n64 LGPL-3.0 (src/COPYING); rsp-cxd4 CC0 (COPYING); Angrylion RDP: no licence file or header in this tree, Unknown",
+  "version": "684187abfa30",
+  "licence": "GPL-2.0 (mupen64plus-core and mupen64plus-rsp-hle LICENSES; Glide64, Rice and GLideN64 file headers); glN64 (gles2n64) LGPL-3.0 (mupen64plus-video-gln64/src/COPYING); rsp-cxd4 CC0 (COPYING); Angrylion RDP: no licence file or header in this tree, Unknown",
   "source": {
     "name": "parallel_n64",
     "repo": "https://github.com/libretro/parallel-n64",
-    "commit": "7c5fcd0b31529e6ff987d90507d22cfc4d400d8d",
-    "file": "parallel_n64-7c5fcd0b31529e6ff987d90507d22cfc4d400d8d.tar.gz",
-    "url": "https://codeload.github.com/libretro/parallel-n64/tar.gz/7c5fcd0b31529e6ff987d90507d22cfc4d400d8d",
-    "sha256": "fbc32797e66f54007784a93fa7f2972227f086f862edaa1203efd29a80eb55a6",
-    "licence": "GPL-2.0 (mupen64plus-core and mupen64plus-rsp-hle LICENSES; Glide64, Rice and GLideN64 file headers); gles2n64 LGPL-3.0 (src/COPYING); rsp-cxd4 CC0 (COPYING); Angrylion RDP: no licence file or header in this tree, Unknown"
+    "commit": "684187abfa30913b146a2f1451f35e3702fc7c5c",
+    "file": "parallel_n64-684187abfa30913b146a2f1451f35e3702fc7c5c.tar.gz",
+    "url": "https://codeload.github.com/libretro/parallel-n64/tar.gz/684187abfa30913b146a2f1451f35e3702fc7c5c",
+    "sha256": "41477ca0f0176df0bef34538e265a6817a5dbdca168a1fad59bc84e0768e2b2c",
+    "licence": "GPL-2.0 (mupen64plus-core and mupen64plus-rsp-hle LICENSES; Glide64, Rice and GLideN64 file headers); glN64 (gles2n64) LGPL-3.0 (mupen64plus-video-gln64/src/COPYING); rsp-cxd4 CC0 (COPYING); Angrylion RDP: no licence file or header in this tree, Unknown"
   },
   "note": "Angrylion (its RDP) has no licence file in this tree: the build is treated as non-commercial (the menu names it in NONCOMMERCIAL.txt beside the cores).",
+  "patches": [
+    {
+      "file": "0001-scissor-and-viewport-follow-the-scale.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "glN64 OpenGL.c: scissor and viewport are set again when the picture's scale changes (Rocket - Robot on Wheels and Midway's Greatest Arcade Hits stayed black, Gex 64 one colour)"
+    },
+    {
+      "file": "0002-a-task-without-a-matrix-stack.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "glN64 gles2n64_rsp.c: a matrix stack of size 0 has the usual limit of 32, as in Glide64 and GLideN64"
+    },
+    {
+      "file": "0003-triangles-off-the-screen-leave-no-corners.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "glN64 OpenGL.c: a list of triangles that are all off the screen leaves no corners behind (Mickey's Speedway USA, Diddy Kong Racing, Jet Force Gemini: writes past the vertex buffer)"
+    },
+    {
+      "file": "0004-a-scene-drawn-back-to-the-screen.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "glN64 FrameBuffer_gles2n64.c: a scene drawn back to the screen comes from the frame buffer (Quake under water, Mickey's Speedway USA)"
+    },
+    {
+      "file": "0005-single-games-are-known-by-name.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "glN64 OpenGL.c, OpenGL.h, gles2n64_rsp.c: what is done for the texture rectangles of single games is set once the game's name is known (Conker, Paper Mario, Perfect Dark, Zelda), and no longer for Yoshi's Story, whose menus lost their sky"
+    },
+    {
+      "file": "0006-the-viewports-depth-range.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "glN64 OpenGL.c: the viewport's depth range is used (Quake's weapon was hidden by walls)"
+    },
+    {
+      "file": "0007-a-picture-copied-as-memory.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "glN64 gSP_gles2n64.c: Resident Evil 2's pictures are drawn with the screen's width, and its depth values not as a picture"
+    },
+    {
+      "file": "0008-reflections-of-f3dflx-rej.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "glN64 GBI.c, GBI.h, F3DEX2.c, gSP_gles2n64.c: F3DFLX.Rej's reflections (F-Zero X's machines lacked their number, stripes and shine)"
+    },
+    {
+      "file": "0009-a-clear-leaves-the-margin-black.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "glN64 FrameBuffer.h, FrameBuffer_gles2n64.c, gDP_gles2n64.c: a rectangle that fills the whole colour image does not paint the margin beside the picture (Body Harvest)"
+    },
+    {
+      "file": "0010-quake-menus-go-on-with-the-modes.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "glN64 Config.h, gles2n64_rsp.c, OpenGL.c: Quake's menu lists go on with the modes of the list before (black boxes round its letters)"
+    },
+    {
+      "file": "0011-perfect-darks-menus-blur-the-last-picture.patch",
+      "fuzz": 0,
+      "origin": {
+        "by": "ours"
+      },
+      "what": "glN64 FrameBuffer_gles2n64.c, Config.h, gles2n64_rsp.c: Perfect Dark's menus have the last picture, blurred, behind them"
+    }
+  ],
   "build": {
     "sdk": "glibc",
     "set": "retroarch",
     "script": "packages/libretro-parallel-n64/build.sh",
     "inputs": [
-      "packages/libretro/core.sh"
+      "packages/libretro/core.sh",
+      "packages/libretro-parallel-n64/patches"
     ],
     "deps": [
       {

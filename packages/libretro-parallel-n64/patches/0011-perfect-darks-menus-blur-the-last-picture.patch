@@ -1,0 +1,214 @@
+Origin: ours (PaperPlane).
+Perfect Dark's CPU makes the background of its menus: it reads the last picture from the console's RAM and blurs it to
+40 by 30 texels. The picture is in the frame buffer only, so the background was one flat light blue. As the menu opens
+the picture is copied, and those texels are drawn with the copy, for this game only.
+
+--- a/mupen64plus-video-gln64/src/Config.h
++++ b/mupen64plus-video-gln64/src/Config.h
+@@ -77,6 +77,7 @@ typedef struct
+ #define hack_legoRacers				(1<<6)  //LEGO racers course map
+ #define hack_blastCorps				(1<<7)  //Blast Corps black polygons
+ #define hack_doNotResetOtherMode	(1<<8)  //A list goes on with the modes of the one before. Quake
++#define hack_blurredMenu			(1<<9)  //The CPU blurs the picture for the background of the menus. Perfect Dark
+ 
+ extern gln64Config config;
+ 
+--- a/mupen64plus-video-gln64/src/FrameBuffer_gles2n64.c
++++ b/mupen64plus-video-gln64/src/FrameBuffer_gles2n64.c
+@@ -3,6 +3,7 @@
+ 
+ #include "FrameBuffer.h"
+ #include "Common.h"
++#include "Config.h"
+ #include "gles2N64.h"
+ #include "gDP.h"
+ #include "gSP.h"
+@@ -97,6 +98,12 @@ static rdp_images images = { &image_ops };
+  * Speedway USA). Both are drawn over the picture here, so that the scene is in
+  * the frame buffer, not in RDRAM: until something else is drawn, all of it. It
+  * is copied then, and what is loaded from it is drawn with the copy. */
++typedef struct
++{
++   CachedTexture texture;
++   GLsizei w, h;
++} picture_copy;
++
+ static struct
+ {
+    uint32_t address, width, size;    /* the color image before the present one */
+@@ -107,10 +114,18 @@ static struct
+    uint8_t ahead;                    /* it was asked for too late of late: make the next ones at once */
+    bool loaded, block, tested;       /* some of it is at tmem, from this texel on */
+    uint32_t tmem, left, top;
+-   GLsizei w, h;                     /* the copy's */
+-   CachedTexture texture;
++   picture_copy copy;
+ } scene;
+ 
++/* The picture that was there as Perfect Dark's menu opened, behind it. The
++ * game has it from RDRAM, where it is not, as 40 by 30 texels its CPU blurs. */
++static struct
++{
++   bool loaded;
++   uint32_t tmem, list;
++   picture_copy copy;
++} menu;
++
+ static void scene_set(uint32_t address, uint32_t width, uint32_t size)
+ {
+    if (address != scene.at)
+@@ -139,11 +154,12 @@ static bool scene_there(void)
+       && scene.width == gln64VI.width && scene.at_width == gln64VI.width && gln64VI.height;
+ }
+ 
+-static void scene_copy(uint32_t t)
++/* the picture as it is, into @copy, by texture unit @t */
++static bool copy_picture(picture_copy *copy, uint32_t t)
+ {
+ #ifndef HAVE_VKR_ALONE
+    const GLsizei w = OGL_GetScreenWidth(), h = OGL_GetScreenHeight();
+-   CachedTexture *texture = &scene.texture;
++   CachedTexture *texture = &copy->texture;
+ 
+    GLN_ActiveTexture(GL_TEXTURE0 + t);
+    if (!texture->glName)
+@@ -156,22 +172,35 @@ static void scene_copy(uint32_t t)
+       memset(texture->glParams, 0xff, sizeof(texture->glParams));
+       GLN_GenTextures(1, &texture->glName);
+       if (!texture->glName)
+-         return;
+-      scene.w = scene.h = 0;
++         return false;
++      copy->w = copy->h = 0;
+    }
+    GLN_BindTexture(GL_TEXTURE_2D, texture->glName);
+-   if (scene.w != w || scene.h != h)
++   if (copy->w != w || copy->h != h)
+    {
+       TextureCache_SetParam(texture, TEX_PARAM_MIN, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+       GLN_TexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+-      scene.w = w;
+-      scene.h = h;
++      copy->w = w;
++      copy->h = h;
+    }
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, OGL_GetHeightOffset(), w, h);
+-   scene.copied = true;
++   return true;
++#else
++   return false;
+ #endif
+ }
+ 
++static void drop_copy(picture_copy *copy)
++{
++   unsigned t;
++
++   for (t = 0; t < 2; t++)
++      if (cache.current[t] == &copy->texture)
++         cache.current[t] = NULL;
++   if (copy->texture.glName)
++      GLN_DeleteTextures(1, &copy->texture.glName);
++}
++
+ /* before anything is drawn */
+ static void scene_begin(void)
+ {
+@@ -180,7 +209,7 @@ static void scene_begin(void)
+    scene.at_drawn = true;
+    if (!scene.draws++ && scene.ahead && scene_there())
+    {
+-      scene_copy(0);
++      scene.copied = copy_picture(&scene.copy, 0);
+       gDP.changed |= CHANGED_TMEM;
+    }
+    /* (a draw with an alpha test does without it) */
+@@ -219,10 +248,37 @@ static CachedTexture *scene_find(uint32_t t)
+          || (scene.block && tile->line * 4 != scene.width))
+       return NULL;
+    if (!scene.copied && scene.draws == 1)
+-      scene_copy(t);
++      scene.copied = copy_picture(&scene.copy, t);
+    else if (!scene.copied || scene.ahead)
+       scene.ahead = 120;
+-   return scene.copied ? &scene.texture : NULL;
++   return scene.copied ? &scene.copy.texture : NULL;
++}
++
++static void menu_load(uint32_t tmem, uint32_t words, uint32_t pitch, uint32_t size)
++{
++   if (!(config.generalEmulation.hacks & hack_blurredMenu))
++      return;
++   if (menu.tmem >= tmem && menu.tmem < tmem + words)
++      menu.loaded = false;
++   if (pitch == RDP_IMAGE_BLOCK && size == G_IM_SIZ_16b && words == 40 * 30 / 4)
++   {
++      menu.tmem   = tmem;
++      menu.loaded = true;
++   }
++}
++
++static CachedTexture *menu_find(uint32_t t)
++{
++   const struct gDPTile *tile = gSP.textureTile[t];
++
++   if (!menu.loaded || tile->tmem != menu.tmem || tile->format != G_IM_FMT_RGBA || tile->size != G_IM_SIZ_16b
++         || tile->line != 40 / 4 || images.current || GLN64_ON_VK)
++      return NULL;
++   /* not drawn for some lists: it opens, and nothing is drawn of it yet */
++   if ((!menu.copy.texture.glName || images.lists - menu.list > 4) && !copy_picture(&menu.copy, t))
++      return NULL;
++   menu.list = images.lists;
++   return &menu.copy.texture;
+ }
+ 
+ const rdp_image *FrameBuffer_GetCurrent(void)
+@@ -263,6 +319,7 @@ void FrameBuffer_Begin(void)
+ void FrameBuffer_Load(uint32_t tmem, uint32_t words, uint32_t address, uint32_t pitch, uint32_t size)
+ {
+    scene_load(tmem, words, address, pitch, size);
++   menu_load(tmem, words, pitch, size);
+    rdp_images_load(&images, tmem, words, address, pitch, size, gfx_info.RDRAM);
+ }
+ 
+@@ -284,6 +341,12 @@ bool FrameBuffer_ActivateTexture(uint32_t t)
+       width   = image->width;
+       height  = image->height;
+    }
++   else if ((texture = menu_find(t)))
++   {
++      width   = 40;
++      height  = 30;
++      left    = top = 0;
++   }
+    else
+    {
+       if (!(texture = scene_find(t)))
+@@ -319,11 +382,8 @@ void FrameBuffer_EndList(void)
+ void FrameBuffer_Destroy(void)
+ {
+    rdp_images_destroy(&images);
+-   if (cache.current[0] == &scene.texture)
+-      cache.current[0] = NULL;
+-   if (cache.current[1] == &scene.texture)
+-      cache.current[1] = NULL;
+-   if (scene.texture.glName)
+-      GLN_DeleteTextures(1, &scene.texture.glName);
++   drop_copy(&scene.copy);
++   drop_copy(&menu.copy);
+    memset(&scene, 0, sizeof(scene));
++   memset(&menu, 0, sizeof(menu));
+ }
+--- a/mupen64plus-video-gln64/src/gles2n64_rsp.c
++++ b/mupen64plus-video-gln64/src/gles2n64_rsp.c
+@@ -225,6 +225,10 @@ void RSP_Init(void)
+ 		config.generalEmulation.hacks |= hack_subscreen;
+ 	else if (strstr(__RSP.romname, (const char *)"LEGORacers") != NULL)
+ 		config.generalEmulation.hacks |= hack_legoRacers;
++	else if (strstr(__RSP.romname, (const char *)"Perfect Dark") != NULL ||
++		strstr(__RSP.romname, (const char *)"PERFECT DARK") != NULL
++		)
++		config.generalEmulation.hacks |= hack_blurredMenu;
+ 	else if (strstr(__RSP.romname, (const char *)"Quake") != NULL)
+ 		config.generalEmulation.hacks |= hack_doNotResetOtherMode;
+ 	else if (strstr(__RSP.romname, (const char *)"Blast") != NULL)

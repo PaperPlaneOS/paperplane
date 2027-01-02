@@ -1,0 +1,91 @@
+Origin: ours (PaperPlane).
+glN64 treats some texture rectangles of Perfect Dark, Conker's Bad Fur Day, Paper Mario and the two Zelda games in a
+way of their own, by the game's name. Upstream now starts the renderer before it reads the name, so none of it was
+done, or what the game before asked for. It is set where the name is read. Yoshi's Story had a copy of bytes of its
+own there: for the 8 bit buffer of its levels that is done for every game by now (tex_rect_8()), and in its menus it
+took the sky, which goes to the screen. It is gone.
+
+--- a/mupen64plus-video-gln64/src/OpenGL.c
++++ b/mupen64plus-video-gln64/src/OpenGL.c
+@@ -875,35 +875,6 @@ static bool texturedRectCopyToItself(const struct TexturedRectParams *_params)
+    return texturedRectDepthBufferCopy(_params);
+ }
+ 
+-static bool texturedRectBGCopy(const struct TexturedRectParams *_params)
+-{
+-   uint8_t *texaddr, *fbaddr;
+-   uint32_t y, width, tex_width, uly, lry;
+-   float flry;
+-	if (GBI_GetCurrentMicrocodeType() != S2DEX)
+-		return false;
+-
+-	flry = _params->lry;
+-	if (flry > gDP.scissor.lry)
+-		flry = gDP.scissor.lry;
+-
+-	width = (uint32_t)(_params->lrx - _params->ulx);
+-	tex_width = gSP.textureTile[0]->line << 3;
+-	uly = (uint32_t)_params->uly;
+-	lry = flry;
+-
+-	texaddr = gfx_info.RDRAM + gDP.loadInfo[gSP.textureTile[0]->tmem].texAddress + tex_width*(uint32_t)_params->ult + (uint32_t)_params->uls;
+-	fbaddr = gfx_info.RDRAM + gDP.colorImage.address + (uint32_t)_params->ulx;
+-
+-	for (y = uly; y < lry; ++y)
+-   {
+-		uint8_t *src = texaddr + (y - uly) * tex_width;
+-		uint8_t *dst = fbaddr + y * gDP.colorImage.width;
+-		memcpy(dst, src, width);
+-	}
+-	return true;
+-}
+-
+ static bool texturedRectPaletteMod(const struct TexturedRectParams *_params)
+ {
+    uint32_t i;
+@@ -1223,15 +1194,13 @@ void OGL_SwapBuffers(void)
+ 	++__RSP.DList;
+ }
+ 
+-void _setSpecialTexrect(void)
++void OGL_SetSpecialTexrect(void)
+ {
+ 	const char * name = __RSP.romname;
+ 	if (strstr(name, (const char *)"Perfect Dark") || strstr(name, (const char *)"PERFECT DARK"))
+ 		texturedRectSpecial = texturedRectDepthBufferCopy; // See comments to that function!
+ 	else if (strstr(name, (const char *)"CONKER BFD"))
+ 		texturedRectSpecial = texturedRectCopyToItself;
+-	else if (strstr(name, (const char *)"YOSHI STORY"))
+-		texturedRectSpecial = texturedRectBGCopy;
+ 	else if (strstr(name, (const char *)"PAPER MARIO") || strstr(name, (const char *)"MARIO STORY"))
+ 		texturedRectSpecial = texturedRectPaletteMod;
+ 	else if (strstr(name, (const char *)"ZELDA"))
+@@ -1246,7 +1215,6 @@ bool OGL_Start(void)
+    /* on Vulkan the state below goes to the renderer, made here */
+    gln64_vk_open();
+    _initStates();
+-	_setSpecialTexrect();
+ 
+    //check extensions
+    if ((config.texture.maxAnisotropy>0) && !GLN64_ON_VK && !OGL_IsExtSupported("GL_EXT_texture_filter_anistropic"))
+--- a/mupen64plus-video-gln64/src/OpenGL.h
++++ b/mupen64plus-video-gln64/src/OpenGL.h
+@@ -113,6 +113,8 @@ struct TexturedRectParams
+ 
+ extern GLInfo OGL;
+ 
++/* what is done for the texture rectangles of single games: by the game's name */
++void OGL_SetSpecialTexrect(void);
+ bool OGL_Start();
+ void OGL_Stop();
+ 
+--- a/mupen64plus-video-gln64/src/gles2n64_rsp.c
++++ b/mupen64plus-video-gln64/src/gles2n64_rsp.c
+@@ -200,6 +200,7 @@ void RSP_Init(void)
+ 
+ 	strncpy(__RSP.romname, romname, 21);
+ 	setDepthClearColor();
++	OGL_SetSpecialTexrect();
+ 	config.generalEmulation.hacks = 0;
+ 	if (strstr(__RSP.romname, (const char *)"OgreBattle64") != NULL)
+ 		config.generalEmulation.hacks |= hack_Ogre64;

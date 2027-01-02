@@ -1,0 +1,254 @@
+Origin: ours (PaperPlane).
+Quake under water and Mickey's Speedway USA draw a scene into a buffer of its own and then to the screen as a texture,
+in strips or as a mesh, to make it wave. The scene is in the frame buffer only, but the texture was read from the
+console's RAM: Quake's was black, Mickey's white. Upstream keeps images narrower than the picture as textures of their
+own; this buffer is as wide as the picture, so it is drawn over it. When a texture comes from the colour image that was
+drawn before the present one, of the picture's width and with 16 bits, it is taken from a copy of the frame buffer. One
+copy is made per scene, and only in games that read one back. A draw with an alpha test is left as it was, as the copy
+has no alpha.
+
+--- a/mupen64plus-video-gln64/src/FrameBuffer.h
++++ b/mupen64plus-video-gln64/src/FrameBuffer.h
+@@ -13,6 +13,8 @@
+ void FrameBuffer_SetColorImage(uint32_t format, uint32_t size, uint32_t width, uint32_t address);
+ /* before anything is drawn, and before the scissor and the viewport are set */
+ void FrameBuffer_Begin(void);
++/* the same where only the depth is cleared */
++void FrameBuffer_BeginDepth(void);
+ /* the one drawn to, NULL for the picture */
+ const rdp_image *FrameBuffer_GetCurrent(void);
+ /* what is drawn to the color image is not drawn: it has no colors */
+--- a/mupen64plus-video-gln64/src/FrameBuffer_gles2n64.c
++++ b/mupen64plus-video-gln64/src/FrameBuffer_gles2n64.c
+@@ -91,6 +91,140 @@ static void image_leave(void)
+ static const rdp_images_ops image_ops = { image_pixels, image_make, image_drop, image_enter, image_leave };
+ static rdp_images images = { &image_ops };
+ 
++/* A picture drawn back to the screen: a game can draw its scene into a buffer
++ * as wide as the picture, and from that, in the same frame, to the one that is
++ * shown, in strips or as a mesh, to make it wave (Quake under water, Mickey's
++ * Speedway USA). Both are drawn over the picture here, so that the scene is in
++ * the frame buffer, not in RDRAM: until something else is drawn, all of it. It
++ * is copied then, and what is loaded from it is drawn with the copy. */
++static struct
++{
++   uint32_t address, width, size;    /* the color image before the present one */
++   uint32_t at, at_width, at_size;   /* and the present one */
++   bool drawn, at_drawn;             /* something was drawn to it */
++   bool copied;                      /* the copy is made, */
++   unsigned draws;                   /* and so many draws are on it since the change */
++   uint8_t ahead;                    /* it was asked for too late of late: make the next ones at once */
++   bool loaded, block, tested;       /* some of it is at tmem, from this texel on */
++   uint32_t tmem, left, top;
++   GLsizei w, h;                     /* the copy's */
++   CachedTexture texture;
++} scene;
++
++static void scene_set(uint32_t address, uint32_t width, uint32_t size)
++{
++   if (address != scene.at)
++   {
++      scene.address  = scene.at;
++      scene.width    = scene.at_width;
++      scene.size     = scene.at_size;
++      scene.drawn    = scene.at_drawn;
++      scene.at_drawn = scene.copied = false;
++      scene.draws    = 0;
++      if (scene.loaded)
++         gDP.changed |= CHANGED_TMEM;
++      scene.loaded   = false;
++      if (scene.ahead)
++         scene.ahead--;
++   }
++   scene.at       = address;
++   scene.at_width = width;
++   scene.at_size  = size;
++}
++
++/* the one before is a picture, and the present one is drawn over it */
++static bool scene_there(void)
++{
++   return scene.drawn && scene.size == G_IM_SIZ_16b && scene.at_size == G_IM_SIZ_16b
++      && scene.width == gln64VI.width && scene.at_width == gln64VI.width && gln64VI.height;
++}
++
++static void scene_copy(uint32_t t)
++{
++#ifndef HAVE_VKR_ALONE
++   const GLsizei w = OGL_GetScreenWidth(), h = OGL_GetScreenHeight();
++   CachedTexture *texture = &scene.texture;
++
++   GLN_ActiveTexture(GL_TEXTURE0 + t);
++   if (!texture->glName)
++   {
++      memset(texture, 0, sizeof(*texture));
++      texture->format             = G_IM_FMT_RGBA;
++      texture->size               = G_IM_SIZ_16b;
++      texture->clampS             = texture->clampT = 1;
++      texture->frameBufferTexture = true;
++      memset(texture->glParams, 0xff, sizeof(texture->glParams));
++      GLN_GenTextures(1, &texture->glName);
++      if (!texture->glName)
++         return;
++      scene.w = scene.h = 0;
++   }
++   GLN_BindTexture(GL_TEXTURE_2D, texture->glName);
++   if (scene.w != w || scene.h != h)
++   {
++      TextureCache_SetParam(texture, TEX_PARAM_MIN, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++      GLN_TexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
++      scene.w = w;
++      scene.h = h;
++   }
++   glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, OGL_GetHeightOffset(), w, h);
++   scene.copied = true;
++#endif
++}
++
++/* before anything is drawn */
++static void scene_begin(void)
++{
++   if (images.current || GLN64_ON_VK)
++      return;
++   scene.at_drawn = true;
++   if (!scene.draws++ && scene.ahead && scene_there())
++   {
++      scene_copy(0);
++      gDP.changed |= CHANGED_TMEM;
++   }
++   /* (a draw with an alpha test does without it) */
++   if (scene.loaded && scene.tested != (gDP.otherMode.alphaCompare != G_AC_NONE))
++      gDP.changed |= CHANGED_TMEM;
++}
++
++static void scene_load(uint32_t tmem, uint32_t words, uint32_t address, uint32_t pitch, uint32_t size)
++{
++   uint32_t texel;
++
++   if (scene.tmem >= tmem && scene.tmem < tmem + words)
++      scene.loaded = false;
++   if (!pitch || size != G_IM_SIZ_16b || !scene_there() || (pitch != RDP_IMAGE_BLOCK && pitch != scene.width * 2)
++         || address < scene.address || address >= scene.address + scene.width * gln64VI.height * 2)
++      return;
++   texel        = (address - scene.address) >> 1;
++   scene.left   = texel % scene.width;
++   scene.top    = texel / scene.width;
++   scene.tmem   = tmem;
++   scene.block  = pitch == RDP_IMAGE_BLOCK;
++   scene.loaded = true;
++}
++
++/* The copy, if tile @t is of it, made where it is not yet and still can be */
++static CachedTexture *scene_find(uint32_t t)
++{
++   const struct gDPTile *tile = gSP.textureTile[t];
++
++   if (!scene.loaded || tile->tmem != scene.tmem || images.current || GLN64_ON_VK)
++      return NULL;
++   scene.tested = gDP.otherMode.alphaCompare != G_AC_NONE;
++   /* The frame buffer's alpha is not the N64's: what a game cuts out by it stays
++    * as it was (Mario Tennis' players over the scene of the match to come) */
++   if (scene.tested || tile->format != G_IM_FMT_RGBA || tile->size != G_IM_SIZ_16b
++         || (scene.block && tile->line * 4 != scene.width))
++      return NULL;
++   if (!scene.copied && scene.draws == 1)
++      scene_copy(t);
++   else if (!scene.copied || scene.ahead)
++      scene.ahead = 120;
++   return scene.copied ? &scene.texture : NULL;
++}
++
+ const rdp_image *FrameBuffer_GetCurrent(void)
+ {
+    return images.current;
+@@ -104,17 +238,25 @@ bool FrameBuffer_Colorless(void)
+ void FrameBuffer_SetColorImage(uint32_t format, uint32_t size, uint32_t width, uint32_t address)
+ {
+    OGL_DrawTriangles();
++   scene_set(address, width, size);
+    rdp_images_set(&images, format, size, width, address, gln64VI.width,
+          *gfx_info.VI_ORIGIN_REG & (RDRAMSize - 1));
+ }
+ 
+-void FrameBuffer_Begin(void)
++void FrameBuffer_BeginDepth(void)
+ {
+    rdp_images_begin(&images, gDP.scissor.lry, OGL.scaleX, OGL.scaleY, RDRAMSize);
+ }
+ 
++void FrameBuffer_Begin(void)
++{
++   FrameBuffer_BeginDepth();
++   scene_begin();
++}
++
+ void FrameBuffer_Load(uint32_t tmem, uint32_t words, uint32_t address, uint32_t pitch, uint32_t size)
+ {
++   scene_load(tmem, words, address, pitch, size);
+    rdp_images_load(&images, tmem, words, address, pitch, size, gfx_info.RDRAM);
+ }
+ 
+@@ -126,21 +268,33 @@ static float shifted(uint32_t shift)
+ bool FrameBuffer_ActivateTexture(uint32_t t)
+ {
+    const struct gDPTile *tile = gSP.textureTile[t];
+-   uint32_t left, top;
++   uint32_t left, top, width, height;
+    const rdp_image *image = rdp_images_find(&images, tile->tmem, tile->line, tile->format, tile->size, &left, &top);
+    CachedTexture *texture;
+ 
+-   if (!image)
+-      return false;
+-   texture = &textures[image - images.image];
++   if (image)
++   {
++      texture = &textures[image - images.image];
++      width   = image->width;
++      height  = image->height;
++   }
++   else
++   {
++      if (!(texture = scene_find(t)))
++         return false;
++      width   = scene.width;
++      height  = gln64VI.height;
++      left    = scene.left;
++      top     = scene.top;
++   }
+    /* its first row is the texture's last */
+-   texture->scaleS      = 1.0f / (float)image->width;
+-   texture->scaleT      = -1.0f / (float)image->height;
++   texture->scaleS      = 1.0f / (float)width;
++   texture->scaleT      = -1.0f / (float)height;
+    texture->shiftScaleS = shifted(tile->shifts);
+    texture->shiftScaleT = shifted(tile->shiftt);
+    /* (and the half texel every texture has) */
+    texture->offsetS     = (float)left + 0.5f;
+-   texture->offsetT     = (float)top - (float)image->height + 0.5f;
++   texture->offsetT     = (float)top - (float)height + 0.5f;
+    TextureCache_ActivateTexture(t, texture);
+    return true;
+ }
+@@ -159,4 +313,11 @@ void FrameBuffer_EndList(void)
+ void FrameBuffer_Destroy(void)
+ {
+    rdp_images_destroy(&images);
++   if (cache.current[0] == &scene.texture)
++      cache.current[0] = NULL;
++   if (cache.current[1] == &scene.texture)
++      cache.current[1] = NULL;
++   if (scene.texture.glName)
++      GLN_DeleteTextures(1, &scene.texture.glName);
++   memset(&scene, 0, sizeof(scene));
+ }
+--- a/mupen64plus-video-gln64/src/gDP_gles2n64.c
++++ b/mupen64plus-video-gln64/src/gDP_gles2n64.c
+@@ -600,7 +600,7 @@ void gln64gDPFillRectangle( int32_t ulx, int32_t uly, int32_t lrx, int32_t lry )
+       {
+          gln64gDPFillRDRAM(gDP.colorImage.address, ulx, uly, lrx, lry,
+                gDP.colorImage.width, gDP.colorImage.size, gDP.fillColor.color, true);
+-         FrameBuffer_Begin();
++         FrameBuffer_BeginDepth();
+          OGL_ClearDepthBuffer(lrx - ulx >= gDP.scissor.lrx - gDP.scissor.ulx && lry - uly >= gDP.scissor.lry - gDP.scissor.uly);
+          return;
+       }

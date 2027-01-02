@@ -1,0 +1,74 @@
+Origin: ours (PaperPlane).
+The modes of the RDP are set back at the start of each display list. Quake draws its menu in lists that set only what
+changes, and takes the modes of the list before for the rest: its letters stood in black boxes. For Quake they are
+kept, as GLideN64 does for it.
+
+--- a/mupen64plus-video-gln64/src/Config.h
++++ b/mupen64plus-video-gln64/src/Config.h
+@@ -76,6 +76,7 @@ typedef struct
+ #define hack_subscreen				(1<<5)  //Fix subscreen delay in Zelda OOT
+ #define hack_legoRacers				(1<<6)  //LEGO racers course map
+ #define hack_blastCorps				(1<<7)  //Blast Corps black polygons
++#define hack_doNotResetOtherMode	(1<<8)  //A list goes on with the modes of the one before. Quake
+ 
+ extern gln64Config config;
+ 
+--- a/mupen64plus-video-gln64/src/OpenGL.c
++++ b/mupen64plus-video-gln64/src/OpenGL.c
+@@ -1198,8 +1198,11 @@ void OGL_SwapBuffers(void)
+    retro_return(true);
+ 
+    scProgramChanged = 0;
+-	gDP.otherMode.l = 0;
+-	gln64gDPSetTextureLUT(G_TT_NONE);
++	if (!(config.generalEmulation.hacks & hack_doNotResetOtherMode))
++	{
++		gDP.otherMode.l = 0;
++		gln64gDPSetTextureLUT(G_TT_NONE);
++	}
+ 	++__RSP.DList;
+ }
+ 
+--- a/mupen64plus-video-gln64/src/gles2n64_rsp.c
++++ b/mupen64plus-video-gln64/src/gles2n64_rsp.c
+@@ -83,17 +83,20 @@ void RSP_ProcessDList(void)
+    rsp_s2dex_reset_status( gSP.status );
+    gSP.objRendermode = 0;
+ 
+-   gln64gDPSetAlphaCompare(G_AC_NONE);
+-   gln64gDPSetDepthSource(G_ZS_PIXEL);
+-   gln64gDPSetRenderMode(0, 0);
+-   gln64gDPSetAlphaDither(G_AD_DISABLE);
+-   gln64gDPSetCombineKey(G_CK_NONE);
+-   gln64gDPSetTextureFilter(G_TF_POINT);
+-   gln64gDPSetTextureLUT(G_TT_NONE);
+-   gln64gDPSetTextureLOD(G_TL_TILE);
+-   gln64gDPSetTexturePersp(G_TP_PERSP);
+-   gln64gDPSetCycleType(G_CYC_1CYCLE);
+-   gln64gDPPipelineMode(G_PM_NPRIMITIVE);
++   if (!(config.generalEmulation.hacks & hack_doNotResetOtherMode))
++   {
++      gln64gDPSetAlphaCompare(G_AC_NONE);
++      gln64gDPSetDepthSource(G_ZS_PIXEL);
++      gln64gDPSetRenderMode(0, 0);
++      gln64gDPSetAlphaDither(G_AD_DISABLE);
++      gln64gDPSetCombineKey(G_CK_NONE);
++      gln64gDPSetTextureFilter(G_TF_POINT);
++      gln64gDPSetTextureLUT(G_TT_NONE);
++      gln64gDPSetTextureLOD(G_TL_TILE);
++      gln64gDPSetTexturePersp(G_TP_PERSP);
++      gln64gDPSetCycleType(G_CYC_1CYCLE);
++      gln64gDPPipelineMode(G_PM_NPRIMITIVE);
++   }
+    F3DEX2_StartOtherMode( uc_dstart );
+ 
+ #ifdef NEW
+@@ -222,6 +225,8 @@ void RSP_Init(void)
+ 		config.generalEmulation.hacks |= hack_subscreen;
+ 	else if (strstr(__RSP.romname, (const char *)"LEGORacers") != NULL)
+ 		config.generalEmulation.hacks |= hack_legoRacers;
++	else if (strstr(__RSP.romname, (const char *)"Quake") != NULL)
++		config.generalEmulation.hacks |= hack_doNotResetOtherMode;
+ 	else if (strstr(__RSP.romname, (const char *)"Blast") != NULL)
+ 		config.generalEmulation.hacks |= hack_blastCorps;
+ 

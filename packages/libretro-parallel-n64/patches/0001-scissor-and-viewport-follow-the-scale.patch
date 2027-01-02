@@ -1,0 +1,31 @@
+Origin: ours (PaperPlane).
+The scissor and the viewport are set in pixels of the output, reckoned with the scale to it, but were not set again
+when the scale changed. A game that sets its scissor before its first picture is shown, when there is no scale yet,
+kept an empty one: Rocket - Robot on Wheels and Midway's Greatest Arcade Hits stayed black, Gex 64 one colour.
+
+--- a/mupen64plus-video-gln64/src/OpenGL.c
++++ b/mupen64plus-video-gln64/src/OpenGL.c
+@@ -91,10 +91,21 @@ static void _initStates(void)
+ 
+ void OGL_UpdateScale(void)
+ {
++   float scaleX, scaleY;
++
+    if (gln64VI.width == 0 || gln64VI.height == 0)
+       return;
+-   OGL.scaleX = gln64_scale(OGL_GetScreenWidth(), gln64VI.width);
+-   OGL.scaleY = gln64_scale(OGL_GetScreenHeight(), gln64VI.height);
++   scaleX = gln64_scale(OGL_GetScreenWidth(), gln64VI.width);
++   scaleY = gln64_scale(OGL_GetScreenHeight(), gln64VI.height);
++   if (scaleX != OGL.scaleX || scaleY != OGL.scaleY)
++   {
++      /* scissor and viewport are in the window's pixels; a game may set them
++       * once, before the scale is known */
++      OGL.scaleX  = scaleX;
++      OGL.scaleY  = scaleY;
++      gDP.changed |= CHANGED_SCISSOR;
++      gSP.changed |= CHANGED_VIEWPORT;
++   }
+    /* (an edge's alpha test goes by it) */
+    gDP.changed |= CHANGED_RENDERMODE;
+ }

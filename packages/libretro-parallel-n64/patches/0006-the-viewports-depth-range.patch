@@ -1,0 +1,32 @@
+Origin: ours (PaperPlane).
+The viewport also scales the depth. Quake draws the weapon with a short range, so that a wall that is nearer does not
+hide it; Quake II, Perfect Dark, Rakugakids and Episode I - Racer use parts of the range too. glN64 left it at the
+whole range. Depth given by the game (gln64_prim_depth()) is already reckoned back by the viewport's values, so it is
+right with the range and was not without. Games that draw with raw RDP triangles load no viewport and keep the whole
+range.
+
+--- a/mupen64plus-video-gln64/src/OpenGL.c
++++ b/mupen64plus-video-gln64/src/OpenGL.c
+@@ -164,6 +164,7 @@ static void _updateCullFace(void)
+ /* TODO/FIXME - not complete yet */
+ static void _updateViewport(void)
+ {
++   float nearz, farz;
+    const rdp_image *image = FrameBuffer_GetCurrent();
+    const uint32_t height = image ? image->height : gln64VI.height;
+    const float scaleX = OGL_GetScaleX();
+@@ -177,6 +178,14 @@ static void _updateViewport(void)
+          MAX(gln64_pixels(gSP.viewport.width, scaleX), 0),
+          MAX(gln64_pixels(gSP.viewport.height, scaleY), 0));
+ 
++   /* with RDP triangles alone no viewport is ever loaded: 0 to 0 is the whole range */
++   nearz = MIN(MAX(gSP.viewport.nearz, 0.0f), 1.0f);
++   farz  = MIN(MAX(gSP.viewport.farz,  0.0f), 1.0f);
++   if (farz > nearz)
++      GLN_DepthRange(nearz, farz);
++   else
++      GLN_DepthRange(0.0f, 1.0f);
++
+ 	gSP.changed &= ~CHANGED_VIEWPORT;
+ }
+ 
