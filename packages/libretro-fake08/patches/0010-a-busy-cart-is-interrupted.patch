@@ -1,0 +1,366 @@
+Origin: ours (PaperPlane).
+A cart that did not end its frame never returned to the frontend: no menu, no exit, no save. A step is now interrupted
+at the next turn of a loop after 0.1 s, and the cart goes on from there in the next step, also from a state. That may be
+in a coroutine of the cart's own: coresume() then ends the step for the cart too, and the coroutine goes on in the next
+one, so the cart sees only its own yield(). Start opens the pause menu meanwhile, other presses wait for the cart, and the
+picture for its complete frame, at most a second. A for loop with a step of 0 runs no turns.
+
+--- a/libs/z8lua/eris.c
++++ b/libs/z8lua/eris.c
+@@ -1692,8 +1692,9 @@ p_thread(Info *info) {                                          /* ... thread */
+     pushpath(info, "[%d]", level++);
+     WRITE_VALUE(eris_savestackidx(thread, ci->func), size_t);
+     WRITE_VALUE(eris_savestackidx(thread, ci->top), size_t);
+-    /* CallInfo.nresults is only set for actual functions */
+-    WRITE_VALUE(ttisfunction(ci->func) ? ci->nresults : 0, int16_t);
++    /* CallInfo.nresults is only set for actual functions (a cart's that was
++     * interrupted by the hook has something else at ci->func) */
++    WRITE_VALUE((eris_isLua(ci) || ttisfunction(ci->func)) ? ci->nresults : 0, int16_t);
+     WRITE_VALUE(ci->callstatus, uint8_t);
+     /* CallInfo.extra is used in two contexts: if L->status == LUA_YIELD and
+      * CallInfo is the one stored as L->ci, in which case ci->extra refers to
+@@ -1889,6 +1890,7 @@ u_thread(Info *info) {                                                 /* ... */
+       if (thread->ci->callstatus & CIST_HOOKYIELD) {
+         /* See corresponding persist code */
+         thread->ci->func = eris_restorestackidx(thread, READ_VALUE(size_t));
++        thread->ci->extra = eris_savestack(thread, thread->ci->func);
+       }
+       LClosure *lcl = eris_ci_func(thread->ci); /* Uses ci->func */
+       thread->ci->func = func;
+--- a/libs/z8lua/lapi.c
++++ b/libs/z8lua/lapi.c
+@@ -134,6 +134,20 @@ LUA_API lua_CFunction lua_atpanic (lua_State *L, lua_CFunction panicf) {
+ }
+ 
+ 
++LUA_API void lua_setpico8late (lua_State *L, int (*late) (lua_State *L)) {
++  lua_lock(L);
++  G(L)->pico8late = late;
++  G(L)->pico8cut = 0;
++  lua_unlock(L);
++}
++
++
++/* was the cart interrupted since the last lua_setpico8late()? */
++LUA_API int lua_pico8cut (lua_State *L) {
++  return G(L)->pico8cut;
++}
++
++
+ LUA_API void lua_setpico8memory (lua_State *L, unsigned char const *p) {
+   lua_lock(L);
+   G(L)->pico8memory = p;
+--- a/libs/z8lua/ldo.c
++++ b/libs/z8lua/ldo.c
+@@ -511,8 +511,10 @@ static void resume (lua_State *L, void *ud) {
+   else {  /* resuming from previous yield */
+     L->status = LUA_OK;
+     ci->func = restorestack(L, ci->extra);
+-    if (isLua(ci))  /* yielded inside a hook? */
++    if (isLua(ci)) {  /* yielded inside a hook? */
++      if (!L->hookmask) ci->callstatus &= ~CIST_HOOKYIELD;  /* the interrupt's hook is gone */
+       luaV_execute(L);  /* just continue running Lua code */
++    }
+     else {  /* 'common' yield */
+       if (ci->u.c.k != NULL) {  /* does it have a continuation? */
+         int n;
+--- a/libs/z8lua/lstate.c
++++ b/libs/z8lua/lstate.c
+@@ -291,6 +291,10 @@ LUA_API lua_State *lua_newstate (lua_Alloc f, void *ud) {
+   setnilvalue(&g->l_registry);
+   luaZ_initbuffer(L, &g->buff);
+   g->panic = NULL;
++  g->pico8memory = NULL;
++  g->pico8late = NULL;
++  g->pico8loops = 0;
++  g->pico8cut = 0;
+   g->version = NULL;
+   g->gcstate = GCSpause;
+   g->allgc = NULL;
+--- a/libs/z8lua/lstate.h
++++ b/libs/z8lua/lstate.h
+@@ -141,6 +141,9 @@ typedef struct global_State {
+   int gcstepmul;  /* GC `granularity' */
+   lua_CFunction panic;  /* to be called in unprotected errors */
+   lu_byte const *pico8memory;  /* pointer to PICO-8 RAM */
++  int (*pico8late) (struct lua_State *L);  /* is it time to interrupt the cart? */
++  int pico8loops;  /* turns of loops until the next look at that */
++  int pico8cut;  /* it was interrupted */
+   struct lua_State *mainthread;
+   const lua_Number *version;  /* pointer to version number */
+   TString *memerrmsg;  /* memory-error message */
+--- a/libs/z8lua/lua.h
++++ b/libs/z8lua/lua.h
+@@ -258,6 +258,8 @@ LUA_API int   (lua_setmetatable) (lua_State *L, int objindex);
+ LUA_API void  (lua_setuservalue) (lua_State *L, int idx);
+ 
+ LUA_API void  (lua_setpico8memory) (lua_State *L, unsigned char const *p);
++LUA_API void  (lua_setpico8late) (lua_State *L, int (*late) (lua_State *L));
++LUA_API int   (lua_pico8cut) (lua_State *L);
+ 
+ /*
+ ** 'load' and 'call' functions (load and run Lua code)
+--- a/libs/z8lua/lvm.c
++++ b/libs/z8lua/lvm.c
+@@ -550,10 +550,32 @@ static int isenvlocal (const Proto *p, int reg, int pc) {
+   (k + (GETARG_Bx(i) != 0 ? GETARG_Bx(i) - 1 : GETARG_Ax(*ci->u.l.savedpc++)))
+ 
+ 
++/* the interrupted cart goes on from here when its coroutine is resumed */
++static void interrupthook (lua_State *L, lua_Debug *ar) {
++  (void)ar;
++  lua_sethook(L, NULL, 0, 0);
++  if (L->nny == 0) {
++    G(L)->pico8cut = 1;
++    lua_yield(L, 0);
++  }
++}
++
++static void lookatclock (lua_State *L) {
++  global_State *g = G(L);
++  g->pico8loops = 10000;
++  if (g->pico8late != NULL && g->pico8late(L))
++    lua_sethook(L, interrupthook, LUA_MASKCOUNT, 1);  /* before the next instruction */
++}
++
++/* a loop goes round once more */
++#define loopturn(L) { if (--G(L)->pico8loops < 0) lookatclock(L); }
++
++
+ /* execute a jump instruction */
+ #define dojump(ci,i,e) \
+   { int a = GETARG_A(i); \
+     if (a > 0) luaF_close(L, ci->u.l.base + a - 1); \
++    if (GETARG_sBx(i) + e < 0) loopturn(L); \
+     ci->u.l.savedpc += GETARG_sBx(i) + e; }
+ 
+ /* for test instructions, execute the jump instruction that follows it */
+@@ -902,11 +924,14 @@ void luaV_execute (lua_State *L) {
+         lua_Number step = nvalue(ra+2);
+         lua_Number idx = luai_numadd(L, (lua_Number)nvalue(ra), step); /* increment index */
+         lua_Number limit = nvalue(ra+1);
++        /* a step of 0 would never get to the limit */
++        if (luai_numeq(0, step)) break;
+         /* check for idx sign wrap-around */
+         if (luai_numlt(L, 0, step) ? luai_numle(L, nvalue(ra), idx)
+                                    : luai_numle(L, idx, nvalue(ra)))
+         if (luai_numlt(L, 0, step) ? luai_numle(L, idx, limit)
+                                    : luai_numle(L, limit, idx)) {
++          loopturn(L);
+           ci->u.l.savedpc += GETARG_sBx(i);  /* jump back */
+           setnvalue(ra, idx);  /* update internal index... */
+           setnvalue(ra+3, idx);  /* ...and external index */
+@@ -942,6 +967,7 @@ void luaV_execute (lua_State *L) {
+         l_tforloop:
+         if (!ttisnil(ra + 1)) {  /* continue loop? */
+           setobjs2s(L, ra, ra + 1);  /* save control variable */
++           loopturn(L);
+            ci->u.l.savedpc += GETARG_sBx(i);  /* jump back */
+         }
+       )
+--- a/platform/libretro/libretro.cpp
++++ b/platform/libretro/libretro.cpp
+@@ -430,6 +430,22 @@ EXPORT void retro_run()
+     }
+ 
+ 
++    // A picture that takes the cart longer than a step is shown when it is
++    // complete, or after a second as it is (a cart that draws while it loads).
++    static int heldPictures = 0;
++    static int completeSteps = 0;
++    if (_vm->GetFrameCount() <= 1) {
++        completeSteps = 0;
++    }
++    if (!_vm->StepInterrupted()) {
++        heldPictures = 0;
++        completeSteps++;
++    }
++    const bool holdPicture = _vm->StepInterrupted() && completeSteps > 2 && heldPictures < 60;
++    if (holdPicture) {
++        heldPictures++;
++    }
++
+     uint8_t* picoFb = _vm->GetPicoInteralFb();
+     uint8_t* screenPaletteMap = _vm->GetScreenPaletteMap();
+ 
+@@ -496,7 +512,7 @@ EXPORT void retro_run()
+     pitch  -= (crop_h_left + crop_h_right) * sizeof(uint16_t);
+ 
+     if (scale > 1) {
+-        for(unsigned scry = 0; scry < height; scry++) {
++        for(unsigned scry = 0; scry < height && !holdPicture; scry++) {
+             for (unsigned scrx = 0; scrx < width; scrx++) {
+                 int picox = (scrx + crop_h_left) / drawModeScaleX;
+                 int picoy = (scry + crop_v_top) / drawModeScaleY;
+@@ -513,7 +529,7 @@ EXPORT void retro_run()
+         video_cb(&screenBuffer2x, width * scale, height * scale, pitch * scale);
+     }
+     else {
+-        for(unsigned scry = 0; scry < height; scry++) {
++        for(unsigned scry = 0; scry < height && !holdPicture; scry++) {
+             for (unsigned scrx = 0; scrx < width; scrx++) {
+                 int picox = (scrx + crop_h_left) / drawModeScaleX;
+                 int picoy = (scry + crop_v_top) / drawModeScaleY;
+--- a/source/p8GlobalLuaFunctions.h
++++ b/source/p8GlobalLuaFunctions.h
+@@ -112,7 +112,16 @@ local __cartdata = __cartdata
+ ---------------------------------
+ yield = coroutine.yield
+ cocreate = coroutine.create
+-coresume = coroutine.resume
++-- A coroutine that the end of the step interrupted has not called yield(): its
++-- caller waits for the next step too, and then the coroutine goes on.
++function __f08_resumed(co, ...)
++    if (not __f08_interrupted()) return ...
++    yield()
++    return __f08_resumed(co, coroutine.resume(co))
++end
++function coresume(co, ...)
++    return __f08_resumed(co, coroutine.resume(co, ...))
++end
+ costatus = coroutine.status
+ yield = coroutine.yield
+ 
+@@ -276,7 +285,7 @@ function __f08_menu_update()
+         if toexec and toexec[2] then
+             -- one that waits for frames (flip) goes on in __z8_tick
+             local co = cocreate(toexec[2])
+-            local ok, toexec_result = coresume(co, bval)
++            local ok, toexec_result = coroutine.resume(co, bval)
+             if (not ok) error(toexec_result)
+             if costatus(co) == "suspended" then
+                 __f08_menu_co = co
+@@ -661,10 +670,10 @@ function __z8_tick()
+     end
+ 
+     if __f08_menu_co then
+-        ret, err = coresume(__f08_menu_co)
++        ret, err = coroutine.resume(__f08_menu_co)
+         if (costatus(__f08_menu_co) == "dead") __f08_menu_co = nil
+     else
+-        ret, err = coresume(__z8_loop)
++        ret, err = coroutine.resume(__z8_loop)
+     end
+ 
+     -- XXX: test eris persistence
+--- a/source/picoluaapi.cpp
++++ b/source/picoluaapi.cpp
+@@ -1308,6 +1308,13 @@ int srand(lua_State *L) {
+     return 0;
+ }
+ 
++// The step is over for the cart: its coroutines end too, for now
++int interrupted(lua_State *L) {
++    lua_pushboolean(L, lua_pico8cut(L));
++
++    return 1;
++}
++
+ int _update_buttons(lua_State *L) {
+     int scale = lua_gettop(L) > 0 ? (int)lua_tonumber(L, 1) : 1;
+     _vmForLuaApi->update_buttons(scale == 2 ? 2 : 1);
+--- a/source/picoluaapi.h
++++ b/source/picoluaapi.h
+@@ -124,6 +124,7 @@ int getlualine(lua_State *L);
+ int rnd(lua_State *L);
+ int srand(lua_State *L);
+ int _update_buttons(lua_State *L);
++int interrupted(lua_State *L);
+ int run(lua_State *L);
+ int extcmd(lua_State *L);
+ int load(lua_State *L);
+--- a/source/vm.cpp
++++ b/source/vm.cpp
+@@ -143,6 +143,7 @@ bool _initializeLuaState(lua_State* luaState) {
+     lua_register(luaState, "printh", printh);
+     lua_register(luaState, "stat", stat);
+     lua_register(luaState, "_update_buttons", _update_buttons);
++    lua_register(luaState, "__f08_interrupted", interrupted);
+     lua_register(luaState, "run", run);
+     lua_register(luaState, "extcmd", extcmd);
+     lua_register(luaState, "_set_fps", setFps);
+@@ -655,6 +656,20 @@ void Vm::ProcessQueuedCartChange() {
+ 
+ }
+ 
++// A step of a cart that does not end its frame (a loop without end, or much
++// work) is interrupted, and the cart goes on in the next one: retro_run() has
++// to return for the frontend's menu, exit and save states.
++static std::chrono::steady_clock::time_point stepStart;
++static int stepLimit = 100; // ms
++
++static int stepIsLate(lua_State* L) {
++    return std::chrono::steady_clock::now() - stepStart >= std::chrono::milliseconds(stepLimit);
++}
++
++bool Vm::StepInterrupted() {
++    return lua_pico8cut(_luaState) && !_pauseMenu;
++}
++
+ void Vm::PutCartDrawState(char* ram) {
+     if (_pauseMenu && _drawStateSaved) {
+         memcpy(ram + 0x5f00, _drawStateCopy, 64);
+@@ -679,6 +694,10 @@ bool Vm::Step(){
+         _graphics->color();
+     }
+     bool ret = false;
++    // what stays busy has shorter steps after the first, for the buttons
++    stepLimit = lua_pico8cut(_luaState) ? 30 : 100;
++    stepStart = std::chrono::steady_clock::now();
++    lua_setpico8late(_luaState, stepIsLate);
+     lua_getglobal(_luaState, "__z8_tick");
+     int status = lua_pcall(_luaState, 0, 1, 0);
+     if (status != LUA_OK)
+@@ -703,6 +722,18 @@ bool Vm::Step(){
+     }
+     lua_pop(_luaState, 1);
+ 
++    if (StepInterrupted()) {
++        // the cart reads no buttons now: Start opens the menu, the others wait
++        auto inputState = _host->scanInput();
++        if (inputState.KDown & 0x40) {
++            togglePauseMenu();
++        }
++        _missedKDown |= inputState.KDown & 0x3f;
++        for (int p = 0; p < 7; p++) {
++            _missedPDown[p] |= inputState.PDown[p];
++        }
++    }
++
+     ProcessQueuedCartChange();
+ 
+     return ret;
+@@ -1322,6 +1353,12 @@ void Vm::api_srand(fix32 seed)
+ void Vm::update_buttons(int scale) {
+     //get button states from hardware
+     auto inputState = _host->scanInput();
++    inputState.KDown |= _missedKDown;
++    _missedKDown = 0;
++    for (int p = 0; p < 7; p++) {
++        inputState.PDown[p] |= _missedPDown[p];
++        _missedPDown[p] = 0;
++    }
+     
+     // If we just resumed from pause menu, clear input so the button press
+     // that closed the menu doesn't get passed to the cart.
+--- a/source/vm.h
++++ b/source/vm.h
+@@ -56,6 +56,9 @@ class Vm {
+     bool _cartChangeQueued;
+     bool _pauseMenu;
+     bool _clearInputOnResume;
++    // presses while the cart was too busy to read them
++    uint8_t _missedKDown = 0;
++    uint8_t _missedPDown[7] = {0};
+     string _prevCartKey;
+     string _nextCartKey;
+     const unsigned char* _nextCartData;
+@@ -101,6 +104,8 @@ class Vm {
+ 
+     // void UpdateAndDraw();
+     bool Step();
++    // The last step was interrupted: the cart's picture may be half drawn
++    bool StepInterrupted();
+ 
+     uint8_t* GetPicoInteralFb();
+     uint8_t* GetScreenPaletteMap();

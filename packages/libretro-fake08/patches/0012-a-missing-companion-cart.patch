@@ -1,0 +1,126 @@
+Origin: ours (PaperPlane).
+load() of a cart that is not there closed the running one and put the cart browser's data in its place while the game
+went on. The running cart now stays as it is. The way back from a companion cart ("back to ..." in the pause menu) was
+never there, as it was asked for in the cart's environment, and a game from the frontend has no file name to go back to.
+A reset keeps that way back and stat(6), and a fresh start of the game has neither.
+
+--- a/source/p8GlobalLuaFunctions.h
++++ b/source/p8GlobalLuaFunctions.h
+@@ -420,6 +420,7 @@ end
+ eris.restore_all = function(persisted)
+   local new_symbols = eris.unpersist(eris.unperm, persisted)
+   __f08_menu_co = nil
++  __f08_crumb = nil
+   local own = new_symbols.__f08_menu_own
+   new_symbols.__f08_menu_own = nil
+   if own then
+--- a/source/vm.cpp
++++ b/source/vm.cpp
+@@ -410,7 +410,18 @@ bool Vm::loadCart(Cart* cart) {
+ 
+     //move this to cart glue code?
+     if (_cartBreadcrumb.length() > 0) {
+-        ExecuteLua("__addbreadcrumb(\"" + _cartBreadcrumb +"\", \"" + _prevCartKey +"\")", "");
++        // not with ExecuteLua(): the cart's environment has no __addbreadcrumb
++        lua_getglobal(_luaState, "__addbreadcrumb");
++        lua_pushlstring(_luaState, _cartBreadcrumb.c_str(), _cartBreadcrumb.length());
++        lua_pushlstring(_luaState, _prevCartKey.c_str(), _prevCartKey.length());
++        if (lua_pcall(_luaState, 2, 0, 0) != LUA_OK) {
++            Logger_Write("Error adding the breadcrumb: %s\n", lua_tostring(_luaState, -1));
++            lua_pop(_luaState, 1);
++        }
++    }
++    else {
++        lua_pushnil(_luaState);
++        lua_setglobal(_luaState, "__f08_crumb");
+     }
+ 
+     // Only clear error if we successfully loaded a non-default cart
+@@ -634,7 +645,12 @@ void Vm::ProcessQueuedCartChange() {
+     // Process any queued cart change (from reset, load, etc.)
+     if (_cartChangeQueued) {
+         Logger_Write("Processing cart change, _pauseMenu = %s\n", _pauseMenu ? "true" : "false");
+-        _prevCartKey = CurrentCartFilename();
++        // a reset keeps what load() gave the cart: the one it came from, and stat(6)
++        if (!_resetQueued) {
++            _prevCartKey = CurrentCartFilename();
++            _cartBreadcrumb = "";
++            _cartParam = "";
++        }
+         if (_nextCartSize > 0){
+             LoadCart(_nextCartData, _nextCartSize);
+         }
+@@ -845,6 +861,7 @@ void Vm::CloseCart() {
+ }
+ 
+ void Vm::QueueCartChange(std::string filename){
++    _resetQueued = false;
+     _nextCartKey = filename;
+     _nextCartData = nullptr;
+     _nextCartSize = 0;
+@@ -855,6 +872,7 @@ void Vm::QueueCartChange(std::string filename){
+ }
+ 
+ void Vm::QueueCartChange(const unsigned char* cartData, size_t size){
++    _resetQueued = false;
+     _nextCartKey = "";
+     _nextCartData = cartData;
+     _nextCartSize = size;
+@@ -873,6 +891,7 @@ void Vm::QueueReset(){
+     else {
+         QueueCartChange(CurrentCartFilename());
+     }
++    _resetQueued = true;
+ }
+ 
+ // The cart browser has no way back to a game the frontend started, so that
+@@ -1504,9 +1523,17 @@ void Vm::vm_extcmd(std::string cmd){
+ 
+ bool Vm::vm_load(std::string filename, std::string breadcrumb, std::string param){
+     Logger_Write("vm_load: loading %s\n", filename.c_str());
+-    
++
++    // One that is not there leaves the running cart as it is, as in PICO-8
++    if (HasFrontendGame() && !filename.empty()) {
++        Cart probe(filename, _host->getCartDirectory());
++        if (probe.LoadError.length() > 0 || probe.LuaString.empty()) {
++            return false;
++        }
++    }
++
+     _cartBreadcrumb = breadcrumb;
+-    if (param.length() > 0) {
++    if (param.length() > 0 || filename.empty()) {
+         _cartParam = param;
+     }
+ 
+@@ -1516,10 +1543,18 @@ bool Vm::vm_load(std::string filename, std::string breadcrumb, std::string param
+     
+     _prevCartKey = CurrentCartFilename();
+     
+-    bool success = LoadCart(filename);
++    // no name: back to the frontend's game
++    bool success = filename.empty() && HasFrontendGame() ? LoadCart(_gameData.data(), _gameData.size()) : LoadCart(filename);
+     
+     // Only run if cart loaded successfully
+     if (success) {
++        // chosen in the pause menu ("back to ..."): it closes
++        if (_pauseMenu) {
++            _pauseMenu = false;
++            _drawStateSaved = false;
++            _clearInputOnResume = true;
++            _audio->setPaused(false);
++        }
+         vm_run();
+         return true;
+     } else {
+--- a/source/vm.h
++++ b/source/vm.h
+@@ -54,6 +54,7 @@ class Vm {
+     //bool _hasDraw;
+ 
+     bool _cartChangeQueued;
++    bool _resetQueued = false; // the change queued is the running cart once more
+     bool _pauseMenu;
+     bool _clearInputOnResume;
+     // presses while the cart was too busy to read them

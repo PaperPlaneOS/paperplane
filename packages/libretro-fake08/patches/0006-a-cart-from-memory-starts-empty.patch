@@ -1,0 +1,17 @@
+Origin: yunake/fake-08 commit 7784bb5c72df108891e2e36beddeb398b39f266f: source/cart.cpp, MIT.
+Offered upstream in jtothebell/fake-08 294, not merged. A text cart without pictures, a map or sounds got what was in
+that memory before. Patch 0008 loads the cart from memory at every reset.
+
+--- a/source/cart.cpp
++++ b/source/cart.cpp
+@@ -396,6 +396,10 @@ bool Cart::loadCartFromString(std::string cartStr) {
+ }
+ 
+ Cart::Cart (const unsigned char* cartData, size_t size){
++    // as the file constructor does: a text cart without __gfx__, __map__ or
++    // __sfx__ must not start with whatever the heap held
++    initCartRom();
++
+     if (size < 5) {
+         LoadError = "Invalid cart. Less than 5 bytes";
+         return;

@@ -1,0 +1,44 @@
+Origin: h2ug/fake-08-ps3 commit 713d769c7fd53a10e8011f5dd15ecfeecda13b94: source/p8GlobalLuaFunctions.h, without the tests, MIT.
+Offered upstream in jtothebell/fake-08 296, not merged. flip() waited a 60th of a second, so a cart with a loop of its
+own ran twice as fast as in PICO-8. Changed here: older states go on in the middle of the old flip(), so that one stays,
+and the new one has a name of its own in the states.
+
+--- a/source/p8GlobalLuaFunctions.h
++++ b/source/p8GlobalLuaFunctions.h
+@@ -456,11 +456,28 @@ reboot = stub("reboot")
+ dir = stub("dir")
+ ls = dir
+ 
++-- as it was, for states saved inside it: they go on in the middle of it
+ function flip()
+     _update_buttons()
+     yield()
+ end
+ 
++-- PICO-8 waits for the next frame at 30 fps, or at 60 fps in a cart with
++-- _update60. Local and with a name of its own in the states.
++local function flip2()
++    local sandbox = __cart_sandbox
++    if sandbox and rawget(sandbox, "_update60") then
++        _update_buttons(2)
++        yield()
++    else
++        _update_buttons()
++        yield()
++        yield()
++    end
++end
++eris.perm[flip2] = "flip2"
++eris.unperm["flip2"] = flip2
++
+ -- Load a cart from file or URL
+ function load(arg, arg2, arg3)
+     local success, msg
+@@ -540,6 +557,7 @@ function create_sandbox()
+             t[k] = v
+         end
+     end
++    t.flip = flip2
+     -- Button emoji variables (must be copied to sandbox for carts to use btn(❎) etc)
+     t["⬅️"] = 0
+     t["➡️"] = 1

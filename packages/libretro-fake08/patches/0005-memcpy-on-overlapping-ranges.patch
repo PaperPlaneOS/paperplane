@@ -1,0 +1,16 @@
+Origin: yunake/fake-08 commit 67261d1bdd6bb1dabbe72ddee7173bef8367d503: source/vm.cpp, without the test, MIT.
+Offered upstream in jtothebell/fake-08 293, not merged. PICO-8's memcpy() may copy the screen onto itself, a few rows
+down. The arm64 C library's memcpy() garbles that.
+
+--- a/source/vm.cpp
++++ b/source/vm.cpp
+@@ -1193,7 +1193,8 @@ void Vm::vm_memcpy(int destaddr, int sourceaddr, int len){
+         return;
+     }
+ 
+-    memcpy(&_memory->data[destaddr], &_memory->data[sourceaddr], len);
++    // PICO-8's memcpy allows overlapping ranges (scrolling the screen)
++    memmove(&_memory->data[destaddr], &_memory->data[sourceaddr], len);
+ }
+ 
+ void Vm::update_prng()

@@ -1,0 +1,116 @@
+Origin: jtothebell/z8lua commit c2fc14cfb535a5765ce67856f81c9050bee83dc8 with 3a098bd4, ab9a79c4 and 9e6ee3d2 before it: lparser.c and lpico8lib.c, MIT.
+z8lua's own repairs after the pinned commit. The first of two short ifs on a line, "if(a)if(b)x=1", did not end with the
+line: with a false, the rest of the function was skipped. chr() takes 32767 arguments, not 8192, and atan2() no longer
+imitates a bug PICO-8 has lost.
+
+--- a/libs/z8lua/lparser.c
++++ b/libs/z8lua/lparser.c
+@@ -617,6 +617,18 @@ static void statlist (LexState *ls) {
+ }
+ 
+ 
++static void shortif_statlist (LexState *ls, int line) {
++  /* PICO-8 shorthand if: body stays on the if's source line only */
++  while (!block_follow(ls, 1) && ls->linenumber == line) {
++    if (ls->t.token == TK_RETURN) {
++      statement(ls);
++      return;
++    }
++    statement(ls);
++  }
++}
++
++
+ static void fieldsel (LexState *ls, expdesc *v) {
+   /* fieldsel -> ['.' | ':'] NAME */
+   FuncState *fs = ls->fs;
+@@ -1296,17 +1308,23 @@ static void whilestat (LexState *ls, int line) {
+   enterblock(fs, &bl, 1);
+   int short_while = ls->t.token != TK_DO && ls->t.token != TK_EOS
+                  && ls->braces == 0 && line == ls->linenumber;
+-  if (short_while)
++  if (short_while) {
++    BlockCnt bl2;
+     ls->emiteol = 1;
+-  else
++    enterblock(fs, &bl2, 0);
++    shortif_statlist(ls, line);  /* body stays on the while's source line only */
++    leaveblock(fs);
++  }
++  else {
+     checknext(ls, TK_DO);
+-  block(ls);
++    block(ls);
++  }
+   luaK_jumpto(fs, whileinit);
+   if (!short_while)
+     check_match(ls, TK_END, TK_WHILE, line);
+   else if (ls->t.token == TK_EOL || ls->t.token == TK_EOS)
+     luaX_next(ls);  /* eat EOL or EOS */
+-  else if (block_follow(ls, 1))
++  else if (block_follow(ls, 1) || ls->linenumber > line)
+     ls->emiteol = 0;  /* close the short WHILE */
+   else
+     check_match(ls, TK_EOL, TK_WHILE, line);  /* we expected EOL */
+@@ -1474,7 +1492,10 @@ static int test_then_block (LexState *ls, int *escapelist) {
+     enterblock(fs, &bl, 0);
+     jf = v.f;
+   }
+-  statlist(ls);  /* `then' part */
++  if (short_if)
++    shortif_statlist(ls, line);  /* `then' part (current line only) */
++  else
++    statlist(ls);  /* `then' part */
+   leaveblock(fs);
+   if (ls->t.token == TK_ELSE ||
+       ls->t.token == TK_ELSEIF)  /* followed by 'else'/'elseif'? */
+@@ -1498,7 +1519,7 @@ static void ifstat (LexState *ls, int line) {
+   else {
+     if (ls->t.token == TK_EOL || ls->t.token == TK_EOS)
+       luaX_next(ls);  /* eat EOL or EOS */
+-    else if (block_follow(ls, 1))
++    else if (block_follow(ls, 1) || ls->linenumber > line)
+       ls->emiteol = 0;  /* close the short IF */
+     else
+       check_match(ls, TK_EOL, TK_IF, line);  /* we expected EOL */
+--- a/libs/z8lua/lpico8lib.c
++++ b/libs/z8lua/lpico8lib.c
+@@ -12,6 +12,7 @@
+ 
+ #include <cctype>
+ #include <cstring>
++#include <stdlib.h>
+ 
+ #define lpico8lib_c
+ #define LUA_LIB
+@@ -90,8 +91,6 @@ static int pico8_atan2(lua_State *l) {
+     }
+     if (x.bits() < 0) bits = 0x8000 - bits;
+     if (y.bits() > 0) bits = -bits & 0xffff;
+-    // Emulate a bug in PICO-8 with e.g. atan2(1, 0x8000)
+-    if (x && y.bits() == int32_t(0x80000000)) bits = -bits & 0xffff;
+     lua_pushnumber(l, lua_Number::frombits(bits));
+     return 1;
+ }
+@@ -267,15 +266,17 @@ static int pico8_tonum(lua_State *l) {
+ }
+ 
+ static int pico8_chr(lua_State *l) {
+-    // PICO-8 peek returns at most 8192 values and I have observed at least one cart
+-    // that approaches this limit. I think this is a decent buffer size
+-    char s[8192];
++    /* PICO-8 v0.2.5+ allows peek/poke/chr up to 32767 bytes (was 8192) */
++    enum { PICO8_MAX_CHR = 32767 };
+     size_t numargs = lua_gettop(l);
+-    if (numargs > sizeof(s)) numargs = sizeof(s);
++    if (numargs > PICO8_MAX_CHR) numargs = PICO8_MAX_CHR;
++    char *s = (char *)malloc(numargs ? numargs : 1);
++    if (s == NULL) return luaL_error(l, "not enough memory");
+     for (size_t i = 0; i < numargs; i++) {
+         s[i] = (char)(uint8_t)lua_tonumber(l, i + 1);
+     }
+     lua_pushlstring(l, s, numargs);
++    free(s);
+     return 1;
+ }
+ 
